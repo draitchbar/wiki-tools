@@ -102,15 +102,18 @@ def test_ingest_reading_points_to_notes():
 def test_contract_check_points_to_step():
     """A contract with reader_plugin: required points its Check to the
     ingest's Reader plugin step and to show's check, and loads nothing."""
+    found = 0
     for p in sorted(SOURCES.glob("*/SOURCE.md")):
         text = p.read_text(encoding="utf-8")
         if not re.search(r"^reader_plugin: required$", text, re.M):
             continue
+        found += 1
         check = text.split("\n## Check\n", 1)[1].split("\n## ", 1)[0]
         assert "the ingest's **Reader plugin** step has loaded its notes skill" in check, p
         assert "`show` has checked the reader plugin" in check, p
         assert "don't load them or check the plugin again here" in check, p
         assert "Skill tool" not in text and "reader-check" not in text, p
+    assert found
 
 
 @pytest.mark.checks("reader-steps/audit")
