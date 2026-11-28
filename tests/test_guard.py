@@ -783,6 +783,78 @@ def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
     assert b"protected" in r.err
 
 
+# The skills run `sources.sh show <key>`, which checks the instance's reader
+# plugin, and /wiki:bind-reader `sources.sh reader-check <key> --reader
+# <name>`: no path, the reader plugin is found by name beside the wiki
+# plugin. The unchanged guard lets the plain call of its own script through
+# in each layout (a plain call of an allowed script is exempt from the
+# protected folders), and refuses anything around it. These pin that
+# premise (docs/plans/teams-reader-plugin.md, Build, T2); no guard change.
+def _reader_layouts(t):
+    """(plugin, reader root, env) per layout; HOME is t."""
+    top = t / "clone"
+    (top / ".git").mkdir(parents=True)
+    cache = t / ".claude" / "plugins" / "cache" / "wiki-tools"
+    moved = t / "cfg" / "plugins" / "cache" / "wiki-tools"
+    return {"clone": (top / "plugins" / "wiki", top / "plugins" / "teams-reader", {}),
+            "cache": (cache / "wiki" / "1.0.0", cache / "teams-reader" / "1.0.0", {}),
+            "moved": (moved / "wiki" / "1.0.0", moved / "teams-reader" / "1.0.0",
+                      {"CLAUDE_CONFIG_DIR": posix(t / "cfg")})}
+
+
+# (id, tool, command with @S@ the plugin, @SB@ Git Bash's spelling, @R@ the
+# reader plugin's root; want: 0, or the refusal's words).
+READER_CHECK_CALLS = [
+    ("drive", "Bash", "bash @S@/scripts/sources.sh reader-check teams", 0),
+    ("gitbash", "Bash", "bash @SB@/scripts/sources.sh reader-check teams", 0),
+    ("reader-drive", "Bash", "bash @S@/scripts/sources.sh reader-check teams --reader teams-reader", 0),
+    ("reader-gitbash", "Bash", "bash @SB@/scripts/sources.sh reader-check teams --reader teams-reader", 0),
+    ("show-drive", "Bash", "bash @S@/scripts/sources.sh show teams", 0),
+    ("show-gitbash", "Bash", "bash @SB@/scripts/sources.sh show teams", 0),
+    ("show-chained", "Bash", "bash @S@/scripts/sources.sh show teams && cat @R@/READER.md",
+     b"contains '&'. A script call must be plain"),
+    ("chained", "Bash", "bash @S@/scripts/sources.sh reader-check teams; cat @R@/READER.md",
+     b"contains ';'. A script call must be plain"),
+    ("powershell", "PowerShell", "bash @S@/scripts/sources.sh reader-check teams", b"protected"),
+    ("lookalike", "Bash", "bash @R@/scripts/sources.sh reader-check teams",
+     b"is not this plugin's copy or not a script its contract lists"),
+]
+
+
+def _reader_check_params():
+    return [pytest.param(layout, tool, cmd, want, id="guard/reader-check-%s-%s" % (layout, cid))
+            for layout in ("clone", "cache", "moved") for cid, tool, cmd, want in READER_CHECK_CALLS]
+
+
+@pytest.mark.parametrize("layout,tool,cmd,want", _reader_check_params())
+def test_reader_check_call(layout, tool, cmd, want, tmp_path, gw, monkeypatch):
+    plug, root, env = _reader_layouts(tmp_path)[layout]
+    _place(plug)
+    s, r = posix(plug), posix(root)
+    cmd = cmd.replace("@SB@", msys(s)).replace("@S@", s).replace("@R@", r)
+    res = _placed_run(tmp_path, gw, monkeypatch, plug, tool, {"command": cmd}, env)
+    if want == 0:
+        assert res.rc == 0, (cmd, res)
+    else:
+        assert res.rc == 2 and want in res.err, (cmd, res)
+
+
+@pytest.mark.parametrize("char", [pytest.param(c, id="guard/reader-check-root-" + n) for n, c in (
+    ("dollar", "$"), ("semicolon", ";"), ("ampersand", "&"), ("pipe", "|"), ("less", "<"), ("greater", ">"),
+    ("backtick", "`"))])
+def test_reader_check_root_not_plain(char, tmp_path, gw, monkeypatch):
+    """A --reader name with a shell metacharacter, even in double quotes,
+    isn't a plain call: the guard refuses it as such, before reader-check
+    runs (which would refuse the name)."""
+    plug, root, env = _reader_layouts(tmp_path)["cache"]
+    _place(plug)
+    cmd = 'bash %s/scripts/sources.sh reader-check teams --reader "x%sy"' % (posix(plug), char)
+    res = _placed_run(tmp_path, gw, monkeypatch, plug, "Bash", {"command": cmd}, env)
+    what = "a backtick" if char == "`" else "'%s'" % char
+    assert res.rc == 2, (cmd, res)
+    assert ("contains %s. A script call must be plain" % what).encode() in res.err, (cmd, res)
+
+
 @pytest.mark.checks("guard/no-typing-at-run-time")
 def test_no_typing_at_run_time():
     """AGENTS.md's run-time rule: the guard's modules import `typing` only

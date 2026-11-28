@@ -12,6 +12,7 @@ dual run's edge cases are kept in tests/fixtures/sources/edge.out):
   sources.py [--plugin DIR] contract <type>
   sources.py [--plugin DIR] settings [<type>... [--key <key>]]
   sources.py [--plugin DIR] check-settings
+  sources.py [--plugin DIR] reader-check <key> [--reader <name>]
 
 --plugin is the plugin folder as bash spells it (the launcher passes it):
 messages and filled-in contracts use that spelling, files are opened
@@ -23,7 +24,15 @@ instance whose cloud-name rules the wiki's settings lack gets a Check
 needed line (`due` skips it), so it can't run with its writes undenied.
 An instance bound without the reader plugin its contract requires
 (`reader_plugin: required`) gets a Check needed line too (`due` skips
-it). Writes nothing. Exit 1: a refusal
+it). An instance that names its reader plugin (`reader_plugin`) has it
+checked at every use, by one function shared by `reader-check`, `show` and
+`due` (_reader_fit): the plugin is found by name beside this plugin's own
+folder (contract.PLUGIN: a clone's <top>/plugins/<name>, or a plugin
+cache's <marketplace>/<name>/<version>), its manifest (READER.md,
+.claude-plugin/plugin.json) must fit the instance and its contract
+(`reader_interface`), and in a cloud session with CLAUDE_CODE_PLUGIN_DIRS
+set its folder must be loaded. `show` refuses after its usual output, `due`
+skips the instance. Writes nothing. Exit 1: a refusal
 or a problem (as the bash version); exit 3: an internal error.
 
 Known differences from bash, accepted in the plan: names and types are
@@ -35,6 +44,7 @@ raw/sync-log.md (sed took it as a regex).
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
 import sys
@@ -53,7 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
 USAGE = ("usage: sources.sh <list|show <key>|due|catalog|contract <type>|"
-         "settings [<type>... [--key <key>]]|check-settings>")
+         "settings [<type>... [--key <key>]]|check-settings|reader-check <key> [--reader <name>]>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
 
@@ -291,14 +301,9 @@ def reader_names(w: Wiki, f: str) -> None:
         out("- %s; cloud: %s" % (it, where))
 
 
-def op_show(w: Wiki, args: list[str]) -> int:
-    if len(args) != 1:
-        raise Die("usage: sources.sh show <key>")
-    k = args[0]
-    if k == "raw":
-        out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
-            "does not list. Last checked: %s" % w.state_of("raw"))
-        return 0
+def valid_instance(w: Wiki, k: str) -> str:
+    """Instance k's file, refused (Die) unless the key, the file and its
+    validation are good."""
     if not name_ok(k):
         raise Die("invalid key '%s'" % k)
     f = "%s/%s.md" % (w.idir, k)
@@ -308,11 +313,34 @@ def op_show(w: Wiki, args: list[str]) -> int:
     valid, errs = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
     if not valid:
         raise Die("source '%s' doesn't validate:\n%s" % (k, "\n".join(errs)))
-    t = contract.field(f, "type")
+    return f
+
+
+def available(w: Wiki, k: str, t: str) -> str:
+    """The contract of instance k's type t, refused (Die) unless the type
+    is available on this platform."""
     c = w.contract(t)
     if not w.platform_ok(c):
         raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    return c
+
+
+def op_show(w: Wiki, args: list[str]) -> int:
+    """One instance: its checks, its instance file and its contract. An
+    instance that names its reader plugin has it checked (_reader_fit); a
+    misfit is refused as `reader plugin: <message>` (exit 1) after the
+    usual output, so a caller still sees the session surface."""
+    if len(args) != 1:
+        raise Die("usage: sources.sh show <key>")
+    k = args[0]
+    if k == "raw":
+        out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
+            "does not list. Last checked: %s" % w.state_of("raw"))
+        return 0
+    f = valid_instance(w, k)
+    t = contract.field(f, "type")
+    c = available(w, k, t)
     out("Source %s: valid, available on %s, last checked: %s" % (k, w.plat, w.state_of(k)))
     msg = check_needed(w, k, f)
     if msg:
@@ -346,12 +374,23 @@ def op_show(w: Wiki, args: list[str]) -> int:
                 "binding yet; %s." % (t, how))
     elif contract.field(c, "access") == "tools":
         reader_names(w, f)
+    named = sourcelib.reader_plugin(f)
+    misfit = None
+    if named:
+        try:
+            root = _reader_fit(t, contract.field(c, "reader_interface"), named, False)
+            out("reader plugin: %s ok (%s)" % (named, root))
+        except Die as e:
+            misfit = str(e)
+        out("Reader notes: load %s:%s with the Skill tool before Check and List new." % (named, t))
     out("")
     out("===== Instance file %s =====" % (f[len(w.root) + 1:] if f.startswith(w.root + "/") else f))
     raw(read_bytes(f).replace(b"\r", b""))
     out("")
     out("===== Contract %s =====" % c)
     w.print_contract(c)
+    if misfit:
+        raise Die("reader plugin: %s" % misfit)
     return 0
 
 
@@ -366,7 +405,8 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
 
 def _due_skip(w: Wiki, k: str) -> str | None:
     """Why /wiki:ingest all skips instance k, or None. Reasons in a fixed
-    order: research, invalid, platform, then the state (in op_due)."""
+    order: research, invalid, platform, reader plugin (_reader_fit, as
+    show checks it), then the state (in op_due)."""
     f = "%s/%s.md" % (w.idir, k)
     t = contract.field(f, "type")
     try:
@@ -380,6 +420,12 @@ def _due_skip(w: Wiki, k: str) -> str | None:
         return "invalid (sources.sh show %s)" % k
     if not w.platform_ok(c):
         return "not available on %s (only %s)" % (w.plat, ",".join(contract.list_(c, "platforms")))
+    named = sourcelib.reader_plugin(f)
+    if named:
+        try:
+            _reader_fit(t, contract.field(c, "reader_interface"), named, False)
+        except Die as e:
+            return "reader plugin: %s (sources.sh show %s)" % (e, k)
     return None
 
 
@@ -702,8 +748,200 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:
     return bad
 
 
+MANIFEST_MAX = 64 * 1024  # bytes of a plugin.json the reader check reads
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """json's object_pairs_hook: a key given twice is an error."""
+    d: dict[str, object] = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate key %r" % k)
+        d[k] = v
+    return d
+
+
+def _no_constant(s: str) -> object:
+    """json's parse_constant: NaN and Infinity aren't JSON."""
+    raise ValueError("not JSON: %s" % s)
+
+
+def _manifest_name(path: str) -> str | None:
+    """A plugin.json's `name` ("" when it isn't a string); None when the
+    file is missing, unreadable, over MANIFEST_MAX bytes, nested too deep,
+    or not a strict JSON object (a key twice, NaN or Infinity)."""
+    try:
+        with open(path, "rb") as fh:
+            b = fh.read(MANIFEST_MAX + 1)
+        if len(b) > MANIFEST_MAX:
+            return None
+        data = json.loads(b.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_no_constant)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    name = data.get("name")
+    return name if isinstance(name, str) else ""
+
+
+def _is(path: str, name: str) -> bool:
+    """path's last folder is `name`, compared as the file system compares
+    names (case-insensitively on Windows)."""
+    return os.path.normcase(os.path.basename(path)) == os.path.normcase(name)
+
+
+def _same(a: str, b: str) -> bool:
+    """Two folders by name, as the file system compares them."""
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _in_cache(market: str) -> bool:
+    """market's parent holds Claude Code's plugin cache: it is named cache
+    (<plugins root>/cache, CLAUDE_CODE_PLUGIN_CACHE_DIR naming that root),
+    or CLAUDE_CODE_PLUGIN_CACHE_DIR names it itself (as the guard accepts)."""
+    above = os.path.dirname(market)
+    env = os.path.expanduser(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", ""))
+    return _is(above, "cache") or (os.path.isabs(env) and _same(env, above))
+
+
+def _entry_name(path: str) -> str:
+    """path's last folder as its parent lists it: the long name for an 8.3
+    spelling (ABC123~1) on Windows: a short name is only its own folder's,
+    and may name another version in another folder."""
+    base = os.path.basename(path)
+    try:
+        entries = [e for e in os.scandir(os.path.dirname(path)) if e.is_dir()]
+    except OSError:
+        return base
+    for e in entries:
+        if os.path.normcase(e.name) == os.path.normcase(base):
+            return e.name
+    for e in entries:
+        try:
+            if os.path.samefile(e.path, path):
+                return e.name
+        except OSError:
+            continue
+    return base
+
+
+def _reader_root(name: str) -> str:
+    """The folder of reader plugin `name` (a valid plugin name) beside this
+    wiki plugin, from the wiki plugin's own folder (contract.PLUGIN, read
+    now; never wiki data or Claude Code's own plugin lists). A clone
+    (<top>/plugins/wiki): <top>/plugins/<name>. A plugin cache
+    (<cache>/<marketplace>/wiki/<version>, _in_cache):
+    <marketplace>/<name>/<version>, else its only version folder (a name
+    starting with a dot is none). Symlinks are not resolved (realpath would
+    turn a mapped drive into a UNC path): a link of another name is no
+    layout."""
+    plug = contract.PLUGIN.rstrip("/")
+    up = os.path.dirname(plug)
+    if _is(plug, "wiki") and _is(up, "plugins"):
+        root = up + "/" + name
+    elif _is(up, "wiki") and _in_cache(os.path.dirname(up)):
+        theirs = os.path.dirname(up) + "/" + name
+        root = theirs + "/" + _entry_name(plug)
+        if not os.path.isdir(root):
+            try:
+                versions = sorted(e.name for e in os.scandir(theirs) if e.is_dir() and not e.name.startswith("."))
+            except OSError:
+                versions = []
+            if len(versions) > 1:
+                raise Die("several versions of %s installed; can't tell which" % name)
+            if versions:
+                root = theirs + "/" + versions[0]
+    else:
+        raise Die("this wiki plugin's folder %s is neither in a clone (<top>/plugins/wiki) nor in a plugin "
+                  "cache (<cache>/<marketplace>/wiki/<version>): can't find the reader plugin %s beside it"
+                  % (plug, name))
+    if not os.path.isdir(root):
+        raise Die("the reader plugin %s isn't installed beside this wiki plugin" % name)
+    return root
+
+
+def _loaded(root: str) -> bool:
+    """In a cloud session (docs/adr.md, 20) with CLAUDE_CODE_PLUGIN_DIRS
+    set, the plugin folders Claude Code loaded are that variable's absolute
+    entries (os.pathsep-separated: `:` on Linux); root must be one of them.
+    True anywhere else: there the Skill tool alone knows what is loaded."""
+    dirs = os.environ.get("CLAUDE_CODE_PLUGIN_DIRS", "")
+    if not remote() or not dirs:
+        return True
+    return any(os.path.isabs(e) and _same(e, root) for e in dirs.split(os.pathsep))
+
+
+def _reader_fit(t: str, want: str, name: str, by_flag: bool) -> str:
+    """The root of reader plugin `name` (a valid plugin name) for an
+    instance of type t whose contract expects interface `want`, or a
+    refusal (Die): not installed beside this wiki plugin, not loaded in
+    this cloud session, a manifest that names another plugin, serves
+    another type or was written for another interface. by_flag: the name
+    came from --reader, not from the instance's reader_plugin. Shared by
+    reader-check, show and due."""
+    d = _reader_root(name)
+    if not _loaded(d):
+        raise Die("the reader plugin %s isn't loaded in this session (not in CLAUDE_CODE_PLUGIN_DIRS)" % name)
+    md = d + "/READER.md"
+    got_name = _manifest_name(d + "/.claude-plugin/plugin.json")
+    if got_name is None or not contract.has_fm(md):
+        raise Die("no reader plugin at %s: it needs READER.md (with frontmatter) and a "
+                  ".claude-plugin/plugin.json that names the plugin" % d)
+    if not sourcelib.READER_PLUGIN_RE.fullmatch(got_name):
+        raise Die("the plugin name in %s/.claude-plugin/plugin.json must be kebab case" % d)
+    if got_name != name:
+        if by_flag:
+            raise Die("the reader plugin's manifest names `%s`, but --reader names `%s`" % (got_name, name))
+        raise Die("the reader plugin at %s is `%s`, but this instance names `%s` (reader_plugin)"
+                  % (d, got_name, name))
+    keys: dict[str, str] = {}
+    for key in ("serves", "interface"):
+        vals, errs = sourcelib.exact_key(md, key)
+        if errs:
+            raise Die("%s/READER.md: %s" % (d, errs[0]))
+        keys[key] = vals[0] if vals else ""
+    if keys["serves"] != t:
+        raise Die("the reader plugin `%s` serves '%s', not %s" % (name, keys["serves"], t))
+    got = keys["interface"]
+    if not sourcelib.INTERFACE_RE.fullmatch(got) or got != want:
+        raise Die("the reader plugin `%s` was written for another version of the wiki plugin (interface %s, "
+                  "this wiki plugin expects %s): update both plugins" % (name, got or "none", want))
+    return d
+
+
+def op_reader_check(w: Wiki, args: list[str]) -> int:
+    """The reader plugin instance <key> names (`reader_plugin`), or the one
+    --reader <name> names (bind-reader's, before it writes the line; when
+    the instance names another, a line says so and --reader's is checked),
+    checked as show checks it (_reader_fit). `reader ok` and the root it
+    used, or a refusal (exit 1)."""
+    if len(args) == 1:
+        k, flag = args[0], ""
+    elif len(args) == 3 and args[1] == "--reader":
+        k, flag = args[0], args[2]
+        # Checked before anything is built from it.
+        if not sourcelib.READER_PLUGIN_RE.fullmatch(flag):
+            raise Die("--reader '%s' must be a kebab-case plugin name" % flag)
+    else:
+        raise Die("usage: sources.sh reader-check <key> [--reader <name>]")
+    f = valid_instance(w, k)
+    t = contract.field(f, "type")
+    want = contract.field(available(w, k, t), "reader_interface")
+    if not want:
+        raise Die("%s takes no reader plugin (its contract has no reader_interface)" % t)
+    named = sourcelib.reader_plugin(f)
+    if not (named or flag):
+        raise Die("this instance names no reader plugin: add 'reader_plugin' or pass --reader <name>")
+    if flag and named and flag != named:
+        out("this instance names %s; the binding will name %s" % (named, flag))
+    d = _reader_fit(t, want, flag or named, bool(flag) and flag != named)
+    out("reader ok")
+    out("reader plugin root: %s" % d)
+    return 0
+
+
 OPS: dict[str, Callable[[Wiki, list[str]], int]] = {"list": op_list, "show": op_show, "due": op_due, "catalog": op_catalog, "contract": op_contract,
-       "settings": op_settings, "check-settings": op_check_settings}
+       "settings": op_settings, "check-settings": op_check_settings, "reader-check": op_reader_check}
 
 
 def _main(argv: list[str]) -> int:

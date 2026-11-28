@@ -11,6 +11,7 @@ import contract
 import file_snapshot
 import sourcelib
 from conftest import PLUGIN, TESTS, call_main, copytree, git, posix, write
+from test_reader_check import fake_reader
 
 BOUND = "Check needed: ms-teams takes a reader plugin (reader_plugin: required) and this instance is bound without one"
 CHANGED = "Check needed: the instance file changed (2026-10-04) since the last ingest (2026-10-03)."
@@ -53,7 +54,9 @@ def run(cli, w, *args):
 
 
 @pytest.mark.checks("migration/show-sequence")
-def test_show_sequence(cli, wiki):
+def test_show_sequence(cli, wiki, tmp_path, monkeypatch):
+    # The reader plugin the line names, installed (a fake: show and due check it).
+    fake_reader(monkeypatch, tmp_path)
     log = wiki / "raw/sync-log.md"
     write(log, "last_checked_teams: 2026-10-03\ncursor_teams: 2026-10-03T08:00:00Z\n\n"
                "## History\n| Date | Source | What |\n|---|---|---|\n| 2026-10-03 | teams | 4 messages |\n")

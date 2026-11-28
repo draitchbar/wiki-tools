@@ -12,6 +12,7 @@ import contract
 import sourcelib
 import sources
 from conftest import PLUGIN, PLUGIN_BASH, TESTS, call_main, copytree, git, posix, write
+from test_reader_check import fake_reader
 
 STD = PLUGIN / "sources"
 INST = ".claude/sources/instances"
@@ -160,10 +161,12 @@ def test_show_bound_without_plugin(tmp_path, pydata):
 
 
 @pytest.mark.checks("sources/show-with-plugin-quiet")
-def test_show_with_plugin_quiet(tmp_path, pydata):
-    """Control: with reader_plugin, no Check needed line."""
+def test_show_with_plugin_quiet(tmp_path, pydata, monkeypatch):
+    """Control: with reader_plugin (and a fake reader plugin that fits, as
+    show checks it), no Check needed line."""
     sw = _wiki(tmp_path)
     _add_line(sw / INST / "teams.md", "reader_plugin: teams-reader")
+    fake_reader(monkeypatch, tmp_path)
     o = _status(_run(sw, pydata, "show", "teams"))
     assert o.startswith("Source teams: valid") and "Check needed" not in o, o
 
@@ -195,9 +198,11 @@ def _due_lines(r):
 
 
 @pytest.mark.checks("sources/due-bound-without-plugin")
-def test_due_bound_without_plugin(tmp_path, pydata):
+def test_due_bound_without_plugin(tmp_path, pydata, monkeypatch):
     """due skips a binding without its reader plugin as Check needed; with
-    the line it is due again."""
+    the line (and a fake reader plugin that fits, as due checks it) it is
+    due again."""
+    fake_reader(monkeypatch, tmp_path)
     sw = _wiki(tmp_path)
     _committed(sw, "teams", "gmail")
     due, skipped = _due_lines(_run(sw, pydata, "due"))
