@@ -13,6 +13,9 @@ from conftest import GMAIL_DENY, PLUGIN, TESTS, copytree, git, posix, write
 
 SOURCES = PLUGIN / "sources"
 SKILL = PLUGIN / "skills" / "bind-reader" / "SKILL.md"
+REPO = TESTS.parent
+NOTES = REPO / "plugins" / "teams-reader" / "skills" / "ms-teams" / "SKILL.md"
+ADD_SOURCE = PLUGIN / "skills" / "add-source" / "SKILL.md"
 
 
 def _tool_neutral():
@@ -86,15 +89,12 @@ def test_skill_rules():
 @pytest.mark.checks("bind-reader/ms-teams-contract")
 def test_ms_teams_contract():
     """ms-teams (docs/adr.md 10): Check stops for a parameter's unbound
-    operation; Bind names the connector's denies (write, Outlook, people)
-    and hands over the snapshot script's allow."""
+    operation; Bind hands over the snapshot script's allow. The
+    connector's denies are in the reader plugin's notes
+    (test_teams_notes_denies)."""
     text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     check, bind = _section(text, "Check"), _section(text, "Bind")
     assert "every operation it needs (the table above) must be bound" in check
-    for tool in ("teams_send_channel_message", "teams_reply_channel_message", "teams_send_chat_message",
-                 "teams_create_chat", "outlook_create_event", "outlook_email_search", "outlook_calendar_search",
-                 "outlook_find_available_time", "find_meeting_availability", "search_people", "get_me"):
-        assert "`%s`" % tool in bind, tool
     assert "`Bash(bash */scripts/file-snapshot.sh *)`" in bind
     assert "reader_allow" in bind
     assert "can't verify" not in text
@@ -215,13 +215,18 @@ _SERVER = re.compile(r"mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__")
 
 
 def _bind_notes():
-    return {t: _section((SOURCES / t / "SOURCE.md").read_text(encoding="utf-8"), "Bind")
-            for t in _tool_neutral()}
+    """Where a binding's notes live: each tool-neutral contract's ## Bind
+    and each reader plugin's notes skill."""
+    notes = {t: _section((SOURCES / t / "SOURCE.md").read_text(encoding="utf-8"), "Bind")
+             for t in _tool_neutral()}
+    for p in sorted(REPO.glob("plugins/*-reader/skills/*/SKILL.md")):
+        notes[p.relative_to(REPO).as_posix()] = p.read_text(encoding="utf-8")
+    return notes
 
 
 def test_connector_pairs_in_bind_notes():
     """Each pair's local and cloud server appear, backticked, in some
-    tool-neutral contract's ## Bind."""
+    tool-neutral contract's ## Bind or a reader plugin's notes."""
     notes = " ".join(_bind_notes().values())
     for local, cloud in sourcelib.connector_pairs(posix(PLUGIN)).items():
         assert "`mcp__%s__`" % local in notes, local
@@ -235,3 +240,148 @@ def test_bind_servers_paired():
     for t, bind in _bind_notes().items():
         for srv in _SERVER.findall(bind.replace("mcp__<server>__", "")):
             assert srv in known | UNPAIRED, (t, srv)
+
+
+# The ms-teams reader notes (spike check 3, docs/plans/teams-reader-plugin.md):
+# the Known reader block moved from the contract's ## Bind into the
+# teams-reader plugin's notes skill, which /wiki:bind-reader finds by name.
+TEAMS_DENY = ("teams_send_channel_message", "teams_reply_channel_message", "teams_send_chat_message",
+              "teams_create_chat", "outlook_create_event", "outlook_email_search", "outlook_calendar_search",
+              "outlook_find_available_time", "find_meeting_availability", "search_people", "get_me")
+TEAMS_MAPPED = ("get_granted_scopes", "teams_list_channels", "teams_list_channel_messages", "read_resource",
+                "teams_list_chats", "chat_message_search", "sharepoint_search")
+M365 = "mcp__claude_ai_Microsoft_365__"
+GUARD_TEAMS = posix(TESTS / "guard-wiki" / ".claude" / "sources" / "instances" / "teams.md")
+
+
+def _notes():
+    return NOTES.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+
+
+@pytest.mark.checks("bind-reader/teams-notes-denies")
+def test_teams_notes_denies():
+    """The connector's write, Outlook and people tools to deny are in the
+    notes skill, where the binding gets them."""
+    notes = _notes()
+    for tool in TEAMS_DENY:
+        assert "`%s`" % tool in notes, tool
+    assert "Deny (`reader_deny`), always:" in notes
+
+
+@pytest.mark.checks("bind-reader/teams-notes-parity")
+def test_teams_notes_parity():
+    """The binding as of today (guard-wiki's teams.md) is what the notes
+    give: its reader_deny is exactly the notes' deny-always lists, and each
+    operation it binds has that tool in the notes' mapping line."""
+    notes = _notes()
+    deny = notes.split("Deny (`reader_deny`), always:\n", 1)[1]
+    deny = "\n".join(ln for ln in deny.split("\n") if ln.startswith("- "))
+    listed = set(re.findall(r"`([a-z_]+)`", deny))
+    bound = contract.list_(GUARD_TEAMS, "reader_deny")
+    assert all(t.startswith(M365) for t in bound)
+    assert listed == {t[len(M365):] for t in bound} == set(TEAMS_DENY)
+    reader = contract.list_(GUARD_TEAMS, "reader")
+    assert reader
+    for item in reader:
+        op, tool = item.split(": ", 1)
+        assert tool.startswith(M365), item
+        line = re.search(r"^- \*\*%s\*\*: (.*)$" % re.escape(op), notes, re.M)
+        assert line and "`%s`" % tool[len(M365):] in line.group(1), item
+    assert "not used; bind and deny neither" in notes
+
+
+@pytest.mark.checks("bind-reader/teams-notes-cloud-pair")
+def test_teams_notes_cloud_pair():
+    """The notes name the connector's local and cloud servers, a pair in
+    the wiki plugin's connectors.md, and point there by the wiki plugin's
+    name: ${CLAUDE_PLUGIN_ROOT} in the notes would be teams-reader's root."""
+    notes = _notes()
+    pairs = sourcelib.connector_pairs(posix(PLUGIN))
+    assert pairs["claude_ai_Microsoft_365"] == "Microsoft_365"
+    assert "`mcp__claude_ai_Microsoft_365__`" in notes and "`mcp__Microsoft_365__`" in notes
+    assert "from the wiki plugin's `sources/connectors.md`" in notes
+    assert "${CLAUDE_PLUGIN_ROOT}" not in notes
+    assert ("the ms-teams contract's rule (only this instance's channels, chats and folders) "
+            "applies to it in particular") in notes
+    assert "the rule above" not in notes
+
+
+@pytest.mark.checks("bind-reader/teams-notes-loaded-by")
+def test_teams_notes_loaded_by():
+    """The notes say who loads them (Check, /wiki:bind-reader), and the
+    description no longer says bind-reader loads them later."""
+    desc = contract.field(posix(NOTES), "description")
+    assert "/wiki:bind-reader" in desc and "later" not in desc
+    head = _notes().split("**Known reader", 1)[0]
+    assert "/wiki:bind-reader" in head and "Check" in head
+    assert "stub" not in _notes()
+
+
+@pytest.mark.checks("bind-reader/ms-teams-bind-names-no-tool")
+def test_ms_teams_bind_names_no_tool():
+    """The contract's ## Bind names no tool of the connector; it says, with
+    no plugin named, that a reader plugin's notes give them. Its Caveats
+    point to those notes for the operation names and denies."""
+    text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
+    bind, cav = _section(text, "Bind"), _section(text, "Caveats")
+    assert "mcp__" not in bind
+    for tool in TEAMS_DENY + TEAMS_MAPPED + ("teams_list_teams", "sharepoint_folder_search"):
+        assert tool not in bind, tool
+    assert "Known reader" not in bind
+    assert ("For a known reader, a reader plugin's notes skill gives the operation mapping, the fixed "
+            "arguments and the tools to deny") in bind
+    assert "reader_allow" in bind
+    assert "the tools to deny are under **Bind**" not in cav
+    assert "its operation names and the tools to deny are in the reader plugin's notes" in cav
+    assert "deny them anyway (the reader plugin's notes)" in cav
+
+
+def _step(text, n):
+    start = text.index("\n## %d. " % n)
+    end = text.find("\n## ", start + 1)
+    return text[start:end if end >= 0 else len(text)]
+
+
+@pytest.mark.checks("bind-reader/finds-notes-by-name")
+def test_finds_notes_by_name():
+    """Step 1 finds the reader plugin by name: the instance's reader_plugin,
+    else a loaded <plugin>:<type> skill the user confirms, never by a
+    description; loads it, and checks it with reader-check before going on."""
+    one = _step(SKILL.read_text(encoding="utf-8"), 1)
+    assert "the instance's `reader_plugin`" in one
+    assert "`reader_plugin: required`" in one
+    assert "named `<plugin>:<type>`" in one
+    assert "never by a skill's description" in one
+    assert "the Skill tool" in one
+    assert "two levels above the skill's base directory" in one
+    call = 'bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check $ARGUMENTS "<root>"'
+    assert "`%s`" % call in one and "one plain call" in one
+    assert "(after the user's yes above, it may prompt now)" in one
+    assert "Unless it prints `reader ok`, stop" in one
+    assert "no reader plugin is found, say so and stop" in one
+
+
+@pytest.mark.checks("bind-reader/notes-before-mapping")
+def test_notes_before_mapping():
+    """The notes are loaded (step 1) before any mapping, deny or test, and
+    the steps that read the contract's ## Bind read the notes too."""
+    text = SKILL.read_text(encoding="utf-8")
+    assert text.index("reader-check") < text.index("## 2. Pick the reader") < text.index("## 3. Map the operations")
+    either = "the contract's `## Bind` section or the reader plugin's notes"
+    for n in (3, 4, 6):
+        assert either in _step(text, n), n
+    assert "follow the reader plugin's notes" in _step(text, 3)
+
+
+@pytest.mark.checks("bind-reader/drafts-reader-plugin")
+def test_drafts_reader_plugin():
+    hand = _step(SKILL.read_text(encoding="utf-8"), 6)
+    assert "**`reader_plugin`**" in hand and "`reader_plugin: <plugin>`" in hand
+
+
+@pytest.mark.checks("add-source/reader-plugin-line")
+def test_add_source_reader_plugin_line():
+    text = ADD_SOURCE.read_text(encoding="utf-8")
+    drafts = text[text.index("## 4. Show the drafts"):text.index("## 5. Write")]
+    settings = drafts[drafts.index("\n2. **Settings**"):drafts.index("\n3. **CLAUDE.md**")]
+    assert "if the user names a reader plugin as the reader, draft `reader_plugin: <plugin>`" in settings
