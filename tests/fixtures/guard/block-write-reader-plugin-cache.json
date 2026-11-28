@@ -1,0 +1,1 @@
+{"session_id":"t","transcript_path":"/tmp/t.jsonl","cwd":"/home/u/wikis/mywiki","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/plugins/cache/wiki-tools/teams-reader/1.0.0/skills/ms-teams/SKILL.md","content":"x"},"tool_use_id":"x"}

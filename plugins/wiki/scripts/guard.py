@@ -53,7 +53,9 @@ Shell tools (Bash, PowerShell, Monitor's command):
 - a nested claude session: "claude" as a command word, never as text.
 - then a protected path (the plugin folder, .claude/sources, settings,
   plugins, skills and agents, .git/hooks, .git/config, .mcp.json; skills
-  only the wiki's own, not the user's ~/.claude/skills), a guard
+  only the wiki's own, not the user's ~/.claude/skills; the plugins
+  folder CLAUDE_CODE_PLUGIN_CACHE_DIR or CLAUDE_CONFIG_DIR moves, when the
+  plugin is installed in it, see Context._plugins_root), a guard
   word or a filesystem root. Exceptions (Bash and Monitor, since the
   scripts run in Git Bash): a plain call of one of the plugin's core
   scripts, or of a script a contract lists, with no ; & | < > ` $ and no
@@ -159,7 +161,17 @@ _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 # Protected path segments: the name followed by "/", a quote, whitespace, a
 # shell character or the end, not by another name character, so
 # ~/.claude/plugins is protected and .claude/plugins-notes is not.
-_SEGMENTS = re.compile(r"\.claude/plugins(?![a-z0-9_.-])", re.ASCII)
+_NAME_END = "(?![a-z0-9_.-])"
+_SEGMENTS = re.compile(r"\.claude/plugins" + _NAME_END, re.ASCII)
+# A plugin in a plugins folder (Context._plugins_root), the path after the
+# folder: [cache/]<marketplace>/<plugin>/<version>, each a plain name. And
+# the folders never taken for one: a filesystem or drive root (normalised;
+# "C:/" is "c:" by then, which isn't absolute).
+_NAME_SEG = r"(?!\.\.?(?:/|\Z))[^/]+"
+_CACHE_LAYOUT = re.compile("(?:cache/)?" + "/".join([_NAME_SEG] * 3))
+_FS_ROOT = re.compile(r"/|/[a-z]", re.ASCII)
+# Home as a variable, normalised ($HOME, $env:USERPROFILE, Git Bash's $USERPROFILE).
+_HOME_VARS = ("$home", "${home}", "$env:userprofile", "${env:userprofile}", "$userprofile", "${userprofile}")
 # The wiki's own skills run code later and are protected; the user's
 # (~/.claude/skills) are not: their scripts are readers some sources use
 # (onenote's), which a session must be able to run. An occurrence is the
@@ -314,13 +326,16 @@ class Context:
     loaded once, when a check first needs it."""
 
     __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes",
-                 "_wiki_root", "_sources", "_scripts")
+                 "plugins_root", "_wiki_root", "_sources", "_scripts")
 
     call: HookCall
     plugin: str
     plugin_forms: list[str]
     protected_paths: list[str]
     home_prefixes: list[str]
+    # The moved plugins folder in every spelling (_plugins_root), matched
+    # up to the end of a name, as .claude/plugins is; None if there is none.
+    plugins_root: re.Pattern[str] | None
     _wiki_root: str | None
     _sources: Sources | None
     # allowed_script's answers, by command.
@@ -328,6 +343,7 @@ class Context:
 
     def __init__(self, call: HookCall) -> None:
         self.call = call
+        self._wiki_root = None
         self.plugin = C.PLUGIN
         p = norm(self.plugin)
         forms = [p, drive_form(p) or "", slash_form(p) or ""]
@@ -365,9 +381,57 @@ class Context:
                                  # .claude/skills: the wiki's own only, see wiki_skills.
                                  ".git/hooks", ".git/config", ".mcp.json", ".claude/agents"]
         self.protected_paths += [f for f in clone if f]
-        self._wiki_root = None
+        roots = self._plugins_root(forms, homes)
+        self.plugins_root = re.compile(
+            "(?:" + "|".join(re.escape(f) for f in sorted(set(roots), key=len, reverse=True)) + ")"
+            + _NAME_END) if roots else None
         self._sources = None
         self._scripts = {}
+
+    def _plugins_root(self, forms: list[str], homes: list[str]) -> list[str]:
+        """The plugins folder that CLAUDE_CODE_PLUGIN_CACHE_DIR, or
+        CLAUDE_CONFIG_DIR's plugins, names, in every spelling, when this
+        plugin is installed in it: outside .claude the .claude/plugins
+        segment doesn't reach it, and the plugins beside this one run code
+        in every session too. Only when the plugin's path is exactly
+        <root>/cache/<marketplace>/<plugin>/<version> or
+        <root>/<marketplace>/<plugin>/<version>, and never home or a
+        folder above it, the wiki root or a folder above it, or a drive or
+        filesystem root: protecting one would refuse nearly every call.
+        "Above" goes by name, as the root is matched: /srv/cc is above
+        "/srv/cc wikis" (a space ends the name), not above /srv/cc-wikis.
+        Its spellings: as written; under home with ~/ and the home
+        variables (_HOME_VARS); through the variable that named it
+        ($claude_config_dir/plugins, $env:claude_code_plugin_cache_dir,
+        braced too); each variable bare or in double quotes. All
+        normalised, as the text they are matched against is."""
+        config = os.environ.get("CLAUDE_CONFIG_DIR", "")
+        values = [(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", ""), "claude_code_plugin_cache_dir", "")]
+        if config:
+            values.append((config + "/plugins", "claude_config_dir", "/plugins"))
+        out: list[str] = []
+        for v, var, tail in values:
+            r = norm(C.expand(v)) if v else ""
+            if not r or not C.is_abs(r) or C.has_dots(r) or _FS_ROOT.fullmatch(r):
+                continue
+            rs = [r, drive_form(r) or "", slash_form(r) or ""]
+            if not any(_CACHE_LAYOUT.fullmatch(f[len(x) + 1:]) for f in forms for x in rs
+                       if f and x and f.startswith(x + "/")):
+                continue
+            wiki = norm(self.wiki_root)
+            above = homes + ([wiki, drive_form(wiki) or "", slash_form(wiki) or ""] if wiki else [])
+            if any(re.match(re.escape(x) + _NAME_END, a) for a in above for x in rs if a and x):
+                continue
+            out += [x for x in rs if x]
+            for x in rs:
+                for hf in homes:
+                    if x and hf and x.startswith(hf + "/"):
+                        rest = x[len(hf):]
+                        out.append("~" + rest)
+                        out += [h + rest for n in _HOME_VARS for h in (n, '"' + n + '"')]
+            out += [h + tail for n in ("$" + var, "${" + var + "}", "$env:" + var, "${env:" + var + "}")
+                    for h in (n, '"' + n + '"')]
+        return out
 
     @property
     def wiki_root(self) -> str:
@@ -470,6 +534,9 @@ class Context:
         hit = contains_any(text, self.protected_paths)
         if hit:
             return hit
+        m = self.plugins_root.search(text) if self.plugins_root else None
+        if m:
+            return m.group()
         m = _SEGMENTS.search(text)
         if m:
             return m.group()
