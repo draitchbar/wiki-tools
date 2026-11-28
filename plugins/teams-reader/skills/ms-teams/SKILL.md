@@ -45,6 +45,7 @@ What the contract's Bind steps meet with this connector:
 - Images inside messages (`hostedContents`) are not read.
 
 ## Resolve citation
+The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels, and for files only those under a listed folder's `driveId` and path; drop every other result unread. Don't quote, summarise, count or report a dropped result.
 - Chat: `chat_message_search` with query `*`, `sender`, `afterDateTime` and `beforeDateTime` for a one-day range, under the drop rule.
 - File: `read_resource` on `file:///<driveId>/<path>`, the folder's URI with the path below it. A first folder name with a space is refused (see **Caveats**): then take the URI from the parent's listing.
 
