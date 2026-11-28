@@ -72,3 +72,24 @@ def test_skills():
         if fm.get("disable-model-invocation") == "true":
             assert "Run only when the user typed `/%s`" % name in body, \
                 "%s: manual-only, but no guard line (AGENTS.md, Agents)" % path
+
+
+@pytest.mark.checks("agents/frontmatter-plain-scalars")
+def test_frontmatter_plain_scalars():
+    """Copilot CLI parses skill and agent frontmatter as strict YAML (Claude
+    Code is lenient): an unquoted value with ': ', ' #' or a trailing ':'
+    fails to load there (#142). Quote such a value."""
+    paths = SKILLS + sorted(REPO.glob("plugins/*/skills/*/SKILL.md")) + sorted(REPO.glob("plugins/*/agents/*.md"))
+    assert len(paths) > len(SKILLS)
+    bad = []
+    for path in paths:
+        lines = path.read_text(encoding="utf-8").split("\n")
+        assert lines[0] == "---", path
+        for line in lines[1:lines.index("---", 1)]:
+            key, sep, value = line.partition(":")
+            value = value.strip()
+            if not sep or key.startswith((" ", "-")) or not value or value[0] in "'\"[{|>":
+                continue
+            if ": " in value or " #" in value or value.endswith(":"):
+                bad.append("%s: %s" % (path.relative_to(REPO), key))
+    assert bad == []
