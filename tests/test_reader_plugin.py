@@ -169,7 +169,9 @@ def test_reader_plugin_cli(line, want, tmp_path, pydata):
                   env={"CLAUDE_PLUGIN_DATA": pydata})
     out = r.merged.decode("utf-8", "surrogateescape")
     if want is None:
-        assert "Source teams: valid" in out, out
+        # The repo's own plugins/teams-reader fits: show checks it (3a).
+        assert r.rc == 0 and "Source teams: valid" in out, out
+        assert "reader plugin: teams-reader ok" in out, out
     else:
         assert "Source teams: valid" not in out and want in out, out
 
