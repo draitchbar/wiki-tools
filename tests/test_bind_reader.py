@@ -242,7 +242,7 @@ def test_bind_servers_paired():
             assert srv in known | UNPAIRED, (t, srv)
 
 
-# The ms-teams reader notes (docs/plans/teams-reader-plugin.md):
+# The ms-teams reader notes (docs/adr.md, 21):
 # the Known reader block moved from the contract's ## Bind into the
 # teams-reader plugin's notes skill, which /wiki:bind-reader finds by name.
 TEAMS_DENY = ("teams_send_channel_message", "teams_reply_channel_message", "teams_send_chat_message",
@@ -364,8 +364,7 @@ def test_finds_notes_by_name():
     """Step 1 finds the reader plugin by name: the instance's reader_plugin
     (unless show refused it), else a loaded <plugin>:<type> skill the user
     confirms, never by a description; loads it, and checks it with
-    reader-check --reader before going on (docs/plans/teams-reader-plugin.md,
-    Build, 3a)."""
+    reader-check --reader before going on (docs/adr.md, 21)."""
     one = _step(SKILL.read_text(encoding="utf-8"), 1)
     assert "the instance's `reader_plugin`, if it has the line and `show` didn't refuse it" in one
     assert "`reader_plugin: required` or `show` refused the instance's `reader_plugin`" in one
@@ -471,7 +470,7 @@ def test_ms_teams_reader_through_plugin():
             "`reader_plugin: required`, used through a reader plugin whose notes map its tools).") in docs
 
 
-# The Teams reader notes in an ingest (docs/plans/teams-reader-plugin.md): the
+# The Teams reader notes in an ingest (docs/adr.md, 21): the
 # connector's quirks are in the reader plugin's notes, under the contract
 # section they serve; the contract names no connector.
 NEUTRAL_CONNECTOR_SPANS = ("`${CLAUDE_PLUGIN_ROOT}/sources/connectors.md`",

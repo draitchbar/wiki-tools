@@ -1,4 +1,4 @@
-"""The reader plugin check (docs/plans/teams-reader-plugin.md, Build, 3a):
+"""The reader plugin check (docs/adr.md, 21):
 `sources.sh reader-check <key> [--reader <name>]`, and the same check in
 `show` and `due`. The reader plugin the instance names (its reader_plugin,
 or --reader, bind-reader's) is found by name beside this wiki plugin, from
@@ -140,7 +140,7 @@ def test_layout_cache_same_version(cli, sw, tmp_path, monkeypatch):
 def test_layout_cache_same_version_skew(cli, sw, tmp_path, monkeypatch):
     """The same version is read even when another version would pass: an
     old folder at the wiki plugin's version is what is checked. A pin of an
-    accepted limit (docs/plans/teams-reader-plugin.md, Build, 3b): users
+    accepted limit (docs/adr.md, 21): users
     update both plugins together."""
     m = _cache(monkeypatch, tmp_path)
     _plugin(m / "teams-reader" / "1.0.0", "---\nserves: ms-teams\ninterface: 2\n---\n")
