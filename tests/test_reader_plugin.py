@@ -5,6 +5,7 @@ reader_plugin is in test_reader_binding.py; the one-way dependency and
 prose-only checks are in test_source_neutral.py."""
 
 import json
+import re
 
 import pytest
 
@@ -18,6 +19,13 @@ READER = REPO / "plugins" / "teams-reader"
 WIKI = REPO / "plugins" / "wiki"
 M365 = "mcp__claude_ai_Microsoft_365__"
 INST = ".claude/sources/instances"
+SKILLS = WIKI / "skills"
+# A core skill names no type, server or reader (docs/adr.md, 2).
+NAMED = re.compile(r"teams|outlook|Microsoft", re.I)
+# The neutral load of a reader plugin's notes, the same in ingest, audit and clarify.
+LOAD = ("load `<reader_plugin>:<type>` with the Skill tool (already loaded is fine) and run "
+        "`bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check <key>` as one plain call")
+ANSWER = "its output, or the Skill tool's answer if the skill can't load"
 ORDINARY = (TESTS / "fixtures" / "guard" / "pass-ordinary-bash.json").read_text()
 
 
@@ -170,3 +178,78 @@ def test_reader_plugin_ignored(value, tmp_path, guard_run):
     _inst(gw, "x", "ms-teams", "reader:", "  - read file: %sread_resource" % M365, "reader_plugin: " + value)
     assert guard_run(ORDINARY, str(gw)).rc == 0
     assert guard_run(_mcp(M365 + "read_resource", uri="teams:///x"), str(gw)).rc == 0
+
+
+def _skill(name):
+    """A wiki skill's frontmatter and body."""
+    fm, body = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)
+    return fm, body
+
+
+def _part(text, title):
+    return text.split("\n## %s\n" % title, 1)[1].split("\n## ", 1)[0]
+
+
+def _step(text, n):
+    """Numbered step n of a section, up to the next step."""
+    return re.split(r"\n%d\. " % (n + 1), re.split(r"(?:^|\n)%d\. " % n, text, maxsplit=1)[1], maxsplit=1)[0]
+
+
+@pytest.mark.checks("ingest/reader-plugin-every-ingest")
+def test_ingest_loads_notes_every_ingest():
+    """For an instance with reader_plugin, every ingest (not only Check)
+    loads the notes and runs reader-check before List new, and stops that
+    source unless it prints reader ok; Ingest all and Unattended count that
+    as a failing source. Neutral: no type or reader named; no renumbering
+    (step 7 of Before you start is referred to)."""
+    fm, body = _skill("ingest")
+    assert not NAMED.search(body), NAMED.search(body)
+    reading = _part(body, "Reading the material")
+    assert re.findall(r"^(\d+)\. ", reading, re.M) == ["1", "2", "3", "4", "5"]
+    step1 = _step(reading, 1)
+    assert step1.startswith("If the instance file has `reader_plugin` (as `show` printed it), before listing: "
+                            + LOAD + ", at every ingest, even when **Check** just ran. Unless it prints "
+                            "`reader ok`, stop and show the user " + ANSWER + "."), step1
+    assert step1.index("reader-check") < step1.index("**List new**")
+    fail = "the reader plugin's notes not loading or `reader-check` not printing `reader ok` (**Reading the material** step 1)"
+    assert fail in _step(_part(body, "Ingest all"), 5)
+    assert fail in _step(_part(body, "Unattended"), 4)
+    assert "Skill(" not in fm
+
+
+@pytest.mark.checks("audit/reader-plugin-notes")
+def test_audit_hands_over_notes():
+    """Audit loads the notes and runs reader-check for an instance with
+    reader_plugin, and hands the notes' Resolve citation, Fetch and Caveats
+    to the subagent with the contract's (they carry the rule that a tool
+    which reads more than the source is called only on its own items)."""
+    fm, body = _skill("audit")
+    assert not NAMED.search(body), NAMED.search(body)
+    own = _part(body, "3. Verify the claims").split("**A source of this wiki**", 1)[1].split("**Local file**", 1)[0]
+    load = ("If the instance has `reader_plugin` (as `show` printed it), " + LOAD
+            + "; unless it prints `reader ok`, mark the claims `source-missing` with " + ANSWER + ".")
+    assert load in own, own
+    hand = own.index("Give the subagent the contract's **Resolve citation**, **Fetch** and **Caveats** sections verbatim")
+    assert own.index(load) < hand
+    assert ("and for such an instance the notes' `## Resolve citation`, `## Fetch` and `## Caveats` sections "
+            "verbatim with them") in own[hand:]
+    assert "a tool that reads more than this source is called only on the instance's own items" in own
+    assert "Whoever reads the source, you or a subagent, follows the notes' sections with the contract's." in own
+    assert "Skill(" not in fm
+
+
+@pytest.mark.checks("clarify/reader-plugin-notes")
+def test_clarify_reads_notes():
+    """Clarify's re-read of a source (step 1, also used for a suspicious
+    item) loads the notes and runs reader-check for an instance with
+    reader_plugin, and reads the notes' Resolve citation with the contract's."""
+    fm, body = _skill("clarify")
+    assert not NAMED.search(body), NAMED.search(body)
+    step1 = _step(_part(body, "Each question, oldest first"), 1)
+    load = ("If the instance has `reader_plugin` (as `show` printed it), first " + LOAD
+            + "; unless it prints `reader ok`, show the user " + ANSWER + ", and don't read the source.")
+    assert load in step1, step1
+    assert step1.index("**Resolve citation**") < step1.index(load)
+    assert "Then read the notes' `## Resolve citation` alongside the contract's, and follow both." in step1
+    assert "as in step 1" in _step(_part(body, "Each question, oldest first"), 3)
+    assert "Skill(" not in fm
