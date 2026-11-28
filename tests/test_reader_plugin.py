@@ -72,18 +72,30 @@ def test_notes_skill():
 @pytest.mark.checks("reader-plugin/check-step")
 def test_contract_check_step():
     """The ms-teams contract's Check opens with the neutral reader-plugin
-    check and its stop message, at the start of its Reader step (which
-    test_bind_reader requires to be step 1); the reader-list check follows
-    whether reader_plugin is set or not, not only when it is unset."""
+    checks, at the start of its Reader step (which test_bind_reader
+    requires to be step 1): a binding without a reader plugin stops; else
+    the notes skill is loaded (its stop message) and reader-check compares
+    the plugin's manifest (one plain call, the root in double quotes; its
+    message on exit 1). The reader-list check follows whether
+    reader_plugin is set or not, not only when it is unset."""
     text = (WIKI / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     check = text.split("\n## Check\n", 1)[1].split("\n## ", 1)[0]
     first = check.split("\n", 1)[0]
     plug, sep, rest = first.partition(" Then, whether the instance has `reader_plugin` or not: ")
     assert sep, first
-    assert plug.startswith("1. **Reader.** First, if the instance has `reader_plugin`, load that plugin's notes skill")
+    without, sep, plug = plug.partition(" Otherwise, if the instance has `reader_plugin`, load that plugin's notes skill")
+    assert sep, first
+    assert without == ("1. **Reader.** First, if `show` printed that this instance is bound without a reader plugin "
+                       "(a **Check needed** line naming `reader_plugin: required`), stop the ingest and show the "
+                       "user that line.")
     assert "`<reader_plugin>:ms-teams`" in plug
     assert ("stop the ingest and show the user \"the reader plugin this instance names isn't loaded; "
             "see `reader_plugin`\"") in plug
+    load, sep, cmp = plug.partition(" Once it is loaded, ")
+    assert sep and "reader-check" not in load, plug
+    assert ("run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check <key> \"<root>\"` as one plain call, "
+            "the root in double quotes; if it exits 1, stop the ingest and show the user its message") in cmp
+    assert "two levels above the skill's base directory" in cmp
     assert "other sources" not in plug and "Otherwise" not in plug
     assert rest.startswith("if it has no `reader` list, stop the ingest and start `/wiki:bind-reader <key>`")
 

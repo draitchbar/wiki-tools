@@ -18,6 +18,8 @@ forbidden_tools:
   - <permission rule for every write the connector or CLI offers>
 guard_words:
 scripts:
+reader_interface:
+reader_plugin:
 mode:
 agent_only:
 main_ops:
@@ -56,6 +58,11 @@ How to fill this contract
     (e.g. the CLI's binary name), so the CLI is reached only through `scripts`.
   - scripts: file names of wrapper scripts next to this file that the guard
     lets through as a plain `bash <path>/<script> <args>` call.
+  - reader_interface / reader_plugin (optional, tools only): a type whose
+    reader's notes come in a reader plugin. reader_interface is a positive
+    integer, the `interface` the plugin's READER.md must give (`sources.sh
+    reader-check`); reader_plugin: required (with reader_interface) makes an
+    instance bound without `reader_plugin` a Check needed line in `show`.
   - mode (optional): `ingest` (default) or `research`. A research type is
     not ingested: `/wiki:research <key> "<question>"` researches it on
     demand and needs a `## Research` section; List new, Fetch and Mark
