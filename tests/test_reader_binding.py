@@ -96,6 +96,49 @@ def test_reader_only_tools(tmp_path):
         "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')"]
 
 
+def _jira_ri(tmp_path):
+    """The jira contract with `reader_interface: 1` added: a type that
+    takes a reader plugin, with the jira binding OK. The reader_plugin
+    spelling and value tests run on it; on jira itself, which takes none,
+    any reader_plugin is refused (test_reader_plugin_type_takes_none)."""
+    text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
+    assert "\nreader_interface:" not in text and "\nplatforms:" in text
+    return posix(write(tmp_path / "contract" / "jira" / "SOURCE.md",
+                       text.replace("\nplatforms:", "\nreader_interface: 1\nplatforms:", 1)))
+
+
+TAKES_NONE = "%s takes no reader plugin (its contract has no reader_interface)"
+
+
+@pytest.mark.parametrize("typ,contract_path,inst", [
+    pytest.param("jira", JIRA, OK, id="reader-binding/reader-plugin-type-takes-none-jira"),
+    pytest.param("gmail", GMAIL, (), id="reader-binding/reader-plugin-type-takes-none-gmail"),
+])
+def test_reader_plugin_type_takes_none(typ, contract_path, inst, tmp_path):
+    """reader_plugin on an access: tools type whose contract has no
+    reader_interface is refused at validation (so install-source-file.sh,
+    show and wiki-check catch it), not first at bind-reader's reader-check.
+    A look-alike line counts as naming one too, beside its own message."""
+    f = _with_plugin(_inst(tmp_path, typ, inst), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, contract_path) == [TAKES_NONE % typ]
+    f = _with_plugin(_inst(tmp_path / "b", typ, inst), "Reader_Plugin: x")
+    assert sourcelib.reader_errors(f, contract_path) == [TAKES_NONE % typ, "'Reader_Plugin: x" + LOOKS]
+    assert sourcelib.reader_errors(_inst(tmp_path / "c", typ, inst), contract_path) == []
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-type-takes-none-validate")
+def test_reader_plugin_type_takes_none_validate(tmp_path):
+    """Through validate_instance: a gmail instance naming a reader plugin is invalid."""
+    base = (TESTS / "guard-wiki/.claude/sources/instances/gmail.md").read_text(encoding="utf-8")
+    assert "\nstate:" in base
+    w = tmp_path / "w"
+    write(w / ".claude/sources/instances/gmail.md",
+          base.replace("\nstate:", "\nreader_plugin: some-reader\nstate:", 1))
+    got, lines = sourcelib.quietly(sourcelib.validate_instance, posix(w), "gmail", posix(PLUGIN))
+    assert got is False
+    assert lines == ["%s/.claude/sources/instances/gmail.md: %s" % (posix(w), TAKES_NONE % "gmail")]
+
+
 def _with_plugin(f, line):
     """Instance file f with one more frontmatter line."""
     with open(f, encoding="utf-8") as fh:
@@ -116,7 +159,7 @@ def test_reader_plugin(value, want, tmp_path):
     """reader_plugin names the plugin that carries the reader's notes: a
     kebab-case plugin name, validated with the binding."""
     f = _with_plugin(_inst(tmp_path, "jira", OK), ("reader_plugin: " + value).rstrip())
-    assert sourcelib.reader_errors(f, JIRA) == want
+    assert sourcelib.reader_errors(f, _jira_ri(tmp_path)) == want
 
 
 LOOKS = "' looks like reader_plugin; write it as 'reader_plugin: <name>' at the start of the line"
@@ -152,7 +195,7 @@ def test_reader_plugin_spellings(lines, want, tmp_path):
     blanks (which str.strip would hide) is refused, so no reader of the
     first exact line can be shown a value validation didn't see."""
     f = _with_plugin(_inst(tmp_path, "jira", OK), "\n".join(lines))
-    assert sourcelib.reader_errors(f, JIRA) == want
+    assert sourcelib.reader_errors(f, _jira_ri(tmp_path)) == want
 
 
 @pytest.mark.checks("reader-binding/reader-plugin-spellings-not-tools")
@@ -172,8 +215,9 @@ def test_reader_plugin_spellings_not_tools(tmp_path):
 @pytest.mark.checks("reader-binding/reader-plugin-unbound")
 def test_reader_plugin_unbound(tmp_path):
     """reader_plugin is checked on an access: tools instance with no binding yet too."""
-    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path, "jira"), "reader_plugin: teams-reader"), JIRA) == []
-    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path / "b", "jira"), "reader_plugin: A"), JIRA) == [
+    c = _jira_ri(tmp_path)
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path, "jira"), "reader_plugin: teams-reader"), c) == []
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path / "b", "jira"), "reader_plugin: A"), c) == [
         "reader_plugin 'A' must be a kebab-case plugin name"]
 
 
