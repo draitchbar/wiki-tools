@@ -437,12 +437,12 @@ def test_ms_teams_reader_through_plugin():
 NEUTRAL_CONNECTOR_SPANS = ("`${CLAUDE_PLUGIN_ROOT}/sources/connectors.md`",
                            "attach the connector to the session or routine")
 CONTRACT_BARRED = ("nextCursor", "startPage", "endPage", "chatUri", "hostedContents", ".drawio",
-                   "unknownFutureValue", "groupId", "50 most", "200 entries", "1000")
+                   "unknownFutureValue", "groupId", "50 most", "200 entries", "1000", "teams:///",
+                   "afterDateTime", "beforeDateTime", "milliseconds", "offset")
 
 
 def _notes_section(name):
-    notes = _notes()
-    return re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), notes, re.M | re.S).group(1)
+    return _section(_notes(), name)
 
 
 @pytest.mark.checks("bind-reader/ms-teams-contract-names-no-connector")
