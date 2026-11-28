@@ -414,7 +414,7 @@ def test_teams_notes_sections():
         assert marker in bind, marker
     lst = _notes_section("List new")
     for marker in ("50 most recently updated", "200 entries", "`chatUri`", "`afterDateTime`", "`.drawio`",
-                   "`startPage`", "no modified"):
+                   "`startPage`", "no modified", "(milliseconds)"):
         assert marker in lst, marker
     fetch = _notes_section("Fetch")
     for marker in ("`teams:///`", "1000 characters", "`startPage`", "`endPage`", "`.drawio`",

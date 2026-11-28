@@ -93,7 +93,8 @@ def test_sections_in_interface():
 
 @pytest.mark.checks("reader-plugin/notes-skill")
 def test_notes_skill():
-    """The notes skill Check loads as <reader_plugin>:ms-teams: named after
+    """The notes skill the ingest's Reader plugin step loads as
+    <reader_plugin>:ms-teams (before Check): named after
     the type it serves, model-invocable, not in the user's / menu."""
     f = posix(READER / "skills" / "ms-teams" / "SKILL.md")
     assert contract.field(f, "name") == "ms-teams"

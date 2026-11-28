@@ -53,13 +53,14 @@ READER_PLUGIN = REPO / "plugins" / "teams-reader"
 def test_wiki_names_no_reader_plugin():
     """One-way dependency: a reader plugin may use wiki, but no file under
     plugins/wiki/ (code, skills, contracts, schema) names the reader plugin.
-    The name as a whole word, as names_in matches a type: a citation of the
-    plan page docs/plans/teams-reader-plugin.md doesn't name the plugin."""
+    Only the plan page's file name, teams-reader-plugin.md, is exempt."""
     files = [p for p in PLUGIN.rglob("*")
              if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
     assert len(files) > 50
-    name = re.compile(rb"(?<![\w-])teams-reader(?![\w-])")
-    hits = [str(p.relative_to(REPO)) for p in files if name.search(p.read_bytes())]
+    # The exemption is for citations of docs/plans/teams-reader-plugin.md;
+    # T6 turns them into decision 21 and drops it.
+    hits = [str(p.relative_to(REPO)) for p in files
+            if b"teams-reader" in p.read_bytes().replace(b"teams-reader-plugin.md", b"")]
     assert not hits, "plugins/wiki/ names teams-reader: %s" % ", ".join(hits)
 
 

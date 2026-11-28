@@ -33,6 +33,7 @@ What the contract's Bind steps meet with this connector:
 - its Outlook and people tools, which this source never needs: `outlook_email_search`, `outlook_calendar_search`, `outlook_find_available_time`, `find_meeting_availability`, `search_people`, `get_me`.
 
 ## List new
+- Times: the connector's times have fractions of a second (milliseconds) and `C` doesn't, so the contract's rule applies: cut them to the second before comparing with `C`.
 - Channels: `teams_list_channel_messages` with `limit: 50`, following `nextCursor`.
 - Chats: `read_resource` on a chat's messages gives only its 50 most recently updated messages, system events included. To search for more, use `chat_message_search` with query `*`, `afterDateTime` = the date of `C`, paging by `offset`, and keep only results whose `chatUri` equals that chat's URI. Messages have no modified time ("chat messages: modified times no").
 - Folders: `read_resource` gives 200 entries per page; `startPage` for more. The listings carry no modified dates ("list folder: modified times no"), so it uses the file snapshot; a file edited without a size change is only caught when a message links to it, or when the user names it.
