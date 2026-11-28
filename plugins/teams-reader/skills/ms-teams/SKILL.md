@@ -6,7 +6,7 @@ user-invocable: false
 
 # Reader notes: ms-teams
 
-The `ms-teams` contract (in the `wiki` plugin) says what to read and names no tools; these notes say which tools of a known reader do it. `/wiki:bind-reader` loads them by name, before it maps the operations, and follows them for the mapping, the fixed arguments and the tools to deny; the contract's `## Bind` keeps the tests and the settings lines. The contract's Check loads them for an instance whose `reader_plugin` is `teams-reader`, to confirm the plugin is loaded and fits: if Check loaded you, go on with its next step.
+The `ms-teams` contract (in the `wiki` plugin) says what to read and names no tools; these notes say which tools of a known reader do it. `/wiki:bind-reader` loads them by name, before it maps the operations, and follows them for the mapping, the fixed arguments and the tools to deny; the contract's `## Bind` keeps the tests and the settings lines, and its steps for the parameters the instance uses decide which operations to bind and test: bind only those, not every operation mapped here. The contract's Check loads them for an instance whose `reader_plugin` is `teams-reader`, to confirm the plugin is loaded and fits: if Check loaded you, go on with its next step.
 
 **Known reader: the Microsoft 365 connector** (claude.ai's). Its tools are named here by their short names; the full name's prefix differs by surface (`mcp__claude_ai_Microsoft_365__` in a local Claude Code session, `mcp__Microsoft_365__` in a cloud session). Binding is done locally, with the local names (`mcp__claude_ai_Microsoft_365__`); `sources.sh settings` adds the cloud names (`mcp__Microsoft_365__`) from the wiki plugin's `sources/connectors.md`. Its operations:
 - **show scope**: `get_granted_scopes`;

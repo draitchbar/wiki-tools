@@ -742,6 +742,11 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
                   "'reader_allow')"] if items or deny or allow else [])
                 + (["only an access: tools instance names a reader plugin ('reader_plugin')"]
                    if plugs or res else []) + res)
+    if (plugs or res) and not exact_key(c, "reader_interface")[0]:
+        # Refused here, so install, show and wiki-check catch it, not
+        # first bind-reader's reader-check.
+        res.insert(0, "%s takes no reader plugin (its contract has no reader_interface)"
+                   % contract.field(c, "type"))
     res.extend("reader_plugin '%s' must be a kebab-case plugin name" % v
                for v in plugs if not READER_PLUGIN_RE.fullmatch(v))
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)

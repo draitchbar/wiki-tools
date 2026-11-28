@@ -288,6 +288,9 @@ def test_teams_notes_parity():
         line = re.search(r"^- \*\*%s\*\*: (.*)$" % re.escape(op), notes, re.M)
         assert line and "`%s`" % tool[len(M365):] in line.group(1), item
     assert "not used; bind and deny neither" in notes
+    head = notes.split("**Known reader", 1)[0]
+    assert ("its steps for the parameters the instance uses decide which operations to bind and test: "
+            "bind only those, not every operation mapped here") in head
 
 
 @pytest.mark.checks("bind-reader/teams-notes-cloud-pair")
@@ -358,7 +361,14 @@ def test_finds_notes_by_name():
     assert "`%s`" % call in one and "one plain call" in one
     assert "(after the user's yes above, it may prompt now)" in one
     assert "Unless it prints `reader ok`, stop" in one
-    assert "no reader plugin is found, say so and stop" in one
+    assert "no reader plugin is found (none is named or listed, or the user said no), say so and stop" in one
+    assert "if there are several, ask which one" in one
+    assert "If the user says no to each, none is found" in one
+    assert "If a reader plugin was found: load its notes skill" in one
+    assert one.index("If the contract has `reader_plugin: required` and no reader plugin is found") < one.index(
+        "If a reader plugin was found: load")
+    two = _step(SKILL.read_text(encoding="utf-8"), 2)
+    assert "take it without asking. If that reader isn't available in this session, say so and stop" in two
 
 
 @pytest.mark.checks("bind-reader/notes-before-mapping")
@@ -370,7 +380,12 @@ def test_notes_before_mapping():
     either = "the contract's `## Bind` section or the reader plugin's notes"
     for n in (3, 4, 6):
         assert either in _step(text, n), n
-    assert "follow the reader plugin's notes" in _step(text, 3)
+    three = _step(text, 3)
+    assert "they say which tool, with which fixed arguments, does an operation" in three
+    assert ("Which operations to bind and test is still the contract's: its `## Bind` steps for the parameters "
+            "the instance uses; don't bind an operation only because the notes map it") in three
+    assert "For an operation that neither the `## Bind` section nor the notes map" in three
+    assert "every operation they map" not in three and "For an operation it doesn't map" not in three
 
 
 @pytest.mark.checks("bind-reader/drafts-reader-plugin")
@@ -385,3 +400,25 @@ def test_add_source_reader_plugin_line():
     drafts = text[text.index("## 4. Show the drafts"):text.index("## 5. Write")]
     settings = drafts[drafts.index("\n2. **Settings**"):drafts.index("\n3. **CLAUDE.md**")]
     assert "if the user names a reader plugin as the reader, draft `reader_plugin: <plugin>`" in settings
+
+
+@pytest.mark.checks("bind-reader/ms-teams-reader-through-plugin")
+def test_ms_teams_reader_through_plugin():
+    """For a type with reader_plugin: required, a reader is used through a
+    reader plugin that serves the type: the contract's Caveats and
+    docs/sources.md say so, and connectors.md compares the connector's
+    short names with the reader plugin's notes, not the contract."""
+    text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
+    cav = _section(text, "Caveats")
+    assert "Any tool will do" not in cav
+    assert ("Any reader will do, through a reader plugin that serves this type (its notes map the reader's tools "
+            "to the operations; the instance names it in `reader_plugin`)") in cav
+    assert "A change of reader is still a new instance file, not a new contract." in cav
+    conn = (SOURCES / "connectors.md").read_text(encoding="utf-8")
+    assert "match the ms-teams contract" not in conn
+    assert "match the ms-teams reader plugin's notes for this connector" in conn
+    docs = (REPO / "docs" / "sources.md").read_text(encoding="utf-8")
+    assert ("for a type with `reader_plugin: required` (`ms-teams`), a reader that a reader plugin serving the "
+            "type maps in its notes") in docs
+    assert ("A new connector or reader is therefore a new instance file, not a new contract (for a type with "
+            "`reader_plugin: required`, used through a reader plugin whose notes map its tools).") in docs
