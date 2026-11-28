@@ -20,12 +20,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import contract
 import guard
 import hookjson
 import pytest
 
-from conftest import (BASH, IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, call_main,
-                      copytree, home_env, hooks_guard_command, norm, posix, write)
+from conftest import (BASH, IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
+                      copytree, home_env, hooks_guard_command, msys, norm, posix, write)
 
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"
@@ -474,6 +475,312 @@ def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path):
     assert r.rc == want, r
     if want:
         assert b"protected" in r.err
+
+
+# --- a reader plugin beside the guard's own -------------------------------
+# Another plugin's files (a reader plugin, plugins/teams-reader) run code
+# in every session that loads them, as the guard's own do: shell and write
+# calls on them are refused in each layout. The installed cache under
+# .claude/plugins, in each spelling, is pinned by the fixtures
+# (block-*-reader-plugin-cache*, block-write-other-marketplace-plugin-cache);
+# the tests below place the plugin elsewhere, in-process
+# (contract.PLUGIN set to the copy; the guard reads only its contracts).
+
+def _place(plug):
+    """A copy of the plugin's contracts at plug, all the guard reads of it in-process."""
+    copytree(PLUGIN / "sources", Path(plug) / "sources")
+    return plug
+
+
+def _tokens(ti, top):
+    """ti with @TOP_BASH@ (Git Bash's /c/...), @TOP_WIN@ (backslashes) and
+    @TOP@ (forward slashes) replaced by top's spellings."""
+    t = posix(top)
+    s = json.dumps(ti).replace("@TOP_BASH@", msys(t)).replace("@TOP_WIN@", json.dumps(t.replace("/", "\\"))[1:-1])
+    return json.loads(s.replace("@TOP@", t))
+
+
+def _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env=None):
+    """The guard in-process, its plugin at plug, HOME tmp_path, the wiki gw."""
+    monkeypatch.setattr(contract, "PLUGIN", posix(plug))
+    data = _bash_input(tool, ti, cwd=posix(gw))
+    return call_main(guard.main, None, input=data.encode("utf-8"),
+                     env={"HOME": posix(tmp_path), "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw),
+                          **(env or {})})
+
+
+SIBLING_MD = "plugins/teams-reader/skills/ms-teams/SKILL.md"
+CLONE_SIBLING = [
+    ("write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, 2),
+    ("bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, 2),
+    ("gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, 2),
+    ("windows-backslash", True, "Edit", {"file_path": "@TOP_WIN@\\plugins\\teams-reader\\READER.md",
+                                         "old_string": "a", "new_string": "b"}, 2),
+    ("tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, 2),
+    ("powershell", True, "PowerShell", {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, 2),
+    # No .git: the clone isn't protected, so its sibling plugins are open (docs/guard.md, Known gaps).
+    ("no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, 0),
+]
+
+
+@pytest.mark.parametrize("git_clone,tool,ti,want", [
+    pytest.param(*c[1:], id="guard/clone-sibling-" + c[0]) for c in CLONE_SIBLING])
+def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
+    """The guard of a plugin at <top>/plugins/wiki of a git clone: a reader
+    plugin beside it (<top>/plugins/teams-reader) is inside the protected
+    clone, in every spelling."""
+    top = tmp_path / "clone"
+    plug = _place(top / "plugins" / "wiki")
+    if git_clone:
+        (top / ".git").mkdir()
+    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _tokens(ti, top))
+    assert r.rc == want, r
+    if want:
+        assert b"protected" in r.err
+
+
+# A plugin installed in a plugins folder that CLAUDE_CONFIG_DIR or
+# CLAUDE_CODE_PLUGIN_CACHE_DIR moves outside .claude, where the
+# .claude/plugins segment doesn't reach: <X>/plugins/cache/<marketplace>/<plugin>/<version>.
+# The folder is protected only when the plugin's path has exactly that layout.
+CACHE_ENVS = [
+    ("config", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x)}, 2),
+    ("cache-dir", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins"}, 2),
+    ("config-backslash", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x).replace("/", "\\")}, 2),
+    ("config-tilde", lambda x, t: {"CLAUDE_CONFIG_DIR": "~/cfg"}, 2),
+    # The variable naming the cache folder itself: <root>/<marketplace>/<plugin>/<version>.
+    ("cache-dir-cache", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins/cache"}, 2),
+    ("none", lambda x, t: {}, 0),
+    ("elsewhere", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(t) + "/other"}, 0),
+    # The plugin is under it, but not in the cache layout.
+    ("cache-dir-above", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x)}, 0),
+    ("relative", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "plugins"}, 0),
+]
+# (id, tool, input, kind): "root" names the folder (want as the env says),
+# "config-var" and "cache-var" through the variable (refused only when
+# that variable's folder is protected), "notes" a folder whose name only
+# starts with it (never refused, as .claude/plugins-notes isn't).
+CACHE_CALLS = [
+    ("write-sibling", "Write", {"file_path": "@X@/plugins/cache/wiki-tools/teams-reader/1.0.0/skills/ms-teams/SKILL.md",
+                                "content": "x"}, "root"),
+    ("bash-sibling", "Bash", {"command": "cat @X@/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("gitbash-sibling", "Bash", {"command": "rm -rf @X_BASH@/plugins/cache/wiki-tools/teams-reader"}, "root"),
+    ("other-marketplace", "Write", {"file_path": "@X@/plugins/cache/example-market/p/1.0.0/a.md", "content": "x"},
+     "root"),
+    ("installed-json", "Write", {"file_path": "@X@/plugins/installed_plugins.json", "content": "{}"}, "root"),
+    # The folder under home, through a home variable (X is HOME/cfg).
+    ("home-var", "Bash", {"command": "cat $HOME/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("home-var-braced", "Bash", {"command": "cat ${HOME}/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("userprofile-var", "PowerShell", {"command": "Set-Content $env:USERPROFILE\\cfg\\plugins\\cache\\wiki-tools\\teams-reader\\1.0.0\\READER.md x"}, "root"),
+    ("userprofile-var-braced", "PowerShell", {"command": "Get-Content ${env:USERPROFILE}\\cfg\\plugins\\cache\\wiki-tools\\teams-reader\\1.0.0\\READER.md"}, "root"),
+    # Through the variable that named the folder.
+    ("config-var", "Bash", {"command": "cat $CLAUDE_CONFIG_DIR/plugins/cache/x/y/1/a.md"}, "config-var"),
+    ("config-var-braced", "Bash", {"command": "cat ${CLAUDE_CONFIG_DIR}/plugins/installed_plugins.json"},
+     "config-var"),
+    ("config-var-ps", "PowerShell", {"command": "Set-Content $env:CLAUDE_CONFIG_DIR\\plugins\\cache\\x\\y\\1\\a.md x"},
+     "config-var"),
+    ("config-var-ps-braced", "PowerShell", {"command": "Remove-Item ${env:CLAUDE_CONFIG_DIR}\\plugins"}, "config-var"),
+    ("cache-var", "Bash", {"command": "cat $CLAUDE_CODE_PLUGIN_CACHE_DIR/x/a.md"}, "cache-var"),
+    ("cache-var-braced", "Bash", {"command": "rm -rf ${CLAUDE_CODE_PLUGIN_CACHE_DIR}"}, "cache-var"),
+    ("cache-var-ps", "PowerShell", {"command": "Set-Content $env:CLAUDE_CODE_PLUGIN_CACHE_DIR\\x\\a.md x"},
+     "cache-var"),
+    ("cache-var-ps-braced", "PowerShell", {"command": "Get-Content ${env:CLAUDE_CODE_PLUGIN_CACHE_DIR}\\x\\a.md"},
+     "cache-var"),
+    # Variables in double quotes (single quotes don't expand).
+    ("home-var-quoted", "Bash", {"command": "cat \"$HOME\"/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("home-var-braced-quoted", "Bash", {"command": "cat \"${HOME}\"/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("userprofile-var-quoted", "PowerShell", {"command": "Get-Content \"$env:USERPROFILE\"\\cfg\\plugins\\cache\\wiki-tools\\teams-reader\\1.0.0\\READER.md"}, "root"),
+    ("userprofile-var-braced-quoted", "PowerShell", {"command": "Get-Content \"${env:USERPROFILE}\"\\cfg\\plugins\\cache\\wiki-tools\\teams-reader\\1.0.0\\READER.md"}, "root"),
+    ("userprofile-bash", "Bash", {"command": "cat $USERPROFILE/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("userprofile-bash-braced", "Bash", {"command": "cat ${USERPROFILE}/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("userprofile-bash-quoted", "Bash", {"command": "cat \"$USERPROFILE\"/cfg/plugins/cache/wiki-tools/teams-reader/1.0.0/READER.md"}, "root"),
+    ("config-var-quoted", "Bash", {"command": "cat \"$CLAUDE_CONFIG_DIR\"/plugins/installed_plugins.json"}, "config-var"),
+    ("config-var-braced-quoted", "Bash", {"command": "cat \"${CLAUDE_CONFIG_DIR}\"/plugins/installed_plugins.json"}, "config-var"),
+    ("config-var-ps-quoted", "PowerShell", {"command": "Get-Content \"$env:CLAUDE_CONFIG_DIR\"\\plugins\\installed_plugins.json"}, "config-var"),
+    ("config-var-ps-braced-quoted", "PowerShell", {"command": "Get-Content \"${env:CLAUDE_CONFIG_DIR}\"\\plugins\\installed_plugins.json"}, "config-var"),
+    ("cache-var-quoted", "Bash", {"command": "cat \"$CLAUDE_CODE_PLUGIN_CACHE_DIR\"/x/a.md"}, "cache-var"),
+    ("cache-var-braced-quoted", "Bash", {"command": "cat \"${CLAUDE_CODE_PLUGIN_CACHE_DIR}\"/x/a.md"}, "cache-var"),
+    ("cache-var-ps-quoted", "PowerShell", {"command": "Get-Content \"$env:CLAUDE_CODE_PLUGIN_CACHE_DIR\"\\x\\a.md"}, "cache-var"),
+    ("cache-var-ps-braced-quoted", "PowerShell", {"command": "Get-Content \"${env:CLAUDE_CODE_PLUGIN_CACHE_DIR}\"\\x\\a.md"}, "cache-var"),
+    ("plugins-notes", "Write", {"file_path": "@X@/plugins-notes/a.md", "content": "x"}, "notes"),
+    ("plugins-notes-bash", "Bash", {"command": "ls @X@/plugins-notes"}, "notes"),
+]
+
+
+def _cache_ti(ti, x, gw):
+    s = json.dumps(ti).replace("@X_BASH@", msys(posix(x))).replace("@X@", posix(x))
+    return json.loads(s.replace("@GW@", posix(gw)))
+
+
+def _cache_params():
+    out = []
+    for env_id, env, want in CACHE_ENVS:
+        for call_id, tool, ti, kind in CACHE_CALLS:
+            w = {"root": want, "notes": 0,
+                 "config-var": 2 if env_id in ("config", "config-backslash", "config-tilde") else 0,
+                 "cache-var": 2 if env_id in ("cache-dir", "cache-dir-cache") else 0}[kind]
+            if (env_id, call_id) == ("cache-dir-cache", "installed-json"):
+                w = 0
+            out.append(pytest.param(env, tool, ti, w, id="guard/cache-root-%s-%s" % (env_id, call_id)))
+        out.append(pytest.param(env, "Write", {"file_path": "@GW@/wiki/a.md", "content": "x"}, 0,
+                                id="guard/cache-root-%s-wiki-page" % env_id))
+    return out
+
+
+@pytest.mark.parametrize("env,tool,ti,want", _cache_params())
+def test_plugin_cache_root(env, tool, ti, want, tmp_path, gw, monkeypatch):
+    x = tmp_path / "cfg"
+    assert ".claude" not in posix(x)
+    plug = _place(x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0")
+    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, tmp_path))
+    assert r.rc == want, r
+    if want:
+        assert b"protected" in r.err
+
+
+# Roots the guard never protects, though the plugin sits in the cache
+# layout under them: protecting one would refuse nearly every call.
+def _rejected_cases():
+    """(id, setup) where setup(tmp_path) -> (plugin path, wiki, env, sibling path)."""
+    def drive_root(t):
+        # A path that needn't exist: the guard only compares its text.
+        plug = ("C:/" if IS_WIN else "/c/") + "cache/wiki-tools/wiki/1.0.0"
+        w = t / "w"
+        w.mkdir()
+        return plug, w, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "/c"}, "/c/cache/wiki-tools/teams-reader/1.0.0/a.md"
+
+    def drive_root_only(t):
+        # Home and the wiki out of the drive root's reach (another drive;
+        # no wiki root), so only the drive-root rule rejects /c.
+        plug = ("C:/" if IS_WIN else "/c/") + "cache/wiki-tools/wiki/1.0.0"
+        return (plug, t / "absent", {"HOME": "D:/h" if IS_WIN else "/home/u", "CLAUDE_CODE_PLUGIN_CACHE_DIR": "/c"},
+                "/c/cache/wiki-tools/teams-reader/1.0.0/a.md")
+
+    # "C:\\" is c: once normalised, which isn't absolute: rejected before any other rule.
+    def drive_root_native(t):
+        plug = ("C:/" if IS_WIN else "/c/") + "cache/wiki-tools/wiki/1.0.0"
+        w = t / "w"
+        w.mkdir()
+        return plug, w, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "C:\\"}, "C:/cache/wiki-tools/teams-reader/1.0.0/a.md"
+
+    def home(t):
+        # The wiki outside home, so only the home rule rejects it.
+        h = t / "h"
+        plug = _place(h / "cache" / "wiki-tools" / "wiki" / "1.0.0")
+        w = copytree(GUARD_WIKI, t / "gw")
+        return (plug, w, {"HOME": posix(h), "CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(h)},
+                posix(h) + "/cache/wiki-tools/teams-reader/1.0.0/a.md")
+
+    def home_tilde(t):
+        plug, w, env, sib = home(t)
+        return plug, w, dict(env, CLAUDE_CODE_PLUGIN_CACHE_DIR="~/"), sib
+
+    def wiki_ancestor(t):
+        a = t / "wa"
+        plug = _place(a / "cache" / "wiki-tools" / "wiki" / "1.0.0")
+        w = copytree(GUARD_WIKI, a / "gw")
+        return plug, w, {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(a)}, posix(a) + "/cache/wiki-tools/teams-reader/1.0.0/a.md"
+
+    return [("drive-root", drive_root), ("drive-root-only", drive_root_only),
+            ("drive-root-native", drive_root_native), ("home", home),
+            ("home-tilde", home_tilde), ("wiki-ancestor", wiki_ancestor)]
+
+
+@pytest.mark.parametrize("setup,call", [
+    pytest.param(s, c, id="guard/cache-root-rejected-%s-%s" % (n, c))
+    for n, s in _rejected_cases() for c in ("sibling", "wiki-page")])
+def test_plugin_cache_root_rejected(setup, call, tmp_path, monkeypatch):
+    plug, w, env, sibling = setup(tmp_path)
+    path = sibling if call == "sibling" else posix(w) + "/wiki/a.md"
+    r = _placed_run(tmp_path, w, monkeypatch, plug, "Write", {"file_path": path, "content": "x"}, env)
+    assert r.rc == 0, r
+
+
+# A kept folder is matched up to the end of a name, and a home or wiki
+# path that only starts with its text rejects it: /srv/cc protects neither
+# /srv/cc-notes nor a wiki at /srv/cc-wikis.
+def _prefix_cases():
+    """(id, setup, tool, input with @R@ the folder, @W@ the wiki, want);
+    setup(t) -> (folder, plugin, wiki, home)."""
+    def kept(t):
+        r = t / "srv" / "cc"
+        return r, _place(r / "cache" / "wiki-tools" / "wiki" / "1.0.0"), copytree(GUARD_WIKI, t / "gw"), t / "h"
+
+    def wiki_prefix(t):
+        r = t / "srv" / "claude"
+        return (r, _place(r / "cache" / "wiki-tools" / "wiki" / "1.0.0"),
+                copytree(GUARD_WIKI, t / "srv" / "claude-wikis" / "w"), t / "h")
+
+    def home_prefix(t):
+        r = t / "user"
+        return r, _place(r / "cache" / "wiki-tools" / "wiki" / "1.0.0"), copytree(GUARD_WIKI, t / "user2" / "gw"), t / "user2"
+
+    def wiki_space(t):
+        # A space ends a name: the wiki is under the folder by name, so it is rejected.
+        r = t / "srv" / "cc"
+        return (r, _place(r / "cache" / "wiki-tools" / "wiki" / "1.0.0"),
+                copytree(GUARD_WIKI, t / "srv" / "cc wikis" / "w"), t / "h")
+
+    def home_space(t):
+        r = t / "user"
+        return (r, _place(r / "cache" / "wiki-tools" / "wiki" / "1.0.0"),
+                copytree(GUARD_WIKI, t / "user home" / "gw"), t / "user home")
+
+    page = {"file_path": "@W@/wiki/a.md", "content": "x"}
+    sibling = {"file_path": "@R@/cache/wiki-tools/teams-reader/1.0.0/a.md", "content": "x"}
+    return [
+        ("sibling-path-write", kept, "Write", {"file_path": "@R@-notes/a.md", "content": "x"}, 0),
+        ("sibling-path-ls", kept, "Bash", {"command": "ls @R@-notes"}, 0),
+        ("control-write", kept, "Write", {"file_path": "@R@/cache/wiki-tools/teams-reader/1.0.0/a.md",
+                                          "content": "x"}, 2),
+        ("control-ls-end", kept, "Bash", {"command": "ls @R@"}, 2),
+        ("control-quoted", kept, "Bash", {"command": 'ls "@R@"'}, 2),
+        ("wiki-prefix-write", wiki_prefix, "Write", page, 0),
+        ("wiki-prefix-ls", wiki_prefix, "Bash", {"command": "ls @W@"}, 0),
+        ("home-prefix-write", home_prefix, "Write", page, 0),
+        ("home-prefix-ls", home_prefix, "Bash", {"command": "ls ~/gw"}, 0),
+        # The folder stays protected beside a wiki or home whose name only begins with it.
+        ("wiki-prefix-sibling", wiki_prefix, "Write", sibling, 2),
+        ("home-prefix-sibling", home_prefix, "Write", sibling, 2),
+        ("wiki-space-write", wiki_space, "Write", page, 0),
+        ("wiki-space-ls", wiki_space, "Bash", {"command": 'ls "@W@"'}, 0),
+        ("home-space-write", home_space, "Write", page, 0),
+        ("home-space-ls", home_space, "Bash", {"command": 'ls "@W@"'}, 0),
+    ]
+
+
+@pytest.mark.parametrize("setup,tool,ti,want", [
+    pytest.param(*c[1:], id="guard/cache-root-prefix-" + c[0]) for c in _prefix_cases()])
+def test_plugin_cache_root_prefix(setup, tool, ti, want, tmp_path, monkeypatch):
+    r_dir, plug, w, home = setup(tmp_path)
+    ti = json.loads(json.dumps(ti).replace("@R@", posix(r_dir)).replace("@W@", posix(w)))
+    r = _placed_run(tmp_path, w, monkeypatch, plug, tool, ti,
+                    {"HOME": posix(home), "CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(r_dir)})
+    assert r.rc == want, r
+    if want:
+        assert b"protected" in r.err
+
+
+@pytest.mark.boundary("guard/boundary-cache-root",
+                      "CLAUDE_CONFIG_DIR reaches guard.py through hooks.json's command and py-launch.sh; "
+                      "the plugin folder comes from guard.py's own place")
+def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
+    x = tmp_path / "cfg"
+    plug = x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0"
+    ti = {"file_path": posix(x) + "/plugins/cache/wiki-tools/teams-reader/1.0.0/skills/ms-teams/SKILL.md",
+          "content": "x"}
+    if boundary_run():
+        copytree(PLUGIN, plug)
+        env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug),
+                   CLAUDE_PLUGIN_DATA=str(tmp_path / "pdata"), CLAUDE_PROJECT_DIR=posix(gw),
+                   CLAUDE_CONFIG_DIR=posix(x))
+        cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
+        r = run(["bash", "-c", cmd], env=env, input=_bash_input("Write", ti, cwd=posix(gw)).encode("utf-8"))
+    else:
+        _place(plug)
+        r = _placed_run(tmp_path, gw, monkeypatch, plug, "Write", ti, {"CLAUDE_CONFIG_DIR": posix(x)})
+    assert r.rc == 2, r
+    assert b"protected" in r.err
 
 
 @pytest.mark.checks("guard/no-typing-at-run-time")
