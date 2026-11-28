@@ -1,4 +1,4 @@
-"""The contract keys for a reader plugin (docs/plans/teams-reader-plugin.md):
+"""The contract keys for a reader plugin (docs/adr.md, 21):
 `reader_interface`, the version of the reader format a contract's reader
 plugin must be written for, and `reader_plugin: required`, which makes a
 binding without a reader plugin a Check needed line in `sources.sh show`

@@ -49,7 +49,7 @@ def test_ingest_save_forms():
     path = SKILLS / "ingest" / "SKILL.md"
     assert _save_tools(path) == [SAVE + " --update --unattended)", SAVE + " --unattended)"]
     # Loading a reader plugin's notes (the Reader plugin step) adds no Skill(...) rule
-    # (docs/plans/teams-reader-plugin.md, Build, T4).
+    # (docs/adr.md, 21).
     assert not [t for t in _tools(path) if t.startswith("Skill(")]
     text = path.read_text(encoding="utf-8")
     assert "save.sh --update --unattended" in text and "save.sh --unattended" in text

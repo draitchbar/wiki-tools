@@ -558,7 +558,7 @@ def validate_contract(f: str) -> bool:
                 seen.add(p[0])
     elif lst("operations"):
         ce("only access: tools lists 'operations'")
-    # A reader plugin (docs/plans/teams-reader-plugin.md): the interface
+    # A reader plugin (docs/adr.md, 21): the interface
     # its READER.md must give, and whether a binding needs one. Read
     # strictly (exact_key): a look-alike or second line is an error.
     keys: dict[str, str] = {}

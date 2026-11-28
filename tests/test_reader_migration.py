@@ -1,5 +1,5 @@
 """Moving a bound ms-teams instance to a reader plugin
-(docs/plans/teams-reader-plugin.md, Migration): adding `reader_plugin:
+(docs/adr.md, 21): adding `reader_plugin:
 teams-reader` to an instance that was bound before changes nothing but the
 Check needed line. Regression pins, not fail-first:
 the base already behaves this way. Every case runs in-process in both modes

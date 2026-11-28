@@ -1,4 +1,4 @@
-"""The teams-reader plugin (docs/plans/teams-reader-plugin.md): its
+"""The teams-reader plugin (docs/adr.md, 21): its
 manifest, its plugin.json dependency on wiki, the marketplace listing both,
 the ms-teams contract's Check step for a reader plugin, and the guard
 ignoring an instance's reader_plugin. Validation of reader_plugin is in

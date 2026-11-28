@@ -4,7 +4,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 
 | # | Decision | In one line |
 |---|---|---|
-| 1 | One plugin, enabled per wiki, runnable from any clone | Everything under `plugins/wiki/`, enabled in each wiki, no fixed path. |
+| 1 | One core plugin, enabled per wiki, runnable from any clone | The core under `plugins/wiki/`, enabled in each wiki; reader plugins beside it (21); no fixed path. |
 | 2 | Source-neutral skills and pluggable sources | Types and instances; the core names no source, server or tool. |
 | 3 | The guard: a guardrail that fails closed | One hook checks every tool call, only for what settings rules can't express. |
 | 4 | Python behind bash launchers | Python 3.11+ standard library, started by bash launchers that keep their names. |
@@ -24,9 +24,10 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 | 18 | Saving to the wiki's remote through a core script | `save.sh` pushes to a pinned URL; the model never gets `git push`. |
 | 19 | The plugin updates itself at the start of a cloud session | A `SessionStart` hook fast-forwards the cloud clone to `main`; the guard protects the clone. |
 | 20 | A cloud session gets the plugin from its environment | The environment's setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads it; nothing is vendored into a wiki. |
+| 21 | Reader plugins: a known reader's notes outside the core | Prose and data only, one-way on `wiki`, found by name, checked by `interface` at every use. |
 
-## 1. One plugin, enabled per wiki, runnable from any clone
-**Decision.** wiki-tools is a local-directory marketplace with one plugin, `wiki`, enabled in each wiki's `.claude/settings.json`, never at user scope; everything the wikis need lives under `plugins/wiki/`, and nothing names a fixed clone path.
+## 1. One core plugin, enabled per wiki, runnable from any clone
+**Decision.** wiki-tools is a local-directory marketplace whose core plugin, `wiki`, is enabled in each wiki's `.claude/settings.json`, never at user scope; everything the wikis need from the core lives under `plugins/wiki/`, and nothing names a fixed clone path. Reader plugins (`plugins/<type>-reader/`, 21) sit beside it in the same marketplace, depend on it one way, and are enabled only in wikis with an instance of their type.
 
 **Why.** The guards must apply only in wiki sessions, the clone must work wherever it lives on each machine, and Claude Code may run an installed copy of only the plugin folder.
 
@@ -34,6 +35,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - Skills and hooks name plugin files through `${CLAUDE_PLUGIN_ROOT}`; scripts find their own folder; the wikis' settings use path-free wildcard rules (`Bash(bash */sources/<type>/<script>.sh *)`).
 - The shared schema is loaded by SessionStart hooks (`schema.sh`, one file per hook, each under the 10,000-character cap on hook context), not imported by a wiki's CLAUDE.md.
 - The repo itself is edited in sessions where the plugin is off, so the guards don't get in the way.
+- A reader plugin is loaded in the cloud through a second `CLAUDE_CODE_PLUGIN_DIRS` folder (20); nothing under `plugins/wiki/` names one.
 
 ## 2. Source-neutral skills and pluggable sources
 **Decision.** The core (skills, schema, scripts, the guard, templates) knows nothing about any particular source or reader. A source is a **type**, whose contract is `SOURCE.md` (flat, bash-parseable frontmatter and prose per operation), and **instances**, one guard-protected file each in the wiki's `.claude/sources/instances/`, keyed by `/wiki:ingest`'s argument.
@@ -46,7 +48,8 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - A type whose read-only property tool permissions can't keep ships a wrapper with an allowlist of operations.
 - The protected `.claude/sources/` tree is written only by the user: Claude drafts, `install-source-file.sh`, run in a terminal outside Claude, checks, shows the diff and installs.
 - The test of neutrality: core may read any contract or instance key and act on it, but may not branch on a type, server or tool name, nor hold a list of them ("e.g." examples are fine). A reader's names and behaviour go in the type's `SOURCE.md`, the instance's binding, or a reader plugin. `tests/test_source_neutral.py` checks the core's code.
-- Known exceptions: the shared reader-data file `sources/connectors.md` (17), read like a contract; two generic mechanisms with one user each, candidates for reader plugins: the dispatcher limit (11) and the folder snapshot (10); the guard's refusal of GitHub MCP tools (3), a protection, not a reader. Hosts are outside the rule: `save.py` calls GitHub's API for a `github.com` remote (18). User guides may name types.
+- A known reader's notes may live in a reader plugin (21); the core still names none.
+- Known exceptions: the shared reader-data file `sources/connectors.md` (17), read like a contract; two generic mechanisms with one user each: the dispatcher limit (11) and the folder snapshot (10), which stays core (21); the guard's refusal of GitHub MCP tools (3), a protection, not a reader. Hosts are outside the rule: `save.py` calls GitHub's API for a `github.com` remote (18). User guides may name types.
 
 ## 3. The guard: a guardrail that fails closed
 **Decision.** One PreToolUse hook, `guard.py`, sees every tool call (matcher `*`) and refuses what could write into a source, push past the user, or change the guard's own machinery; it fails closed. A protection goes into the wiki's permission rules when it can be expressed there reliably; a guard check is added only when it can't, and only when the harm justifies its upkeep.
@@ -138,11 +141,11 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 **Why.** The contracts named one connector's tools, so when the claude.ai Atlassian connector was replaced, every Jira wiki stopped until the contract changed (2026-11-19); another connector version, server, CLI or reader plugin would each have needed a new type. What a type defines (scopes, cursor, citations) doesn't depend on the tool; which tool reads the source is a fact about the machine.
 
 **Consequences.**
-- The readers seen working, their operation names, the write tools to deny and their quirks are notes in each type's `SOURCE.md` (`## Bind`, Caveats), not rules.
+- The readers seen working, their operation names, the write tools to deny and their quirks are notes: in the type's `SOURCE.md` (`## Bind`, Caveats), or in its reader plugin (21) for a type with `reader_plugin: required`; not rules.
 - A weaker guardrail until an instance is bound: `sources.sh settings <type>` gives no reader rules, and the denies come from each instance's `reader_deny`. An unbound instance can't ingest: Check starts `/wiki:bind-reader`, which has the user add the denies before any test call.
 - Read-only rests on the connection's scope and those denies; with no **show scope**, Check reports it as not verified.
 - A tool-neutral contract can't declare a write, so Gmail is read-only and keeps date state plus the thread IDs in `raw/sync-log.md` instead of a label (the `gmail` contract has the rules).
-- Generic mechanisms any such type may use: Check requires the operations a used parameter needs (a table in the contract; `ms-teams`); `/wiki:bind-reader` hands over a contract's `## Bind` extras; the core `file-snapshot.sh` finds changed files when a reader's list folder has no modified times, until a reader plugin takes it (`docs/roadmap.md`, **Reader plugins for connector workarounds**).
+- Generic mechanisms any such type may use: Check requires the operations a used parameter needs (a table in the contract; `ms-teams`); `/wiki:bind-reader` hands over a contract's `## Bind` extras; the core `file-snapshot.sh` finds changed files when a reader's list folder has no modified times (it stays core, 21).
 
 ## 11. Reader binding: a skill and a machine-readable binding
 **Decision.** `/wiki:bind-reader <key>` binds a tool-neutral instance to the reader on this machine: it runs in the main session (Check may start it), has the user deny the reader's write tools, runs the contract's read-only tests on an item the user names as safe, and drafts the instance's frontmatter lists `reader` (`<operation>: <tool>`, optionally with one `<field>=<value>` limit) and `reader_deny`. It writes nothing itself.
@@ -157,6 +160,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - The guard refuses a call to a tool bound only with limits unless its input has one of their values, and, while a source file can't be used, every MCP tool a `reader` list names. A tool bound without a limit anywhere in the wiki is unlimited for every instance.
 - The binding lives per instance: a wiki on another machine with other tool names is re-bound (Check finds the tools gone); a listed claude.ai connector also serves cloud sessions (17).
 - `reader_allow` (an instance list beside `reader_deny`, unquoted items) holds the allow rules a binding needs beyond its operations, in two named shapes only: `Bash(bash */scripts/<script>.sh *)` for `file-snapshot`, `decode-download` or `ocr`, and a cache rule `Edit(~/.cache/wiki-sources/**)` or `Edit(~/.cache/wiki-sources/*/*/<path>)`, narrowed to the wiki and instance like the contracts' cache rules. Named shapes, because `check-settings` verifying a rule makes it look legitimate, and `reader` items accept any `Bash(...)` rule. `sources.sh settings` (the whole wiki, or `<type> --key <key>`) emits them, `check-settings` verifies them (met in the wiki's or the user's settings; a rule met only in the user's is reported as not enough for a cloud session or routine), and `stale` lists a helper-script allow no instance needs. It doesn't make an instance bound, and the guard ignores it.
+- An instance of a type with `reader_plugin: required` also names its reader plugin (`reader_plugin`); bound without it, it gets **Check needed**.
 - Read-only during the tests rests on the denies added first and on plain "Yes" answers. Readers from an installed plugin's cache aren't covered (`docs/roadmap.md`, parked).
 
 ## 12. Unattended ingest defers its questions to a file
@@ -265,4 +269,24 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - With a second repository the session starts above both clones and loses the wiki's settings and sync status, so sources that need another repository (`codebase`) stay local.
 - Only what is pushed lasts (18), and the cache starts empty in each VM, so state kept there (the `onenote` and `ms-teams` snapshots) doesn't carry over.
 - Sources with a local reader or sign-in (`local-folder`, `onenote`, `proton-files`) don't run there; connector sources do (17).
+- A wiki with a reader plugin needs its folder in `CLAUDE_CODE_PLUGIN_DIRS` too (`:`-separated).
 - Open: a failing setup script may start a session without the plugin, so unguarded. Live checks: `docs/plans/cloud-wikis.md`.
+
+## 21. Reader plugins: a known reader's notes outside the core
+**Decision.** A known reader's notes for a tool-neutral type (which tool does each operation, fixed arguments, the tools to deny, paging, limits and quirks) live in a reader plugin of this marketplace, `plugins/<type>-reader/`, not in the core. The first is `teams-reader`, for `ms-teams` with the claude.ai Microsoft 365 connector. A reader plugin holds prose and data only: a notes skill `<plugin>:<type>`, a manifest `READER.md` (`serves`, `interface`), `plugin.json` with `dependencies: [{"name": "wiki"}]` and no `version`, and a README. The type's contract sets `reader_interface: <n>` and `reader_plugin: required`; an instance names its plugin (`reader_plugin: <name>`). The core finds the plugin's root by that name beside its own folder (clone, cloud clone, plugin cache), never from wiki data or Claude Code's plugin lists; `sources.sh show` and `due` check its manifest at every use, and the ingest's **Reader plugin** step loads its notes once per source, before Check.
+
+**Why.**
+- The connector's details in the core contract made the core name one connector and grew with each quirk (2). A spike (2026-11-28, nine checks) showed a prose-only plugin works in the clone, the installed copy and the cloud clone, with today's protections and no guard change beyond a moved plugin cache.
+- A reader adds to the settings only through the binding (11); its notes are protected as any plugin's files are (3).
+- Rejected: a reader's own guard hook (a hook's deny adds refusals, never exceptions; it fails open on a timeout; a process per tool call); semver for `wiki` (both plugins come from one commit in the clone and the cloud; `interface` covers the installed copy's skew); moving the folder snapshot into the plugin (it is generic, 10, and would need a launcher across layouts and a guard exception for a reader root); choosing the notes by a skill's description; a script gate that refuses an ingest without a fresh reader check (a new mechanism; `show` checks at every use instead).
+
+**Consequences.**
+- One-way: nothing under `plugins/wiki/` names a reader plugin (tested); `wiki` alone keeps working, and a Teams instance without its plugin stops at `show` or at the notes load, not the whole wiki.
+- The manifest is data the core reads, as for contracts: a reader declares its fields and the core acts on them. `reader_interface` and `interface` are one integer, raised only when the reader format, a contract operation the notes map, or a notes section the core names changes; a reader written for another `interface` stops its instance. The settings reach the wiki only through the binding: `/wiki:bind-reader` copies `reader` and `reader_deny` into the instance, and `sources.sh settings` and `check-settings` read only the instance.
+- `sources.sh reader-check <key> [--reader <name>]` runs the manifest check; `show` and `due` run the same check at every use. `show` prints its usual output, then refuses on stderr as `sources: reader plugin: <message>`; `due` lists the instance under Skipped. `--reader` checks the plugin a binding is about to name even when the instance names another, so `/wiki:bind-reader` can fix a wrong `reader_plugin`.
+- In a cloud session with `CLAUDE_CODE_PLUGIN_DIRS` set, the reader's folder in the clone must also be one of its entries (`:`-separated, absolute), or the check refuses: the plugin isn't loaded there (20).
+- The manifest check can fail only in the installed copy, where each plugin updates alone: users update both together, and a plugin updated alone whose old folder at `wiki`'s version is kept is read in place of the new one (an accepted limit, pinned by a test).
+- `serves` names one type; it may become a list, with an `interface` per type, when the `gws` reader (Gmail and Google Drive) comes.
+- The folder snapshot and the walk stay core (10).
+- Loading the notes is prose: only the Skill tool knows whether a plugin is loaded. Check's test calls are not the listing: **List new** lists with the paging and limits the notes give.
+- Readers with code (scripts, guard fields, finding a reader at hook time) need their own decision first (`docs/roadmap.md`, **Reader plugins for connector workarounds**).

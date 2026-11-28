@@ -1,5 +1,5 @@
-"""The core skills' reader plugin steps (docs/plans/teams-reader-plugin.md,
-Build, 3a and T4): `sources.sh show` checks the reader plugin at every use,
+"""The core skills' reader plugin steps (docs/adr.md, 21):
+`sources.sh show` checks the reader plugin at every use,
 so no skill calls reader-check but /wiki:bind-reader; /wiki:ingest loads the
 notes in one named step, Reader plugin, before Check, and List new lists
 with the notes' paging and limits, not Check's test calls; audit and clarify

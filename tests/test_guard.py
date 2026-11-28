@@ -789,7 +789,7 @@ def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
 # plugin. The unchanged guard lets the plain call of its own script through
 # in each layout (a plain call of an allowed script is exempt from the
 # protected folders), and refuses anything around it. These pin that
-# premise (docs/plans/teams-reader-plugin.md, Build, T2); no guard change.
+# premise (docs/adr.md, 21); no guard change.
 def _reader_layouts(t):
     """(plugin, reader root, env) per layout; HOME is t."""
     top = t / "clone"
