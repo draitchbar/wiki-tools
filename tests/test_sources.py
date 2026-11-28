@@ -437,7 +437,16 @@ def test_settings_reader_plugin_unchanged(tmp_path, pydata):
         return call_main(sources.main, ["--plugin", PLUGIN_BASH] + list(args), cwd=sw,
                          env={"CLAUDE_PLUGIN_DATA": pydata})
 
-    before = [run("settings", "ms-teams", "--key", "teams"), run("settings"), run("check-settings")]
+    # check-settings stops at "settings.json: missing" before it reads an instance,
+    # so give the copy the settings `settings` prints, and require it to get further.
+    assert run("check-settings").rc == 1
+    out = run("settings").out.decode("utf-8").split("\n")
+    a = next(i for i, ln in enumerate(out) if ln.startswith("{"))
+    b = next(i for i, ln in enumerate(out) if i > a and ln.startswith("}"))
+    write(sw / ".claude/settings.json", "\n".join(out[a:b + 1]) + "\n")
+    ck = run("check-settings")
+    assert ck.rc == 0 and b"settings.json: missing" not in ck.merged
+    before = [run("settings", "ms-teams", "--key", "teams"), run("settings"), ck]
     text = f.read_text(encoding="utf-8")
     assert "\nstate:" in text
     write(f, text.replace("\nstate:", "\nreader_plugin: teams-reader\nstate:", 1))
