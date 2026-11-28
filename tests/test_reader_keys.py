@@ -72,6 +72,40 @@ def test_keys_only_for_tools(lines, tmp_path):
                for e in errs), errs
 
 
+LOOKS = "'%s' looks like %s; write it as '%s: <value>' at the start of the line"
+
+
+@pytest.mark.parametrize("lines,want", [
+    pytest.param(["reader_interface: 1", "reader_interface: 2"], ["reader_interface is given more than once"],
+                 id="contract/reader-interface-twice"),
+    pytest.param(["reader_interface: 1", "reader_plugin: required", "reader_plugin: required"],
+                 ["reader_plugin is given more than once"], id="contract/reader-plugin-key-twice"),
+    pytest.param([" reader_interface: 2", "reader_interface: 1"],
+                 [LOOKS % (" reader_interface: 2", "reader_interface", "reader_interface"),
+                  "reader_interface is given more than once"], id="contract/reader-interface-indented"),
+    pytest.param(["Reader_Interface: 0", "reader_interface: 1"],
+                 [LOOKS % ("Reader_Interface: 0", "reader_interface", "reader_interface"),
+                  "reader_interface is given more than once"], id="contract/reader-interface-case"),
+    pytest.param(["reader_interface : x"],
+                 [LOOKS % ("reader_interface : x", "reader_interface", "reader_interface")],
+                 id="contract/reader-interface-space"),
+    pytest.param(["reader_interface: 1", "Reader_Plugin: yes"],
+                 [LOOKS % ("Reader_Plugin: yes", "reader_plugin", "reader_plugin")],
+                 id="contract/reader-plugin-key-case"),
+    pytest.param(["reader_interface: 1 "], ["reader_interface must be a positive integer"],
+                 id="contract/reader-interface-nbsp"),
+])
+def test_contract_keys_strict(lines, want, tmp_path):
+    """A wiki-local contract's reader plugin keys are read strictly: only
+    the exact key at a line's start, once."""
+    text = KEYS.sub("", (STD / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8"))
+    text = text.replace("type: ms-teams\n", "type: teamsy\n", 1)
+    text = text.replace("\nplatforms:", "".join("\n" + ln for ln in lines) + "\nplatforms:", 1)
+    f = posix(write(tmp_path / "w" / ".claude/sources/types/teamsy/SOURCE.md", text))
+    ok, errs = _validate(f)
+    assert not ok and [e[len(f) + 2:] for e in errs if e.startswith(f + ": ")] == want, errs
+
+
 @pytest.mark.checks("contract/ms-teams-reader-keys")
 def test_standard_contracts():
     """ms-teams takes a reader plugin of interface 1; no other standard type

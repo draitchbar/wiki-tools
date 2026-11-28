@@ -308,6 +308,16 @@ def valid_instance(w: Wiki, k: str) -> str:
     return f
 
 
+def available(w: Wiki, k: str, t: str) -> str:
+    """The contract of instance k's type t, refused (Die) unless the type
+    is available on this platform."""
+    c = w.contract(t)
+    if not w.platform_ok(c):
+        raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
+                  % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    return c
+
+
 def op_show(w: Wiki, args: list[str]) -> int:
     if len(args) != 1:
         raise Die("usage: sources.sh show <key>")
@@ -318,10 +328,7 @@ def op_show(w: Wiki, args: list[str]) -> int:
         return 0
     f = valid_instance(w, k)
     t = contract.field(f, "type")
-    c = w.contract(t)
-    if not w.platform_ok(c):
-        raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
-                  % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    c = available(w, k, t)
     out("Source %s: valid, available on %s, last checked: %s" % (k, w.plat, w.state_of(k)))
     msg = check_needed(w, k, f)
     if msg:
@@ -711,13 +718,35 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:
     return bad
 
 
+MANIFEST_MAX = 64 * 1024  # bytes of a plugin.json reader-check reads
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """json's object_pairs_hook: a key given twice is an error."""
+    d: dict[str, object] = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate key %r" % k)
+        d[k] = v
+    return d
+
+
+def _no_constant(s: str) -> object:
+    """json's parse_constant: NaN and Infinity aren't JSON."""
+    raise ValueError("not JSON: %s" % s)
+
+
 def _manifest_name(path: str) -> str | None:
     """A plugin.json's `name` ("" when it isn't a string); None when the
-    file is missing, unreadable or not a JSON object."""
+    file is missing, unreadable, over MANIFEST_MAX bytes, nested too deep,
+    or not a strict JSON object (a key twice, NaN or Infinity)."""
     try:
         with open(path, "rb") as fh:
-            data = json.loads(fh.read().decode("utf-8"))
-    except (OSError, ValueError):
+            b = fh.read(MANIFEST_MAX + 1)
+        if len(b) > MANIFEST_MAX:
+            return None
+        data = json.loads(b.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_no_constant)
+    except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
@@ -735,10 +764,16 @@ def op_reader_check(w: Wiki, args: list[str]) -> int:
     k, given = args
     f = valid_instance(w, k)
     t = contract.field(f, "type")
-    want = contract.field(w.contract(t), "reader_interface")
+    want = contract.field(available(w, k, t), "reader_interface")
     if not want:
         raise Die("%s takes no reader plugin (its contract has no reader_interface)" % t)
+    if not given:
+        raise Die("no reader plugin root given")
     shown = contract.expand(given)
+    if not contract.is_abs(shown):
+        raise Die("the reader plugin root '%s' isn't an absolute path" % given)
+    if contract.has_dots(shown):
+        raise Die("the reader plugin root '%s' contains '.' or '..'" % given)
     d = sourcelib.native(shown)
     md = d + "/READER.md"
     name = _manifest_name(d + "/.claude-plugin/plugin.json")
@@ -751,10 +786,16 @@ def op_reader_check(w: Wiki, args: list[str]) -> int:
     if named and named != name:
         raise Die("the reader plugin at %s is `%s`, but this instance names `%s` (reader_plugin)"
                   % (shown, name, named))
-    serves = contract.field(md, "serves")
+    keys: dict[str, str] = {}
+    for key in ("serves", "interface"):
+        vals, errs = sourcelib.exact_key(md, key)
+        if errs:
+            raise Die("%s/READER.md: %s" % (shown, errs[0]))
+        keys[key] = vals[0] if vals else ""
+    serves = keys["serves"]
     if serves != t:
         raise Die("the reader plugin `%s` serves '%s', not %s" % (name, serves, t))
-    got = contract.field(md, "interface")
+    got = keys["interface"]
     if not sourcelib.INTERFACE_RE.fullmatch(got) or got != want:
         raise Die("the reader plugin `%s` was written for another version of the wiki plugin (interface %s, "
                   "this wiki plugin expects %s): update both plugins" % (name, got or "none", want))

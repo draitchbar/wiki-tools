@@ -5,6 +5,8 @@ Read-only; `reader ok` and exit 0, or the refusal and exit 1. Through the
 launcher in two boundary cases (a success and a refusal)."""
 
 import json
+import re
+import sys
 
 import pytest
 
@@ -16,6 +18,10 @@ USAGE = "sources: usage: sources.sh reader-check <key> <reader-plugin-root>\n"
 SKEW = ("sources: the reader plugin `teams-reader` was written for another version of the wiki plugin "
         "(interface %s, this wiki plugin expects 1): update both plugins\n")
 READER_MD = "---\nserves: ms-teams\ninterface: 1\n---\n\n# A reader\n"
+NO_MANIFEST = ("sources: no reader plugin at %s: it needs READER.md (with frontmatter) and a "
+               ".claude-plugin/plugin.json that names the plugin\n")
+LOOKS = "sources: %s/READER.md: '%s' looks like %s; write it as '%s: <value>' at the start of the line\n"
+TWICE = "sources: %s/READER.md: %s is given more than once\n"
 
 
 @pytest.fixture
@@ -146,16 +152,37 @@ def test_type_without_interface(cli, sw, tmp_path):
              "sources: gmail takes no reader plugin (its contract has no reader_interface)\n")
 
 
-@pytest.mark.parametrize("key,write_bad,want", [
-    pytest.param("nosuch", False, "sources: no source 'nosuch' in this wiki", id="reader-check/unknown-key"),
-    pytest.param("Bad_Key", False, "sources: invalid key 'Bad_Key'\n", id="reader-check/invalid-key"),
-    pytest.param("bad", True, "sources: source 'bad' doesn't validate:\n", id="reader-check/invalid-instance"),
+@pytest.mark.parametrize("key,write_bad,start,end", [
+    pytest.param("nosuch", False, "sources: no source 'nosuch' in this wiki (no ",
+                 ". Known: raw books code gmail proton scans teams tracker. Add one with /wiki:add-source.\n",
+                 id="reader-check/unknown-key"),
+    pytest.param("Bad_Key", False, "sources: invalid key 'Bad_Key'\n", "", id="reader-check/invalid-key"),
+    pytest.param("bad", True, "sources: source 'bad' doesn't validate:\n",
+                 "/.claude/sources/instances/bad.md: key 'worse' doesn't match the file name\n",
+                 id="reader-check/invalid-instance"),
 ])
-def test_invalid_instance(key, write_bad, want, cli, sw, tmp_path):
+def test_invalid_instance(key, write_bad, start, end, cli, sw, tmp_path):
+    """The instance is checked as `show` checks it, with show's messages."""
     if write_bad:
         write(sw / INST / "bad.md", "---\nkey: worse\ntype: ms-teams\n---\n")
     r = _check(cli, sw, key, posix(_plugin(tmp_path / "rp")))
-    assert r.rc == 1 and r.out == b"" and r.err.decode("utf-8").startswith(want), r
+    e = r.err.decode("utf-8")
+    assert r.rc == 1 and r.out == b"" and e.startswith(start) and e.endswith(end), r
+
+
+@pytest.mark.checks("reader-check/platform")
+def test_platform(cli, sw, tmp_path):
+    """A type not available on this platform is refused as `show` refuses it."""
+    here = "windows" if IS_WIN else ("linux" if sys.platform.startswith("linux") else "macos")
+    other = "linux" if here == "windows" else "windows"
+    text = (REPO / "plugins/wiki/sources/ms-teams/SOURCE.md").read_text(encoding="utf-8")
+    text = re.sub(r"(?m)^  - (linux|windows|macos)\n", "", text.replace("type: ms-teams\n", "type: teamsy\n", 1))
+    write(sw / ".claude/sources/types/teamsy/SOURCE.md",
+          text.replace("platforms:\n", "platforms:\n  - %s\n" % other, 1))
+    inst = (sw / INST / "teams.md").read_text(encoding="utf-8")
+    write(sw / INST / "ty.md", inst.replace("key: teams\ntype: ms-teams\n", "key: ty\ntype: teamsy\n", 1))
+    _refused(_check(cli, sw, "ty", posix(_plugin(tmp_path / "rp", READER_MD.replace("ms-teams", "teamsy")))),
+             "sources: source 'ty' (type teamsy) isn't available on %s; it supports: %s.\n" % (here, other))
 
 
 @pytest.mark.parametrize("args", [
@@ -192,7 +219,7 @@ def test_mount_path(cli, sw):
     if IS_WIN:
         assert r.rc == 3 and b"is a Git Bash path" in r.err, r
     else:
-        assert r.rc == 1, r
+        _refused(r, NO_MANIFEST % "/tmp/nowhere-reader")
 
 
 # The launcher: the root as Git Bash spells it (/c/... on Windows) arrives
@@ -207,3 +234,112 @@ def test_boundary_ok(cli, sw, tmp_path):
 def test_boundary_mismatch(cli, sw, tmp_path):
     root = _plugin(tmp_path / "rp", "---\nserves: ms-teams\ninterface: 2\n---\n")
     _refused(_check(cli, sw, "teams", msys(posix(root))), SKEW % "2")
+
+
+# --- the manifest, read strictly ----------------------------------------------
+# READER.md's keys as an instance's reader_plugin is read: only the exact
+# `<key>:` at a line's start counts, a look-alike line or a second line is
+# refused, and only ASCII blanks are stripped from the value.
+
+@pytest.mark.parametrize("body,want", [
+    pytest.param("serves: ms-teams\ninterface: 1\ninterface: 2\n", ("twice", "interface"),
+                 id="reader-check/manifest-interface-twice"),
+    pytest.param("serves: ms-teams\nserves: gmail\ninterface: 1\n", ("twice", "serves"),
+                 id="reader-check/manifest-serves-twice"),
+    pytest.param("serves: ms-teams\n interface: 2\ninterface: 1\n", ("looks", " interface: 2", "interface"),
+                 id="reader-check/manifest-interface-indented"),
+    pytest.param("serves: ms-teams\nInterface: 3\ninterface: 1\n", ("looks", "Interface: 3", "interface"),
+                 id="reader-check/manifest-interface-case"),
+    pytest.param("serves: ms-teams\ninterface : 4\ninterface: 1\n", ("looks", "interface : 4", "interface"),
+                 id="reader-check/manifest-interface-space"),
+    pytest.param("Serves: gmail\nserves: ms-teams\ninterface: 1\n", ("looks", "Serves: gmail", "serves"),
+                 id="reader-check/manifest-serves-case"),
+    pytest.param("serves: ms-teams\ninterface: 1 \n", ("skew", "1 "),
+                 id="reader-check/manifest-interface-nbsp"),
+    pytest.param("serves: ms-teams \ninterface: 1\n", ("serves", "ms-teams "),
+                 id="reader-check/manifest-serves-nbsp"),
+])
+def test_manifest_strict(body, want, cli, sw, tmp_path):
+    r = posix(_plugin(tmp_path / "rp", "---\n%s---\n" % body))
+    msg = {"twice": lambda k: TWICE % (r, k),
+           "looks": lambda ln, k: LOOKS % (r, ln, k, k),
+           "skew": lambda v: SKEW % v,
+           "serves": lambda v: "sources: the reader plugin `teams-reader` serves '%s', not ms-teams\n" % v}
+    _refused(_check(cli, sw, "teams", r), msg[want[0]](*want[1:]))
+
+
+@pytest.mark.checks("reader-check/manifest-not-utf8")
+def test_manifest_not_utf8(cli, sw, tmp_path):
+    """A value that isn't UTF-8 is no valid interface."""
+    root = _plugin(tmp_path / "rp")
+    (root / "READER.md").write_bytes(b"---\nserves: ms-teams\ninterface: 1\xff\n---\n")
+    r = _check(cli, sw, "teams", posix(root))
+    assert r.rc == 1 and r.out == b"" and r.err.startswith(
+        b"sources: the reader plugin `teams-reader` was written for another version of the wiki plugin "
+        b"(interface 1"), r
+
+
+@pytest.mark.parametrize("manifest", [
+    pytest.param('{"name": "teams-reader", "x": ' + "[" * 20000 + "]" * 20000 + "}",
+                 id="reader-check/manifest-json-deep"),
+    pytest.param('{"name": "teams-reader", "pad": "' + "x" * (64 * 1024) + '"}', id="reader-check/manifest-json-big"),
+    pytest.param('{"name": "teams-reader", "name": "teams-reader"}', id="reader-check/manifest-json-duplicate-key"),
+    pytest.param('{"name": "teams-reader", "v": NaN}', id="reader-check/manifest-json-nan"),
+    pytest.param('{"name": "teams-reader", "v": -Infinity}', id="reader-check/manifest-json-infinity"),
+])
+def test_manifest_json_strict(manifest, cli, sw, tmp_path):
+    """A plugin.json too deep, over 64 KiB, with a key twice or a
+    non-standard number is no manifest (exit 1, never an internal error)."""
+    root = _plugin(tmp_path / "rp", manifest=manifest)
+    _refused(_check(cli, sw, "teams", posix(root)), NO_MANIFEST % posix(root))
+
+
+@pytest.mark.checks("reader-check/manifest-json-at-cap")
+def test_manifest_json_at_cap(cli, sw, tmp_path):
+    """Control: a plugin.json of exactly 64 KiB is read."""
+    head = '{"name": "teams-reader", "pad": "'
+    root = _plugin(tmp_path / "rp", manifest=head + "x" * (64 * 1024 - len(head) - 2) + '"}')
+    assert (root / ".claude-plugin" / "plugin.json").stat().st_size == 64 * 1024
+    _ok(_check(cli, sw, "teams", posix(root)))
+
+
+# --- the root -----------------------------------------------------------------
+
+@pytest.mark.parametrize("given,want", [
+    pytest.param("", "sources: no reader plugin root given\n", id="reader-check/root-empty"),
+    pytest.param("rp", "sources: the reader plugin root 'rp' isn't an absolute path\n",
+                 id="reader-check/root-relative"),
+    pytest.param("./rp", "sources: the reader plugin root './rp' isn't an absolute path\n",
+                 id="reader-check/root-dot-relative"),
+    pytest.param("@T@/x/../rp", "sources: the reader plugin root '@T@/x/../rp' contains '.' or '..'\n",
+                 id="reader-check/root-dotdot"),
+    pytest.param("@T@/./rp", "sources: the reader plugin root '@T@/./rp' contains '.' or '..'\n",
+                 id="reader-check/root-dot"),
+    pytest.param("@T@/rp/..", "sources: the reader plugin root '@T@/rp/..' contains '.' or '..'\n",
+                 id="reader-check/root-dotdot-end"),
+    pytest.param("@TW@\\x\\..\\rp", "sources: the reader plugin root '@TW@\\x\\..\\rp' contains '.' or '..'\n",
+                 id="reader-check/root-dotdot-backslash"),
+])
+def test_root(given, want, cli, sw, tmp_path):
+    """The root is an absolute path without . or .. segments; a valid
+    plugin is there (and in the folder the segments would reach), so
+    only the spelling is refused."""
+    _plugin(tmp_path / "rp")
+    (tmp_path / "x").mkdir()
+    t = posix(tmp_path)
+    tw = t.replace("/", "\\")
+
+    def fill(s):
+        return s.replace("@TW@", tw).replace("@T@", t)
+    _refused(_check(cli, sw, "teams", fill(given)), fill(want))
+
+
+@pytest.mark.checks("reader-check/root-unc")
+def test_root_unc(cli, sw):
+    """A UNC root: on Windows a Git Bash path once its slashes are folded
+    (exit 3, as elsewhere); off Windows a folder without a reader plugin."""
+    r = _check(cli, sw, "teams", "\\\\server\\share\\rp")
+    if IS_WIN:
+        assert r.rc == 3 and b"is a Git Bash path" in r.err, r
+    else:
+        _refused(r, NO_MANIFEST % "/server/share/rp")

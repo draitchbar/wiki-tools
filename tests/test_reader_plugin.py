@@ -94,7 +94,10 @@ def test_contract_check_step():
     load, sep, cmp = plug.partition(" Once it is loaded, ")
     assert sep and "reader-check" not in load, plug
     assert ("run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check <key> \"<root>\"` as one plain call, "
-            "the root in double quotes; if it exits 1, stop the ingest and show the user its message") in cmp
+            "the root in double quotes; unless it prints `reader ok`, stop the ingest and show the user its "
+            "output or the guard's refusal (the reader plugin isn't the one this instance names, doesn't serve "
+            "this type, or was written for another version of the wiki plugin).") in cmp
+    assert "exits 1" not in cmp, cmp
     assert "two levels above the skill's base directory" in cmp
     assert "other sources" not in plug and "Otherwise" not in plug
     assert rest.startswith("if it has no `reader` list, stop the ingest and start `/wiki:bind-reader <key>`")
