@@ -3,12 +3,17 @@
   "owner": {
     "name": "draitchbar"
   },
-  "description": "A Claude Code plugin for LLM-maintained Markdown wikis.",
+  "description": "Claude Code plugins for LLM-maintained Markdown wikis: the wiki plugin and its reader plugins.",
   "plugins": [
     {
       "name": "wiki",
       "source": "./plugins/wiki",
       "description": "Skills and guard hooks for Karpathy-style LLM wikis: init, ingest, sync status, lint, audit, themed commits, push block, and read-only access to pluggable sources."
+    },
+    {
+      "name": "teams-reader",
+      "source": "./plugins/teams-reader",
+      "description": "Reader notes for the wiki plugin's ms-teams source type: how to read Microsoft Teams with the claude.ai Microsoft 365 connector. Enable it only in wikis with an ms-teams instance."
     }
   ]
 }

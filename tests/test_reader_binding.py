@@ -96,6 +96,65 @@ def test_reader_only_tools(tmp_path):
         "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')"]
 
 
+def _with_plugin(f, line):
+    """Instance file f with one more frontmatter line."""
+    with open(f, encoding="utf-8") as fh:
+        text = fh.read()
+    write(f, text.replace("\n---\n", "\n%s\n---\n" % line, 1))
+    return f
+
+
+@pytest.mark.parametrize("value,want", [
+    pytest.param("teams-reader", [], id="reader-binding/reader-plugin-valid"),
+    pytest.param("r2", [], id="reader-binding/reader-plugin-valid-digits"),
+    *[pytest.param(v, ["reader_plugin '%s' must be a kebab-case plugin name" % v],
+                   id="reader-binding/reader-plugin-bad-%d" % i)
+      for i, v in enumerate(["Teams_Reader", "-x", "x-", "a--b", "x/..", "teams reader", '"teams-reader"'])],
+    pytest.param("", ["reader_plugin '' must be a kebab-case plugin name"], id="reader-binding/reader-plugin-empty"),
+])
+def test_reader_plugin(value, want, tmp_path):
+    """reader_plugin names the plugin that carries the reader's notes: a
+    kebab-case plugin name, validated with the binding."""
+    f = _with_plugin(_inst(tmp_path, "jira", OK), ("reader_plugin: " + value).rstrip())
+    assert sourcelib.reader_errors(f, JIRA) == want
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-unbound")
+def test_reader_plugin_unbound(tmp_path):
+    """reader_plugin is checked on an access: tools instance with no binding yet too."""
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path, "jira"), "reader_plugin: teams-reader"), JIRA) == []
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path / "b", "jira"), "reader_plugin: A"), JIRA) == [
+        "reader_plugin 'A' must be a kebab-case plugin name"]
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-not-tools")
+def test_reader_plugin_not_tools(tmp_path):
+    """On an instance that isn't access: tools, reader_plugin gets its own
+    message, beside the binding's (test_reader_only_tools)."""
+    lf = posix(PLUGIN / "sources" / "local-folder" / "SOURCE.md")
+    f = _with_plugin(_inst(tmp_path, "local-folder"), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')"]
+    f = _with_plugin(_inst(tmp_path / "b", "codebase", OK), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, CODEBASE) == [
+        "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')",
+        "only an access: tools instance names a reader plugin ('reader_plugin')"]
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-validate")
+def test_reader_plugin_validate(tmp_path):
+    """Through validate_instance: a bad reader_plugin makes the instance
+    invalid, a valid one doesn't."""
+    base = (TESTS / "guard-wiki/.claude/sources/instances/teams.md").read_text(encoding="utf-8")
+    for v, ok in (("teams-reader", True), ("Teams_Reader", False)):
+        w = tmp_path / v
+        write(w / ".claude/sources/instances/teams.md", base.replace("\nstate:", "\nreader_plugin: %s\nstate:" % v, 1))
+        got, lines = sourcelib.quietly(sourcelib.validate_instance, posix(w), "teams", posix(PLUGIN))
+        assert got is ok, lines
+        assert lines == ([] if ok else ["%s/.claude/sources/instances/teams.md: reader_plugin '%s' must be a "
+                                         "kebab-case plugin name" % (posix(w), v)])
+
+
 def test_one_tool_two_operations(tmp_path):
     """One tool may do two operations, both unlimited (the Google Drive
     connector's search_files: list folder and search by name). It validates,

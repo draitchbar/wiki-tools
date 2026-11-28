@@ -674,17 +674,27 @@ def allow_ok(r: str) -> bool:
     return m is not None and not any("." in s and not s.strip(".*") for s in m.group(1).split("/"))
 
 
+# A reader plugin's name, as an instance's `reader_plugin` gives it: a plugin
+# name in kebab case, checked before anything is built from it.
+_READER_PLUGIN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+
+
 def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:
     """What is wrong with an instance's reader binding (`reader`,
-    `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
+    `reader_deny`, `reader_allow`, `reader_plugin`; docs/adr.md, 11), given its contract c. With the pair
     table (connector_pairs), also a connector named under both its local
     and its cloud name (docs/adr.md, 17)."""
     items, deny = contract.list_(f, "reader"), contract.list_(f, "reader_deny")
     allow = contract.list_(f, "reader_allow")
+    plug = contract._field(f, "reader_plugin")
     if contract.field(c, "access") != "tools":
-        return (["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
-                 "'reader_allow')"] if items or deny or allow else [])
+        return ((["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
+                  "'reader_allow')"] if items or deny or allow else [])
+                + (["only an access: tools instance names a reader plugin ('reader_plugin')"]
+                   if plug is not None else []))
     res: list[str] = []
+    if plug is not None and not _READER_PLUGIN.fullmatch(plug):
+        res.append("reader_plugin '%s' must be a kebab-case plugin name" % plug)
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
     bound: set[str] = set()
     limited: set[str] = set()
