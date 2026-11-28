@@ -2,16 +2,16 @@
 rc=1
 -- out
 -- err
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> <reader-plugin-root>>
+sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> [--reader <name>]>
 -- merged
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> <reader-plugin-root>>
+sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> [--reader <name>]>
 == bogus
 rc=1
 -- out
 -- err
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> <reader-plugin-root>>
+sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> [--reader <name>]>
 -- merged
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> <reader-plugin-root>>
+sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings|reader-check <key> [--reader <name>]>
 == list extra
 rc=1
 -- out

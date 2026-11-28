@@ -8,7 +8,7 @@
 #   bash <plugin>/scripts/sources.sh contract <type>
 #   bash <plugin>/scripts/sources.sh settings [<type>... [--key <key>]]
 #   bash <plugin>/scripts/sources.sh check-settings
-#   bash <plugin>/scripts/sources.sh reader-check <key> <reader-plugin-root>
+#   bash <plugin>/scripts/sources.sh reader-check <key> [--reader <name>]
 #
 # list      the wiki's instances: key, type, standard/local, platform, state
 # show      one instance: checks, its instance file and its type's contract
@@ -24,10 +24,15 @@
 #           stale allow rules (source scripts and MCP tools no instance
 #           uses) and broad cache rules. Exit 1 on a problem other than
 #           the last two, which are only reported.
-# reader-check  the reader plugin at <reader-plugin-root> is one the
-#           instance's type takes: its READER.md serves the type in the
-#           contract's reader_interface, its plugin.json names the plugin
-#           (the instance's reader_plugin, if set). `reader ok`, or exit 1.
+# reader-check  the reader plugin the instance names (its reader_plugin,
+#           or --reader <name> before that line is written), found by name
+#           beside this plugin's own folder: <top>/plugins/<name> in a
+#           clone (<top>/plugins/wiki); <marketplace>/<name>/<version> in
+#           a plugin cache (<marketplace>/wiki/<version>), the same version
+#           or the only one. It is one the instance's type takes: its
+#           READER.md serves the type in the contract's reader_interface,
+#           its plugin.json names the plugin (the instance's reader_plugin,
+#           if set). `reader ok` and the root it used, or exit 1.
 #
 # Run it from inside a wiki (any directory of its git repo). Writes nothing.
 #

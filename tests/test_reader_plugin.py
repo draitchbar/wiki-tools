@@ -75,8 +75,8 @@ def test_contract_check_step():
     checks, at the start of its Reader step (which test_bind_reader
     requires to be step 1): a binding without a reader plugin stops; else
     the notes skill is loaded (its stop message) and reader-check compares
-    the plugin's manifest (one plain call, the root in double quotes; its
-    message on exit 1). The reader-list check follows whether
+    the plugin's manifest (one plain call without a path: it finds the
+    plugin by name; its message on exit 1). The reader-list check follows whether
     reader_plugin is set or not, not only when it is unset."""
     text = (WIKI / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     check = text.split("\n## Check\n", 1)[1].split("\n## ", 1)[0]
@@ -93,12 +93,14 @@ def test_contract_check_step():
             "see `reader_plugin`\"") in plug
     load, sep, cmp = plug.partition(" Once it is loaded, ")
     assert sep and "reader-check" not in load, plug
-    assert ("run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check <key> \"<root>\"` as one plain call, "
-            "the root in double quotes; unless it prints `reader ok`, stop the ingest and show the user its "
-            "output or the guard's refusal (the reader plugin isn't the one this instance names, doesn't serve "
-            "this type, or was written for another version of the wiki plugin).") in cmp
+    assert ("run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check <key>` as one plain call (it finds "
+            "the reader plugin by its name beside this wiki plugin); unless it prints `reader ok`, stop the "
+            "ingest and show the user its output or the guard's refusal (the reader plugin isn't installed "
+            "beside this wiki plugin, isn't the one this instance names, doesn't serve this type, or was "
+            "written for another version of the wiki plugin).") in cmp
     assert "exits 1" not in cmp, cmp
-    assert "two levels above the skill's base directory" in cmp
+    # The root comes from the name, never from the model (teams-reader-ingest, decision 3).
+    assert "<root>" not in check and "two levels above" not in check and "--reader" not in check, check
     assert "other sources" not in plug and "Otherwise" not in plug
     assert rest.startswith("if it has no `reader` list, stop the ingest and start `/wiki:bind-reader <key>`")
 
