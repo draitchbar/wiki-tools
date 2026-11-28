@@ -17,6 +17,7 @@ import pytest
 import sourcelib
 import sources
 from conftest import PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, copytree, git, norm, posix, recorded, story_assert, write
+from test_reader_check import fake_reader
 
 HOST = {"linux": "linux", "darwin": "macos"}.get(sys.platform, "windows")
 OTHER = "macos" if HOST == "linux" else "linux"
@@ -426,9 +427,11 @@ def test_every_check_run(story):
 
 
 @pytest.mark.checks("sources/settings-reader-plugin-unchanged", "migration/check-settings-unchanged")
-def test_settings_reader_plugin_unchanged(tmp_path, pydata):
+def test_settings_reader_plugin_unchanged(tmp_path, pydata, monkeypatch):
     """A valid reader_plugin changes nothing in the settings output, and the
-    instance stays valid (on a copy: guard-wiki's teams.md feeds edge.out)."""
+    instance stays valid (on a copy: guard-wiki's teams.md feeds edge.out);
+    show passes with a fake reader plugin beside the wiki plugin."""
+    fake_reader(monkeypatch, tmp_path)
     sw = copytree(TESTS / "guard-wiki", tmp_path / "sw")
     git(sw, "init", "-q")
     f = sw / ".claude/sources/instances/teams.md"
@@ -453,4 +456,5 @@ def test_settings_reader_plugin_unchanged(tmp_path, pydata):
     after = [run("settings", "ms-teams", "--key", "teams"), run("settings"), run("check-settings")]
     assert [(r.rc, r.out, r.err) for r in after] == [(r.rc, r.out, r.err) for r in before]
     assert before[0].rc == 0 and b"read_resource" in before[0].out
-    assert "Source teams: valid" in run("show", "teams").merged.decode("utf-8")
+    shown = run("show", "teams")
+    assert shown.rc == 0 and "Source teams: valid" in shown.merged.decode("utf-8"), shown
