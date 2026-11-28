@@ -1,0 +1,12 @@
+{
+  "name": "teams-reader",
+  "description": "Reader notes for the wiki plugin's ms-teams source type: how to read Microsoft Teams with the claude.ai Microsoft 365 connector. Enable it only in wikis with an ms-teams instance.",
+  "author": {
+    "name": "draitchbar"
+  },
+  "dependencies": [
+    {
+      "name": "wiki"
+    }
+  ]
+}

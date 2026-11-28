@@ -46,6 +46,33 @@ def test_core_names_no_source(path):
         path.relative_to(REPO), ", ".join(sorted(extra)))
 
 
+READER_PLUGIN = REPO / "plugins" / "teams-reader"
+
+
+@pytest.mark.checks("source-neutral/wiki-names-no-reader-plugin")
+def test_wiki_names_no_reader_plugin():
+    """One-way dependency: a reader plugin may use wiki, but no file under
+    plugins/wiki/ (code, skills, contracts, schema) names the reader plugin.
+    The name as a whole word, as names_in matches a type: a citation of the
+    plan page docs/plans/teams-reader-plugin.md doesn't name the plugin."""
+    files = [p for p in PLUGIN.rglob("*")
+             if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+    assert len(files) > 50
+    name = re.compile(rb"(?<![\w-])teams-reader(?![\w-])")
+    hits = [str(p.relative_to(REPO)) for p in files if name.search(p.read_bytes())]
+    assert not hits, "plugins/wiki/ names teams-reader: %s" % ", ".join(hits)
+
+
+@pytest.mark.checks("source-neutral/reader-plugin-prose-only")
+def test_reader_plugin_prose_only():
+    """A reader plugin is prose and data: .md and .json files, no hooks or
+    scripts."""
+    files = [p for p in READER_PLUGIN.rglob("*") if p.is_file()]
+    assert files
+    assert [str(p.relative_to(REPO)) for p in files if p.suffix not in (".md", ".json")] == []
+    assert not (READER_PLUGIN / "hooks").exists() and not (READER_PLUGIN / "scripts").exists()
+
+
 @pytest.mark.parametrize("name", sorted(ALLOWED), ids=lambda n: "source-neutral/allowlist-" + n)
 def test_allowlist_is_current(name):
     path = PLUGIN / "scripts" / name
