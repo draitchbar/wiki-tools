@@ -111,7 +111,7 @@ The detailed cases live in the deterministic tests. A [small live smoke set](pla
 
 ## Alternatives rejected
 
-- Second plugin, copied skills/agents or duplicate complete source types: maintenance drift.
+- Second plugin, copied skills/agents or duplicate complete source types: maintenance drift. (A second plugin for Copilot, that is; reader plugins for one source type, `docs/plans/teams-reader-plugin.md`, are another matter, and both clients load the same ones.)
 - Renaming wiki instruction/source directories: migration without functional benefit.
 - Translating all permissions: non-equivalent rule models.
 - Universal connector framework or replacement service clients: speculative complexity.
