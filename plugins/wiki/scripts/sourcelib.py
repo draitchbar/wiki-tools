@@ -677,6 +677,29 @@ def allow_ok(r: str) -> bool:
 # A reader plugin's name, as an instance's `reader_plugin` gives it: a plugin
 # name in kebab case, checked before anything is built from it.
 _READER_PLUGIN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+# Any frontmatter line that looks like the key (indented, a space before the
+# colon, another case): only the exact `reader_plugin:` at the line's start
+# counts, so a reader that skips the others can't be fooled by them.
+_PLUGIN_KEY = re.compile(r"\s*reader_plugin\s*:", re.IGNORECASE)
+
+
+def _reader_plugin(f: str) -> tuple[list[str], list[str]]:
+    """An instance's `reader_plugin` lines: (values of the exact form, with
+    ASCII spaces and tabs stripped only; errors for the lines in another
+    form and for a key given more than once)."""
+    vals: list[str] = []
+    errs: list[str] = []
+    for ln in contract.fm(f):
+        if not _PLUGIN_KEY.match(ln):
+            continue
+        if ln.startswith("reader_plugin:"):
+            vals.append(ln[len("reader_plugin:"):].strip(" \t"))
+        else:
+            errs.append("'%s' looks like reader_plugin; write it as 'reader_plugin: <name>' at the start of "
+                        "the line" % ln)
+    if len(vals) + len(errs) > 1:
+        errs.append("reader_plugin is given more than once")
+    return vals, errs
 
 
 def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:
@@ -686,15 +709,14 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
     and its cloud name (docs/adr.md, 17)."""
     items, deny = contract.list_(f, "reader"), contract.list_(f, "reader_deny")
     allow = contract.list_(f, "reader_allow")
-    plug = contract._field(f, "reader_plugin")
+    plugs, res = _reader_plugin(f)
     if contract.field(c, "access") != "tools":
         return ((["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
                   "'reader_allow')"] if items or deny or allow else [])
                 + (["only an access: tools instance names a reader plugin ('reader_plugin')"]
-                   if plug is not None else []))
-    res: list[str] = []
-    if plug is not None and not _READER_PLUGIN.fullmatch(plug):
-        res.append("reader_plugin '%s' must be a kebab-case plugin name" % plug)
+                   if plugs or res else []) + res)
+    res.extend("reader_plugin '%s' must be a kebab-case plugin name" % v
+               for v in plugs if not _READER_PLUGIN.fullmatch(v))
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
     bound: set[str] = set()
     limited: set[str] = set()

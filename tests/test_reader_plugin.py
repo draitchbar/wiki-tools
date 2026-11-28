@@ -9,12 +9,15 @@ import json
 import pytest
 
 import contract
-from conftest import TESTS, copytree, posix, write
+import install_source
+import sources
+from conftest import PLUGIN_BASH, TESTS, call_main, copytree, git, posix, write
 
 REPO = TESTS.parent
 READER = REPO / "plugins" / "teams-reader"
 WIKI = REPO / "plugins" / "wiki"
 M365 = "mcp__claude_ai_Microsoft_365__"
+INST = ".claude/sources/instances"
 ORDINARY = (TESTS / "fixtures" / "guard" / "pass-ordinary-bash.json").read_text()
 
 
@@ -24,12 +27,13 @@ def _json(path):
 
 @pytest.mark.checks("reader-plugin/manifest-dependencies")
 def test_plugin_json():
-    """teams-reader depends on wiki from this marketplace, with no version
-    range; neither plugin has a version (no semver for wiki)."""
+    """teams-reader depends on wiki from its own marketplace (the documented
+    same-marketplace form), with no version range; neither plugin has a
+    version (no semver for wiki)."""
     p = _json(READER / ".claude-plugin" / "plugin.json")
     assert p["name"] == "teams-reader" and p["description"]
     assert p["author"] == {"name": "draitchbar"}
-    assert p["dependencies"] == [{"name": "wiki", "marketplace": "wiki-tools"}]
+    assert p["dependencies"] == [{"name": "wiki"}]  # same marketplace: no "marketplace" key
     assert "version" not in p
     assert "version" not in _json(WIKI / ".claude-plugin" / "plugin.json")
 
@@ -69,18 +73,64 @@ def test_notes_skill():
 def test_contract_check_step():
     """The ms-teams contract's Check opens with the neutral reader-plugin
     check and its stop message, at the start of its Reader step (which
-    test_bind_reader requires to be step 1)."""
+    test_bind_reader requires to be step 1); the reader-list check follows
+    whether reader_plugin is set or not, not only when it is unset."""
     text = (WIKI / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     check = text.split("\n## Check\n", 1)[1].split("\n## ", 1)[0]
     first = check.split("\n", 1)[0]
-    assert first.startswith("1. **Reader.** If the instance has `reader_plugin`, load that plugin's notes skill")
-    assert "`<reader_plugin>:ms-teams`" in first
-    assert "\"the reader plugin this instance names isn't loaded; see `reader_plugin`\"" in first
-    assert "go on with the other sources" in first
+    plug, sep, rest = first.partition(" Then, whether the instance has `reader_plugin` or not: ")
+    assert sep, first
+    assert plug.startswith("1. **Reader.** First, if the instance has `reader_plugin`, load that plugin's notes skill")
+    assert "`<reader_plugin>:ms-teams`" in plug
+    assert ("stop the ingest and show the user \"the reader plugin this instance names isn't loaded; "
+            "see `reader_plugin`\"") in plug
+    assert "other sources" not in plug and "Otherwise" not in plug
+    assert rest.startswith("if it has no `reader` list, stop the ingest and start `/wiki:bind-reader <key>`")
+
+
+@pytest.mark.parametrize("line,want", [
+    pytest.param("reader_plugin: teams-reader", None, id="reader-plugin/cli-valid"),
+    pytest.param("reader_plugin: ../evil", "reader_plugin '../evil' must be a kebab-case plugin name",
+                 id="reader-plugin/cli-bad"),
+    pytest.param("reader_plugin: teams-reader\nreader_plugin: ../evil", "reader_plugin is given more than once",
+                 id="reader-plugin/cli-twice"),
+    pytest.param(" reader_plugin: ../evil", "' reader_plugin: ../evil' looks like reader_plugin",
+                 id="reader-plugin/cli-indented"),
+    pytest.param("Reader_Plugin: ../evil", "'Reader_Plugin: ../evil' looks like reader_plugin",
+                 id="reader-plugin/cli-case"),
+    pytest.param("reader_plugin: teams-reader ", "must be a kebab-case plugin name", id="reader-plugin/cli-nbsp"),
+])
+def test_reader_plugin_cli(line, want, tmp_path, pydata):
+    """A bad reader_plugin is refused by install-source-file.sh's check and
+    reported by sources.sh show (both in-process, as their launchers call
+    them); a valid one passes both."""
+    sw = copytree(TESTS / "guard-wiki", tmp_path / "sw")
+    git(sw, "init", "-q")
+    write(sw / "CLAUDE.md", "# W\n")
+    text = (sw / INST / "teams.md").read_text(encoding="utf-8")
+    assert "\nstate:" in text
+    content = text.replace("\nstate:", "\n%s\nstate:" % line, 1)
+    write(tmp_path / "scratch" / "pasted", content)
+    r = call_main(install_source.main, ["--plugin", PLUGIN_BASH, "check", "instances/teams.md",
+                                        posix(tmp_path / "scratch")],
+                  cwd=sw, env={"HOME": posix(write(tmp_path / "home" / ".keep", "").parent)})
+    out = r.merged.decode("utf-8", "surrogateescape")
+    if want is None:
+        assert r.rc == 0, out
+    else:
+        assert r.rc == 1 and want in out, out
+    write(sw / INST / "teams.md", content)
+    r = call_main(sources.main, ["--plugin", PLUGIN_BASH, "show", "teams"], cwd=sw,
+                  env={"CLAUDE_PLUGIN_DATA": pydata})
+    out = r.merged.decode("utf-8", "surrogateescape")
+    if want is None:
+        assert "Source teams: valid" in out, out
+    else:
+        assert "Source teams: valid" not in out and want in out, out
 
 
 def _inst(wiki, key, typ, *lines):
-    write(wiki / ".claude/sources/instances" / (key + ".md"),
+    write(wiki / INST / (key + ".md"),
           "---\nkey: %s\ntype: %s\n%sstate:\n  - last_checked\n---\n"
           % (key, typ, "".join(ln + "\n" for ln in lines)))
 

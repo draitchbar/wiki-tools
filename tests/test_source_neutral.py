@@ -53,7 +53,8 @@ READER_PLUGIN = REPO / "plugins" / "teams-reader"
 def test_wiki_names_no_reader_plugin():
     """One-way dependency: a reader plugin may use wiki, but no file under
     plugins/wiki/ (code, skills, contracts, schema) names the reader plugin."""
-    files = [p for p in PLUGIN.rglob("*") if p.is_file()]
+    files = [p for p in PLUGIN.rglob("*")
+             if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
     assert len(files) > 50
     hits = [str(p.relative_to(REPO)) for p in files if b"teams-reader" in p.read_bytes()]
     assert not hits, "plugins/wiki/ names teams-reader: %s" % ", ".join(hits)

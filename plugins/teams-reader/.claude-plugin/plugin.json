@@ -6,8 +6,7 @@
   },
   "dependencies": [
     {
-      "name": "wiki",
-      "marketplace": "wiki-tools"
+      "name": "wiki"
     }
   ]
 }

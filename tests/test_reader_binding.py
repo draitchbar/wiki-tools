@@ -119,6 +119,56 @@ def test_reader_plugin(value, want, tmp_path):
     assert sourcelib.reader_errors(f, JIRA) == want
 
 
+LOOKS = "' looks like reader_plugin; write it as 'reader_plugin: <name>' at the start of the line"
+KEBAB = "reader_plugin '%s' must be a kebab-case plugin name"
+
+
+@pytest.mark.parametrize("lines,want", [
+    pytest.param(["reader_plugin: teams-reader", "reader_plugin: ../evil"],
+                 ["reader_plugin is given more than once", KEBAB % "../evil"], id="reader-binding/reader-plugin-twice"),
+    pytest.param(["reader_plugin: teams-reader", "reader_plugin: teams-reader"],
+                 ["reader_plugin is given more than once"], id="reader-binding/reader-plugin-twice-same"),
+    pytest.param([" reader_plugin: ../evil"], ["' reader_plugin: ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-indented"),
+    pytest.param(["\treader_plugin: ../evil"], ["'\treader_plugin: ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-tab-indented"),
+    pytest.param(["reader_plugin : ../evil"], ["'reader_plugin : ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-space-before-colon"),
+    pytest.param(["Reader_Plugin: ../evil"], ["'Reader_Plugin: ../evil" + LOOKS], id="reader-binding/reader-plugin-case"),
+    pytest.param(["reader_plugin: teams-reader", "READER_PLUGIN: ../evil"],
+                 ["'READER_PLUGIN: ../evil" + LOOKS, "reader_plugin is given more than once"],
+                 id="reader-binding/reader-plugin-exact-and-case"),
+    pytest.param(["reader_plugin: teams-reader "], [KEBAB % "teams-reader "],
+                 id="reader-binding/reader-plugin-nbsp"),
+    pytest.param(["reader_plugin: teams-reader"], [KEBAB % " teams-reader"],
+                 id="reader-binding/reader-plugin-nbsp-before"),
+    pytest.param(["reader_plugin: teams-reader "], [KEBAB % "teams-reader "],
+                 id="reader-binding/reader-plugin-em-space"),
+    pytest.param(["reader_plugin:\tteams-reader \t"], [], id="reader-binding/reader-plugin-ascii-blanks"),
+])
+def test_reader_plugin_spellings(lines, want, tmp_path):
+    """Only one reader_plugin line, in the exact form, counts; any other
+    line that looks like the key, a second one, or a value with non-ASCII
+    blanks (which str.strip would hide) is refused, so no reader of the
+    first exact line can be shown a value validation didn't see."""
+    f = _with_plugin(_inst(tmp_path, "jira", OK), "\n".join(lines))
+    assert sourcelib.reader_errors(f, JIRA) == want
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-spellings-not-tools")
+def test_reader_plugin_spellings_not_tools(tmp_path):
+    """On an instance that isn't access: tools, a misspelled or repeated
+    key is refused too, beside the not-tools message."""
+    lf = posix(PLUGIN / "sources" / "local-folder" / "SOURCE.md")
+    f = _with_plugin(_inst(tmp_path, "local-folder"), "reader_plugin: a\nReader_Plugin: b")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')",
+        "'Reader_Plugin: b" + LOOKS, "reader_plugin is given more than once"]
+    f = _with_plugin(_inst(tmp_path / "b", "local-folder"), " reader_plugin: b")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')", "' reader_plugin: b" + LOOKS]
+
+
 @pytest.mark.checks("reader-binding/reader-plugin-unbound")
 def test_reader_plugin_unbound(tmp_path):
     """reader_plugin is checked on an access: tools instance with no binding yet too."""
