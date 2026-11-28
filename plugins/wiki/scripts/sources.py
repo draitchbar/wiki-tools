@@ -196,7 +196,8 @@ def unbound(c: str, f: str) -> bool:
 def without_plugin(c: str, f: str) -> bool:
     """A type whose contract c requires a reader plugin (`reader_plugin:
     required`): True when instance file f is bound (a `reader` list) but
-    names none. Not invalid: Check stops it (Check needed)."""
+    names none. Not invalid: show prints a Check needed line and due
+    skips it."""
     return (contract.field(c, "reader_plugin") == "required" and bool(contract.list_(f, "reader"))
             and not sourcelib.reader_plugin(f))
 
@@ -324,7 +325,7 @@ def op_show(w: Wiki, args: list[str]) -> int:
         out(blocked)
     if without_plugin(c, f):
         # Bound before the type's notes moved to a reader plugin, or without
-        # them: Check (its step 1) stops the ingest until the instance names one.
+        # them: Check needed until the instance names one (due skips it too).
         how = "rebind in a local session" if remote() else "rebind with /wiki:bind-reader %s" % k
         out("Check needed: %s takes a reader plugin (reader_plugin: required) and this instance is bound "
             "without one: add 'reader_plugin' or %s." % (t, how))

@@ -126,6 +126,17 @@ def test_reader_plugin_type_takes_none(typ, contract_path, inst, tmp_path):
     assert sourcelib.reader_errors(_inst(tmp_path / "c", typ, inst), contract_path) == []
 
 
+@pytest.mark.checks("reader-binding/reader-plugin-empty-interface")
+def test_reader_plugin_empty_interface(tmp_path):
+    """A bare `reader_interface:` line (as the source-type template ships
+    it) is no interface: the type takes no reader plugin."""
+    text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
+    c = posix(write(tmp_path / "contract" / "jira" / "SOURCE.md",
+                    text.replace("\nplatforms:", "\nreader_interface:\nplatforms:", 1)))
+    f = _with_plugin(_inst(tmp_path, "jira", OK), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, c) == [TAKES_NONE % "jira"]
+
+
 @pytest.mark.checks("reader-binding/reader-plugin-type-takes-none-validate")
 def test_reader_plugin_type_takes_none_validate(tmp_path):
     """Through validate_instance: a gmail instance naming a reader plugin is invalid."""

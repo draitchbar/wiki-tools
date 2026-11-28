@@ -558,7 +558,7 @@ def validate_contract(f: str) -> bool:
                 seen.add(p[0])
     elif lst("operations"):
         ce("only access: tools lists 'operations'")
-    # A reader plugin (docs/sources.md, Tool-neutral types): the interface
+    # A reader plugin (docs/plans/teams-reader-plugin.md): the interface
     # its READER.md must give, and whether a binding needs one. Read
     # strictly (exact_key): a look-alike or second line is an error.
     keys: dict[str, str] = {}
@@ -742,7 +742,7 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
                   "'reader_allow')"] if items or deny or allow else [])
                 + (["only an access: tools instance names a reader plugin ('reader_plugin')"]
                    if plugs or res else []) + res)
-    if (plugs or res) and not exact_key(c, "reader_interface")[0]:
+    if (plugs or res) and not any(exact_key(c, "reader_interface")[0]):
         # Refused here, so install, show and wiki-check catch it, not
         # first at bind-reader.
         res.insert(0, "%s takes no reader plugin (its contract has no reader_interface)"
