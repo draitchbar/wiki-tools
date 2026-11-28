@@ -1,6 +1,6 @@
 # Repository layout
 
-What lives where in this repository. Everything the wikis need is under `plugins/wiki/`.
+What lives where in this repository. The core the wikis need is under `plugins/wiki/`; reader plugins sit beside it in `plugins/`.
 
 ## Files
 
@@ -25,7 +25,7 @@ plugins/wiki/
   sources/                        standard source types
     gmail/SOURCE.md               Gmail threads by label, sender and recipient through whatever Gmail reader the machine supplies (tool-neutral, read-only; seen working: the claude.ai connector)
     google-drive/SOURCE.md        Google Drive folders through whatever Drive reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
-    ms-teams/SOURCE.md            Teams channels, chats and SharePoint folders through whatever Microsoft 365 reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
+    ms-teams/SOURCE.md            Teams channels, chats and SharePoint folders through whatever Microsoft 365 reader the machine supplies (tool-neutral; read through a reader plugin, whose notes name the connector)
     jira/SOURCE.md                Jira issues selected by named scopes (team, component, epic/initiative, project, JQL) through whatever Jira reader the machine supplies (tool-neutral)
     connectors.md                 local and cloud names of the claude.ai connectors (read by sourcelib.py; not a type)
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
@@ -58,6 +58,7 @@ plugins/wiki/
     wiki_check.py                 the work of wiki-check.sh, lint in-process
     save.sh                       saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push); a launcher for save.py
     save.py                       the work of save.sh: the pin and URL checks, the merge, the path tiers, the host's protection (gh api on GitHub), the push or the holding branch
+plugins/teams-reader/               reader plugin for ms-teams: README.md (enable, bind, update, migrate), READER.md (manifest), skills/ms-teams/SKILL.md (the notes); prose and a manifest only
 scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/development.md, "Personal data")
 scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv

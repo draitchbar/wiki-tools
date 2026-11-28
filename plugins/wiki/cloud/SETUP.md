@@ -23,12 +23,12 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
 
 ## Is this wiki a fit?
 
-1. **Sources.** Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list` and compare with the table. `sources.sh list` still reports every source as available on Linux, but `sources.sh show <key>` says `this session: cloud` and gives each bound connector tool's cloud name; it reports **Check needed** (and the source stops) while the wiki's committed `.claude/settings.json` lacks a cloud-name line `sources.sh settings` prints.
+1. **Sources.** Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list` and compare with the table. `sources.sh list` still reports every source as available on Linux, but `sources.sh show <key>` says `this session: cloud` and gives each bound connector tool's cloud name; it reports **Check needed** (and the source stops) while the wiki's committed `.claude/settings.json` lacks a cloud-name line `sources.sh settings` prints, and refuses an instance whose reader plugin isn't loaded (its folder isn't in `CLAUDE_CODE_PLUGIN_DIRS`; see the reader plugin's README).
 
    | Source type | In a cloud session |
    |---|---|
    | `raw` | Only what is committed: Markdown and text, `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay local. |
-   | `gmail`, `google-drive`, `jira`, `ms-teams` | Through the claude.ai connector, bound locally: `sources.sh settings` gives each rule under the cloud name too (`mcp__Gmail__*`, `mcp__Microsoft_365__*`, `mcp__Atlassian_MCP__*`), and those lines are committed in the wiki's settings (`docs/adr.md`, 17, in wiki-tools); no binding in the cloud. Google Drive's cloud name isn't known yet, so a Drive instance can't run in a cloud session yet (Check says so and stops). Jira's find project and list remote links are unavailable there (their dispatcher is denied under its cloud name). Live checks pending (**Still to test**). Gmail is read-only, so an unsaved run writes nothing at Gmail and the next run repeats those threads. |
+   | `gmail`, `google-drive`, `jira`, `ms-teams` | Through the claude.ai connector, bound locally: `sources.sh settings` gives each rule under the cloud name too (`mcp__Gmail__*`, `mcp__Microsoft_365__*`, `mcp__Atlassian_MCP__*`), and those lines are committed in the wiki's settings (`docs/adr.md`, 17, in wiki-tools); no binding in the cloud. Google Drive's cloud name isn't known yet, so a Drive instance can't run in a cloud session yet (Check says so and stops). Jira's find project and list remote links are unavailable there (their dispatcher is denied under its cloud name). Live checks pending (**Still to test**). Gmail is read-only, so an unsaved run writes nothing at Gmail and the next run repeats those threads. A Teams instance also needs its reader plugin's folder loaded (the reader plugin's README has the steps; Setup step 3). |
    | `proton-files` | No: the reader needs a local sign-in. Routes researched: **Still to test**, Proton Drive. |
    | `local-folder`, `onenote` | No: local folders, local sign-in. |
    | `codebase` | No: the clone would be a second repository, and `gh` has no login there. |
@@ -44,8 +44,8 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
 3. **user: a cloud environment** at claude.ai/code (the environment selector, add environment). One environment can serve several wikis.
    - **Name:** e.g. `wikis`.
    - **Network access:** the default. It allows GitHub.
-   - **Environment variables:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki`
-   - **Setup script:** the script below. It clones wiki-tools' `main`, and each new session updates the plugin to `main`'s latest commit (**Keeping the plugin current**). For now `main` is the only branch followed; pinning a commit isn't offered.
+   - **Environment variables:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki`. For each reader plugin a wiki needs (its README says which source), add its folder, `:`-separated, absolute paths: `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki:/opt/wiki-tools/plugins/<reader plugin>`.
+   - **Setup script:** the script below, with a `test -f "$SRC/plugins/<reader plugin>/.claude-plugin/plugin.json"` line for each reader plugin's folder. It clones wiki-tools' `main`, and each new session updates the plugin to `main`'s latest commit (**Keeping the plugin current**). For now `main` is the only branch followed; pinning a commit isn't offered.
 4. **user: a first session** at claude.ai/code, with this wiki as the only repository and the new environment. Ask Claude there to check, and stop if any check fails:
    - the session started with the wiki schema (`wiki-conventions`, `wiki-layout`) and the sync status;
    - `/wiki:sync-status` runs;

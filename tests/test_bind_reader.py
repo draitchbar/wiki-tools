@@ -452,8 +452,8 @@ def test_add_source_reader_plugin_line():
 @pytest.mark.checks("bind-reader/ms-teams-reader-through-plugin")
 def test_ms_teams_reader_through_plugin():
     """For a type with reader_plugin: required, a reader is used through a
-    reader plugin that serves the type: the contract's Caveats say so,
-    and connectors.md compares the connector's
+    reader plugin that serves the type: the contract's Caveats and
+    docs/sources.md say so, and connectors.md compares the connector's
     short names with the reader plugin's notes, not the contract."""
     text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     cav = _section(text, "Caveats")
@@ -464,6 +464,11 @@ def test_ms_teams_reader_through_plugin():
     conn = (SOURCES / "connectors.md").read_text(encoding="utf-8")
     assert "match the ms-teams contract" not in conn
     assert "match the ms-teams reader plugin's notes for this connector" in conn
+    docs = (REPO / "docs" / "sources.md").read_text(encoding="utf-8")
+    assert ("for a type with `reader_plugin: required` (`ms-teams`), a reader that a reader plugin serving the "
+            "type maps in its notes") in docs
+    assert ("A new connector or reader is therefore a new instance file, not a new contract (for a type with "
+            "`reader_plugin: required`, used through a reader plugin whose notes map its tools).") in docs
 
 
 # The Teams reader notes in an ingest (docs/plans/teams-reader-plugin.md): the
