@@ -4,7 +4,7 @@ A Claude Code plugin for LLM-managed wikis: Claude builds and maintains a wiki o
 
 The plugin, `wiki`, gives each wiki:
 - **skills** to set it up, add sources, ingest, research, check and commit (`/wiki:init`, `/wiki:ingest`, … below);
-- **source types** for Gmail, Google Drive, Microsoft Teams, Jira, Proton Drive, OneNote, local folders and git codebases, all read-only;
+- **source types** for Gmail, Google Drive, Microsoft Teams (with the [`teams-reader`](plugins/teams-reader/README.md) plugin), Jira, Proton Drive, OneNote, local folders and git codebases, all read-only;
 - **guard hooks** that keep the sources read-only and block `git push`;
 - **a shared schema**, the wiki's conventions and layout, loaded into every session.
 
