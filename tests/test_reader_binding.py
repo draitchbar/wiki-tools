@@ -96,6 +96,159 @@ def test_reader_only_tools(tmp_path):
         "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')"]
 
 
+def _jira_ri(tmp_path):
+    """The jira contract with `reader_interface: 1` added: a type that
+    takes a reader plugin, with the jira binding OK. The reader_plugin
+    spelling and value tests run on it; on jira itself, which takes none,
+    any reader_plugin is refused (test_reader_plugin_type_takes_none)."""
+    text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
+    assert "\nreader_interface:" not in text and "\nplatforms:" in text
+    return posix(write(tmp_path / "contract" / "jira" / "SOURCE.md",
+                       text.replace("\nplatforms:", "\nreader_interface: 1\nplatforms:", 1)))
+
+
+TAKES_NONE = "%s takes no reader plugin (its contract has no reader_interface)"
+
+
+@pytest.mark.parametrize("typ,contract_path,inst", [
+    pytest.param("jira", JIRA, OK, id="reader-binding/reader-plugin-type-takes-none-jira"),
+    pytest.param("gmail", GMAIL, (), id="reader-binding/reader-plugin-type-takes-none-gmail"),
+])
+def test_reader_plugin_type_takes_none(typ, contract_path, inst, tmp_path):
+    """reader_plugin on an access: tools type whose contract has no
+    reader_interface is refused at validation (so install-source-file.sh,
+    show and wiki-check catch it), not first at bind-reader.
+    A look-alike line counts as naming one too, beside its own message."""
+    f = _with_plugin(_inst(tmp_path, typ, inst), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, contract_path) == [TAKES_NONE % typ]
+    f = _with_plugin(_inst(tmp_path / "b", typ, inst), "Reader_Plugin: x")
+    assert sourcelib.reader_errors(f, contract_path) == [TAKES_NONE % typ, "'Reader_Plugin: x" + LOOKS]
+    assert sourcelib.reader_errors(_inst(tmp_path / "c", typ, inst), contract_path) == []
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-type-takes-none-validate")
+def test_reader_plugin_type_takes_none_validate(tmp_path):
+    """Through validate_instance: a gmail instance naming a reader plugin is invalid."""
+    base = (TESTS / "guard-wiki/.claude/sources/instances/gmail.md").read_text(encoding="utf-8")
+    assert "\nstate:" in base
+    w = tmp_path / "w"
+    write(w / ".claude/sources/instances/gmail.md",
+          base.replace("\nstate:", "\nreader_plugin: some-reader\nstate:", 1))
+    got, lines = sourcelib.quietly(sourcelib.validate_instance, posix(w), "gmail", posix(PLUGIN))
+    assert got is False
+    assert lines == ["%s/.claude/sources/instances/gmail.md: %s" % (posix(w), TAKES_NONE % "gmail")]
+
+
+def _with_plugin(f, line):
+    """Instance file f with one more frontmatter line."""
+    with open(f, encoding="utf-8") as fh:
+        text = fh.read()
+    write(f, text.replace("\n---\n", "\n%s\n---\n" % line, 1))
+    return f
+
+
+@pytest.mark.parametrize("value,want", [
+    pytest.param("teams-reader", [], id="reader-binding/reader-plugin-valid"),
+    pytest.param("r2", [], id="reader-binding/reader-plugin-valid-digits"),
+    *[pytest.param(v, ["reader_plugin '%s' must be a kebab-case plugin name" % v],
+                   id="reader-binding/reader-plugin-bad-%d" % i)
+      for i, v in enumerate(["Teams_Reader", "-x", "x-", "a--b", "x/..", "teams reader", '"teams-reader"'])],
+    pytest.param("", ["reader_plugin '' must be a kebab-case plugin name"], id="reader-binding/reader-plugin-empty"),
+])
+def test_reader_plugin(value, want, tmp_path):
+    """reader_plugin names the plugin that carries the reader's notes: a
+    kebab-case plugin name, validated with the binding."""
+    f = _with_plugin(_inst(tmp_path, "jira", OK), ("reader_plugin: " + value).rstrip())
+    assert sourcelib.reader_errors(f, _jira_ri(tmp_path)) == want
+
+
+LOOKS = "' looks like reader_plugin; write it as 'reader_plugin: <name>' at the start of the line"
+KEBAB = "reader_plugin '%s' must be a kebab-case plugin name"
+
+
+@pytest.mark.parametrize("lines,want", [
+    pytest.param(["reader_plugin: teams-reader", "reader_plugin: ../evil"],
+                 ["reader_plugin is given more than once", KEBAB % "../evil"], id="reader-binding/reader-plugin-twice"),
+    pytest.param(["reader_plugin: teams-reader", "reader_plugin: teams-reader"],
+                 ["reader_plugin is given more than once"], id="reader-binding/reader-plugin-twice-same"),
+    pytest.param([" reader_plugin: ../evil"], ["' reader_plugin: ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-indented"),
+    pytest.param(["\treader_plugin: ../evil"], ["'\treader_plugin: ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-tab-indented"),
+    pytest.param(["reader_plugin : ../evil"], ["'reader_plugin : ../evil" + LOOKS],
+                 id="reader-binding/reader-plugin-space-before-colon"),
+    pytest.param(["Reader_Plugin: ../evil"], ["'Reader_Plugin: ../evil" + LOOKS], id="reader-binding/reader-plugin-case"),
+    pytest.param(["reader_plugin: teams-reader", "READER_PLUGIN: ../evil"],
+                 ["'READER_PLUGIN: ../evil" + LOOKS, "reader_plugin is given more than once"],
+                 id="reader-binding/reader-plugin-exact-and-case"),
+    pytest.param(["reader_plugin: teams-reader "], [KEBAB % "teams-reader "],
+                 id="reader-binding/reader-plugin-nbsp"),
+    pytest.param(["reader_plugin: teams-reader"], [KEBAB % " teams-reader"],
+                 id="reader-binding/reader-plugin-nbsp-before"),
+    pytest.param(["reader_plugin: teams-reader "], [KEBAB % "teams-reader "],
+                 id="reader-binding/reader-plugin-em-space"),
+    pytest.param(["reader_plugin:\tteams-reader \t"], [], id="reader-binding/reader-plugin-ascii-blanks"),
+])
+def test_reader_plugin_spellings(lines, want, tmp_path):
+    """Only one reader_plugin line, in the exact form, counts; any other
+    line that looks like the key, a second one, or a value with non-ASCII
+    blanks (which str.strip would hide) is refused, so no reader of the
+    first exact line can be shown a value validation didn't see."""
+    f = _with_plugin(_inst(tmp_path, "jira", OK), "\n".join(lines))
+    assert sourcelib.reader_errors(f, _jira_ri(tmp_path)) == want
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-spellings-not-tools")
+def test_reader_plugin_spellings_not_tools(tmp_path):
+    """On an instance that isn't access: tools, a misspelled or repeated
+    key is refused too, beside the not-tools message."""
+    lf = posix(PLUGIN / "sources" / "local-folder" / "SOURCE.md")
+    f = _with_plugin(_inst(tmp_path, "local-folder"), "reader_plugin: a\nReader_Plugin: b")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')",
+        "'Reader_Plugin: b" + LOOKS, "reader_plugin is given more than once"]
+    f = _with_plugin(_inst(tmp_path / "b", "local-folder"), " reader_plugin: b")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')", "' reader_plugin: b" + LOOKS]
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-unbound")
+def test_reader_plugin_unbound(tmp_path):
+    """reader_plugin is checked on an access: tools instance with no binding yet too."""
+    c = _jira_ri(tmp_path)
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path, "jira"), "reader_plugin: teams-reader"), c) == []
+    assert sourcelib.reader_errors(_with_plugin(_inst(tmp_path / "b", "jira"), "reader_plugin: A"), c) == [
+        "reader_plugin 'A' must be a kebab-case plugin name"]
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-not-tools")
+def test_reader_plugin_not_tools(tmp_path):
+    """On an instance that isn't access: tools, reader_plugin gets its own
+    message, beside the binding's (test_reader_only_tools)."""
+    lf = posix(PLUGIN / "sources" / "local-folder" / "SOURCE.md")
+    f = _with_plugin(_inst(tmp_path, "local-folder"), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, lf) == [
+        "only an access: tools instance names a reader plugin ('reader_plugin')"]
+    f = _with_plugin(_inst(tmp_path / "b", "codebase", OK), "reader_plugin: teams-reader")
+    assert sourcelib.reader_errors(f, CODEBASE) == [
+        "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')",
+        "only an access: tools instance names a reader plugin ('reader_plugin')"]
+
+
+@pytest.mark.checks("reader-binding/reader-plugin-validate")
+def test_reader_plugin_validate(tmp_path):
+    """Through validate_instance: a bad reader_plugin makes the instance
+    invalid, a valid one doesn't."""
+    base = (TESTS / "guard-wiki/.claude/sources/instances/teams.md").read_text(encoding="utf-8")
+    for v, ok in (("teams-reader", True), ("Teams_Reader", False)):
+        w = tmp_path / v
+        write(w / ".claude/sources/instances/teams.md", base.replace("\nstate:", "\nreader_plugin: %s\nstate:" % v, 1))
+        got, lines = sourcelib.quietly(sourcelib.validate_instance, posix(w), "teams", posix(PLUGIN))
+        assert got is ok, lines
+        assert lines == ([] if ok else ["%s/.claude/sources/instances/teams.md: reader_plugin '%s' must be a "
+                                         "kebab-case plugin name" % (posix(w), v)])
+
+
 def test_one_tool_two_operations(tmp_path):
     """One tool may do two operations, both unlimited (the Google Drive
     connector's search_files: list folder and search by name). It validates,

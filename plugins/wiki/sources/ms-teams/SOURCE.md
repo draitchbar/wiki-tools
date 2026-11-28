@@ -26,6 +26,8 @@ operations:
   - list folder (recommended)
   - read file (recommended)
   - search files by name (optional)
+reader_interface: 1
+reader_plugin: required
 read_tools:
   - Edit(~/.cache/wiki-sources/*/*/walk.tsv)
 bookkeeping_tools:
