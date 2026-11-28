@@ -13,6 +13,7 @@ from conftest import GMAIL_DENY, PLUGIN, TESTS, copytree, git, posix, write
 
 SOURCES = PLUGIN / "sources"
 SKILL = PLUGIN / "skills" / "bind-reader" / "SKILL.md"
+ADD_SOURCE = PLUGIN / "skills" / "add-source" / "SKILL.md"
 REPO = TESTS.parent
 NOTES = REPO / "plugins" / "teams-reader" / "skills" / "ms-teams" / "SKILL.md"
 
@@ -350,6 +351,102 @@ def test_ms_teams_bind_names_no_tool():
     assert "Readers seen working" not in cav
     assert "its operation names and the tools to deny are under **Bind**" in _notes_section("Caveats")
     assert "deny them anyway (see **Bind**)" in _notes_section("Caveats")
+
+
+def _step(text, n):
+    start = text.index("\n## %d. " % n)
+    end = text.find("\n## ", start + 1)
+    return text[start:end if end >= 0 else len(text)]
+
+
+@pytest.mark.checks("bind-reader/finds-notes-by-name")
+def test_finds_notes_by_name():
+    """Step 1 finds the reader plugin by name: the instance's reader_plugin
+    (unless show refused it), else a loaded <plugin>:<type> skill the user
+    confirms, never by a description; loads it, and checks it with
+    reader-check --reader before going on (docs/plans/teams-reader-plugin.md,
+    Build, 3a)."""
+    one = _step(SKILL.read_text(encoding="utf-8"), 1)
+    assert "the instance's `reader_plugin`, if it has the line and `show` didn't refuse it" in one
+    assert "`reader_plugin: required` or `show` refused the instance's `reader_plugin`" in one
+    assert "named `<plugin>:<type>`" in one
+    assert "never by a skill's description" in one
+    assert "the Skill tool" in one
+    # The root comes from the name, never from the model.
+    assert "<root>" not in one and "two levels above" not in one, one
+    # One path: always --reader, the plugin the binding will name, whether the
+    # instance names it already or another one.
+    call = "bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check $ARGUMENTS --reader <plugin>"
+    assert "`%s`" % call in one and "one plain call" in one
+    assert "the plugin's name written out, whether the instance names it already or not" in one
+    assert "reader-check $ARGUMENTS`" not in one, "no call without --reader"
+    assert "never from a path you give it" in one
+    assert "(after a yes from the user, it may prompt now)" in one
+    assert "Unless it prints `reader ok`, stop" in one
+    assert ("If it also prints `this instance names <x>; the binding will name <plugin>`, tell the user: the draft "
+            "replaces the instance's `reader_plugin`.") in one
+    assert "no reader plugin is found (none is named or listed, or the user said no), say so and stop" in one
+    assert "if there are several, ask which one" in one
+    assert "If the user says no to each, none is found" in one
+    assert "If a reader plugin was found: load its notes skill" in one
+    assert one.index("If the contract has `reader_plugin: required`, or `show` refused") < one.index(
+        "If a reader plugin was found: load")
+    two = _step(SKILL.read_text(encoding="utf-8"), 2)
+    assert "take it without asking. If that reader isn't available in this session, say so and stop" in two
+
+
+@pytest.mark.checks("bind-reader/goes-on-after-reader-refusal")
+def test_goes_on_after_reader_refusal():
+    """A show refusal starting `sources: reader plugin:` doesn't stop the
+    skill: it keeps show's output (the session surface) and goes on to find
+    the reader plugin, so a rebind fixes a missing, skewed or misspelled
+    reader_plugin. Any other refusal stops it, as before."""
+    one = _step(SKILL.read_text(encoding="utf-8"), 1)
+    show = one.index("sources.sh show $ARGUMENTS")
+    went_on = one.index("If it refuses with a message starting `sources: reader plugin:`")
+    assert show < went_on < one.index("**Find the reader plugin**")
+    assert "don't stop: keep its output above the message (the session surface, the instance, the contract) and go on" in one
+    assert "Any other refusal: stop and show the user the message." in one
+
+
+@pytest.mark.checks("bind-reader/notes-before-mapping")
+def test_notes_before_mapping():
+    """The notes are loaded (step 1) before any mapping, deny or test, and
+    the steps that read the contract's ## Bind read the notes too."""
+    text = SKILL.read_text(encoding="utf-8")
+    assert text.index("reader-check") < text.index("## 2. Pick the reader") < text.index("## 3. Map the operations")
+    either = "the contract's `## Bind` section or the reader plugin's notes"
+    for n in (3, 4, 6):
+        assert either in _step(text, n), n
+    three = _step(text, 3)
+    assert "they say which tool, with which fixed arguments, does an operation" in three
+    assert ("Which operations to bind and test is still the contract's: its `## Bind` steps for the parameters "
+            "the instance uses; don't bind an operation only because the notes map it") in three
+    assert "For an operation that neither the `## Bind` section nor the notes map" in three
+    assert "every operation they map" not in three and "For an operation it doesn't map" not in three
+    # The readers seen working may be in a reader plugin's notes too.
+    assert "a reader the contract's Caveats, or a reader plugin's notes, list under readers seen working" in _step(text, 2)
+
+
+@pytest.mark.checks("bind-reader/drafts-reader-plugin")
+def test_drafts_reader_plugin():
+    """The draft names the plugin reader-check --reader checked, and
+    replaces a reader_plugin line that names another."""
+    hand = _step(SKILL.read_text(encoding="utf-8"), 6)
+    assert "**`reader_plugin`**" in hand and "`reader_plugin: <plugin>`" in hand
+    assert "the one step 1 checked with `reader-check --reader`" in hand
+    assert "It replaces a `reader_plugin` line that names another plugin." in hand
+    assert "Keep an existing `reader_plugin` line as it is." not in hand
+
+
+@pytest.mark.checks("add-source/reader-plugin-line")
+def test_add_source_reader_plugin_line():
+    text = ADD_SOURCE.read_text(encoding="utf-8")
+    drafts = text[text.index("## 4. Show the drafts"):text.index("## 5. Write")]
+    settings = drafts[drafts.index("\n2. **Settings**"):drafts.index("\n3. **CLAUDE.md**")]
+    assert "if the user names a reader plugin as the reader, draft `reader_plugin: <plugin>`" in settings
+    assert ("the contract's **Caveats** list readers seen working, or, for a type with `reader_plugin: required`, "
+            "a reader plugin's notes do") in settings
 
 
 @pytest.mark.checks("bind-reader/ms-teams-reader-through-plugin")
