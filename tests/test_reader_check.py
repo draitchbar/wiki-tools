@@ -31,7 +31,7 @@ LOOKS = "sources: %s/READER.md: '%s' looks like %s; write it as '%s: <value>' at
 TWICE = "sources: %s/READER.md: %s is given more than once\n"
 MISSING = "sources: the reader plugin %s isn't installed beside this wiki plugin\n"
 UNKNOWN = ("sources: this wiki plugin's folder %s is neither in a clone (<top>/plugins/wiki) nor in a "
-           "plugin cache (<marketplace>/wiki/<version>): can't find the reader plugin %s beside it\n")
+           "plugin cache (<cache>/<marketplace>/wiki/<version>): can't find the reader plugin %s beside it\n")
 SEVERAL = "sources: several versions of %s installed; can't tell which\n"
 NO_NAME = ("sources: this instance names no reader plugin: add 'reader_plugin' or pass "
            "--reader <name>\n")
@@ -70,7 +70,7 @@ def _clone(monkeypatch, t, name="teams-reader"):
 
 
 def _cache(monkeypatch, t, base=None, ver="1.0.0"):
-    """The wiki plugin in a plugin cache (<marketplace>/wiki/<version>):
+    """The wiki plugin in a plugin cache (<cache>/<marketplace>/wiki/<version>):
     the marketplace folder."""
     market = (base or t / ".claude" / "plugins" / "cache") / "wiki-tools"
     _wiki_at(monkeypatch, market / "wiki" / ver)
@@ -179,6 +179,71 @@ def test_layout_unknown(cli, sw, tmp_path, monkeypatch):
     _refused(_run(cli, sw), UNKNOWN % (posix(plug), "teams-reader"))
 
 
+@pytest.mark.checks("reader-check/layout-cache-dot-folders")
+def test_layout_cache_dot_folders(cli, sw, tmp_path, monkeypatch):
+    """A folder whose name starts with a dot (.tmp, an unfinished install)
+    is no version: 0.9.0 is the only one."""
+    m = _cache(monkeypatch, tmp_path)
+    root = _plugin(m / "teams-reader" / "0.9.0")
+    _plugin(m / "teams-reader" / ".tmp")
+    _ok(_run(cli, sw), root)
+
+
+@pytest.mark.checks("reader-check/layout-cache-dot-folder-only")
+def test_layout_cache_dot_folder_only(cli, sw, tmp_path, monkeypatch):
+    m = _cache(monkeypatch, tmp_path)
+    _plugin(m / "teams-reader" / ".staging")
+    _refused(_run(cli, sw), MISSING % "teams-reader")
+
+
+@pytest.mark.checks("reader-check/layout-not-cache")
+def test_layout_not_cache(cli, sw, tmp_path, monkeypatch):
+    """<x>/wiki/<y> outside a cache (a source checkout's src/wiki/myplug) is
+    no layout, though a sibling would match."""
+    plug = _wiki_at(monkeypatch, tmp_path / "src" / "wiki" / "myplug")
+    _plugin(tmp_path / "teams-reader" / "myplug")
+    _refused(_run(cli, sw), UNKNOWN % (posix(plug), "teams-reader"))
+
+
+@pytest.mark.checks("reader-check/layout-cache-dir-cache")
+def test_layout_cache_dir_cache(cli, sw, tmp_path, monkeypatch):
+    """CLAUDE_CODE_PLUGIN_CACHE_DIR naming the folder above the marketplace
+    itself (as the guard accepts it), whatever that folder's name."""
+    pc = tmp_path / "pc"
+    _cache(monkeypatch, tmp_path, pc)
+    root = _plugin(pc / "wiki-tools" / "teams-reader" / "1.0.0")
+    _ok(_check(cli, sw, "teams", "--reader", "teams-reader", env={"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(pc)}), root)
+    _refused(_run(cli, sw), UNKNOWN % (posix(pc / "wiki-tools" / "wiki" / "1.0.0"), "teams-reader"))
+
+
+def _short(p):
+    """p's 8.3 short name on Windows, or None where the volume makes none."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(p), buf, 1024)
+    if not n or os.path.basename(buf.value).lower() == p.name.lower():
+        return None
+    return os.path.join(os.path.dirname(str(p)), os.path.basename(buf.value))
+
+
+@pytest.mark.checks("reader-check/layout-cache-short-name")
+def test_layout_cache_short_name(cli, sw, tmp_path, monkeypatch):
+    """The wiki plugin's version folder in its 8.3 spelling (ABC123~1):
+    the sibling of its long name, not the short one (which, among the
+    reader's own folders, may be another version's: 8.3 names follow
+    creation order). The root line gives the long name."""
+    if not IS_WIN:
+        pytest.skip("8.3 names are Windows only")
+    m = _cache(monkeypatch, tmp_path, ver="1.0.0-abcdef123456")
+    short = _short(m / "wiki" / "1.0.0-abcdef123456")
+    if short is None:
+        pytest.skip("this volume makes no 8.3 names")
+    monkeypatch.setattr(contract, "PLUGIN", posix(short))
+    root = _plugin(m / "teams-reader" / "1.0.0-abcdef123456")
+    _plugin(m / "teams-reader" / "0.9.0", "---\nserves: ms-teams\ninterface: 2\n---\n")
+    _ok(_run(cli, sw), root)
+
+
 @pytest.mark.checks("reader-check/layout-case")
 def test_layout_case(cli, sw, tmp_path, monkeypatch):
     """...\\Plugins\\Wiki (--plugin-dir as typed): the folder names compare
@@ -234,6 +299,15 @@ def test_reader_flag_mismatch(cli, sw, tmp_path, monkeypatch):
              "sources: --reader names `other-reader`, but this instance names `teams-reader` (reader_plugin)\n")
 
 
+@pytest.mark.checks("reader-check/reader-flag-manifest-mismatch")
+def test_reader_flag_manifest_mismatch(cli, sw, tmp_path, monkeypatch):
+    """--reader foo finds plugins/foo, whose manifest names bar: refused, as
+    reader_plugin would be."""
+    _plugin(_clone(monkeypatch, tmp_path, "foo"), manifest='{"name": "bar"}\n')
+    _refused(_check(cli, sw, "teams", "--reader", "foo"),
+             "sources: the reader plugin's manifest names `bar`, but --reader names `foo`\n")
+
+
 @pytest.mark.parametrize("name", [
     pytest.param("../evil", id="reader-check/reader-flag-bad-name-dotdot"),
     pytest.param("Teams_Reader", id="reader-check/reader-flag-bad-name-case"),
@@ -244,7 +318,7 @@ def test_reader_flag_bad_name(name, cli, sw, tmp_path, monkeypatch):
     """A --reader that isn't a kebab-case name is refused before any path is
     built from it (a plugin is where the name would reach)."""
     _clone(monkeypatch, tmp_path)
-    _plugin(tmp_path / "clone" / "plugins" / "evil")
+    _plugin(tmp_path / "clone" / "evil")  # where plugins/../evil reaches
     _plugin(tmp_path / "clone" / "plugins" / "a" / "b")
     _refused(_check(cli, sw, "teams", "--reader", name), BAD_FLAG % name)
 

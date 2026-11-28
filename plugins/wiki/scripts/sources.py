@@ -763,24 +763,61 @@ def _is(path: str, name: str) -> bool:
     return os.path.normcase(os.path.basename(path)) == os.path.normcase(name)
 
 
+def _same(a: str, b: str) -> bool:
+    """Two folders by name, as the file system compares them."""
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _in_cache(market: str) -> bool:
+    """market's parent holds Claude Code's plugin cache: it is named cache
+    (<plugins root>/cache, CLAUDE_CODE_PLUGIN_CACHE_DIR naming that root),
+    or CLAUDE_CODE_PLUGIN_CACHE_DIR names it itself (as the guard accepts)."""
+    above = os.path.dirname(market)
+    env = os.path.expanduser(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", ""))
+    return _is(above, "cache") or (os.path.isabs(env) and _same(env, above))
+
+
+def _entry_name(path: str) -> str:
+    """path's last folder as its parent lists it: the long name for an 8.3
+    spelling (ABC123~1) on Windows: a short name is only its own folder's,
+    and may name another version in another folder."""
+    base = os.path.basename(path)
+    try:
+        entries = [e for e in os.scandir(os.path.dirname(path)) if e.is_dir()]
+    except OSError:
+        return base
+    for e in entries:
+        if os.path.normcase(e.name) == os.path.normcase(base):
+            return e.name
+    for e in entries:
+        try:
+            if os.path.samefile(e.path, path):
+                return e.name
+        except OSError:
+            continue
+    return base
+
+
 def _reader_root(name: str) -> str:
     """The folder of reader plugin `name` (a valid plugin name) beside this
     wiki plugin, from the wiki plugin's own folder (contract.PLUGIN, read
     now; never wiki data or Claude Code's own plugin lists). A clone
     (<top>/plugins/wiki): <top>/plugins/<name>. A plugin cache
-    (<marketplace>/wiki/<version>): <marketplace>/<name>/<version>, else
-    its only version folder. Symlinks are not resolved (realpath would turn
-    a mapped drive into a UNC path): a link of another name is no layout."""
+    (<cache>/<marketplace>/wiki/<version>, _in_cache):
+    <marketplace>/<name>/<version>, else its only version folder (a name
+    starting with a dot is none). Symlinks are not resolved (realpath would
+    turn a mapped drive into a UNC path): a link of another name is no
+    layout."""
     plug = contract.PLUGIN.rstrip("/")
     up = os.path.dirname(plug)
     if _is(plug, "wiki") and _is(up, "plugins"):
         root = up + "/" + name
-    elif _is(up, "wiki"):
+    elif _is(up, "wiki") and _in_cache(os.path.dirname(up)):
         theirs = os.path.dirname(up) + "/" + name
-        root = theirs + "/" + os.path.basename(plug)
+        root = theirs + "/" + _entry_name(plug)
         if not os.path.isdir(root):
             try:
-                versions = sorted(e.name for e in os.scandir(theirs) if e.is_dir())
+                versions = sorted(e.name for e in os.scandir(theirs) if e.is_dir() and not e.name.startswith("."))
             except OSError:
                 versions = []
             if len(versions) > 1:
@@ -789,7 +826,8 @@ def _reader_root(name: str) -> str:
                 root = theirs + "/" + versions[0]
     else:
         raise Die("this wiki plugin's folder %s is neither in a clone (<top>/plugins/wiki) nor in a plugin "
-                  "cache (<marketplace>/wiki/<version>): can't find the reader plugin %s beside it" % (plug, name))
+                  "cache (<cache>/<marketplace>/wiki/<version>): can't find the reader plugin %s beside it"
+                  % (plug, name))
     if not os.path.isdir(root):
         raise Die("the reader plugin %s isn't installed beside this wiki plugin" % name)
     return root
@@ -821,9 +859,6 @@ def op_reader_check(w: Wiki, args: list[str]) -> int:
         raise Die("--reader names `%s`, but this instance names `%s` (reader_plugin)" % (flag, named))
     if not (named or flag):
         raise Die("this instance names no reader plugin: add 'reader_plugin' or pass --reader <name>")
-    if not sourcelib.READER_PLUGIN_RE.fullmatch(named or flag):
-        # valid_instance refuses it first; never a path from a bad name.
-        raise Die("reader_plugin '%s' must be a kebab-case plugin name" % named)
     d = _reader_root(named or flag)
     md = d + "/READER.md"
     name = _manifest_name(d + "/.claude-plugin/plugin.json")
@@ -835,6 +870,8 @@ def op_reader_check(w: Wiki, args: list[str]) -> int:
     if named and named != name:
         raise Die("the reader plugin at %s is `%s`, but this instance names `%s` (reader_plugin)"
                   % (d, name, named))
+    if not named and name != flag:
+        raise Die("the reader plugin's manifest names `%s`, but --reader names `%s`" % (name, flag))
     keys: dict[str, str] = {}
     for key in ("serves", "interface"):
         vals, errs = sourcelib.exact_key(md, key)

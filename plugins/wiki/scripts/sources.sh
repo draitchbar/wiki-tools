@@ -28,7 +28,7 @@
 #           or --reader <name> before that line is written), found by name
 #           beside this plugin's own folder: <top>/plugins/<name> in a
 #           clone (<top>/plugins/wiki); <marketplace>/<name>/<version> in
-#           a plugin cache (<marketplace>/wiki/<version>), the same version
+#           a plugin cache (<cache>/<marketplace>/wiki/<version>), the same version
 #           or the only one. It is one the instance's type takes: its
 #           READER.md serves the type in the contract's reader_interface,
 #           its plugin.json names the plugin (the instance's reader_plugin,
