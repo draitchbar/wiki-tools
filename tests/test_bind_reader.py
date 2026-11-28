@@ -318,6 +318,14 @@ def test_teams_notes_loaded_by():
     head = _notes().split("**Known reader", 1)[0]
     assert "/wiki:bind-reader" in head and "Check" in head
     assert "stub" not in _notes()
+    # Loaded at every ingest, and by audit and clarify; followed past Bind (teams-reader-ingest, R10).
+    for who in ("/wiki:ingest", "/wiki:audit", "/wiki:clarify", "every ingest"):
+        assert who in desc, who
+    lead = _notes().split("\n## Bind\n", 1)[0]
+    for who in ("/wiki:bind-reader", "Check", "`/wiki:ingest`", "at every ingest", "`/wiki:audit`", "`/wiki:clarify`"):
+        assert who in lead, who
+    for sec in ("**List new**", "**Fetch**", "**Resolve citation**", "**Caveats**"):
+        assert sec in lead and "\n## %s\n" % sec.strip("*") in _notes(), sec
 
 
 @pytest.mark.checks("bind-reader/ms-teams-bind-names-no-tool")

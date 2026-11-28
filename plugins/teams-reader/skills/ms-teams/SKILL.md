@@ -1,12 +1,12 @@
 ---
 name: ms-teams
-description: Reader notes for an ms-teams source instance read through teams-reader: which tools of the claude.ai Microsoft 365 connector do each operation, and which to deny. Loaded by /wiki:bind-reader and by the ms-teams contract's Check; not for direct use.
+description: Reader notes for an ms-teams source instance read through teams-reader: which tools of the claude.ai Microsoft 365 connector do each operation, which to deny, and their arguments, paging, limits and quirks. Loaded by /wiki:bind-reader, by the ms-teams contract's Check, by /wiki:ingest at every ingest, and by /wiki:audit and /wiki:clarify; not for direct use.
 user-invocable: false
 ---
 
 # Reader notes: ms-teams
 
-The `ms-teams` contract (in the `wiki` plugin) says what to read and names no tools; these notes say which tools of a known reader do it. `/wiki:bind-reader` loads them by name, before it maps the operations, and follows them for the mapping, the fixed arguments and the tools to deny; the contract's `## Bind` keeps the tests and the settings lines, and its steps for the parameters the instance uses decide which operations to bind and test: bind only those, not every operation mapped here. The contract's Check loads them for an instance whose `reader_plugin` is `teams-reader`, to confirm the plugin is loaded and fits: if Check loaded you, go on with its next step.
+The `ms-teams` contract (in the `wiki` plugin) says what to read and names no tools; these notes say which tools of a known reader do it. `/wiki:bind-reader` loads them by name, before it maps the operations, and follows them for the mapping, the fixed arguments and the tools to deny; the contract's `## Bind` keeps the tests and the settings lines, and its steps for the parameters the instance uses decide which operations to bind and test: bind only those, not every operation mapped here. The contract's Check loads them for an instance whose `reader_plugin` is `teams-reader`, to confirm the plugin is loaded and fits; `/wiki:ingest` loads them at every ingest of such an instance, before listing, and `/wiki:audit` and `/wiki:clarify` before they read a cited item. Follow them with the contract's sections of the same names: **List new**, **Fetch**, **Resolve citation** and **Caveats** below. If one of these loaded you, go on with its next step.
 
 ## Bind
 **Known reader: the Microsoft 365 connector** (claude.ai's). Its tools are named here by their short names; the full name's prefix differs by surface (`mcp__claude_ai_Microsoft_365__` in a local Claude Code session, `mcp__Microsoft_365__` in a cloud session). Binding is done locally, with the local names (`mcp__claude_ai_Microsoft_365__`); `sources.sh settings` adds the cloud names (`mcp__Microsoft_365__`) from the wiki plugin's `sources/connectors.md`. Its operations:
@@ -45,6 +45,7 @@ What the contract's Bind steps meet with this connector:
 - Images inside messages (`hostedContents`) are not read.
 
 ## Resolve citation
+The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels, and for files only those under a listed folder's `driveId` and path; drop every other result unread. Don't quote, summarise, count or report a dropped result.
 - Chat: `chat_message_search` with query `*`, `sender`, `afterDateTime` and `beforeDateTime` for a one-day range, under the drop rule.
 - File: `read_resource` on `file:///<driveId>/<path>`, the folder's URI with the path below it. A first folder name with a space is refused (see **Caveats**): then take the URI from the parent's listing.
 

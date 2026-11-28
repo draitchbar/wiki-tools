@@ -48,6 +48,8 @@ def test_save_skill_frontmatter():
 def test_ingest_save_forms():
     path = SKILLS / "ingest" / "SKILL.md"
     assert _save_tools(path) == [SAVE + " --update --unattended)", SAVE + " --unattended)"]
+    # Loading a reader plugin's notes at every ingest adds no Skill(...) rule (teams-reader-ingest, decision 5).
+    assert not [t for t in _tools(path) if t.startswith("Skill(")]
     text = path.read_text(encoding="utf-8")
     assert "save.sh --update --unattended" in text and "save.sh --unattended" in text
     assert "--allow" not in text, "an unattended run can't answer a prompt"
