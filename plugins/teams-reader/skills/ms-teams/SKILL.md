@@ -46,7 +46,7 @@ What the contract's Bind steps meet with this connector:
 - Images inside messages (`hostedContents`) are not read.
 
 ## Resolve citation
-The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels, and for files only those under a listed folder's `driveId` and path; drop every other result unread. Don't quote, summarise, count or report a dropped result.
+The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels (for a cited chat message, that chat's), and for files only those under a listed folder's `driveId` and path; drop every other result unread. Don't quote, summarise, count or report a dropped result.
 - Chat: `chat_message_search` with query `*`, `sender`, `afterDateTime` and `beforeDateTime` for a one-day range, under the drop rule.
 - File: `read_resource` on `file:///<driveId>/<path>`, the folder's URI with the path below it. A first folder name with a space is refused (see **Caveats**): then take the URI from the parent's listing.
 
@@ -58,7 +58,7 @@ The drop rule: keep only results whose chat URI (`chatUri`) is one of the instan
   - System messages (member added, chat renamed) come with `messageType` `unknownFutureValue` and no sender (verified 2026-10-29).
   - Channel replies carry a body preview of at most 1000 characters and no `teams:///` URI (verified 2026-10-29).
   - A channel listing with no more pages has no final `nextCursor` item (verified 2026-10-29: 47 top-level posts in one page).
-  - The early stop in the contract's **List new** relies on the connector's statement that top-level messages come "by last activity in each conversation"; 47 posts in a work wiki fit that order (2026-10-29). If a conversation with a late reply ever turns up below one with older activity, drop the stop rule and list every post's replies again.
+  - The early stop in the contract's **List new** relies on the connector's statement that top-level messages come "by last activity in each conversation"; 47 posts in a work wiki fit that order (2026-10-29). If a conversation with a late reply ever turns up below one with older activity, the contract's rule applies: say so in the ingest report.
   - `chat_message_search` has no chat filter: with a sender filter, a one-day test returned 25 results from many other chats (2026-11-22). Hence the small page and no sender in **Bind**.
   - `sharepoint_search` for the exact name of a `.md` file in a listed library found nothing (2026-11-22), perhaps an index gap for `.md`; an Office file is more likely indexed (not yet verified). Hence an Office file as the safe file.
   - `sharepoint_search` with query `*` returns the whole tenant (verified 2026-10-29: the hits included personal OneNote pages, and none of the first 36 came from the listed library). Hence the drop rule, and the folder walk for listing files.

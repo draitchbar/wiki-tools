@@ -212,7 +212,7 @@ def test_notes_resolve_citation_drop_rule():
     subagent gets neither the contract's intro nor the notes' List new."""
     text = (READER / "skills" / "ms-teams" / "SKILL.md").read_text(encoding="utf-8")
     sec = _part(text, "Resolve citation")
-    assert ("The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels, "
-            "and for files only those under a listed folder's `driveId` and path; drop every other result "
+    assert ("The drop rule: keep only results whose chat URI (`chatUri`) is one of the instance's listed chats or channels "
+            "(for a cited chat message, that chat's), and for files only those under a listed folder's `driveId` and path; drop every other result "
             "unread.") in sec, sec
     assert sec.index("The drop rule:") < sec.index("under the drop rule")
