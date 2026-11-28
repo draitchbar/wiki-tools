@@ -425,7 +425,7 @@ def test_every_check_run(story):
     assert sorted(story.results) == sorted(NAMES)
 
 
-@pytest.mark.checks("sources/settings-reader-plugin-unchanged")
+@pytest.mark.checks("sources/settings-reader-plugin-unchanged", "migration/check-settings-unchanged")
 def test_settings_reader_plugin_unchanged(tmp_path, pydata):
     """A valid reader_plugin changes nothing in the settings output, and the
     instance stays valid (on a copy: guard-wiki's teams.md feeds edge.out)."""
@@ -437,11 +437,11 @@ def test_settings_reader_plugin_unchanged(tmp_path, pydata):
         return call_main(sources.main, ["--plugin", PLUGIN_BASH] + list(args), cwd=sw,
                          env={"CLAUDE_PLUGIN_DATA": pydata})
 
-    before = [run("settings", "ms-teams", "--key", "teams"), run("settings")]
+    before = [run("settings", "ms-teams", "--key", "teams"), run("settings"), run("check-settings")]
     text = f.read_text(encoding="utf-8")
     assert "\nstate:" in text
     write(f, text.replace("\nstate:", "\nreader_plugin: teams-reader\nstate:", 1))
-    after = [run("settings", "ms-teams", "--key", "teams"), run("settings")]
+    after = [run("settings", "ms-teams", "--key", "teams"), run("settings"), run("check-settings")]
     assert [(r.rc, r.out, r.err) for r in after] == [(r.rc, r.out, r.err) for r in before]
     assert before[0].rc == 0 and b"read_resource" in before[0].out
     assert "Source teams: valid" in run("show", "teams").merged.decode("utf-8")
