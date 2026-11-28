@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research a question in a research source of this wiki (e.g. a codebase, type with `mode: research`) with parallel read-only agents, optionally have an independent critic check the answer, and merge the findings into wiki pages with pinned citations. Use when the user asks for it, or when a question about such a source can't be answered fully from the wiki or the pages' citations have drifted.
+description: "Research a question in a research source of this wiki (e.g. a codebase, type with `mode: research`) with parallel read-only agents, optionally have an independent critic check the answer, and merge the findings into wiki pages with pinned citations. Use when the user asks for it, or when a question about such a source can't be answered fully from the wiki or the pages' citations have drifted."
 argument-hint: "<source key> \"<question>\" [--critique] [--worktree]"
 allowed-tools:
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh *)
