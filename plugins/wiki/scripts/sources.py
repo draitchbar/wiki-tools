@@ -20,7 +20,10 @@ through its native form (sourcelib.native). Run it from inside a wiki.
 (CLAUDE_CODE_REMOTE) and lists a reader binding's tools with their cloud
 names (sources/connectors.md; docs/adr.md, 17); in a cloud session, an
 instance whose cloud-name rules the wiki's settings lack gets a Check
-needed line (`due` skips it), so it can't run with its writes undenied. Writes nothing. Exit 1: a refusal
+needed line (`due` skips it), so it can't run with its writes undenied.
+An instance bound without the reader plugin its contract requires
+(`reader_plugin: required`) gets a Check needed line too (`due` skips
+it). Writes nothing. Exit 1: a refusal
 or a problem (as the bash version); exit 3: an internal error.
 
 Known differences from bash, accepted in the plan: names and types are
@@ -190,6 +193,15 @@ def unbound(c: str, f: str) -> bool:
     return contract.field(c, "access") == "tools" and not contract.list_(f, "reader")
 
 
+def without_plugin(c: str, f: str) -> bool:
+    """A type whose contract c requires a reader plugin (`reader_plugin:
+    required`): True when instance file f is bound (a `reader` list) but
+    names none. Not invalid: show prints a Check needed line and due
+    skips it."""
+    return (contract.field(c, "reader_plugin") == "required" and bool(contract.list_(f, "reader"))
+            and not sourcelib.reader_plugin(f))
+
+
 def check_needed(w: Wiki, k: str, f: str) -> str | None:
     """The instance file changed since the last ingest (a new root or
     label): its parameters haven't met reality yet. The message, or None."""
@@ -311,6 +323,12 @@ def op_show(w: Wiki, args: list[str]) -> int:
     blocked = cloud_blocked(w, c, f)
     if blocked:
         out(blocked)
+    if without_plugin(c, f):
+        # Bound before the type's notes moved to a reader plugin, or without
+        # them: Check needed until the instance names one (due skips it too).
+        how = "rebind in a local session" if remote() else "rebind with /wiki:bind-reader %s" % k
+        out("Check needed: %s takes a reader plugin (reader_plugin: required) and this instance is bound "
+            "without one: add 'reader_plugin' or %s." % (t, how))
     if unbound(c, f):
         # Without a reader binding, Check (its step 1) must stop the ingest,
         # whatever the instance file's history. A `## Reader` section alone
@@ -390,7 +408,8 @@ def op_due(w: Wiki, args: list[str]) -> int:
             quiet.append((k, "checked today"))
         elif k == "raw" and sync_status.raw_unchanged(w.root, d):
             quiet.append((k, "nothing new in raw/ since %s" % v))
-        elif k != "raw" and (check_needed(w, k, f) or unbound(w.contract(contract.field(f, "type")), f)):
+        elif k != "raw" and (check_needed(w, k, f) or unbound(w.contract(contract.field(f, "type")), f)
+                             or without_plugin(w.contract(contract.field(f, "type")), f)):
             skipped.append((k, "Check needed (/wiki:ingest %s)" % k))
         elif k != "raw" and cloud_blocked(w, w.contract(contract.field(f, "type")), f):
             skipped.append((k, "Check needed: %s (sources.sh show %s)" % (CLOUD_MISSING, k)))

@@ -85,6 +85,7 @@ PLACEHOLDER_RE = re.compile(
 _CACHE_RULE = re.compile(r"(Read|Edit)\(~/\.cache/wiki-sources/[^)]*\)")
 _SCRIPT = re.compile(r"[A-Za-z0-9_-]+\.sh", re.ASCII)
 _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
+INTERFACE_RE = re.compile(r"[1-9][0-9]*", re.ASCII)  # a contract's reader_interface, a READER.md's interface
 _IFS = re.compile(r"[ \t\n]+")
 _NAME_CUT = re.compile(r"[\s(:]")
 SECTIONS = ("Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats")
@@ -557,6 +558,24 @@ def validate_contract(f: str) -> bool:
                 seen.add(p[0])
     elif lst("operations"):
         ce("only access: tools lists 'operations'")
+    # A reader plugin (docs/plans/teams-reader-plugin.md): the interface
+    # its READER.md must give, and whether a binding needs one. Read
+    # strictly (exact_key): a look-alike or second line is an error.
+    keys: dict[str, str] = {}
+    for k in ("reader_interface", "reader_plugin"):
+        vals, errs = exact_key(f, k)
+        for e in errs:
+            ce(e)
+        keys[k] = vals[0] if vals else ""
+    ri, rp = keys["reader_interface"], keys["reader_plugin"]
+    if ri and not INTERFACE_RE.fullmatch(ri):
+        ce("reader_interface must be a positive integer")
+    if rp not in ("required", ""):
+        ce("reader_plugin must be 'required' or empty")
+    if (ri or rp) and access != "tools":
+        ce("only access: tools takes a reader plugin ('reader_interface', 'reader_plugin')")
+    if rp == "required" and not ri:
+        ce("reader_plugin: required needs 'reader_interface'")
     plats = lst("platforms")
     if not plats:
         ce("no platforms listed")
@@ -674,17 +693,62 @@ def allow_ok(r: str) -> bool:
     return m is not None and not any("." in s and not s.strip(".*") for s in m.group(1).split("/"))
 
 
+# A reader plugin's name, as an instance's `reader_plugin` gives it: a plugin
+# name in kebab case, checked before anything is built from it.
+READER_PLUGIN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
+def exact_key(f: str, key: str, shape: str = "<value>") -> tuple[list[str], list[str]]:
+    """A frontmatter key read strictly: (values of the exact `<key>:` lines,
+    with ASCII spaces and tabs stripped only; errors for each line that
+    looks like the key (indented, a space before the colon, another case)
+    and for a key given more than once). Only the exact form counts, so a
+    reader that skips the others can't be fooled by them."""
+    look = re.compile(r"\s*%s\s*:" % re.escape(key), re.IGNORECASE)
+    vals: list[str] = []
+    errs: list[str] = []
+    for ln in contract.fm(f):
+        if not look.match(ln):
+            continue
+        if ln.startswith(key + ":"):
+            vals.append(ln[len(key) + 1:].strip(" \t"))
+        else:
+            errs.append("'%s' looks like %s; write it as '%s: %s' at the start of the line" % (ln, key, key, shape))
+    if len(vals) + len(errs) > 1:
+        errs.append("%s is given more than once" % key)
+    return vals, errs
+
+
+def _reader_plugin(f: str) -> tuple[list[str], list[str]]:
+    """An instance's `reader_plugin` lines (exact_key)."""
+    return exact_key(f, "reader_plugin", "<name>")
+
+
+def reader_plugin(f: str) -> str:
+    """The plugin an instance's `reader_plugin` names, "" without the exact
+    key (a valid instance has at most one)."""
+    vals = _reader_plugin(f)[0]
+    return vals[0] if vals else ""
+
+
 def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:
     """What is wrong with an instance's reader binding (`reader`,
-    `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
+    `reader_deny`, `reader_allow`, `reader_plugin`; docs/adr.md, 11), given its contract c. With the pair
     table (connector_pairs), also a connector named under both its local
     and its cloud name (docs/adr.md, 17)."""
     items, deny = contract.list_(f, "reader"), contract.list_(f, "reader_deny")
     allow = contract.list_(f, "reader_allow")
+    plugs, res = _reader_plugin(f)
     if contract.field(c, "access") != "tools":
-        return (["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
-                 "'reader_allow')"] if items or deny or allow else [])
-    res: list[str] = []
+        return ((["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
+                  "'reader_allow')"] if items or deny or allow else [])
+                + (["only an access: tools instance names a reader plugin ('reader_plugin')"]
+                   if plugs or res else []) + res)
+    if (plugs or res) and not any(exact_key(c, "reader_interface")[0]):
+        # Refused here, so install, show and wiki-check catch it, not
+        # first at bind-reader.
+        res.insert(0, "%s takes no reader plugin (its contract has no reader_interface)"
+                   % contract.field(c, "type"))
+    res.extend("reader_plugin '%s' must be a kebab-case plugin name" % v
+               for v in plugs if not READER_PLUGIN_RE.fullmatch(v))
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
     bound: set[str] = set()
     limited: set[str] = set()
