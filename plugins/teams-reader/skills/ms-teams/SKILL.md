@@ -1,6 +1,6 @@
 ---
 name: ms-teams
-description: Reader notes for an ms-teams source instance read through teams-reader: which tools of the claude.ai Microsoft 365 connector do each operation, which to deny, and their arguments, paging, limits and quirks. Loaded by /wiki:bind-reader, by the ms-teams contract's Check, by /wiki:ingest at every ingest, and by /wiki:audit and /wiki:clarify; not for direct use.
+description: "Reader notes for an ms-teams source instance read through teams-reader: which tools of the claude.ai Microsoft 365 connector do each operation, which to deny, and their arguments, paging, limits and quirks. Loaded by /wiki:bind-reader, by the ms-teams contract's Check, by /wiki:ingest at every ingest, and by /wiki:audit and /wiki:clarify; not for direct use."
 user-invocable: false
 ---
 
