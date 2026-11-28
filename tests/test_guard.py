@@ -783,63 +783,51 @@ def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
     assert b"protected" in r.err
 
 
-# Check and /wiki:bind-reader run `sources.sh reader-check <key> "<root>"`
-# with a reader plugin's root, which the guard protects (above). The
-# unchanged guard lets the plain call of its own script through in each
-# layout (a plain call of an allowed script is exempt from the protected
-# folders), and refuses anything around it. These pin that premise
-# (teams-reader-bind, decision 5); no guard change.
-def _reader_layouts(t, space=False):
-    """(id, plugin, reader root, env) per layout; HOME is t."""
-    ver = "v 1" if space else "1.0.0"
+# Check and /wiki:bind-reader run `sources.sh reader-check <key>` (with
+# `--reader <name>` for a proposed plugin): no path, reader-check finds
+# the reader plugin by name beside the wiki plugin. The unchanged guard
+# lets the plain call of its own script through in each layout (a plain
+# call of an allowed script is exempt from the protected folders), and
+# refuses anything around it. These pin that premise (teams-reader-bind,
+# decision 5; teams-reader-ingest, flag F7); no guard change.
+def _reader_layouts(t):
+    """(plugin, reader root, env) per layout; HOME is t."""
     top = t / "clone"
     (top / ".git").mkdir(parents=True)
     cache = t / ".claude" / "plugins" / "cache" / "wiki-tools"
     moved = t / "cfg" / "plugins" / "cache" / "wiki-tools"
     return {"clone": (top / "plugins" / "wiki", top / "plugins" / "teams-reader", {}),
-            "cache": (cache / "wiki" / "1.0.0", cache / "teams-reader" / ver, {}),
-            "moved": (moved / "wiki" / "1.0.0", moved / "teams-reader" / ver,
+            "cache": (cache / "wiki" / "1.0.0", cache / "teams-reader" / "1.0.0", {}),
+            "moved": (moved / "wiki" / "1.0.0", moved / "teams-reader" / "1.0.0",
                       {"CLAUDE_CONFIG_DIR": posix(t / "cfg")})}
 
 
-def _tilde(t, p):
-    return "~/" + posix(p)[len(posix(t)) + 1:]
-
-
-# (id, tool, command with @S@ the plugin, @R@ the root, @RB@ / @SB@ Git Bash's spelling,
-# @RW@ the root with backslashes, @RT@ the root under ~/; space: the root has a space; want: 0, or
-# the refusal's words).
+# (id, tool, command with @S@ the plugin, @SB@ Git Bash's spelling, @R@ the
+# reader plugin's root; want: 0, or the refusal's words).
 READER_CHECK_CALLS = [
-    ("drive", "Bash", 'bash @S@/scripts/sources.sh reader-check teams "@R@"', False, 0),
-    ("gitbash", "Bash", 'bash @SB@/scripts/sources.sh reader-check teams "@RB@"', False, 0),
-    ("backslash", "Bash", 'bash @S@/scripts/sources.sh reader-check teams "@RW@"', False, 0),
-    ("tilde", "Bash", "bash @S@/scripts/sources.sh reader-check teams @RT@", False, 0),
-    ("space", "Bash", 'bash @S@/scripts/sources.sh reader-check teams "@R@"', True, 0),
-    ("chained", "Bash", 'bash @S@/scripts/sources.sh reader-check teams "@R@"; cat @R@/READER.md', False,
+    ("drive", "Bash", "bash @S@/scripts/sources.sh reader-check teams", 0),
+    ("gitbash", "Bash", "bash @SB@/scripts/sources.sh reader-check teams", 0),
+    ("reader-drive", "Bash", "bash @S@/scripts/sources.sh reader-check teams --reader teams-reader", 0),
+    ("reader-gitbash", "Bash", "bash @SB@/scripts/sources.sh reader-check teams --reader teams-reader", 0),
+    ("chained", "Bash", "bash @S@/scripts/sources.sh reader-check teams; cat @R@/READER.md",
      b"contains ';'. A script call must be plain"),
-    ("powershell", "PowerShell", 'bash @S@/scripts/sources.sh reader-check teams "@R@"', False, b"protected"),
-    ("lookalike", "Bash", 'bash @R@/scripts/sources.sh reader-check teams "@R@"', False,
+    ("powershell", "PowerShell", "bash @S@/scripts/sources.sh reader-check teams", b"protected"),
+    ("lookalike", "Bash", "bash @R@/scripts/sources.sh reader-check teams",
      b"is not this plugin's copy or not a script its contract lists"),
 ]
 
 
 def _reader_check_params():
-    out = []
-    for layout in ("clone", "cache", "moved"):
-        for cid, tool, cmd, space, want in READER_CHECK_CALLS:
-            if space and layout == "clone":
-                continue
-            out.append(pytest.param(layout, tool, cmd, space, want, id="guard/reader-check-%s-%s" % (layout, cid)))
-    return out
+    return [pytest.param(layout, tool, cmd, want, id="guard/reader-check-%s-%s" % (layout, cid))
+            for layout in ("clone", "cache", "moved") for cid, tool, cmd, want in READER_CHECK_CALLS]
 
 
-@pytest.mark.parametrize("layout,tool,cmd,space,want", _reader_check_params())
-def test_reader_check_call(layout, tool, cmd, space, want, tmp_path, gw, monkeypatch):
-    plug, root, env = _reader_layouts(tmp_path, space)[layout]
+@pytest.mark.parametrize("layout,tool,cmd,want", _reader_check_params())
+def test_reader_check_call(layout, tool, cmd, want, tmp_path, gw, monkeypatch):
+    plug, root, env = _reader_layouts(tmp_path)[layout]
     _place(plug)
     s, r = posix(plug), posix(root)
-    cmd = (cmd.replace("@SB@", msys(s)).replace("@S@", s).replace("@RB@", msys(r))
-           .replace("@RW@", r.replace("/", "\\")).replace("@RT@", _tilde(tmp_path, root)).replace("@R@", r))
+    cmd = cmd.replace("@SB@", msys(s)).replace("@S@", s).replace("@R@", r)
     res = _placed_run(tmp_path, gw, monkeypatch, plug, tool, {"command": cmd}, env)
     if want == 0:
         assert res.rc == 0, (cmd, res)
@@ -851,11 +839,12 @@ def test_reader_check_call(layout, tool, cmd, space, want, tmp_path, gw, monkeyp
     ("dollar", "$"), ("semicolon", ";"), ("ampersand", "&"), ("pipe", "|"), ("less", "<"), ("greater", ">"),
     ("backtick", "`"))])
 def test_reader_check_root_not_plain(char, tmp_path, gw, monkeypatch):
-    """A root with a shell metacharacter, even in double quotes, isn't a
-    plain call: the guard refuses it as such, before reader-check runs."""
+    """A --reader name with a shell metacharacter, even in double quotes,
+    isn't a plain call: the guard refuses it as such, before reader-check
+    runs (which would refuse the name)."""
     plug, root, env = _reader_layouts(tmp_path)["cache"]
     _place(plug)
-    cmd = 'bash %s/scripts/sources.sh reader-check teams "%s/x%sy"' % (posix(plug), posix(root), char)
+    cmd = 'bash %s/scripts/sources.sh reader-check teams --reader "x%sy"' % (posix(plug), char)
     res = _placed_run(tmp_path, gw, monkeypatch, plug, "Bash", {"command": cmd}, env)
     what = "a backtick" if char == "`" else "'%s'" % char
     assert res.rc == 2, (cmd, res)

@@ -356,9 +356,14 @@ def test_finds_notes_by_name():
     assert "named `<plugin>:<type>`" in one
     assert "never by a skill's description" in one
     assert "the Skill tool" in one
-    assert "two levels above the skill's base directory" in one
-    call = 'bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check $ARGUMENTS "<root>"'
+    # The root comes from the name, never from the model (teams-reader-ingest, decision 3).
+    assert "<root>" not in one and "two levels above" not in one, one
+    call = "bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh reader-check $ARGUMENTS"
     assert "`%s`" % call in one and "one plain call" in one
+    # A proposed plugin (no reader_plugin yet) is named with --reader.
+    assert ("for a plugin you proposed (the instance has no `reader_plugin`), `%s --reader <plugin>`, the "
+            "plugin's name written out" % call) in one
+    assert "never from a path you give it" in one
     assert "(after the user's yes above, it may prompt now)" in one
     assert "Unless it prints `reader ok`, stop" in one
     assert "no reader plugin is found (none is named or listed, or the user said no), say so and stop" in one
