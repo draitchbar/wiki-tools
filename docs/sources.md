@@ -26,6 +26,10 @@ The wiki skills know no particular source. They talk to every source through its
 
 `bash <plugin>/scripts/sources.sh list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings`, run in a wiki, shows what the skills see. `due` is what `/wiki:ingest all` ingests: every source last checked before today, oldest first (`raw` only when sync-status doesn't find it unchanged); the rest under Not due (checked today, nothing new in `raw/`) or Skipped, with the reason (research, `never`, **Check needed**, invalid, not available on this platform, manual key, unreadable date).
 
+## OneNote reader
+
+The reader for the `onenote` type, its setup (sign-in, the config file for a work account) and its tests live in the `onenote` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/onenote/docs/setup.md` there). Here: the contract (`plugins/wiki/sources/onenote/SOURCE.md`), whose Caveats list the commands the wiki uses and the rules for allowing them; sign-in is the user's, never an allow rule.
+
 ## Proton Drive CLI
 
 The reader for the `proton-files` type, its CLI's recorded syntax, the CLI's setup and the reader's tests live in the `proton` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/proton/README.md`; its design, the decisions and the hardening backlog in `docs/proton-design.md` there), since 2026-11-07. Here: the contract (`plugins/wiki/sources/proton-files/SOURCE.md`) and the guard word `proton-drive`.
