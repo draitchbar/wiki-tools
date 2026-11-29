@@ -23,7 +23,7 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
 
 ## Is this wiki a fit?
 
-1. **Sources.** Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list` and compare with the table. `sources.sh list` reports a source whose `reader` names only local commands (`Bash(...)`) as not available here ("its reader is a local command; not in a cloud session"; `show` refuses it and `due` skips it), and otherwise every source its type supports on Linux as available; `sources.sh show <key>` says `this session: cloud` and gives each bound connector tool's cloud name; it reports **Check needed** (and the source stops) while the wiki's committed `.claude/settings.json` lacks a cloud-name line `sources.sh settings` prints.
+1. **Sources.** Run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list` and compare with the table. `sources.sh list` reports a source whose `reader` names only local commands (shell rules, `Bash(...)` or `PowerShell(...)`) as not available here ("its reader is a local command; not in a cloud session"; `show` refuses it and `due` skips it), and otherwise every source its type supports on Linux as available; `sources.sh show <key>` says `this session: cloud` and gives each bound connector tool's cloud name; it reports **Check needed** (and the source stops) while the wiki's committed `.claude/settings.json` lacks a cloud-name line `sources.sh settings` prints.
 
    | Source type | In a cloud session |
    |---|---|

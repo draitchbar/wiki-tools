@@ -21,7 +21,7 @@ through its native form (sourcelib.native). Run it from inside a wiki.
 names (sources/connectors.md; docs/adr.md, 17); in a cloud session, an
 instance whose cloud-name rules the wiki's settings lack gets a Check
 needed line (`due` skips it), so it can't run with its writes undenied; one
-whose reader items are all local commands (`Bash(...)`) is not available
+whose reader items are all local commands (shell rules) is not available
 there (`list`, `show` and `due` say so). Writes nothing. Exit 1: a refusal
 or a problem (as the bash version); exit 3: an internal error.
 
