@@ -49,8 +49,6 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 - The reader that takes an access token is the `onenote` plugin of `aitchbar-ai-tools` (`ONENOTE_ACCESS_TOKEN`; a fixed read-only script with its own tests against a fake Graph), the wiki keeping the `onenote` contract (2026-11-29; reader plugins in this marketplace are parked, [Teams spike](teams-reader-plugin.md)). What the workflow adds is the `config.json` write above.
 - The token step as a small script with tests (fake token endpoint and fake Key Vault): refresh, write-back, masking, an expired or revoked token failing the job with a clear message.
 - `docs/adr.md`: the decision (Actions for sources a cloud session can't hold a credential for; why not the alternatives) when built.
-- **Separately, now:** `sources.sh` reports `onenote` as available in a cloud session although its reader is a local command; in a cloud session an `access: tools` instance whose reader isn't a connector tool should be reported unavailable (`platform_ok` compares the OS only, `sources.py`).
-
 ## Spike: live checks, in order
 
 1. **Tenant:** a refresh of a `Notes.Read` token from a GitHub-hosted runner passes the tenant's Conditional Access, and the user may consent to the dedicated app. If not: a self-hosted runner the tenant trusts, or fallback 2 (the broker refreshes from the user's own Azure).

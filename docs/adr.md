@@ -265,5 +265,5 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - It rests on `CLAUDE_CODE_PLUGIN_DIRS`, documented for containers and CI, not cloud sessions; an update may break it.
 - With a second repository the session starts above both clones and loses the wiki's settings and sync status, so sources that need another repository (`codebase`) stay local.
 - Only what is pushed lasts (18), and the cache starts empty in each VM, so state kept there (the `onenote` and `ms-teams` snapshots) doesn't carry over.
-- Sources with a local reader or sign-in (`local-folder`, `onenote`, `proton-files`) don't run there; connector sources do (17).
+- Sources with a local reader or sign-in (`local-folder`, `onenote`, `proton-files`) don't run there; connector sources do (17). `sources.sh` says so (2026-11-29): an `access: tools` instance whose `reader` items are all local commands is not available in a cloud session (`list` says why, `show` refuses, `due` skips it), keyed on the items' form, never on a type; a mixed binding stays available and its Check names what's missing.
 - Open: a failing setup script may start a session without the plugin, so unguarded. Live checks: `docs/plans/cloud-wikis.md`.
