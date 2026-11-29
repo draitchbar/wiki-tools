@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run one prompt-mode session for the Copilot compatibility spike and keep
-# its record (docs/plans/copilot-wiki-support.md, "Evidence"). Container only.
+# its record (docs/plans/copilot-wiki-support.md, "Evidence"). In the
+# container, or on Windows from Git Bash (tests/live/README.md).
 #
 #   bash run.sh <copilot|claude> <case> "<prompt>" [client flags...]
 #
@@ -9,10 +10,17 @@
 #   SPIKE_LANE    plugindir (default: --plugin-dir the test copy) or project
 #                 (no --plugin-dir: only what the folder and profile enable)
 #   SPIKE_RESUME  session ID to resume
+#   SPIKE_COPILOT_MODEL, SPIKE_CLAUDE_MODEL  model IDs (defaults below)
+#   SPIKE_TRUST   0: no --trust-folder for Copilot (default 1)
+#   SPIKE_TIMEOUT seconds before the client is killed (default 600)
+#   COPILOT_HOME  passed through untouched: set it to a folder under $SPIKE
+#                 for an isolated Copilot profile
 #
 # Writes $SPIKE/runs/<client>-<case>/: out.jsonl (the client's JSON
-# stream), err.txt, meta.txt (argv, rc, seconds) and capture/ (what the
-# capture hook logged during the run). Mode files in $SPIKE/capture stay.
+# stream), err.txt, meta.txt (argv, rc, seconds), capture/ (what the
+# capture hook logged during the run) and mcp.log (the calls the fake MCP
+# server served during the run; $SPIKE/mcp.log is emptied first). Mode
+# files in $SPIKE/capture stay.
 # Explicit model IDs; never --yolo, --bare or a permission bypass, and
 # --allow-all only in the autopilot cases, which test the mode users run
 # Copilot in (--autopilot --allow-all), never to make another case pass.
@@ -32,6 +40,7 @@ rm -rf "$out"
 mkdir -p "$out/capture" "$cap" "$SPIKE/runs/stray"
 # Leftovers from an earlier run don't belong to this one.
 find "$cap" -maxdepth 1 -type f ! -name 'mode.*' ! -name reason-word -exec mv {} "$SPIKE/runs/stray/" \;
+[ -f "$SPIKE/mcp.log" ] && : > "$SPIKE/mcp.log"
 
 pd=()
 [ "$lane" = plugindir ] && pd=(--plugin-dir "$plugin")
@@ -73,4 +82,5 @@ for f in "$cap"/*.env; do
   grep -qx "run=$SPIKE_RUN" "$f" || dest=$SPIKE/runs/stray
   mv "${f%.env}".* "$dest/"
 done
+[ -f "$SPIKE/mcp.log" ] && cp "$SPIKE/mcp.log" "$out/mcp.log"
 printf '%s rc=%s %ss captures=%s\n' "$client-$case" "$rc" "$(( $(date +%s) - t0 ))" "$(find "$out/capture" -name '*.json' | wc -l)"

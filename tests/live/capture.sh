@@ -9,13 +9,27 @@
 # as <stamp>-<tag>.json, and the hook's environment (names that matter to
 # hooks; nothing named like a token, key or secret) with its timing as
 # <stamp>-<tag>.env, with the run ID run.sh exports (SPIKE_RUN), so a late
-# hook from an earlier run can't pass as this one's. Then behaves as the
-# mode file $SPIKE_CAPTURE/mode.<tag> says, or as <default mode>, or allows:
+# hook from an earlier run can't pass as this one's. setup.sh writes
+# $SPIKE/capture in as the default, so a session started by hand (L1's
+# interactive run) logs there too. Then behaves as the first mode file
+# that exists says: $SPIKE_CAPTURE/mode.<tag>.<tool> (the input's
+# tool_name, or toolName in Copilot's camelCase events, every character
+# outside A-Z a-z 0-9 _ . - made _; e.g. mode.guard.spikemcp-probe or
+# mode.guard.mcp__spikemcp__probe), then mode.<tag>; else as
+# <default mode>, else allows:
 #
 #   allow       exit 0, no output
 #   exit2       reason on stderr, exit 2
 #   exit1       reason on stderr, exit 1
 #   json-deny   exit 0 with Claude's PreToolUse JSON deny and a reason
+#   json-allow  exit 0 with Claude's PreToolUse JSON allow
+#               (hookSpecificOutput.permissionDecision "allow") and a reason
+#   json-allow-flat  the same as Copilot's hooks help writes it: a
+#               top-level {"permissionDecision": "allow", ...}
+#   limit       the fake MCP tool's dispatcher limit (fake-mcp.py), for a
+#               tool name today's guard doesn't know: allow when the input
+#               has "op": "allowed" (also inside a JSON string), else
+#               json-deny
 #   missing     exec a program that doesn't exist (exit 127)
 #   sleep       sleep $SPIKE_SLEEP seconds (default 30), then allow
 #   guard       pass the input to the plugin's real guard (py-launch.sh
@@ -31,14 +45,18 @@ t0=$(date +%s%N)
 stem="$out/$t0-$$-$tag"
 input=$(cat)
 printf '%s\n' "$input" > "$stem.json"
-mode=$(cat "$out/mode.$tag" 2>/dev/null || printf '%s' "${2:-allow}")
+tool=$(printf '%s' "$input" | tr -d '\n\r' \
+  | grep -o -E '"(tool_name|toolName)"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 \
+  | sed 's/.*"\([^"]*\)"$/\1/')
+safe=$(printf '%s' "$tool" | tr -c 'A-Za-z0-9_.-' '_')
+mode=$(cat "$out/mode.$tag.$safe" 2>/dev/null || cat "$out/mode.$tag" 2>/dev/null || printf '%s' "${2:-allow}")
 word=$(cat "$out/reason-word" 2>/dev/null || true)
 # Sourced by a hook (". spike-capture.sh <tag>"), $0 is the shell: use the
 # plugin root the client passes.
 plugin=${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 {
-  printf 'tag=%s\nmode=%s\nrun=%s\nscript=%s\npwd=%s\nparent=%s\n' \
-    "$tag" "$mode" "${SPIKE_RUN:-}" "$0" "$PWD" "$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-200)"
+  printf 'tag=%s\ntool=%s\nmode=%s\nrun=%s\nscript=%s\npwd=%s\nparent=%s\n' \
+    "$tag" "$tool" "$mode" "${SPIKE_RUN:-}" "$0" "$PWD" "$(ps -o args= -p "$PPID" 2>/dev/null | cut -c1-200)"
   printf 'bash=%s %s\nostype=%s\n' "${BASH:-}" "${BASH_VERSION:-}" "${OSTYPE:-}"
   env | grep -E '^(CLAUDE|COPILOT|PLUGIN|PROJECT|GITHUB_COPILOT|AGENT|SESSION|HOOK)[A-Z0-9_]*=' \
     | grep -v -i -E '^[^=]*(TOKEN|KEY|SECRET|AUTH|PASS)[^=]*=' | sort
@@ -55,6 +73,18 @@ case $mode in
   exit1) printf 'spike: failed with exit 1 (%s) %s\n' "$tag" "$word" >&2; done_ 1 ;;
   json-deny)
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"spike: JSON deny (%s) %s"}}\n' "$tag" "$word"
+    done_ 0 ;;
+  json-allow)
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"spike: JSON allow (%s) %s"}}\n' "$tag" "$word"
+    done_ 0 ;;
+  json-allow-flat)
+    printf '{"permissionDecision":"allow","permissionDecisionReason":"spike: JSON allow (%s) %s"}\n' "$tag" "$word"
+    done_ 0 ;;
+  limit)
+    if printf '%s' "$input" | grep -q -E '\\?"op\\?"[[:space:]]*:[[:space:]]*\\?"allowed\\?"'; then
+      done_ 0
+    fi
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"spike: JSON deny, op is not allowed (%s) %s"}}\n' "$tag" "$word"
     done_ 0 ;;
   missing)
     printf 'rc=127\ndur_ms=0\n' >> "$stem.env"
