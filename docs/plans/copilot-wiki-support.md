@@ -99,6 +99,7 @@ Not run, still owed before part B: nothing. `write_bash` was checked in one inte
 - **`COPILOT_GITHUB_TOKEN` is not passed to the agent's shell** (a check that printed only SET or UNSET: UNSET).
 
 For the driver, learned the hard way: the container needs `--init` (a test waits on a killed process, and a `sleep` PID 1 never reaps it); Copilot crashed before its first hook on about 1 start in 9 (SIGSEGV, once "Failed to load package index"): `run.sh` retried one, the earlier ones were rerun by hand, and it now retries both kinds once; `--resume` can't be combined with `--trust-folder`; a claude.ai login brings the organization's synced plugins and settings into a fresh profile, so isolation is per machine, not per account; captures now carry the run's ID, so a late hook from an earlier run is set aside rather than counted; a prompt-mode permission denial looks like a hook denial, so every deny probe allows its command with `--allow-tool` (or runs under `--allow-all`) and reads the result from the hook's own record and the side effect.
+**Later, from the Teams reader spike** (check 6, Windows, Copilot CLI 1.0.117, 2026-11-28, [findings](teams-reader-plugin.md)): `--plugin-dir` takes several folders; a local-marketplace install (`copilot plugin marketplace add <folder>`, `copilot plugin install <name>@<marketplace>`) loads live from the folder, nothing copied; Copilot reads `enabledPlugins` and `extraKnownMarketplaces` from a project's `.claude/settings.json` only when a session starts; a plugin's `dependencies` key is ignored; plugin skills are named `<plugin>:<skill>`, as in Claude Code (1.0.112 with `--plugin-dir` named them without `wiki:`), and `user-invocable: false` is supported; an unquoted `: ` in a skill's description is still refused (#142, fixed for `research` in #145).
 
 ## Part B: first delivery (Copilot on Linux)
 
@@ -337,7 +338,7 @@ Ready when the reader exists and passes in Claude with traversal/export/citation
 
 Expected effort: highest.
 
-Channels, replies, chat-day fetching, SharePoint trees, resource URIs, auth scopes, conversation ordering and tenant-wide result filtering, each evaluated separately. The contract is already tool-neutral (`access: tools`, 2026-11); reuse the folder snapshot (it and the connector's details may move to a `teams-reader` plugin, [spike plan](teams-reader-plugin.md); whether Copilot loads it is a follow-up there); no broad Microsoft 365 grants.
+Channels, replies, chat-day fetching, SharePoint trees, resource URIs, auth scopes, conversation ordering and tenant-wide result filtering, each evaluated separately. The contract is already tool-neutral (`access: tools`, 2026-11); reuse the folder snapshot (a `teams-reader` plugin for the connector's details was built and not merged, [spike plan](teams-reader-plugin.md); its check 6 loaded it in Copilot CLI); no broad Microsoft 365 grants.
 
 ## Evidence references
 

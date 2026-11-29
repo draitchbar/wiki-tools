@@ -46,7 +46,7 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 ### In wiki-tools
 
 - `plugins/wiki/cloud/` (or a sibling page): the workflow template and its setup page (Entra app, Key Vault, federated credential, the first token, the schedule), linked from `SETUP.md`.
-- The reader that takes an access token: a fixed read-only script (the contract's operations), where it lives decided with the reader-plugin pattern ([Teams spike](teams-reader-plugin.md)); tests with a fake Graph (paging over 100 pages, section groups, link targets, resources only from Graph hosts).
+- The reader that takes an access token: a fixed read-only script (the contract's operations), a generic OneNote reader beside the `proton` plugin, the wiki keeping the `onenote` contract (2026-11-29; reader plugins in this marketplace are parked, [Teams spike](teams-reader-plugin.md)); tests with a fake Graph (paging over 100 pages, section groups, link targets, resources only from Graph hosts).
 - The token step as a small script with tests (fake token endpoint and fake Key Vault): refresh, write-back, masking, an expired or revoked token failing the job with a clear message.
 - `docs/adr.md`: the decision (Actions for sources a cloud session can't hold a credential for; why not the alternatives) when built.
 - **Separately, now:** `sources.sh` reports `onenote` as available in a cloud session although its reader is a local command; in a cloud session an `access: tools` instance whose reader isn't a connector tool should be reported unavailable (`platform_ok` compares the OS only, `sources.py`).
