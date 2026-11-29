@@ -1,6 +1,6 @@
 # Plan: the `onenote` source read through the `onenote` plugin
 
-Status: planned 2026-11-29, decided by the user. To be built with `/implement-feature-ai onenote-plugin-reader`, once the reader's pull request in `draitchbar/aitchbar-ai-tools` (plan #2, below) is merged. It ends with a live end-to-end test in a work wiki.
+Status: planned 2026-11-29, decided by the user. To be built with `/implement-feature-ai onenote-plugin-reader`. The reader's pull request (draitchbar/aitchbar-ai-tools#5) is merged, with the interface below. Its live tests passed for a personal account on Linux and Windows. A work account is still blocked: the tenant needs a one-time admin grant of `Notes.Read` to the new app. The live end-to-end test in a work wiki waits for that grant.
 
 ## Why
 The user's wikis read OneNote through two readers:
@@ -63,7 +63,8 @@ The interface the wiki binds, final in plan #2's pull request (draitchbar/aitchb
 - Remove this page and its roadmap item, and add an ADR line if the build calls for one.
 
 ## Migration (per wiki with an `onenote` instance bound to the personal skill: two work wikis)
-1. Pull the aitchbar-ai-tools clone; a work account also needs the config file and the new app registration (plan #2's README).
+0. **Gate:** the wikis stay on the personal skill until the reader's live step 3 passes: a page read by both readers gives byte-identical `page.txt`. Only the goldens prove it so far.
+1. Pull the aitchbar-ai-tools clone. A work account also needs the config file and the new app registration, with `Notes.Read` granted by an admin if the tenant blocks user consent (plan #2's README).
 2. Sign in, in a terminal: `bash <clone>/plugins/onenote/scripts/onenote.sh signin --browser`.
 3. In the user settings (`~/.claude/settings.json`), replace the skill's allow rule with one read rule per command, since the same script also signs in (the contract's Caveats "Settings"; the plugin's README lists them): `Bash(bash */plugins/onenote/scripts/onenote.sh status)`, `… notebooks)`, `… sections*)`, `… pages *)`, `… page *)`, `… section-export *)`, `… files *)`. `signin` and `signout` get no rule.
 4. `/wiki:bind-reader onenote` (the user's step) drafts the new `reader` list and `## Reader` section. Install it with `install-source-file.sh` and commit.
