@@ -20,7 +20,9 @@ through its native form (sourcelib.native). Run it from inside a wiki.
 (CLAUDE_CODE_REMOTE) and lists a reader binding's tools with their cloud
 names (sources/connectors.md; docs/adr.md, 17); in a cloud session, an
 instance whose cloud-name rules the wiki's settings lack gets a Check
-needed line (`due` skips it), so it can't run with its writes undenied. Writes nothing. Exit 1: a refusal
+needed line (`due` skips it), so it can't run with its writes undenied; one
+whose reader items are all local commands (shell rules) is not available
+there (`list`, `show` and `due` say so). Writes nothing. Exit 1: a refusal
 or a problem (as the bash version); exit 3: an internal error.
 
 Known differences from bash, accepted in the plan: names and types are
@@ -172,7 +174,12 @@ def op_list(w: Wiki, args: list[str]) -> int:
         kind = "standard" if c.startswith(w.plugin + "/") else "local"
         valid, _ = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
         ok = "valid" if valid else "INVALID (run: sources.sh show %s)" % k
-        p = "yes" if w.platform_ok(c) else "no (only %s)" % ",".join(contract.list_(c, "platforms"))
+        if not w.platform_ok(c):
+            p = "no (only %s)" % ",".join(contract.list_(c, "platforms"))
+        elif local_reader(c, "%s/%s.md" % (w.idir, k)):
+            p = "no (%s)" % LOCAL_READER
+        else:
+            p = "yes"
         m = ""
         if contract.field(c, "mode") == "research":
             m = ', research (/wiki:research %s "<question>"; not ingested)' % k
@@ -236,6 +243,19 @@ def remote() -> bool:
 
 
 CLOUD_MISSING = "cloud rules missing from .claude/settings.json"
+LOCAL_READER = "its reader is a local command; not in a cloud session"
+
+
+def local_reader(c: str, f: str) -> bool:
+    """In a cloud session, an access: tools instance whose `reader` items
+    are all local commands (a shell rule, no connector tool `mcp__...`): the
+    VM has none of them, so it isn't available there. Keyed on the items'
+    form only, never on a type. A mixed binding stays available (Check
+    names what's missing); an unbound one is left to `unbound`."""
+    if not remote() or contract.field(c, "access") != "tools":
+        return False
+    rules = [p[1] for p in map(contract.reader_item, contract.list_(f, "reader")) if p]
+    return bool(rules) and not any(r.startswith("mcp__") for r in rules)
 
 
 def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
@@ -301,6 +321,8 @@ def op_show(w: Wiki, args: list[str]) -> int:
     if not w.platform_ok(c):
         raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    if local_reader(c, f):
+        raise Die("source '%s' (type %s) isn't available in this session: %s." % (k, t, LOCAL_READER))
     out("Source %s: valid, available on %s, last checked: %s" % (k, w.plat, w.state_of(k)))
     msg = check_needed(w, k, f)
     if msg:
@@ -348,7 +370,8 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
 
 def _due_skip(w: Wiki, k: str) -> str | None:
     """Why /wiki:ingest all skips instance k, or None. Reasons in a fixed
-    order: research, invalid, platform, then the state (in op_due)."""
+    order: research, invalid, platform, a local reader in a cloud session,
+    then the state (in op_due)."""
     f = "%s/%s.md" % (w.idir, k)
     t = contract.field(f, "type")
     try:
@@ -362,6 +385,8 @@ def _due_skip(w: Wiki, k: str) -> str | None:
         return "invalid (sources.sh show %s)" % k
     if not w.platform_ok(c):
         return "not available on %s (only %s)" % (w.plat, ",".join(contract.list_(c, "platforms")))
+    if local_reader(c, f):
+        return LOCAL_READER
     return None
 
 

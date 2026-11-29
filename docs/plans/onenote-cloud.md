@@ -4,7 +4,7 @@ Status: design, 2026-11-27. Researched by three agents (a connector, a script in
 
 ## The question
 
-The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`) is read through a reader the user's machine supplies (e.g. a PowerShell script around the Microsoft Graph SDK, signed in interactively with delegated `Notes.Read`). How can a scheduled run ingest it while that machine is off? A cloud session ([research](cloud-wikis.md), `plugins/wiki/cloud/SETUP.md`) has no such reader, no interactive sign-in, and an empty `~/.cache` in each VM, where the contract keeps its page snapshots.
+The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`) is read through a reader the user's machine supplies (e.g. the `onenote` plugin of `aitchbar-ai-tools`, signed in interactively with delegated `Notes.Read`). How can a scheduled run ingest it while that machine is off? A cloud session ([research](cloud-wikis.md), `plugins/wiki/cloud/SETUP.md`) has no such reader, no interactive sign-in, and an empty `~/.cache` in each VM, where the contract keeps its page snapshots.
 
 ## Facts that decide it
 
@@ -19,7 +19,7 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 | Option | Verdict |
 |---|---|
 | **Claude Code in a GitHub Actions workflow, token kept by a pre-step** | **Chosen** for `onenote` (below). |
-| A reader script in the cloud VM, token in an environment variable | Works, but the model can read a refresh token good for all notebooks for up to 90 days; static, so a new sign-in every ~60–80 days; a refresh from Anthropic's IPs may meet Conditional Access. Fallback 1. |
+| A reader script in the cloud VM, token in an environment variable | Works, but the model can read a refresh token good for all notebooks for up to 90 days; static, so a new sign-in every ~60–80 days; a refresh from Anthropic's IPs may meet Conditional Access. Fallback 1. Since 2026-11-29 `sources.sh` reports an instance bound only to local commands as not available in a cloud session (`docs/adr.md`, 20), so this route needs that rule relaxed first. |
 | The same, token as a "Body parameter" network secret | Hides the stored token from `env` and logs, but a session gets a fresh refresh token with one request (fact 4). Fallback 1's better form. |
 | A token broker the user hosts (a small Azure Function, refresh token in Key Vault, read-only OneNote GET proxy), its API key a Bearer network secret | No secret ever in the VM; the refresh happens in the user's Azure. Fallback 2. |
 | A custom MCP connector the user hosts | Like the broker plus MCP and claude.ai OAuth glue; no suitable server exists. Parked. |
@@ -38,7 +38,7 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
    - passes on **only the access token**, masked (`::add-mask::`), to the next step.
    The Entra app for OneNote is dedicated: delegated `Notes.Read` + `offline_access` only, never an app with other scopes (a refresh token is bound to user and client, so it can redeem every scope the client was granted). The user seeds the first refresh token once, locally, with authorization code + PKCE (device code is often blocked by Conditional Access).
 2. **Cache step:** `actions/cache` restores `~/.cache/wiki-sources/<wiki>/<key>`, so the contract's snapshots persist between runs (kept up to 7 days unused, 10 GB per repo) and List new's edit detection works as locally.
-3. **Claude step:** Claude Code headless with the `wiki` plugin and a OneNote reader that takes an access token (PowerShell 7 is preinstalled on Ubuntu runners, so a pwsh reader may run with `Connect-MgGraph -AccessToken`; otherwise a stdlib Python reader), prompt `/wiki:ingest <key> --unattended`. The guard runs as in any wiki session. Claude's credential is an Actions secret (an API key, or a subscription token from `claude setup-token`).
+3. **Claude step:** Claude Code headless with the `wiki` plugin and a OneNote reader that takes an access token: the `onenote` plugin of `aitchbar-ai-tools`, which reads it from `ONENOTE_ACCESS_TOKEN` (work accounts only). The token must belong to the machine's configured work account (its `appid`/`azp` the config's `client_id`, its `tid` the tenant, its audience Graph), so the workflow checks out aitchbar-ai-tools (the reader script must exist on the runner) and writes `config.json` (`tenant`, `client_id`) to `~/.config/onenote-graph/` before Claude runs. Prompt `/wiki:ingest <key> --unattended`. The guard runs as in any wiki session. Claude's credential is an Actions secret (an API key, or a subscription token from `claude setup-token`).
 4. **Save:** `save.sh` from the run (the unattended ingest saves at its end). The runner's `origin` is the plain `https://github.com/<owner>/<repo>` that `save.sh` pins; the job token needs `contents: write`, and the ruleset must let that account push to the default branch, not force push.
 
 **Protecting the token step.** Any branch pushed to the wiki repo with a workflow file can request the repo's OIDC token or secrets, and a cloud session's proxy doesn't limit which branches a push updates ([research](cloud-wikis.md)). So the federated credential trusts only the default branch's workflow (subject `repo:<owner>/<repo>:ref:refs/heads/<base>`, or a GitHub environment limited to the default branch), and `.github/` stays a protected path for saves (it already needs the user's permission, `save.py`).
@@ -46,17 +46,16 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 ### In wiki-tools
 
 - `plugins/wiki/cloud/` (or a sibling page): the workflow template and its setup page (Entra app, Key Vault, federated credential, the first token, the schedule), linked from `SETUP.md`.
-- The reader that takes an access token: a fixed read-only script (the contract's operations), a generic OneNote reader beside the `proton` plugin, the wiki keeping the `onenote` contract (2026-11-29; reader plugins in this marketplace are parked, [Teams spike](teams-reader-plugin.md)); tests with a fake Graph (paging over 100 pages, section groups, link targets, resources only from Graph hosts).
+- The reader that takes an access token is the `onenote` plugin of `aitchbar-ai-tools` (`ONENOTE_ACCESS_TOKEN`; a fixed read-only script with its own tests against a fake Graph), the wiki keeping the `onenote` contract (2026-11-29; reader plugins in this marketplace are parked, [Teams spike](teams-reader-plugin.md)). What the workflow adds is the `config.json` write above.
 - The token step as a small script with tests (fake token endpoint and fake Key Vault): refresh, write-back, masking, an expired or revoked token failing the job with a clear message.
 - `docs/adr.md`: the decision (Actions for sources a cloud session can't hold a credential for; why not the alternatives) when built.
-- **Separately, now:** `sources.sh` reports `onenote` as available in a cloud session although its reader is a local command; in a cloud session an `access: tools` instance whose reader isn't a connector tool should be reported unavailable (`platform_ok` compares the OS only, `sources.py`).
 
 ## Spike: live checks, in order
 
 1. **Tenant:** a refresh of a `Notes.Read` token from a GitHub-hosted runner passes the tenant's Conditional Access, and the user may consent to the dedicated app. If not: a self-hosted runner the tenant trusts, or fallback 2 (the broker refreshes from the user's own Azure).
 2. **Headless skill start:** `claude -p "/wiki:ingest <key> --unattended"` starts the manual-only skill, as a routine's prompt does.
 3. **The plugin and its guard load on the runner** (the schema at session start, the guard refusing `git push`).
-4. **The reader** runs with the access token and passes the contract's Bind tests.
+4. **The reader** runs with the access token and passes the contract's Bind tests; `CLAUDE_CODE_REMOTE` is unset on the runner, so `sources.sh` reports the instance as available.
 5. **`save.sh` pushes** with the job token under the ruleset; a force push is refused.
 6. **OIDC trust:** a workflow on another branch can't get the Azure token.
 7. **The cache** carries the snapshots from one run to the next.
