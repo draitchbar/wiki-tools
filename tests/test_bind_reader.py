@@ -126,6 +126,16 @@ def test_gmail_contract():
     assert "label_thread" not in text.split("## Bind", 1)[0] and "create_label" not in mark
 
 
+@pytest.mark.checks("bind-reader/onenote-contract-neutral")
+def test_onenote_contract_names_no_reader_outside_caveats():
+    """onenote (docs/adr.md 10): the reader seen working is a note in
+    Caveats; the procedure sections name neither its script nor its commands."""
+    text = (SOURCES / "onenote" / "SOURCE.md").read_text(encoding="utf-8")
+    for name in ("Check", "List new", "Fetch", "Cite", "Resolve citation"):
+        sec = _section(text, name)
+        assert "onenote.sh" not in sec and "section-export" not in sec, name
+
+
 @pytest.mark.checks("bind-reader/bind-extras")
 def test_skill_carries_bind_extras():
     """A contract's `## Bind` may add denies, `## Reader` lines and settings
