@@ -16,7 +16,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 | 10 | Tool-neutral source types | A type lists operations; each instance binds the reader on its machine. |
 | 11 | Reader binding: a skill and a machine-readable binding | `/wiki:bind-reader` tests the reader and drafts `reader` and `reader_deny`. |
 | 12 | Unattended ingest defers its questions to a file | Never asks, never guesses; questions go to `open-questions.md`. |
-| 13 | Agent pull request flows | `/fix-issues-ai` and `/implement-feature-ai` hand back pull requests, never merge. |
+| 13 | Agent pull request flows | `/fix-issues-ai`, `/implement-feature-ai` and `/design-feature-ai` hand back pull requests, never merge. |
 | 14 | The review writes a reviewer guide | The Claude review tells the approver where to look. |
 | 15 | Dev tools in a locked venv, type-checked strictly | `uv sync --locked` into `.venv`; `mypy --strict` on the plugin's Python. |
 | 16 | Functional style where it fits | Comprehensions for pure transforms, loops for the rest. |
@@ -172,13 +172,14 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - The skills are prose, checked by a live run, not by the suite. Scheduling itself is parked (`docs/roadmap.md`).
 
 ## 13. Agent pull request flows
-**Decision.** Two manual-only repo skills hand work back as pull requests for the user to approve and never merge: `/fix-issues-ai <numbers or titles>` (one branch and pull request per issue worth fixing) and `/implement-feature-ai <goal>` (one pull request per goal, built from tasks on an integration branch). Both decide what they can and flag it in the pull request; they share `docs/agent-pr-flow.md` (models, brief, pull request text, following a pull request).
+**Decision.** Three manual-only repo skills hand work back as pull requests for the user to approve and never merge: `/fix-issues-ai <numbers or titles>` (one branch and pull request per issue worth fixing), `/implement-feature-ai <goal>` (one pull request per goal, built from tasks on an integration branch) and `/design-feature-ai <description and/or roadmap item>` (one design pull request per goal; it builds nothing). Each decides what it can and flags it in the pull request; they share `docs/agent-pr-flow.md` (models, brief, pull request text, following a pull request).
 
 **Why.** The user's time goes to the few choices only they can make and to the merge; a wrong call costs a closed pull request, not a migration. One pull request per issue or goal keeps each squash commit and review about one thing. Fresh-context reviewers catch what an implementer missed.
 
 **Consequences.**
 - `/fix-issues-ai` triages by severity against the cost of maintenance (above all closer coupling), closes what isn't worth fixing with reasons in a comment, and puts an issue that needs a plan on `docs/roadmap.md`.
 - `/implement-feature-ai` asks only what it can't settle with confidence and would be hard to revert; a goal that needs a design stops at a design pull request with `docs/plans/<slug>.md` until it is merged.
+- `/design-feature-ai` is for a goal whose design deserves more than that: it grills the user on intent (never on what the repo answers), sizes the work, has one to three competing designs drafted and graded (requirements as a gate, then maintenance cost 50%, requirements 30%, ease of setup 20% unless the grilling changes them), distills one, has it reviewed on the strongest model until no blocker or major is left (at most 3 rounds), and hands back a TL;DR with a staged delivery plan (a spike first only when an unverified behaviour could change the design). On approval it opens the design pull request and follows it. A design may propose changing an ADR, `AGENTS.md`, `CONTRIBUTING.md` or an agent file, with an alternative that keeps the rule; each such change needs the user's explicit yes before the pull request. It stays separate from `/implement-feature-ai`, which builds the merged plan.
 - Subagents work in worktrees, which share the clone's git config and run its push hook. Where a session has no `gh` (a cloud session), GitHub MCP tools may open pull requests, comment and close issues, since that commits nothing; tools that write files, commits or branches, or merge, stay unused, because they pass the push hook (9). A cloud session has no personal denylist; the `pii` job runs the same check.
 - The skills are prose, checked by use; `tests/test_agent_files.py` checks their frontmatter and guard line.
 
