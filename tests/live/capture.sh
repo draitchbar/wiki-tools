@@ -30,6 +30,11 @@
 #               tool name today's guard doesn't know: allow when the input
 #               has "op": "allowed" (also inside a JSON string), else
 #               json-deny
+#   limit-exit2 the same limit, denying by exit 2 with the reason on
+#               stderr: no reply shape, for events other than PreToolUse
+#               (preMcpToolCall, PermissionRequest)
+#   limit-perm  the same limit, denying with Claude's PermissionRequest
+#               reply (hookSpecificOutput.decision.behavior "deny")
 #   missing     exec a program that doesn't exist (exit 127)
 #   sleep       sleep $SPIKE_SLEEP seconds (default 30), then allow
 #   guard       pass the input to the plugin's real guard (py-launch.sh
@@ -80,11 +85,19 @@ case $mode in
   json-allow-flat)
     printf '{"permissionDecision":"allow","permissionDecisionReason":"spike: JSON allow (%s) %s"}\n' "$tag" "$word"
     done_ 0 ;;
-  limit)
+  limit|limit-exit2|limit-perm)
     if printf '%s' "$input" | grep -q -E '\\?"op\\?"[[:space:]]*:[[:space:]]*\\?"allowed\\?"'; then
       done_ 0
     fi
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"spike: JSON deny, op is not allowed (%s) %s"}}\n' "$tag" "$word"
+    case $mode in
+      limit-exit2)
+        printf 'spike: denied by exit 2, op is not allowed (%s) %s\n' "$tag" "$word" >&2
+        done_ 2 ;;
+      limit-perm)
+        printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"spike: permission deny, op is not allowed (%s) %s"}}}\n' "$tag" "$word" ;;
+      *)
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"spike: JSON deny, op is not allowed (%s) %s"}}\n' "$tag" "$word" ;;
+    esac
     done_ 0 ;;
   missing)
     printf 'rc=127\ndur_ms=0\n' >> "$stem.env"

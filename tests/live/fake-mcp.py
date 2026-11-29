@@ -72,7 +72,7 @@ def handle(msg: Any) -> dict[str, Any] | None:
         return None
     if method == "initialize":
         asked = params.get("protocolVersion") if isinstance(params, dict) else None
-        version = asked if isinstance(asked, str) and asked else PROTOCOLS[0]
+        version = asked if asked in PROTOCOLS else PROTOCOLS[0]
         return result(rid, {"protocolVersion": version, "capabilities": {"tools": {}},
                             "serverInfo": {"name": "spikemcp", "version": "1.0.0"}})
     if method == "ping":

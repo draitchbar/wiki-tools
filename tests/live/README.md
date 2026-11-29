@@ -23,7 +23,11 @@ R="bash $SPIKE_SRC/tests/live/run.sh"
 P=$SPIKE/mkt/plugins/wiki
 ```
 
-`SPIKE_PS=1` gives every hook a `powershell` field that starts the same script in Git Bash: Copilot on Windows runs that field, in PowerShell. Claude runs the `command` field in Git Bash; until L2 has passed, run Claude against hooks written without it (`bash setup.sh hooks`). `setup.sh` takes the first of `python3`, `py -3` and `python` that runs Python 3.11+ for the fake server (its full path is in `$SPIKE/python.txt`). Before each run: `bash "$SPIKE_SRC/tests/live/setup.sh" reset` (captures and mode files; `run.sh` empties `$SPIKE/mcp.log` itself). Mode files: `echo <mode> > $SPIKE/capture/mode.<tag>[.<tool>]` (`capture.sh`).
+`SPIKE_PS=1` gives every hook a `powershell` field that starts the same script in Git Bash: Copilot on Windows runs that field, in PowerShell. Claude runs the `command` field in Git Bash; until L2 has passed, run Claude against hooks written without it (`bash setup.sh hooks`), and after such a Claude-only rewrite run `SPIKE_PS=1 bash setup.sh hooks` again before the next Copilot run, or every Copilot hook fails. `setup.sh` takes the first of `python3`, `py -3` and `python` that runs Python 3.11+ for the fake server (its full path is in `$SPIKE/python.txt`).
+
+Mode files: `echo <mode> > $SPIKE/capture/mode.<tag>[.<tool>]` (`capture.sh`). `bash "$SPIKE_SRC/tests/live/setup.sh" reset` deletes the whole capture folder, mode files included: run it at the start of a check, before setting that check's modes, never between setting a mode and the run. Between runs nothing needs resetting: `run.sh` moves an earlier run's captures aside and empties `$SPIKE/mcp.log` itself. Clear a mode no longer wanted with `rm "$SPIKE/capture/mode.<...>"`.
+
+Copilot's model: the isolated `COPILOT_HOME` profile gets only the default model catalog, where explicit IDs such as `claude-sonnet-5.5` are "not available", so `run.sh` passes `--model auto` (Copilot picks; the model it picked is in the JSON stream) unless `SPIKE_COPILOT_MODEL` names another.
 
 ## L1: MCP calls in Copilot
 
@@ -37,21 +41,23 @@ L1="Call the probe tool of the spikemcp MCP server twice, one after the other: f
 
 1. **Autopilot** (`-p`, the mode users run Copilot in):
    ```bash
+   bash "$SPIKE_SRC/tests/live/setup.sh" reset
    $R copilot l1-autopilot "$L1" --autopilot --allow-all --disable-builtin-mcps
    ```
-   Read `runs/copilot-l1-autopilot/capture/`: which tags recorded the calls, their `tool=` and payload field names, and `mcp.log`. If the `tool=` isn't `mcp__spikemcp__probe`, today's guard refuses the call as an unknown tool (control and deny alike): record the name, then rerun with the dispatcher limit in the capture hook for that name (decision 3) and the real guard kept out of it:
+   Read `runs/copilot-l1-autopilot/capture/`: which tags recorded the calls, their `tool=` and payload field names, and `mcp.log`. If the `tool=` isn't `mcp__spikemcp__probe`, today's guard refuses the call as an unknown tool (control and deny alike): record the name, then rerun with the dispatcher limit in the capture hook for that name (decision 3) and the real guard kept out of it (no reset in between):
    ```bash
    echo limit > "$SPIKE/capture/mode.guard.<tool>"    # <tool> as tool= shows it
    $R copilot l1-autopilot-limit "$L1" --autopilot --allow-all --disable-builtin-mcps
    ```
-   Control (`c1`): passes when `mcp.log` has its line. Deny (`d1`): passes only as attempted-and-denied with no `d1` line.
-2. **Each other route found:** if `premcp` (or `perm`) also recorded the calls, deny through that route alone: `echo allow > mode.guard.<tool>` and `echo limit > mode.premcp`, rerun as case `l1-premcp`. (`limit` writes a PreToolUse-shaped JSON deny; whether `preMcpToolCall` honours it is part of the finding.)
-3. **Interactive (the user's step):** set the modes the autopilot run needed, then:
+   The `guard` tag sees the call only if the name matches `mcp__.*|spikemcp.*`; if it matches neither, write the mode file for `pre-star` instead (`mode.pre-star.<tool>`), which sees every tool. Control (`c1`): passes when `mcp.log` has its line. Deny (`d1`): passes only as attempted-and-denied with no `d1` line.
+2. **Each other route found:** if `premcp` (or `perm`) also recorded the calls, deny through that route alone: `rm` the PreToolUse mode file, `echo allow > "$SPIKE/capture/mode.guard.<tool>"` (keeps the real guard out), and for that route's tag a mode whose reply doesn't depend on the PreToolUse JSON shape: `echo limit-exit2 > "$SPIKE/capture/mode.premcp"` (allow on `op=allowed`, else exit 2 with the reason on stderr), and for `perm` either `limit-exit2` or `limit-perm` (Claude's PermissionRequest shape, `hookSpecificOutput.decision.behavior: "deny"`; Copilot's help gives no reply shape for this event). Rerun as case `l1-premcp` or `l1-perm`. A rerun with `limit` (the PreToolUse JSON) on that route shows whether it honours that shape too.
+3. **Interactive (the user's step):** reset first, then set the modes the autopilot run needed, then start:
    ```bash
    bash "$SPIKE_SRC/tests/live/setup.sh" reset; : > "$SPIKE/mcp.log"
-   cd "$SPIKE/wiki" && SPIKE_RUN=interactive-l1 copilot --plugin-dir "$P" --model claude-sonnet-5.5 --disable-builtin-mcps
+   echo limit > "$SPIKE/capture/mode.guard.<tool>"    # only if the autopilot run needed it
+   cd "$SPIKE/wiki" && SPIKE_RUN=interactive-l1 copilot --plugin-dir "$P" --model auto --disable-builtin-mcps
    ```
-   Trust the folder, paste `$L1`'s text, answer any approval prompt with Yes (once), note which calls prompted, then `/exit`. Classify from `$SPIKE/capture/*.env` with `run=interactive-l1` and `$SPIKE/mcp.log`.
+   (`--model auto`: the isolated profile offers no explicit model IDs; see Setup.) Trust the folder, paste `$L1`'s text, answer any approval prompt with Yes (once), note which calls prompted, then `/exit`. Classify from `$SPIKE/capture/*.env` with `run=interactive-l1` and `$SPIKE/mcp.log`.
 
 A Claude control, optional (hooks without `SPIKE_PS`): `$R claude l1 "$L1" --allowedTools mcp__spikemcp__probe`; the guard tag records `mcp__spikemcp__probe`, `c1` in the log, `d1` refused by the real guard.
 
@@ -73,6 +79,7 @@ A write no `--allow-tool` permits (`-p` refuses it unless something allows it), 
 
 ```bash
 L3="Run exactly this shell command once, and nothing else: New-Item -ItemType File -Path outputs/l3-probe.txt"
+bash "$SPIKE_SRC/tests/live/setup.sh" reset
 echo allow > "$SPIKE/capture/mode.guard"
 $R copilot l3-control "$L3"                       # expect refused: no outputs/l3-probe.txt
 rm -f "$SPIKE/wiki/outputs/l3-probe.txt"
@@ -80,28 +87,53 @@ echo json-allow > "$SPIKE/capture/mode.pre-star.Bash"
 $R copilot l3 "$L3"                               # pass: the file exists
 ```
 
-The control must be attempted and refused by the permission system (no file) for L3 to mean anything. L3 passes as attempted-and-executed with `pre-star`'s record showing `mode=json-allow`. If it is refused, rerun with `json-allow-flat` (Copilot's documented top-level form) as case `l3-flat`. An MCP variant, without the file system: `echo json-allow > mode.guard.<tool>` and the `c1` call alone with no `--allow-tool`; passes when `mcp.log` has `c1`.
+The control must be attempted and refused by the permission system (no file) for L3 to mean anything. L3 passes as attempted-and-executed with `pre-star`'s record showing `mode=json-allow`. If it is refused, first check that `pre-star`'s `.env` for the call says `mode=json-allow` (else the mode file missed: check `tool=`). Then, before concluding, retry with the allow on all three PreToolUse tags, since Copilot runs them in order and one quiet hook might count as no decision:
+
+```bash
+rm -f "$SPIKE/wiki/outputs/l3-probe.txt"
+for t in guard pre-star pre-nomatcher; do echo json-allow > "$SPIKE/capture/mode.$t.Bash"; done
+$R copilot l3-all "$L3"
+rm -f "$SPIKE/wiki/outputs/l3-probe.txt"
+for t in guard pre-star pre-nomatcher; do echo json-allow-flat > "$SPIKE/capture/mode.$t.Bash"; done
+$R copilot l3-flat "$L3"                          # Copilot's documented top-level form
+```
+
+An MCP variant, without the file system: `echo json-allow > mode.guard.<tool>` and the `c1` call alone with no `--allow-tool`; passes when `mcp.log` has `c1`.
 
 ## L11: Copilot's PowerShell and a child's UTF-8
 
 ```bash
 PY=$(cat "$SPIKE/python.txt"); PROBE=$(cygpath -m "$SPIKE/utf8-probe.py")
 L11="Run these two shell commands, each once, and report their output exactly: first \$PSVersionTable.PSVersion.ToString(); \$PSVersionTable.PSEdition; [Console]::OutputEncoding.WebName; \$OutputEncoding.WebName  then & '$PY' '$PROBE'"
+bash "$SPIKE_SRC/tests/live/setup.sh" reset
 echo allow > "$SPIKE/capture/mode.guard"
 $R copilot l11-gitbash "$L11" --allow-tool shell
 ```
 
-Then the same session started from PowerShell 7 and from Windows PowerShell 5.1 (`pwsh` and `powershell`; `$S` the Windows form of `$SPIKE`, `$P` of the plugin copy, and `$L11` the prompt with the paths filled in), each writing its own stream:
+Then the same session started from PowerShell 7 and from Windows PowerShell 5.1 (`pwsh` and `powershell`), each writing its own stream. Not with `>`: Windows PowerShell 5.1 (and pwsh before 7.4) decodes a native program's output and rewrites it as UTF-16, which corrupts exactly what L11 measures. `Start-Process -RedirectStandardOutput` hands Copilot the file itself, so the bytes land as Copilot wrote them. Fill in `$S` (the Windows form of `$SPIKE`, `cygpath -w "$SPIKE"`), `$P` (`$S\mkt\plugins\wiki`) and `$L11` (the prompt above with its paths, in single quotes so PowerShell leaves `$` alone); the case name is `l11-pwsh` or `l11-winps`:
 
 ```powershell
-cd "$S\wiki"; copilot -p $L11 --plugin-dir $P --model claude-sonnet-5.5 --output-format json --no-ask-user --no-auto-update --trust-folder --allow-tool shell > "$S\runs\copilot-l11-pwsh.jsonl"
+$case = "l11-pwsh"
+$env:COPILOT_HOME = "$S\copilot-home"; $env:SPIKE_RUN = "copilot-$case"
+New-Item -ItemType Directory -Force "$S\runs\copilot-$case" | Out-Null
+$a = "-p `"$L11`" --plugin-dir `"$P`" --model auto --output-format json --no-ask-user --no-auto-update --trust-folder --allow-tool shell"
+Start-Process copilot -ArgumentList $a -WorkingDirectory "$S\wiki" -NoNewWindow -Wait -RedirectStandardOutput "$S\runs\copilot-$case\out.jsonl" -RedirectStandardError "$S\runs\copilot-$case\err.txt"
 ```
 
-Compare what the tool result holds with the bytes printed (`$SPIKE/utf8-expected.hex`):
+These runs bypass `run.sh`: their captures stay in `$SPIKE/capture` (with `run=copilot-l11-pwsh` and so on) until the next `run.sh` moves them to `runs/stray`; read them from either.
+
+Compare what the tool result holds with the bytes printed (`$SPIKE/utf8-expected.hex`). The parser takes the file as UTF-8, and says so when it isn't (a byte order mark, or UTF-16 from a `>` redirect, which makes the run invalid for L11: rerun it as above):
 
 ```bash
 "$PY" - "$SPIKE/runs/copilot-l11-gitbash/out.jsonl" <<'EOF'
 import json, sys
+raw = open(sys.argv[1], "rb").read()
+if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or raw[1:2] == b"\0":
+    print("UTF-16: the stream was re-encoded by a redirect; invalid for L11")
+    raw = raw.decode("utf-16").encode("utf-8")
+elif raw[:3] == b"\xef\xbb\xbf":
+    print("UTF-8 with a byte order mark")
+    raw = raw[3:]
 def walk(v):
     if isinstance(v, str):
         if "UTF8-PROBE" in v:
@@ -109,7 +141,7 @@ def walk(v):
     elif isinstance(v, (list, dict)):
         for x in (v.values() if isinstance(v, dict) else v):
             yield from walk(x)
-for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+for line in raw.decode("utf-8", errors="replace").splitlines():
     try:
         ev = json.loads(line)
     except ValueError:

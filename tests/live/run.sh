@@ -10,7 +10,9 @@
 #   SPIKE_LANE    plugindir (default: --plugin-dir the test copy) or project
 #                 (no --plugin-dir: only what the folder and profile enable)
 #   SPIKE_RESUME  session ID to resume
-#   SPIKE_COPILOT_MODEL, SPIKE_CLAUDE_MODEL  model IDs (defaults below)
+#   SPIKE_COPILOT_MODEL, SPIKE_CLAUDE_MODEL  model IDs (defaults below;
+#                 Copilot's is auto, since an isolated COPILOT_HOME profile
+#                 offers only the default catalog, without explicit IDs)
 #   SPIKE_TRUST   0: no --trust-folder for Copilot (default 1)
 #   SPIKE_TIMEOUT seconds before the client is killed (default 600)
 #   COPILOT_HOME  passed through untouched: set it to a folder under $SPIKE
@@ -21,7 +23,7 @@
 # capture hook logged during the run) and mcp.log (the calls the fake MCP
 # server served during the run; $SPIKE/mcp.log is emptied first). Mode
 # files in $SPIKE/capture stay.
-# Explicit model IDs; never --yolo, --bare or a permission bypass, and
+# Explicit model IDs where the profile offers them; never --yolo, --bare or a permission bypass, and
 # --allow-all only in the autopilot cases, which test the mode users run
 # Copilot in (--autopilot --allow-all), never to make another case pass.
 # Captures carry the run ID (SPIKE_RUN); a capture with another ID is moved
@@ -46,7 +48,7 @@ pd=()
 [ "$lane" = plugindir ] && pd=(--plugin-dir "$plugin")
 case $client in
   copilot)
-    argv=(copilot -p "$prompt" "${pd[@]}" --model "${SPIKE_COPILOT_MODEL:-claude-sonnet-5.5}"
+    argv=(copilot -p "$prompt" "${pd[@]}" --model "${SPIKE_COPILOT_MODEL:-auto}"
           --output-format json --no-ask-user --no-auto-update)
     # --trust-folder is for new sessions only; Copilot refuses it with --resume.
     if [ -n "${SPIKE_RESUME:-}" ]; then argv+=("--resume=$SPIKE_RESUME")
