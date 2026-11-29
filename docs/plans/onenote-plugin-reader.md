@@ -27,17 +27,17 @@ The user's decisions for the reader, with their order of criteria: Windows and L
 - **Out of scope:** Teams; the plugin stays named `onenote`.
 - **The guard stays as it is** (the user's decision, 2026-11-29). A wiki binds one rule for the reader's script, run from the user's clone of aitchbar-ai-tools, as the `proton` reader is: the guard refuses commands naming `.claude/plugins/` (`docs/guard.md`, "Known false positives"). A rule per section was weighed and not taken.
 
-The interface the wiki binds (final names come from plan #2's pull request):
+The interface the wiki binds, final in plan #2's pull request (draitchbar/aitchbar-ai-tools#5). JSON on stdout; errors on stderr as `onenote: <message>`, exit 1; times UTC `YYYY-MM-DDTHH:MM:SSZ`. A section path is `Notebook > [Group > …] > Section`, case-insensitive; if two sections share a path, the reader refuses and asks for `--id <sectionId>`. Each page lands in `<out-dir>/<title>_<first 12 id chars>/` (`page.txt`, `page.html`, `metadata.json`, `files/`); `page.txt` is `# <title>`, `Created: <created>`, a blank line, then the text, byte-identical to the work skill's rendering (pinned there by goldens, and changed only together with this contract).
 
-| Operation | Command (`bash <clone>/plugins/onenote/scripts/onenote.sh …`; flag names are placeholders until plan #2's pull request) |
+| Operation | Command (`bash <clone>/plugins/onenote/scripts/onenote.sh …`) |
 |---|---|
-| show scope | `status` |
+| show scope | `status` (`grantedScope`, `write`) |
 | list notebooks | `notebooks` |
-| list sections | `sections` (paths with section groups, modified times in UTC) |
-| list pages | `pages -Section <path>` (every page, created times) |
-| read page | `page -Id <id> -OutDir <dir> -NoAttachments -NoImages` (fresh; text in `page.txt`) |
-| read section | `section-export -Section <path> -OutDir <dir> -NoAttachments -NoImages` (fresh, text only) |
-| download page files | `files -Id <id> -OutDir <dir>` |
+| list sections | `sections` (`path` with section groups, `modified`) |
+| list pages | `pages --section "<path>"` (every page, oldest first, `created`) |
+| read page | `page --id <id> --out-dir <dir> --no-attachments --no-images` (fresh; the JSON's `text` is the path of `page.txt`) |
+| read section | `section-export --section "<path>" --out-dir <dir> --no-attachments --no-images` (fresh, text only) |
+| download page files | `files --id <id> --out-dir <dir>` (empties and refills the page's `files/`) |
 
 ## Tasks (wiki-tools)
 
@@ -47,7 +47,7 @@ The interface the wiki binds (final names come from plan #2's pull request):
 - **List new:** one line for a change of reader. If the first ingest after the change finds most pages "edited", diff a few of them. If the differences are only rendering, rewrite those snapshots from the fresh text instead of re-ingesting, and say so in the report.
 - **`docs/sources.md`:** a paragraph like the `proton-files` one: the reader, its setup and its tests live in the `onenote` plugin of aitchbar-ai-tools; here, the contract.
 - **`docs/setup.md`** (the sources row) and **`docs/layout.md`** (the `onenote` line) name the plugin.
-- **`docs/plans/onenote-cloud.md`:** the reader that takes an access token is the `onenote` plugin's `ONENOTE_ACCESS_TOKEN`.
+- **`docs/plans/onenote-cloud.md`:** the reader that takes an access token is the `onenote` plugin's `ONENOTE_ACCESS_TOKEN`. The token must belong to the machine's configured work account (its `appid`/`azp` the config's `client_id`, its `tid` the tenant, its audience Graph), so the workflow writes `config.json` (`tenant`, `client_id`) to `~/.config/onenote-graph/` before Claude runs.
 - **Done when:** a contract-only change passes `tests/run-tests.sh` (parity and neutrality tests), and no doc names the personal skill.
 - Model: sonnet.
 
@@ -64,7 +64,7 @@ The interface the wiki binds (final names come from plan #2's pull request):
 ## Migration (per wiki with an `onenote` instance bound to the personal skill: two work wikis)
 1. Pull the aitchbar-ai-tools clone; a work account also needs the config file and the new app registration (plan #2's README).
 2. Sign in, in a terminal: `bash <clone>/plugins/onenote/scripts/onenote.sh signin --browser`.
-3. In the user settings (`~/.claude/settings.json`), replace the skill's allow rule with read rules for the reader's commands, one per read command, since the same script also signs in (the contract's Caveats "Settings"). `signin` gets no rule.
+3. In the user settings (`~/.claude/settings.json`), replace the skill's allow rule with one read rule per command, since the same script also signs in (the contract's Caveats "Settings"; the plugin's README lists them): `Bash(bash */plugins/onenote/scripts/onenote.sh status)`, `… notebooks)`, `… sections*)`, `… pages *)`, `… page *)`, `… section-export *)`, `… files *)`. `signin` and `signout` get no rule.
 4. `/wiki:bind-reader onenote` (the user's step) drafts the new `reader` list and `## Reader` section. Install it with `install-source-file.sh` and commit.
 5. `/wiki:ingest onenote` (the user's step). The first ingest must not report most pages as edited (T1's rule covers a rendering drift).
 6. Once both wikis have ingested through the plugin, retire the skill's OneNote script only; its Teams part stays.
