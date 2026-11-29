@@ -19,7 +19,7 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 | Option | Verdict |
 |---|---|
 | **Claude Code in a GitHub Actions workflow, token kept by a pre-step** | **Chosen** for `onenote` (below). |
-| A reader script in the cloud VM, token in an environment variable | Works, but the model can read a refresh token good for all notebooks for up to 90 days; static, so a new sign-in every ~60–80 days; a refresh from Anthropic's IPs may meet Conditional Access. Fallback 1. |
+| A reader script in the cloud VM, token in an environment variable | Works, but the model can read a refresh token good for all notebooks for up to 90 days; static, so a new sign-in every ~60–80 days; a refresh from Anthropic's IPs may meet Conditional Access. Fallback 1. Since 2026-11-29 `sources.sh` reports an instance bound only to local commands as not available in a cloud session (`docs/adr.md`, 20), so this route needs that rule relaxed first. |
 | The same, token as a "Body parameter" network secret | Hides the stored token from `env` and logs, but a session gets a fresh refresh token with one request (fact 4). Fallback 1's better form. |
 | A token broker the user hosts (a small Azure Function, refresh token in Key Vault, read-only OneNote GET proxy), its API key a Bearer network secret | No secret ever in the VM; the refresh happens in the user's Azure. Fallback 2. |
 | A custom MCP connector the user hosts | Like the broker plus MCP and claude.ai OAuth glue; no suitable server exists. Parked. |
@@ -49,12 +49,13 @@ The `onenote` source (`plugins/wiki/sources/onenote/SOURCE.md`, `access: tools`)
 - The reader that takes an access token is the `onenote` plugin of `aitchbar-ai-tools` (`ONENOTE_ACCESS_TOKEN`; a fixed read-only script with its own tests against a fake Graph), the wiki keeping the `onenote` contract (2026-11-29; reader plugins in this marketplace are parked, [Teams spike](teams-reader-plugin.md)). What the workflow adds is the `config.json` write above.
 - The token step as a small script with tests (fake token endpoint and fake Key Vault): refresh, write-back, masking, an expired or revoked token failing the job with a clear message.
 - `docs/adr.md`: the decision (Actions for sources a cloud session can't hold a credential for; why not the alternatives) when built.
+
 ## Spike: live checks, in order
 
 1. **Tenant:** a refresh of a `Notes.Read` token from a GitHub-hosted runner passes the tenant's Conditional Access, and the user may consent to the dedicated app. If not: a self-hosted runner the tenant trusts, or fallback 2 (the broker refreshes from the user's own Azure).
 2. **Headless skill start:** `claude -p "/wiki:ingest <key> --unattended"` starts the manual-only skill, as a routine's prompt does.
 3. **The plugin and its guard load on the runner** (the schema at session start, the guard refusing `git push`).
-4. **The reader** runs with the access token and passes the contract's Bind tests.
+4. **The reader** runs with the access token and passes the contract's Bind tests; `CLAUDE_CODE_REMOTE` is unset on the runner, so `sources.sh` reports the instance as available.
 5. **`save.sh` pushes** with the job token under the ruleset; a force push is refused.
 6. **OIDC trust:** a workflow on another branch can't get the Azure token.
 7. **The cache** carries the snapshots from one run to the next.

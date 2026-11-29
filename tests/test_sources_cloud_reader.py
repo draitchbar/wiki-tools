@@ -1,8 +1,8 @@
 """A reader that is a local command, in a cloud session: `sources.sh list`,
 `show` and `due` report an access: tools instance whose `reader` items are
-all shell rules (`Bash(...)`) as not available there; one bound to connector
+all shell rules (`Bash(...)`, `PowerShell(...)`) as not available there; one bound to connector
 tools (`mcp__...`) only, or to both kinds, stays available (Check names
-what's missing). Keyed on the items' form, never on a type: all three
+what's missing). Keyed on the items' form, never on a type: all the
 instances here are of one type. Locally nothing changes. Every case runs
 in-process, in both modes (docs/adr.md, 6); CLAUDE_CODE_REMOTE through the
 launcher is test_connectors.py's boundary case."""
@@ -12,19 +12,22 @@ import pytest
 from conftest import TESTS, copytree, git, write
 
 SHELL = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
+PWSH = "PowerShell(example-drive *)"
 MCP = "mcp__example_drive__"
 OPS = ("changed since", "list folder", "info", "size", "download")
 READERS = {
     "bashread": dict.fromkeys(OPS, SHELL),
+    "pwshread": dict.fromkeys(OPS, PWSH),
     "connread": {op: MCP + op.replace(" ", "_") for op in OPS},
     "mixread": {op: (SHELL if op in ("info", "size") else MCP + op.replace(" ", "_")) for op in OPS},
 }
+LOCAL = ("bashread", "pwshread")
 WHY = "its reader is a local command; not in a cloud session"
 
 
 @pytest.fixture
 def wiki(tmp_path):
-    """A committed copy of guard-wiki with three proton-files instances, one
+    """A committed copy of guard-wiki with four proton-files instances, one
     per reader form, each last checked 2026-10-01 in the same commit."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "cw")
     git(w, "init", "-q")
@@ -48,7 +51,7 @@ def test_reader_form(cli, wiki, remote):
     rc, o = _run(cli, wiki, remote, "list")
     assert rc == 0, o
     for k in READERS:
-        avail = "no (%s)" % WHY if remote and k == "bashread" else "yes"
+        avail = "no (%s)" % WHY if remote and k in LOCAL else "yes"
         assert ("- %s: type proton-files (standard), valid, available here: %s, last checked: 2026-10-01\n"
                 % (k, avail)) in o, o
 
@@ -56,16 +59,16 @@ def test_reader_form(cli, wiki, remote):
     assert rc == 0, o
     due, skipped = o.split("Not due:")[0], o.split("Skipped (need the user or another skill):")[1]
     for k in READERS:
-        if remote and k == "bashread":
-            assert "- bashread: %s\n" % WHY in skipped and "- bashread:" not in due, o
+        if remote and k in LOCAL:
+            assert "- %s: %s\n" % (k, WHY) in skipped and "- %s:" % k not in due, o
         else:
             assert "- %s: last checked 2026-10-01\n" % k in due and "- %s:" % k not in skipped, o
 
     for k in READERS:
         rc, o = _run(cli, wiki, remote, "show", k)
-        if remote and k == "bashread":
-            assert (rc, o) == (1, "sources: source 'bashread' (type proton-files) isn't available in this "
-                                  "session: %s.\n" % WHY)
+        if remote and k in LOCAL:
+            assert (rc, o) == (1, "sources: source '%s' (type proton-files) isn't available in this "
+                                  "session: %s.\n" % (k, WHY))
             continue
         head = o.split("=====")[0]
         assert rc == 0 and head.startswith("Source %s: valid, available on " % k), o
