@@ -96,7 +96,7 @@ The wiki plugin in both clients, from the spike of the Copilot plan (`docs/plans
 
 | | Claude Code | Copilot CLI |
 |---|---|---|
-| Discovery (`--plugin-dir`) | 8 skills as `wiki:<name>`, 2 agents, all hook events | 7 skills, named without `wiki:`: `research` is rejected (its description's `mode: research` is invalid YAML); agents load, `effort:` ignored with a warning |
+| Discovery (`--plugin-dir`) | 8 skills as `wiki:<name>`, 2 agents, all hook events | 7 skills, named without `wiki:`: `research` is rejected (its description's `mode: research` is invalid YAML; quoted since #145); agents load, `effort:` ignored with a warning. 1.0.117 on Windows (2026-11-28) names plugin skills `<plugin>:<skill>` |
 | Activation from the wiki's `.claude/settings.json` (`enabledPlugins`, `extraKnownMarketplaces` with a directory source) | only once the marketplace is registered for the user (`claude plugin marketplace add`); in `-p` the project file alone loads nothing | the project file alone, in a trusted folder. `-p` in a folder not saved as trusted: the plugin silently doesn't load, no hooks, no warning; an interactive start asks, and No exits (review). `--plugin-dir` hooks run without trust |
 | Unrelated folder, wiki-tools itself | no plugin hooks | no plugin hooks |
 | Plugin files; plugin data | the directory itself; `~/.claude/plugins/data/<plugin>-<marketplace>` | the directory itself; `~/.copilot/plugin-data/<marketplace>/<plugin>` (`--plugin-dir`: `_direct/<hash>`) |

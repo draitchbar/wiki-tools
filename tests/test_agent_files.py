@@ -2,7 +2,8 @@
 written once for Claude Code and Copilot CLI. CLAUDE.md only imports
 AGENTS.md, which imports CONTRIBUTING.md; no instruction, skill or config files only
 one agent reads; skills in .claude/skills/ have the frontmatter both need,
-and a manual-only skill carries the guard line Copilot needs."""
+and a manual-only skill carries the guard line Copilot needs; the wiki
+plugin's skills have a name and a description."""
 
 import subprocess
 
@@ -93,3 +94,17 @@ def test_frontmatter_plain_scalars():
             if ": " in value or " #" in value or value.endswith(":"):
                 bad.append("%s: %s" % (path.relative_to(REPO), key))
     assert bad == []
+
+
+@pytest.mark.checks("agents/plugin-skills")
+def test_plugin_skills():
+    """The wiki plugin's skills have the frontmatter both agents need: a
+    name equal to the folder and a description. The manual-only guard line
+    (AGENTS.md, Agents) is for this repo's own skills; the wiki plugin's
+    waits for Copilot wiki support (docs/plans/copilot-wiki-support.md)."""
+    paths = sorted(REPO.glob("plugins/*/skills/*/SKILL.md"))
+    assert {p.parts[-4] for p in paths} == {"wiki"}
+    for path in paths:
+        fm, _ = frontmatter(path)
+        assert fm.get("name") == path.parent.name, path
+        assert fm.get("description"), path

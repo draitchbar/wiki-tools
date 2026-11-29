@@ -150,7 +150,7 @@ Dates are the UTC date of `createdDateTime`.
 
 ## Resolve citation
 - Conversation: **list channel posts** for the channel, page by page, until the top-level post with that author and date; **read message** on it and **list replies** for its replies.
-- Chat: **list chat messages** of the chat; if the date is older than the messages returned, **search chat messages** with `sender` and a one-day range (the connector: query `*`, `afterDateTime` and `beforeDateTime`) under the drop rule. Without **search chat messages**, report that the cited message is older than the reader returns, and leave the claim unchecked.
+- Chat: **list chat messages** of the chat; if the date is older than the messages returned, **search chat messages** with `sender` and a one-day range (the connector: query `*`, `afterDateTime` and `beforeDateTime`), keeping only results whose chat URI is the cited chat's: drop every other result unread, without quoting, summarising, counting or reporting it. Without **search chat messages**, report that the cited message is older than the reader returns, and leave the claim unchecked.
 - File: the path is the second field of a `files.tsv` line in `<cache>`, if the snapshot exists; **read file** on that line's URI. Otherwise **read file** on `file:///<driveId>/<path>` (the folder's URI with the path below it); if that fails or the file has moved, walk the listed folder with **list folder** for the file name. Only if the walk doesn't find it, **search files by name** with the exact file name, under the drop rule (keep only results with the folder's `driveId`); without **search files by name**, report that the file can't be found.
 
 ## Caveats
