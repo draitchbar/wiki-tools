@@ -1,5 +1,5 @@
 # Disposable Linux environment for the Copilot compatibility spike
-# (docs/plans/copilot-wiki-support.md, step 1). Both clients pinned to the
+# (docs/plans/copilot-wiki-support.md, "Evidence"). Both clients pinned to the
 # versions under test; the home folder lives in a named volume so the
 # one-time logins survive rebuilds. Never copy a personal profile in.
 #
