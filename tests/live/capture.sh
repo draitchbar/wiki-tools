@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture-only hook for the Copilot compatibility spike
-# (docs/plans/copilot-wiki-support.md, step 1). Installed by setup.sh into
+# (docs/plans/copilot-wiki-support.md, "Evidence"). Installed by setup.sh into
 # a test copy of the plugin, never into plugins/wiki itself.
 #
 #   bash <plugin>/scripts/spike-capture.sh <tag> [<default mode>]

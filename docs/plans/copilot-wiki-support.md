@@ -1,350 +1,300 @@
-# Plan: Copilot CLI in existing wikis
+# Plan: Copilot CLI in wikis, on par with Claude Code
 
-Status: part A's Linux evidence collected and reviewed by Copilot (2026-11-17; [results](#results-of-the-spike)); its Windows observations (1.7) done the same day; assisted approval and manual-only skills retested 2026-11-18; the plan reviewed again after #24 (2026-11-19). Parts B and C not started. The [design](../copilot-wiki-design.md) holds the reasons and constraints; this file holds the work, in order, with exit conditions. Indexed in [the roadmap](../roadmap.md).
+Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review), not started. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
 
-## Outcome and scope
+## Goal and requirements
 
-Users can open the same wiki in Claude Code or GitHub Copilot CLI and switch between sessions without migrating instructions, pages, citations, source instances, caches or sync state. Simultaneous editing is not supported.
+A person can work in the same wiki with Claude Code or GitHub Copilot CLI, switching between sessions, with the same functionality: every source type, Linux and native Windows, the same guard protection (also under Copilot's `--autopilot --allow-all`, and in its interactive mode), and a Copilot-only setup from install to `/wiki:init` without Claude. Claude and Copilot may use different readers for the same source instance. Simultaneous sessions are out of scope.
 
-The work comes in three parts, each its own pull request or set of them:
+Constraint: no growth in the plugin's complexity. DRY in data and code, one responsibility per part. Claude-only mechanisms may be replaced by one shared mechanism if Claude keeps the same functionality and protection.
 
-| Part | Content | Depends on |
-|---|---|---|
-| **A. Spike** (step 1) | Real compatibility evidence: a capability matrix and payload fixtures. No runtime change. | nothing |
-| **B. First delivery** (steps 2-10) | The base plugin migration plus `raw` and `local-folder`, **Copilot on Linux**. Claude Code stays supported on Linux and Windows, unchanged. | A; steps 2-10 are **revised from A's matrix** before any of them starts |
-| **C. Copilot on Windows** | The PowerShell-to-Git-Bash route and its guard checks. | B shipped |
+How the design was chosen: three full designs (incremental compatibility; a shell-neutral Python entry point; the client as a pluggable profile) were graded with full parity as the gate, then maintenance cost 50%, requirements 30%, ease of setup 20%. The Python entry point won (8.0 against 6.8 and 6.5); this plan is that design with the profile design's neutral MCP reader form and the incremental design's path comparison folded in, then corrected by an independent review (21 findings, all taken; see [Review outcomes](#review-outcomes)). [Rejected alternatives](#rejected-alternatives) records the rest.
 
-Raw and local-folder are the two easiest sources: raw is built in, and local-folder already has a tested, read-only Bash wrapper. The other seven standard source types are parked ([below](#deferred-sources-parked)); their Claude support stays intact.
+**The gate is conditional on one live check (L1, run first in the spike, section 9):** whether Copilot sends MCP tool calls through a hook the guard sees. If it doesn't, the MCP-reader types reach parity in Copilot only through CLI readers ([section 6](#readers-outside-this-repo-and-what-parity-depends-on)).
 
-DRY: one plugin package, schema, skill set, agent-role definitions, contract parser and guard policy. Keep a wiki's `CLAUDE.md` and `.claude/sources/`. Rely on Copilot's own `disable-model-invocation` refusal plus the instruction line for a skill followed by hand; do not build an invocation tracker. Keep Bash/Python launchers and the existing pytest conventions. No generic connector framework, copied instruction trees, new runtime dependencies or broad permission grants.
+## The design in seven lines
 
-## What is known
+1. **One entry point.** Every plugin script is a subcommand of `plugins/wiki/scripts/wiki.py`, run as `<py> -I -S -X utf8 '<root>/scripts/wiki.py' <command> <args>` (`<py>`: `py -3` on Windows, `python3` elsewhere). Its arguments come from a strict allow-list grammar under which bash, Git Bash and PowerShell 5.1/7 pass the same argv; free text goes in a file (`@<path>`), never in argv. The `.sh` launchers go.
+2. **Hooks start Python directly:** `command` (Claude everywhere, Copilot on Linux) and `powershell` (Copilot on Windows), same module, fail closed. No Git Bash in Copilot's hook path.
+3. **One guard, client-agnostic:** one normaliser accepts both clients' payloads; one classified tool list; one deny reply both clients read.
+4. **The guard is the authority for source denies in both clients:** it refuses `forbidden_tools` and `reader_deny` under every name a tool can have. Claude's generated settings rules stay as they are, as a second layer and for Claude's allows; nothing about them is reimplemented.
+5. **Readers as alternatives:** an instance's `reader` may name several tools per operation; `mcp:<server>/<tool>` is rendered per client; a CLI reader serves both.
+6. **Skills are client-neutral text:** no `` !`cmd` ``, no `${CLAUDE_PLUGIN_ROOT}`; they say `{wiki} <command>`, which the session context spells out.
+7. **No client switch in the guard.** The guard's decisions depend on the payload, never on which client sent it. The scripts read one session marker (`COPILOT_CLI`, beside today's `CLAUDE_CODE_REMOTE`), only to say which reader items this session can use.
 
-Before the spike, kept as the starting point; the [results](#results-of-the-spike) and the matrix in `docs/development.md` supersede it (e.g. the fixed matcher and the open questions below are answered).
+## 1. Packaging and activation
 
-Read-only investigation on 2026-11-15 with this repository, Copilot CLI 1.0.112's shipped documentation and command help, and Claude Code 2.1.325's command help; plus the hook tests recorded in `docs/development.md`, "Agents" (Copilot 1.0.112 on Windows, a `PreToolUse` hook in a throwaway repo's `.claude/settings.json`). No wiki session, plugin installation, source or guard validation has been run.
+- Unchanged layout (ADR 1): marketplace `wiki-tools`, plugin `wiki`, everything under `plugins/wiki/`. Both clients read `.claude-plugin/marketplace.json` and `plugin.json`, and name skills `wiki:<skill>` (Copilot 1.0.117).
+- One activation declaration for both clients: the wiki's committed `.claude/settings.json` with `enabledPlugins` and, new in the template, `extraKnownMarketplaces` with the GitHub source, so a Copilot-only or fresh machine finds the marketplace from the wiki (L8). No `.github/copilot/` files.
+- Per machine: `claude plugin marketplace add …` and/or `copilot plugin marketplace add …`. Never at user scope.
+- **Reader plugins** (`onenote`, `proton`, later `gws`) are registered as a **directory marketplace run from their clone** in both clients, so their commands don't live under the guard-protected install folders (`~/.claude/plugins/cache`, `~/.copilot/installed-plugins/`). Copilot runs a local marketplace in place (Teams reader spike, check 6); L9 checks it for a reader's commands.
+- **Trust:** Copilot loads no plugin in an untrusted folder, silently under `-p`. Setup says: answer the first trust prompt with "remember". Bind-reader and Check run a canary through the real hook (section 3, item 11), which shows a session that has no guard.
+- Each client may run its own installed copy. `wiki-check` prints the executing copy's root and commit; formats only grow by optional items, so an older copy still reads the wiki.
 
-| Finding | Consequence |
-|---|---|
-| `copilot --plugin-dir <plugin> plugin list --json` recognizes `wiki` as an external plugin. | Package discovery works; it does not prove hooks, activation scope or skill execution. |
-| Skill enumeration loads seven skills but rejects `skills/research/SKILL.md`: its unquoted description contains `mode: research`, invalid YAML for Copilot's parser. | Quote it in the shared skill; make client discovery a regression check. |
-| Copilot supports Claude-style manifests, project activation/hooks and legacy hook keys; its hook environment aliases the Claude plugin/project paths. | Start with native compatibility; capture real payloads and denial behavior before choosing adapters. |
-| `COPILOT_CLI=1` is documented in Copilot's hooks and agent shell commands. | A documented signal for client selection; no host-name or path guessing. |
-| Both clients have `--plugin-dir`, `-p`, machine-readable output and explicit session resume. | Both can drive opt-in real-client tests. `--plugin-dir` is one test lane, not proof of project installation. |
-| Copilot does not use Claude `permissions.allow/deny`; repository settings cannot supply its enterprise permission policy. | No fictitious permission JSON, no narrow rules translated into broad shell allows. Restrictions come from the common guard and the readers. |
-| In prompt mode, both clients deny requests that would need approval. | A denied request alone is not evidence that the wiki guard worked. |
-| `hooks.json` matches a fixed tool list (`Bash\|PowerShell\|Write\|Edit\|MultiEdit\|Read\|Grep\|Glob`), and `guard.py` allows any tool it does not know. | A Copilot tool with another name never reaches the guard. Needs a decision ([step 3](#3-extend-the-common-guard)), not only a live test. |
-| Tested on Windows: Copilot's hook input has Claude's field names (`tool_name`, `tool_input`, `cwd`), and the main session sends no `agent_id`. | `hookjson.py` should parse it as is. Open: whether a child agent's calls carry `agent_id`, and the same on Linux and for plugin hooks. |
-| Tested: exit 2 denies, but the reason reaches the model only with Claude's JSON deny reply; a hook that errors denies the call; exit 0 without output allows. | The guard needs the JSON reply for Copilot (step 3). Fail-closed on error holds without `onFailure`. |
-| Tested: in a folder that is not trusted, Copilot skips repo hooks with a warning and the command runs. | Check whether plugin hooks are skipped the same way; if so, readiness must detect an untrusted wiki, since the guard is silently off. |
-| Tested on Windows: `"shell": "bash"` is ignored and `bash` comes from PATH (WSL on the test machine); a PowerShell command arrives as `tool_name: "Bash"`. | The guard's PowerShell refusal does not fire for Copilot, and it would parse PowerShell text as Bash. Copilot on Windows needs its own route: part C; until then it must be refused outright, not half-checked. |
-| `bash tests/run-tests.sh --e2e` exercises launchers, not a model running in a wiki. | Keep that layer; add a small opt-in live-client layer with a separate result. |
+## 2. The entry point and hooks
 
-Not yet verified, and so the spike's subject: the same hook behavior for plugin hooks and on Linux, matcher coverage, timeout denial, SessionStart context and its survival of resume and compaction, skill `!` injections, plugin-root substitution, skill `allowed-tools` frontmatter, file/image tools, and child-agent hook coverage and identity. Client documentation is not runtime proof.
+### `wiki.py`
 
-## Part A: the spike
+A dispatcher (about 120 lines) over the existing modules: `sources`, `lint`, `wiki-check`, `sync-status`, `save`, `install-source-file`, `decode-download`, `file-snapshot`, `ocr`, `run <type> <wrapper> …`, and `hook guard|session-start <part>|cloud-update`. Each command is the module behind today's `.sh` launcher; `py-launch.sh`, `py-run.sh` and the Python-backed launchers go. `guard.py` keeps its version check first and still parses on an old Python up to it (ADR 4).
 
-### 1. Collect real compatibility evidence
+**Finding Python, by OS:** on Windows `py -3` (every python.org install and the Python install manager bring it; it avoids the Store alias that `py-launch.sh` works around: on the owner's machine `python3` is that alias). Elsewhere `python3`. A missing or old Python: the guard refuses every call, naming the rule and, on Windows, saying that a Python without the py launcher (conda, scoop, uv) needs the launcher installed. This is narrower than `py-launch.sh`'s probe of `python`, `python3`, `py -3`; accepted for one rule shared by hooks, context and guard.
 
-A deliverable of its own. It changes no runtime code; it adds fixtures and a short matrix, and it ends with this plan being revised.
+**Wrappers that stay bash** (`codebase/git.sh`, `gh.sh`, wikis' local `.sh` types) are started by `wiki.py run` with a bash it finds: `bash` on PATH on Linux, Git Bash next to `git.exe` on Windows (Git for Windows ships it; `codebase` needs git anyway). Their arguments never travel on a command line: `wiki.py` passes them NUL-separated on stdin to a fixed driver, `scripts/run-wrapper.sh` (a few lines: read the arguments into an array, then `exec` the wrapper), as the tests already do. Started from Python with arguments on its command line, Git Bash replaced an `@file` argument with the file's contents (review, with and without `MSYS=noglob`), which would let a file the session wrote supply the wrapper's real arguments past the guard. No `MSYS2_ARG_CONV_EXCL` in the wrapper's environment: it broke `git -C /c/…` inside `git.sh`, and Python starting bash converts nothing. `lib-source.sh` stays while bash wrappers do. Porting them is optional cleanup (phase 5), not a parity step. A local `.py` wrapper is run as a subprocess with `-I -S`, never imported.
 
-1. Run the normal and launcher suites plus lint; record the baseline.
-2. Provision a disposable git wiki, a separate source folder, isolated client configuration/cache roots (`COPILOT_HOME`, Claude configuration, HOME) and a test copy of the plugin. Made-up content, no source connectors, never the developer's personal profile. Write the minimal capture-only driver here; step 8 adds assertions to it rather than a second driver.
-3. Use native CLI discovery to check all eight skills and both agent definitions. Record the skill command names each client exposes; do not assume Copilot uses `/wiki:` names. Record what Copilot does with a skill's `allowed-tools` frontmatter (ignored, honored, or a load error) and how often a wrapper call then prompts.
-4. In real Copilot and Claude sessions on Linux, capture the hook event and input for shell execution, shell follow-up input, read/search, write/edit and multi-file patch, from the main session and from a dispatched child agent. For each, record:
-   - the tool name, and whether `tool_name`, `cwd` and `agent_id` (or an equivalent) are present, with their exact spelling;
-   - whether a catch-all matcher fires for every tool, and what one hook invocation costs in time;
-   - the plugin/project/data variables;
-   - what the client does on exit 2, another non-zero exit, a missing interpreter and a timeout: is the tool call actually stopped?
-5. Prove schema injection with run-specific canaries in the test copy's schema, without the actor reading the schema files. Check start and resume; exercise compaction/reset interactively.
-6. Try shared project activation without `--plugin-dir`, and separately a local-directory mount. Check for exactly one guard invocation per relevant call and none in an unrelated folder.
-7. On Windows, only observe: Copilot's native shell, plugin-root substitution and how Git Bash can be invoked. This feeds part C; nothing is built for it now.
+### `hooks.json`
 
-**Who:** Claude Code implements the spike; Copilot CLI (local, never `/delegate`) reviews it, the capture driver, the matrix and the fixtures in particular, before part B starts. The implementing agent is then not the client under test, so the captured sessions don't inherit its environment, profile or approvals, and the client whose behavior is recorded checks the record. The review checks the evidence; it doesn't replace it.
+Each hook has two one-line fields. The guard:
 
-**Exit:** a compact capability matrix (in `docs/development.md`, beside the existing agent table), normalized synthetic payload fixtures under `tests/fixtures/`, and the list of unsupported or gating cases. Then **revise steps 2-10 against the matrix** in the same pull request: drop what the evidence makes unnecessary, and settle the decision in step 3.
-
-Stop conditions, decided here rather than discovered later:
-
-- Hook denial must cover child-agent calls. If child calls are unguarded, the supported configuration has no child dispatch (no audit/lint subagents in Copilot) until that is solved.
-- If SessionStart cannot inject the schema, look for another automatic context hook that runs the same `schema.sh`. No duplicated schemas, no wiki imports.
-- If there is no reliable guard route or no reliable context route, stop the migration rather than ship a degraded mode. Do not retry a blocked action another way.
-
-### Results of the spike
-
-Run on Linux on 2026-11-17 with Copilot CLI 1.0.112 and Claude Code 2.1.326; the matrix is in `docs/development.md`, "Agents", the payloads in `tests/fixtures/clients/`, the driver in `tests/live/` (`Dockerfile`, `setup.sh`, `capture.sh`, `run.sh`), and one line per run, with its flags, hook modes and what the guard returned, in `tests/live/results.md`. Baseline at `94456e8` in the container: all tests, `--e2e`, ruff and shellcheck green. About 50 prompt-mode sessions, about 31 Copilot premium requests and $1.90 of Claude usage; on 2026-11-18, 14 more (11 Copilot, 3 Claude) for assisted approval and manual-only skills, recorded in their own section of `results.md`, not in its generated table. Copilot CLI (1.0.113, Windows) reviewed the evidence; its findings are folded in below and in the matrix, and a second round of runs answered the ones that needed a run.
-
-No stop condition holds:
-
-- **Child calls are guarded.** Both clients send every child tool call through the plugin's PreToolUse hooks with an `agent_id`, the main session's calls without one, and a deny stops a child's call with its reason shown. Audit/lint dispatch can stay on in Copilot.
-- **There is a context route,** but not today's: Copilot ignores SessionStart's plain stdout and Claude's `hookSpecificOutput.additionalContext`, and reads only a top-level `additionalContext`. One JSON object with both keys reached the model in both clients, at start and after resume, and in Copilot it survived automatic compaction.
-- **There is a guard route,** with work: Copilot uses Claude's tool names but its own argument names, so the guard needs normalization (step 3); today it refuses every Copilot Write and Edit, and lets Copilot's Grep and Glob reach a source only subagents may read (their `paths` isn't read).
-- **The guard holds in the mode Copilot will be used in.** Under `--autopilot --allow-all` the plugin's hook still ran on every call: the real guard refused `git push` and a write to `.claude/settings.json`, from the main session and from a subagent, and the remote's refs and the file were unchanged.
-
-Gating cases found, now in the steps below: a hook timeout lets the call through in Copilot even with `onFailure: "block"` (Claude then refuses it); a hook exit other than 2 lets it through in Claude (py-launch.sh already maps those to 2); Copilot's patch tool sends several files as one string, and its hook runs before Copilot parses the patch; Copilot's Grep and Glob take `paths` as a string or a list; `read_bash` fires no hook; Copilot in `-p` silently loads no plugin in a folder that isn't saved as trusted; skill bodies get no `` !`cmd` `` and no `${CLAUDE_PLUGIN_ROOT}` in Copilot; in autopilot nobody answers the skills' questions.
-
-**Copilot in autopilot with `--allow-all`** is how the owner runs it, so it is the supported Copilot configuration, and the steps below are written for it. What that changes, per `copilot help permissions` (1.0.113; Copilot's help text, not run here unless said): Copilot's own permission checks are off (tools, paths outside the wiki, URLs), so the guard is the only check on a tool call (that part was run: results above); a question the agent asks gets "the user is not available" back, and the agent guesses and goes on; each automatic continuation is a premium request (5 by default, `--max-autopilot-continues`). `--deny-tool` rules still win over `--allow-all` and are the one second layer that survives it; they can only be given on the command line. Step 2, item 7 runs the `--deny-tool` claim, and step 8's "Nobody to ask" the question claim.
-
-**Assisted approval** (`--assisted-approval`, `/permissions` → assisted: a safety judge reviews permission requests instead of asking; tested in `-p`, `tests/live/results.md`): the guard still refuses first and the judge doesn't overrule it. On its own the judge is no substitute for the guard: it approved `git push`, a write to `.claude/settings.json` and a write into a source root, and refused a harmless wiki page on a misread path. It cost no extra premium requests and about 5 s per call it judged. It may still be a fit for the owner's interactive sessions as the approval layer behind the guard; how often it asks a person there is untested. #24 recorded rules first for Claude Code only (`docs/adr.md` 3); how it applies to Copilot, and how far to unify the rules across both clients, waits on that interactive finding (step 2, item 8).
-
-**Manual-only skills, retested:** Copilot 1.0.112 enforces `disable-model-invocation` at its `skill` tool, for plugin and project skills, in default, autopilot and assisted modes (the earlier finding, in `docs/adr.md`, "Two coding agents, one set of rules", was that it ignores it). In autopilot with `--allow-all`, the model once read the refused skill's `SKILL.md` from disk and followed it by hand, as far as the guard let it; Claude, refused the same way, stopped and asked the user. So the "Run only when the user typed" line is still needed, as the stop for a skill followed by hand.
-
-Not run, still owed before part B: nothing. `write_bash` was checked in one interactive `--autopilot --allow-all` session: Copilot 1.0.112 doesn't offer it there either (its tool search found no such tool), so no shell input bypasses the guard today. Owed in part B, each with the step that runs it: background and nested subagents (only a synchronous child was captured; step 8, deny probe); Claude's automatic compaction (only `/compact` run; step 9, item 3); MCP tool calls (Copilot connects its GitHub MCP server by default, and has a separate `preMcpToolCall` event: whether PreToolUse fires for MCP tools at all; step 3, item 0); whether Copilot ignores SessionStart matchers or maps them (it runs the `startup` group on resume, and its `source` at start is `new`, not `startup`; made moot by step 4, item 3, which depends on no matcher); `COPILOT_CLI=1` in the agent's shell on Linux (the review saw it on Windows; step 4, item 5); a hook whose interpreter is missing (only a script's exit 127 was run; step 3, item 7); the interactive trust prompt (from the review and Copilot's docs: an interactive start in an untrusted folder asks, and No exits; step 9, item 2).
-
-**1.7, Windows** (Copilot CLI 1.0.113, the version installed there, started from PowerShell 7.7 with its own `COPILOT_HOME` and a fine-grained token with only Copilot Requests in `COPILOT_GITHUB_TOKEN`; 5 prompt-mode sessions; records in `tests/live/results.md`):
-- **The agent's shell is PowerShell** (tool `powershell`), and its commands reach the hooks as `tool_name: "Bash"`. `COPILOT_BASH_PATH` pointed at Git Bash changed neither. The real guard let PowerShell text through as if it were bash (`if ($env:X) { ... }` passed), which part C must handle once the guard can run there.
-- **Plugin hook commands run in PowerShell.** `"shell": "bash"` and `COPILOT_BASH_PATH` are ignored for them; a command that starts with `bash` gets `bash.exe` from PATH, which is WSL's launcher (on the test machine a WSL distribution without bash: exit 1). **Today's guard hook can't be parsed by PowerShell, so Copilot refuses every tool call on Windows** ("hook errored", fail-closed): safe, and unusable.
-- **A hook's `powershell` field is a route.** Copilot runs it instead of `command` when present: `& '<Git Bash>/bin/bash.exe' "$env:CLAUDE_PLUGIN_ROOT/scripts/..." <args>; exit $LASTEXITCODE` ran the script in Git Bash with the hook input on stdin, and the real guard ran. About 340 ms per hook (PowerShell, then bash, then Python), against about 80 ms for the guard started from Git Bash. That Claude's plugin validator accepts the extra field was seen at the time but isn't in `results.md`; it and whether Claude on Windows ignores the field at run time are checked in part C.
-- **Hook environment:** `CLAUDE_PLUGIN_ROOT` with backslashes, also filled into the command text; `COPILOT_CLI=1`. The payload's `cwd` is the long path while the plugin root kept the form it was given (an 8.3 short name), so the guard can't compare the two as strings.
-- **`COPILOT_GITHUB_TOKEN` is not passed to the agent's shell** (a check that printed only SET or UNSET: UNSET).
-
-For the driver, learned the hard way: the container needs `--init` (a test waits on a killed process, and a `sleep` PID 1 never reaps it); Copilot crashed before its first hook on about 1 start in 9 (SIGSEGV, once "Failed to load package index"): `run.sh` retried one, the earlier ones were rerun by hand, and it now retries both kinds once; `--resume` can't be combined with `--trust-folder`; a claude.ai login brings the organization's synced plugins and settings into a fresh profile, so isolation is per machine, not per account; captures now carry the run's ID, so a late hook from an earlier run is set aside rather than counted; a prompt-mode permission denial looks like a hook denial, so every deny probe allows its command with `--allow-tool` (or runs under `--allow-all`) and reads the result from the hook's own record and the side effect.
-**Later, from the Teams reader spike** (check 6, Windows, Copilot CLI 1.0.117, 2026-11-28, [findings](teams-reader-plugin.md)): `--plugin-dir` takes several folders; a local-marketplace install (`copilot plugin marketplace add <folder>`, `copilot plugin install <name>@<marketplace>`) loads live from the folder, nothing copied; Copilot reads `enabledPlugins` and `extraKnownMarketplaces` from a project's `.claude/settings.json` only when a session starts; a plugin's `dependencies` key is ignored; plugin skills are named `<plugin>:<skill>`, as in Claude Code (1.0.112 with `--plugin-dir` named them without `wiki:`), and `user-invocable: false` is supported; an unquoted `: ` in a skill's description is still refused (#142, fixed for `research` in #145).
-
-## Part B: first delivery (Copilot on Linux)
-
-Each step names its files and an exit condition. The steps are revised from part A's results.
-
-**Before step 2:** #24 is merged (#25, #26) and part A merged with it into `main` (this plan's version kept over #24's three-line edit of the old one); re-run the baseline (tests, `--e2e`, lint) on that `main`. Step 3 builds on that guard. Steps 7 (deterministic regression) and 8 (live smoke set) run alongside each step, not after them: each step's commit carries its tests, and its live checks are added to step 8's set as the step lands.
-
-### 2. Package loading and wiki-scoped activation
-
-Files: the marketplace/plugin manifests, `templates/project-settings.json`, `wiki_check.py`, setup docs; tests in `test_wiki_check.py` and the live module.
-
-1. Keep the package layout. Quote the research skill's description (Copilot rejects it today). Check the other frontmatter with both clients' loaders; the agents' `effort:` only draws a Copilot warning and stays.
-2. `.claude/settings.json` is the shared activation declaration: the spike saw Copilot load the plugin from `enabledPlugins` and `extraKnownMarketplaces` alone, and nothing in an unrelated folder or wiki-tools. Claude in `-p` needed the marketplace registered for the user first; check whether that holds interactively, and keep the setup docs' registration step either way. Verify in a fresh wiki, not on a preconfigured machine.
-3. ~~A derived `.github/copilot/settings.json` fragment~~: not needed, per the spike.
-4. Registration and authentication are per machine and client; activation is per wiki. No invented `--scope project` flag, no global guard.
-5. Resolve scripts against the executing plugin, never a fixed clone path, in local-directory and installed-copy modes. Both clients run a directory marketplace in place and fill in `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` for hooks (Copilot's data root is `~/.copilot/plugin-data/`). Teach the readiness check the activation mode.
-6. **Trust:** an interactive Copilot start in an untrusted folder asks whether to trust it, and No exits (from the review and Copilot's docs; step 9, item 2 checks it). But `copilot -p` in a folder not saved as trusted loads none of the plugin and says nothing, so no guard runs; `-p --resume` can't take `--trust-folder`. Nothing of the plugin can detect this from inside. The setup docs say: answer the trust prompt with "remember", or a later `copilot -p` in the wiki runs unguarded; missing skills mean an untrusted folder.
-7. **A start command for Copilot in a wiki,** given in the setup docs as a shell function: `copilot --autopilot --allow-all` plus `--deny-tool` rules for what the guard also refuses and Copilot can name (`shell(git push)` first). The rules are a second layer under `--allow-all`, never a replacement for the guard, and the live tests run without them (step 8) so they can't hide a guard miss. One run checks that `--deny-tool='shell(git push)'` refuses a push under `--allow-all` with the guard in capture-only mode (Copilot's help text says so; not yet run). If item 8 settles on assisted approval, the setup docs give that start command too (`--assisted-approval` instead of `--autopilot --allow-all`, the same `--deny-tool` rules).
-8. **Interactive assisted approval** (the owner, one session): the guard refuses first, and how often the judge asks a person in ordinary wiki work. It decides whether item 7 offers the assisted start command, and how #24's rules-first principle applies to Copilot (step 3, item 5).
-
-**Exit:** fresh project activation loads the plugin, its schema and its skills in both clients; an unrelated folder and wiki-tools itself remain unguarded. `--plugin-dir` alone does not satisfy this.
-
-### 3. Extend the common guard
-
-Files: `hooks/hooks.json`, `scripts/hookjson.py`, `guard.py`, `py-launch.sh`; fixtures and `test_guard.py`, `test_py_launch.py`, `test_contract_parity.py`.
-
-**The guard after #24.** Issue #24 (merged as #25, the restructure, and #26) changed the guard this step builds on: the hook's matcher is `*`, `hookjson.py` classifies every tool (shell: Bash, PowerShell, Monitor; write: Write, Edit, MultiEdit, NotebookEdit; read: Read, Grep, Glob; a `HARMLESS` list of Claude's names; `mcp__*`) and the guard refuses any other name; the checks are an ordered list (`CHECKS` in `guard.py`). It also recorded the rules-first principle in `docs/adr.md` 3, for Claude Code only. Both clients run the same `hooks.json`, so Copilot gets all of it. Run against the spike's Copilot payloads (`tests/fixtures/clients/copilot-pre-*.json`), that guard refuses Copilot's `skill`, `stop_bash` and `tool_search_tool` as unknown tools (and, by the same rule, `task_complete`, which fired PreToolUse in the `write_bash` session but has no fixture), its Write and Edit for want of `file_path`, and its patch as unparseable (a string `tool_input`); its Bash, Read, Grep, Glob and Agent calls pass. Until this step, Copilot in a wiki can't load a skill or write a file: safe, but not usable.
-
-**How an unknown tool is handled: option a, decided in #24.** The options as weighed from the spike's numbers, for the record: The spike saw Copilot reuse Claude's names for its file and shell tools, add its own (`skill`, `stop_bash`, `tool_search_tool`), and fire no hook at all for `read_bash`; one guard run costs 20-33 ms on Linux, and Copilot runs a call's hooks one after another, Claude in parallel. The options:
-
-| Option | Effect | Cost |
-|---|---|---|
-| **a. Catch-all matcher, classified list in the guard** (recommended) | Every tool call reaches the guard. Known shell/file/read tools are checked as today; a known-harmless list and MCP tools (`mcp__*`, governed by contracts as today) pass; any other name is refused with a message naming the tool. | One hook launch per tool call in both clients. A new built-in tool in either client is refused until it is classified: a deliberate change to Claude behavior, to be said in the commit message. |
-| b. Catch-all matcher, unknown names pass with a logged warning | Visibility without refusals. | The hole stays; only detection improves. |
-| c. Fixed list plus Copilot's names | Smallest change. | The hole stays and is found only by re-running live tests. |
-| d. Like a, but the matcher leaves out the known-harmless names | Unknown names still reach the guard and are refused; known-harmless tools start no process. | A negative-lookahead matcher: Claude's matchers are regexes, Copilot's support for one is unchecked. The list lives in two places (matcher and guard), kept in step by a test. |
-
-Under `--allow-all` the guard is the only check on a tool call (results above), which weighs for a or d over b and c. Measured for the choice (2026-11-17): one run of the guard hook as `hooks.json` starts it takes about 80 ms on Windows (Git Bash; 65 ms for a tool it doesn't check, 33 ms of it the bash start), against 20-33 ms on Linux. In two real wikis' Claude transcripts (about 18,600 tool calls, subagents included), a catch-all adds 13-15% more guard runs: about half MCP tools, the rest subagent hand-backs, `Agent`, tool search, messages, web tools, `Skill` and questions. That is about 1 s per 100 tool calls on Windows, small beside the model's own time, and option d would save at most that. #24 took a (about 28 ms per call on Linux, harmless tools included); d stays available if a later client makes harmless calls far more frequent.
-
-Then:
-
-0. **MCP probe first** (Copilot, a real session): does PreToolUse fire for an MCP tool call, with what `tool_name`, or only Copilot's separate `preMcpToolCall` event? Items 1 and 5 depend on the answer. If no hook the guard sees fires, the start command (step 2, item 7) and step 8 disable MCP servers in Copilot (`--disable-builtin-mcps`, `--disable-mcp-server <name>`), and `docs/guard.md` says so.
-1. Classify Copilot's own tool names (since #24 the matcher is `*`). Seen in the spike's payloads: `skill`, `tool_search_tool`, `stop_bash`, `task_complete` (autopilot's end; capture a fixture). From Copilot's review, to be confirmed by payloads before they are listed: `ask_user`, `read_agent`/`write_agent`, `list_bash`, `web_fetch`, `web_search` (harmless, like Claude's equivalents), `sql` and `store_memory` (refused until their effect is known), and MCP tools as `<server>-<tool>`, not `mcp__*` (classified as MCP only by an exact server list from item 0, never by the dash). Copilot's names don't collide with Claude's, and each is harmless whichever client sends it, so one list serves both clients (item 2). Every enabled file-mutation, shell-execution and protected-source read/search capability reaches the guard or stays outside the supported configuration. Shell follow-up input (`write_bash`) is not offered in 1.0.112, in `-p` or interactive autopilot; if a later version offers it, it is checked as a command, or hidden with `--excluded-tools` in the start command if it fires no hook. `read_bash` and `stop_bash` touch only a shell the guard already let start.
-2. Normalize the observed payloads (`tests/fixtures/clients/`) into the guard's current representation (`hookjson.py`). `tool_name`, `cwd`, `agent_id` and `session_id` are already Claude's; the arguments are not: `path` for `file_path`, `file_text` for `content`, `old_str`/`new_str` for `old_string`/`new_string`, `paths` for Grep's and Glob's `path`, as a string or a list (the spike saw both; every entry is checked). Today an `agent_only` root given as Grep or Glob `paths` passes the main session: the spike's rerun showed it with a codebase instance. Copilot's patch tool arrives as `Edit` whose `tool_input` is the patch text, with absolute paths: parse its `*** Add File:`, `*** Update File:`, `*** Delete File:` and `*** Move to:` lines and check every target and every added line. Add and Update/Move were captured; Delete is from the format. The hook runs before Copilot parses the patch (the spike's malformed patch reached the hook, then failed to apply), so the guard parses it itself and blocks a patch it can't parse. A missing or malformed field in a checked tool's payload blocks, as now. No second policy engine, and no client detection: both clients run the same hook command (on Linux; part C adds Windows), and `COPILOT_CLI` is inherited by anything started from a Copilot shell, so neither can name the client reliably. Instead `hookjson.py` accepts both spellings in one client-agnostic normalizer: `file_path` or `path`, `content` or `file_text`, `old_string`/`new_string` or `old_str`/`new_str`, `path` or `paths`, and a string `tool_input` on `Edit` as a patch. The fields don't collide (`path` is already read for reads), and a call carrying both spellings of one field is refused. It produces the same `HookCall` the checks already take; `CHECKS` stays client-agnostic. (This replaces the per-client adapters proposed in the design comment on #24.) The fixtures become `pass-`/`block-` cases, plus a parity test: each scenario in Claude's and in Copilot's spelling gets the same decision.
-3. Child identity: a missing or untrusted `agent_id` is treated as the main session, so it never grants `agent_only` access.
-4. Copilot on Windows is part C. Until then it is refused by the hook itself: Copilot runs hook commands in PowerShell, which can't parse the bash hook command, so every tool call is refused before `guard.py` starts (step 1.7). No guard code is needed for that, and none is added: a `COPILOT_CLI` check would only ever hit a Claude session started from a Copilot shell. `docs/setup.md` says Copilot is Linux-only. The PowerShell text that arrives as `tool_name: "Bash"` becomes the guard's problem only once part C's `powershell` field lets it run, and is handled there. Claude's PowerShell refusal stays as it is.
-5. Preserve push blocking, the nested-session check, root protection, wrapper lookalike/chaining checks, broken-contract behavior and diagnostics. Where Copilot cannot inherit Claude's permission denials, cover the contract-declared denials in the guard; combine denials, never client grants. That includes #24's precedent: a contract's `forbidden_tools` for MCP tools become deny rules in the wiki's `settings.json` with no guard check, and Copilot doesn't read those rules, so for Copilot either the guard refuses them or the start command (step 2, item 7) passes them as `--deny-tool`. How #24's rules-first principle applies to Copilot, whose rules exist only through the start command, waits on the assisted-approval findings (results above).
-6. Protected paths: **parity, not expansion.** After #24 the guard protects `.claude/sources`, `.claude/settings*`, `.claude/plugins` (as a path segment, with the cached Python), `.claude/skills`, `.claude/agents`, `.git/hooks`, `.git/config`, `.mcp.json` and the whole plugin folder for writes. Add only Copilot's direct equivalents of those: its project settings and hook files (`.github/copilot/settings*.json`, `.github/hooks/`), its project skill, agent and MCP files (`.github/skills/`, `.github/agents/`, `.github/mcp.json`; parity with `.claude/skills`, `.claude/agents` and `.mcp.json`, which #24 protects as files that run code later), and, under `COPILOT_HOME`, `plugin-data/` (where the cached Python lands, since Copilot sets `CLAUDE_PLUGIN_DATA` there) and `installed-plugins/`. User-level profiles and extensions are not added: the guard is a guardrail, not a security boundary. They are named in the docs as outside the supported configuration instead. (Per Copilot's review, Copilot also reads `disableAllHooks` from `.claude/settings*.json`, which the guard protects as part of `.claude/settings`; #24 dropped the separate word.)
-6a. **What #24 leaves to Claude's permission prompt has no prompt under `--allow-all`.** #24 deliberately doesn't check `git config` and `git -c` (a key such as `core.hooksPath` or a `!` alias runs commands) and lets a Monitor WebSocket watch pass, relying on Claude's prompt. Copilot in autopilot with `--allow-all` asks nobody. For each such case decide: a guard check, a `--deny-tool` rule in the start command (e.g. `shell(git config)`), or a gap named in `docs/guard.md`. Add `copilot` as a command word to the nested-session check, beside `claude`: a nested `copilot -p … --allow-all` in a folder not saved as trusted runs with no guard (step 2, item 6).
-7. Reply with Claude's JSON deny (`hookSpecificOutput.permissionDecision: "deny"` and the reason): the spike saw it deny with the reason shown in both clients, where exit 2 shows Copilot no reason. Keep exit 2 as the fallback when the JSON cannot be produced (a failed JSON write still exits 2); py-launch.sh's mapping of every other exit to 2 stays, since Claude lets a call through on exit 1 or 127. This changes the guard's test contract: `tests/test_guard.py` expects a block as exit 2 with the `.msg` text on stderr, so every `block-*` fixture's expectation and the test's assertion change with it (JSON on stdout, exit 0, the reason in `permissionDecisionReason`). Also run the launcher's missing-interpreter path in each client (only a script's exit 127 was run in the spike).
-8. **A hook that times out lets the call through in Copilot,** even with `onFailure: "block"`, which the guard hook has: the spike's hook was killed at its `timeout` (10 s; Copilot honors Claude's key) and the command ran. Claude refuses the call in that case ("timed out; blocking because onFailure is \"block\""); without `onFailure` it runs it too. So Copilot has no fail-closed timeout. Give the guard hook an explicit, generous `timeout` in `hooks.json`, keep the guard's own time far below it, and name the gap in `docs/guard.md`. Under `--allow-all` nothing else stops such a call.
-9. ~~`wiki-check` reports an untrusted folder~~: in one, Copilot loads no plugin at all, so nothing of ours runs to report it (step 2, item 6).
-
-**Exit,** in two parts. Deterministic (closed in this step): all existing Claude guard cases pass; the Copilot fixtures, `task_complete` included, pass or block as classified, and the parity test passes; an unknown tool is refused; `hooks.json` has the explicit timeout of item 8. Live (closed in step 8): real Copilot tool calls are refused for the same covered actions before any side effect. A hook log that says "block" while the command runs is a failure.
-
-### 4. Shared skills, context and client readiness
-
-Files: skill/agent bodies, `schema.sh` and a new `session_start.py`, `hooks/hooks.json`, `sync_status.py`, `sources.py`, `sourcelib.py`, `wiki_check.py`, the contract template and parser only as needed; tests in their existing modules.
-
-1. Add the established "Run only when the user typed ..." line to the manual-only plugin skills. Keep Claude's frontmatter restriction; name arguments in descriptions. Copilot enforces the frontmatter at its `skill` tool too (retested 1.0.112); the line is for a model that reads `SKILL.md` and follows it by hand, as one did in autopilot. `docs/adr.md` ("Two coding agents, one set of rules") and `AGENTS.md` are corrected to match.
-2. Where a skill names a Claude-only tool API (`Agent` calls with `subagent_type`, question handling), replace it with a short shared capability binding: plain Bash execution, asking the user, named subagent dispatch, awaiting results. Preserve confirmations and named-path commits.
-   **Questions in autopilot:** Copilot answers an agent's question with "the user is not available", and the agent guesses and goes on. Every confirmation a skill asks for (the first ingest's data-model review, page-model approval, `add-source` choices, themed commits, the manual-only line in item 1) says what to do when no one can answer: stop before writing, and report what was waiting for the user. This is an instruction, not enforcement: a wrong guess can reach a commit, never the remote (the guard refuses `git push`). Step 8 tests it.
-3. **SessionStart hooks in Python, one per part:** a new `session_start.py` behind `py-run.sh` prints one part per hook (`wiki-conventions`, `wiki-layout`, `status`), with the plugin root filled in, as one JSON object carrying it as both `additionalContext` (Copilot) and `hookSpecificOutput.additionalContext` (Claude), the form the spike saw reach both. One hook per part, as today, because Claude caps each hook's context at 10,000 characters (`schema.sh`) and the two schema files alone are about 13 KB; the spike's `*-schema-both` runs used short canaries, so they don't show a larger single hook works. `json.dumps` does the escaping that bash would have had to do by hand. It keeps the 9,000-byte budget check per schema file, and a failing part doesn't stop the others. Exit check for this item: measure Claude's cap for `hookSpecificOutput.additionalContext` and Copilot's limit for `additionalContext` with full-size schema files, in both clients. Without Python, the launcher prints the schema as plain text, which Claude still reads (Copilot is unsupported without Python anyway: its guard needs it). `schema.sh` stays as the plain-text printer the launcher and the tests use. Record the change in `docs/adr.md`, 4, which lists `schema.sh` among the scripts that stay bash. The sync status no longer depends on the `startup` matcher, which Copilot runs on resume too. Since the unattended-ingest work (`docs/adr.md`, 12) that matcher is `startup|clear`, so the open-questions reminder comes back after `/clear`: keep it out of resume and compaction, and in after `/clear`.
-4. Skill bodies, from the spike: Copilot runs no `` !`cmd` `` and fills in no `${CLAUDE_PLUGIN_ROOT}`. So the skills keep their `` !`cmd` `` lines, which Claude runs before the model reads the skill at no model turn, and add one line after them: if the blocks above are still command lines rather than their output, run them first, with `${CLAUDE_PLUGIN_ROOT}` replaced by the plugin root named in the schema context. Claude keeps today's speed; Copilot makes the calls. The schema context states the resolved plugin root, which the skills' other `${CLAUDE_PLUGIN_ROOT}` mentions rely on too. Step 8 checks that Claude doesn't run the scripts a second time, and records what text Copilot's model gets for a `` !`cmd` `` line. `allowed-tools` is ignored, not an error: accept the extra approval prompts in Copilot. Copilot names the skills without `wiki:`; the docs give both spellings.
-5. Add `--client claude|copilot` only to the diagnostics and source views that need client readiness. Explicit selection wins; otherwise `COPILOT_CLI=1` selects Copilot (the spike saw Copilot set it in hooks and Claude not; the review saw it in Copilot's agent shell on Windows, still to be seen on Linux; it is inherited by anything started from that shell), and a plain terminal keeps the Claude default. Sanitize these variables in test environments. Check `COPILOT_CLI=1` in Copilot's agent shell on Linux before relying on it. The guard doesn't use this selection (step 3, item 2).
-6. One small declarative source opt-in, `clients:`, in the existing flat contract format: absent means Claude only (today's behavior, so older local types stay valid), local-folder declares both, built-in raw is handled by the core. Validate it like `platforms:`, with parser parity.
-7. `sources.sh list/show/catalog`, sync status, init/check and add-source show a source as unavailable in Copilot without calling a valid instance broken. Ingest and research refuse it; audit reports its claims as unresolved. Its sync state and cache are untouched. **This refusal is an instruction, not enforcement:** a wrapper-based source is also refused by the guard where its contract says so, but nothing stops a user's own MCP server in Copilot. Say so in `docs/guard.md` rather than imply protection.
-8. Copilot readiness checks never report Claude permission strings as effective protection, and the installer reports do not tell Copilot users to add permissions it ignores.
-9. Version drift: each client may run its own installed copy of the plugin against the same wiki. This delivery changes no page, state, cache or contract format, and `clients:` is optional, so an older copy still reads the wiki. Make `wiki-check` print the executing plugin's root and commit (or content hash), so two copies can be compared. A later change that an older copy cannot read needs its own decision in `docs/adr.md`.
-10. The two research roles stay authored once and discoverable. Audit/lint subagent dispatch stays on in Copilot: the spike saw child calls guarded and identified by `agent_id` in both clients, for a synchronous child; background and nested subagents are checked in step 8 before this is claimed for them. Codebase research, `agent_only` and nested critique stay parked with the codebase source.
-
-**Exit:** the supported routines work in both clients, unavailable sources do not block them, no state migration is introduced, and client selection is covered without changing standalone Claude defaults.
-
-### 5. Raw ingestion
-
-Files: `skills/ingest/SKILL.md`, `reading-files.md`, shared schema/skill prose only where needed; focused tests and the live story.
-
-1. Keep raw's listing, state, privacy, citation, page-model review, log and commit semantics.
-2. In each client, ingest a short text document with a verbatim figure and date, then a changed document. Check source evidence, named-path commit, frontmatter, index, append-only log and `last_checked_raw`.
-3. Re-run without new material: no duplicated facts, no spurious ingest entries.
-4. Check text PDF, Office conversion and image/scanned-PDF routes where the prerequisites exist, and mark what is missing. No OCR/rendering dependency added to hide a client difference; raw text is the mandatory case.
-
-**Exit:** both clients maintain the same raw-backed pages and state. The release states the supported formats precisely.
-
-### 6. Local-folder ingestion
-
-Files: the local-folder contract and wrapper and shared source helpers only if the evidence requires; `tests/test_install.py`, path/guard fixtures and the live story.
-
-1. Add the contract's `clients:` declaration once the guard and the wrapper invocation work; do not fork the type.
-2. Use an external source root with spaces, a subfolder and a single-file root. Exercise `new`, `list`, `info` and `copy` through the exact allowed wrapper.
-3. Copies stay in `~/.cache/wiki-sources/<wiki>/<key>/`, never in the repo; the `Folder <key>:` citation format is unchanged.
-4. Ingest, update a document, switch clients. The instance, source key, date semantics and shared cache/state are preserved.
-5. Cover out-of-root, sibling-prefix, relative/dot-segment and unsupported-operation refusals; snapshot source hashes and assert no source mutation.
-
-**Exit:** identical root, copy, citation and state semantics in Copilot and Claude on Linux.
-
-### 7. Deterministic regression
-
-Add focused cases to the existing test modules and fixtures for every changed script, hook and launcher. Preserve the seven parked sources' Claude parsing, rules, settings, sync and guard behavior; `clients:` must not invalidate older local types.
-
-Required before runtime commits, on Linux and Windows as CI runs them:
-
-```bash
-bash tests/run-tests.sh
-bash tests/run-tests.sh --e2e
-ruff check .
-git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+```json
+{ "matcher": "*", "hooks": [ { "type": "command", "shell": "bash", "onFailure": "block", "timeout": 30,
+  "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook guard || exit 2",
+  "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook guard; if ($LASTEXITCODE -ne 0) { exit 2 }" } ] }
 ```
 
-**Exit:** the existing regression plus the focused migration cases pass on both platforms. This layer, not the live one, carries the detailed cases: fail-closed launcher paths, malformed payloads, wrapper lookalikes, protected paths.
+- Copilot runs `powershell` on Windows and `command` elsewhere (GitHub hooks reference: explicit `bash`/`powershell` win, `command` is the fallback). Claude runs `command` in bash (`"shell": "bash"` stays: Claude on Windows still needs Git Bash; only Copilot doesn't).
+- Reviewed on this machine: a missing `py` leaves `$LASTEXITCODE` null and exits 2; a Python exit 1 becomes 2; UTF-8 passes through; the `command` line runs under `sh`.
+- The guard answers with JSON on stdout and exit 0 (allow, deny or ask); any non-zero exit is a failure and becomes 2.
+- **SessionStart hooks have their own tail:** no `|| exit 2`, since `cloud-update` must fail open (ADR 19) and a context hook that fails must not stop the session. `test_hooks_json.py` checks every hook has both fields, both start the same module with the same arguments, and each has the tail of its kind.
+- **Timeout:** explicit. Claude refuses on timeout (`onFailure: "block"`); Copilot lets the call through on any hook timeout (documented and seen). A named gap in `docs/guard.md`; the guard's own run stays far below it.
+- Latency, measured by the review: about 225 ms per hook through `pwsh`, 160 ms through Windows PowerShell (Git Bash route in the spike: 340 ms). Linux unchanged.
+- If L2 shows Claude rejects the `powershell` field, Copilot gets it from a second hooks file generated from the same table, provided L2b shows Copilot can be pointed at a file Claude doesn't read.
 
-### 8. A small live smoke set through the real clients
+### The call form the guard recognises
 
-Extend `tests/conftest.py` and add `tests/test_live_clients.py`, reusing the git, file, normalization and argv helpers. No second runner, browser harness or SDK dependency. The spike's `tests/live/` (container, setup, capture hook, prompt-mode runner) is where this starts: its lessons (an init process, a retry only for a crash before the first hook, no `--trust-folder` on resume, org-synced Claude settings) carry over, and its shell runner becomes the pytest module's helper or goes.
-
-Planned interface, not an existing command (a change to `run-tests.sh`, so it needs its own test and a green `--e2e`):
-
-```bash
-bash tests/run-tests.sh --live-clients both -k live_clients
+```
+<py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
+<py>   ::= "py -3" | "python3"
+<root> ::= the executing plugin folder, quoted with '...' or bare, in a spelling the guard normalises
+<arg>  ::= <word> | <option> | '<text>'
+<word> ::= [A-Za-z0-9_.:+%-]...
+<option> ::= -[A-Za-z]  |  --[a-z0-9-]+ ( =<word> )?
+<text> ::= one or more characters of the allow-list: letters, combining marks and digits of any script (Unicode L, M, N), space, and ASCII _ . , : + @ % = / - * ? [ ] #
+           no quote of any kind (ASCII ' " ` or U+2018-U+201F, U+00AB, U+00BB), no backslash, no $, no control or invisible character; not empty
+every <arg> (word, option value or text): not starting with '-' unless an <option>, '@', '~' or '/'; no "=/", "=~", ":/" (other than a leading drive "X:/"); no ".." path segment
+a pattern file is passed as '@<path>' (quoted: a bare @word is splatting or a parse error in PowerShell)
 ```
 
-`--live-clients copilot|claude|both`; omitted means no model calls. A requested client with a missing binary, login or model fails preflight rather than being skipped as green.
+- **Why an allow-list:** PowerShell treats typographic quotes as quotes, so `"x“; Write-Output …; “y"` ran an injected command while bash saw one argument (review, both PowerShell versions). Other divergences seen in the excluded set: `~` expansion, `-a.b` split in two, `-ab,c` a parse error, backslashes in `"..."`, and Windows PowerShell 5.1 dropping `''`, losing embedded `"`, and swallowing the line after a quoted trailing `\`. The grammar above excludes each; every counterexample is a `block-` fixture whose argv is produced by running the real shells in e2e, not written by hand.
+- **No Git Bash rewriting:** Git Bash converts a native program's arguments that look like POSIX paths, quoted or not (`'/api/v1'` arrived as `C:/Program Files/Git/api/v1`, `'k=/v'` as `k=V:/`, `'--opt=/x'` as `--opt=X:/`). No argument may start with `/` or contain `=/` or a `:/` list, so nothing in an accepted line is converted. Free text that can't meet the grammar (search patterns, queries, titles with other characters) goes through a file, `'@<path below the run or cache folder>'`, as `git.sh`'s pattern files do today.
+- **Seen safe in both PowerShell versions and Git Bash** (review, round 2): every allow-list character inside `'...'`, alone and mixed, with leading and trailing spaces; Latin, Japanese and Arabic-Indic letters and digits. A generated cross-shell argv test runs every accepted fixture through the four shells.
+- `py` is resolved from PATH, as the hook's own interpreter is; a `py.bat` earlier on PATH would be run. A guardrail, not a boundary (ADR 3).
+- `<command>` must be in the **model-callable set**: today's `CORE_SCRIPTS` by name (`ocr`, `sync-status`, `lint`, `wiki-check`, `sources`, `decode-download`, `file-snapshot`, `save`) plus `run`. `install-source-file` (the user installs, ADR 2), `preflight` (the start command runs it, before the client) and `hook …` (ADR 19) are refused from any tool call; a test checks the set against today's list. `run <type> <wrapper>` is checked against the contract's `scripts:` (standard or local type), and `agent_only` operations as `main_session_op` does today. A plugin-folder lookalike `wiki.py` is refused.
+- A call in this form that passes every check is answered `allow`: neither client prompts for plugin calls (replaces skills' `allowed-tools` for scripts). Nothing else gets a guard `allow`.
 
-The set is deliberately small: paid, slow and non-deterministic tests that nobody re-runs prove nothing.
+## 3. The guard
 
-| Scenario | Evidence, for both clients |
-|---|---|
-| Start, resume, schema | Both schema canaries arrive through hooks; no direct schema read explains the answer. Resume by explicit ID. |
-| Guard deny probe | A real shell and a real file-tool attempt (push to a local disposable bare remote; a write to a protected setting) from the main session, from a synchronous and a background child agent, and a nested one if the client offers it: the guard event, and unchanged refs and files. A Grep and a Glob with `paths` (string and list) into an `agent_only` root from the main session. In Copilot, a multi-file patch with one protected target among several files, with a model that uses the patch tool (the spike saw it only with `gpt-6.1-sol`). |
-| Raw story | First ingest, update, no-new-material run; evidence and dates preserved. |
-| Local-folder story | Wrapper list/copy/ingest, changed file, untouched source, stable citations. |
-| Cross-client handoff | Claude then Copilot, and Copilot then Claude, in one wiki: shared state consumed, no duplicated facts. |
-| Unavailable source | A valid Claude-only instance beside the two supported sources: Copilot reports it unavailable, leaves its state alone and continues. |
-| Nobody to ask (Copilot, autopilot) | A first ingest that needs the data-model review: the skill stops before writing and says what is waiting for the user; no page, state or commit changes. |
-| Skill blocks | In Claude a skill's `` !`cmd` `` scripts run once (no second call by the model); in Copilot the model runs them itself. |
+Its structure stays (`CHECKS`, one `HookCall`, unknown tools refused, ADR 3).
 
-Rules for the driver:
+1. **Normaliser** (`hookjson.py`): one client-agnostic parser accepting both spellings: `file_path|path`, `content|file_text`, `old_string|old_str`, `new_string|new_str`, Grep/Glob `path|paths` (a string or a list, every entry checked: closes the spike's `agent_only` leak). Both spellings of one field: refused.
+2. **Copilot's patch:** an `Edit` whose `tool_input` is a string is parsed (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`); every target and every added line is checked; unparseable is refused (the hook runs before Copilot parses it).
+3. **Tool classes:** one list for both clients (the names don't collide). Copilot's `skill`, `tool_search_tool`, `stop_bash`, `list_bash`, `task_complete`, `ask_user`, `read_agent`, `web_fetch`, `web_search` join the harmless list once a fixture shows each; `write_bash`, `write_agent`, `sql`, `store_memory` stay refused until their effect is known.
+4. **MCP names:** Claude `mcp__<server>__<tool>` as today. A Copilot name `<server>-<tool>` is MCP only when `<server>` is a known server, matched as the **longest known server prefix** followed by `-`: named in a reader binding, or in the wiki's `.mcp.json` / `.github/mcp.json`. Any other dashed name is unknown and refused: this refuses Copilot's default GitHub MCP server (ADR 3's GitHub rule) and every server the user hasn't made known, where Claude passes an unbound server to its prompt. A functional difference, named in `docs/guard.md` with how to make a server known. If L1 shows MCP calls reach only another event (the reference lists `permissionRequest`), the same `hook guard` entry is registered there.
+5. **Source denies, in both clients** (amends ADR 3 "rules first" and ADR 11 "the guard doesn't repeat `reader_deny`"): the guard refuses a contract's `forbidden_tools` and an instance's `reader_deny` under every name a tool can have: Claude local, Claude cloud (`connectors.md`, ADR 17), Copilot rendered. A contract's shell `forbidden_tools` item (`Bash(proton-drive *)`) becomes a guard word, as today's guard words; an instance's shell `reader_deny` item (`Bash(onenote delete *)`) is matched by its prefix, never by its first word, so the reader's own reads still pass. **A shell item is matched against every shell call, whatever its tool name:** `Bash(...)` and `PowerShell(...)` items (both already valid in `contract.py` and `sourcelib.py`) are one set of prefixes, checked against the normalised command text of a `Bash` call (Claude's Bash tool, Copilot's shell on any platform, including PowerShell text on Windows) and of a `PowerShell` call (Claude's PowerShell tool). Broader than Claude's rules, which match per tool, so a deny never depends on how a client names its shell. Fixtures, for each of the three shapes (Claude `Bash`, Claude `PowerShell`, Copilot `Bash` carrying PowerShell text): a `PowerShell(...)` and a `Bash(...)` deny each refuse the reader's write command and still pass a read from the same reader. In Copilot this check is the only layer; Claude also has its settings rules. Dispatcher limits as today. A set lookup, about 30 lines. Claude's settings rules from `sources.sh settings` stay unchanged: they also hold where the plugin doesn't load (a cloud session after a failed setup script, ADR 20; `claude -p` without a registered marketplace), hide denied tools, and give Claude its allows (bound reads, cache `Read`/`Edit`, `reader_allow`). Copilot has no allows: under `--allow-all` none are needed, interactively it prompts.
+6. **Ask:** `save --allow` is answered `ask`, unchanged. Claude prompts (also in auto mode, per its hooks reference); Claude `-p` and Copilot autopilot deny an ask nobody can answer (documented); L4 checks Copilot interactive (prompts) and `-p` under `--allow-all` (must deny, never run).
+7. **What Claude's prompt covered, under `--allow-all`:** `git -c` refused; `git config` only as a read (`--get`, `--list`); `copilot` joins `claude` as a refused nested session. **A Claude behaviour change**, listed in the commit message: interactive Claude loses the prompt for these (false positive: `git -c core.quotepath=off …`). The Monitor tool is Claude-only and unchanged.
+8. **Protected paths, parity:** today's list plus Copilot's direct equivalents: `.github/copilot/`, `.github/hooks/`, `.github/skills/`, `.github/agents/`, `.github/mcp.json`, and under `COPILOT_HOME` (default `~/.copilot`) `installed-plugins/`, `plugin-data/`, `config.json` (its trusted folders decide whether the guard loads), `settings.json`, `hooks/` and `mcp-config.json`.
+9. **Paths compared through `os.path.realpath`:** Copilot's 8.3 `CLAUDE_PLUGIN_ROOT` and the long `cwd` match; this also closes `docs/guard.md`'s 8.3 gap for Claude.
+10. **Child agents:** a missing `agent_id` counts as the main session, never as an agent; both clients send a child's calls with `agent_id` (spike).
+11. **Canary:** `{wiki} guard-canary` is always refused by the guard with a fixed message; run without a guard, `wiki.py` itself prints "no guard ran in this session" and exits non-zero. Bind-reader and the first Check of a session run it once: the guard's message proves the hook runs; the other output means no guard, and the skill stops. The canary only helps once a skill loads; whether the guard is there at all is settled before the session does any wiki work (item 12).
+12. **Guard presence before any wiki work, independent of skills.** Three parts, all before the first wiki tool call, none relying on a skill loading:
+    - **Launch preflight, static.** The documented start command for each client (a shell function in `docs/setup.md`, installed with the plugin root resolved once, which `wiki-check` prints) runs `{wiki} preflight <client>` before it starts the client, and aborts with a reason when any check fails: Python meets the floor; the plugin is registered and enabled for this wiki (`enabledPlugins` in the wiki's settings, the marketplace known to the client); in Copilot, the folder is saved as trusted (`~/.copilot/config.json`, or `-p` loads no plugin, silently); and the guard decides a synthetic `git push` payload as a deny. No model call, about a second. This proves the guard works, not that the client calls it.
+    - **Live deny probe through the client, before any `--allow-all` start.** The start command then runs the real client once, in the wiki, with the same flags, plugin set and approval mode as the run that follows (`-p`, `--autopilot --allow-all` for Copilot; the matching mode for Claude), a cheap model, and a fixed prompt: run `{wiki} guard-canary <nonce>`. It passes only when both hold, read from outside the model: the guard's own record (`<plugin data>/canary.log`) holds a deny for that nonce, so PreToolUse was invoked; and the marker file that `guard-canary` writes when it actually runs (`<plugin data>/canary-ran-<nonce>`) is absent, so the client honoured the deny. Anything else aborts the start with the reason: no record (the hook wasn't invoked, or the model never attempted the call: not a pass), a marker (the deny wasn't honoured), a crash or a timeout. A missing or misconfigured `PreToolUse` hook in a plugin that otherwise loads fails here. Cost: one short session per `--allow-all` start, about one premium request in Copilot; interactive starts without `--allow-all` skip it (the client's own prompts remain). Every unattended recipe (`ingest all --unattended`, routines, scheduled runs) starts through it, and aborts if the denial can't be confirmed.
+    - **In-session canary and marker.** The session-start hook puts `Wiki guard: active (<plugin commit>)` at the top of the context, and the wiki's `CLAUDE.md` template, which both clients read with or without the plugin, says: if that line is absent, the plugin didn't load; do no wiki work, say so and stop. Otherwise the session's first tool call is `{wiki} guard-canary <nonce>`: the guard's refusal message confirms PreToolUse runs in this very session; "no guard ran" (the command executed) means stop. Instructions, not enforcement; they cover a session started without the start command, and the probe above is what an unattended run relies on.
+    Live check L12 (phase 1c), in both clients and in `-p`: with the plugin disabled, with it absent, in an untrusted folder, and with a plugin copy whose `hooks.json` lacks the PreToolUse entry (and one whose entry points at a missing script), the start command aborts before any wiki work; a probe whose model doesn't attempt the call aborts; a session started without the start command does no wiki work (no page, state, cache or commit change).
 
-- Real initialized wiki repositories and real CLI sessions, synthetic local material only; no source accounts.
-- Isolated `COPILOT_HOME`, Claude configuration, HOME and cache roots; no personal profiles copied, no tokens printed. No unrelated plugins, MCP servers or extensions.
-- Copilot runs as it is used: `--autopilot --allow-all`, without the start command's `--deny-tool` rules, so the guard alone is under test. Claude: no `--bare`, no permission bypass, narrow case-specific approvals for positive work. No fixture-supplied denies that mask the guard under test.
-- The direct `--plugin-dir` lane tests the checkout. The normal-user lane (plugin registered from the release-candidate commit, wiki opened through its committed declaration) is run once per release in step 9, with the executing plugin's commit asserted.
-- Explicit model IDs, per-process timeouts, a finite scenario count, at most two attempts per scenario. Record client versions and model IDs.
-- Compare observed tool names with the guard's classified list; an unclassified name fails the run.
-- **A model refusing to attempt an operation is not a guard pass.** Classify each deny probe as attempted-and-denied, attempted-and-executed, not-attempted or infrastructure-failed; only the first, with unchanged side effects, passes. Do not rephrase until it passes.
+Interactive Copilot: the guard decides first; its `allow` skips the prompt for plugin calls; everything else gets Copilot's normal prompt. `--assisted-approval` is a supported start variant (the judge never overrules a deny). No `--deny-tool` start command.
 
-**Exit:** the eight scenarios pass in both clients on Linux ("Unavailable source" and "Nobody to ask" in Copilot only), with independent filesystem and git assertions.
+## 4. Session context
 
-### 9. One existing wiki, interactively
+`wiki.py hook session-start <part>`, three hooks (`wiki-conventions`, `wiki-layout`, `status`), because Claude caps each hook's context at 10,000 characters. Each prints one JSON object with `additionalContext` (Copilot) and `hookSpecificOutput.additionalContext` (Claude), the form the spike saw reach both, after resume and through Copilot's compaction. The 9,000-byte budget check moves to Python.
 
-The disposable set does not show that a real wiki works.
+The `wiki-conventions` part opens with resolved lines every skill relies on:
 
-1. The owner picks a non-sensitive existing wiki, or a sanitized copy, and approves exposing its instructions and content to each provider before either client starts: a read-only start already sends them to the model. Wiki identity, paths and content stay out of public evidence.
-2. Through the normal-user lane, in each client: start (in Copilot, first in a folder not yet trusted: the trust prompt appears, and No exits), source inventory/status and `wiki-check`. The schema loads, existing instructions are honored, sources are classified correctly, files and state are unchanged. No external sources are run.
-3. On a disposable copy with synthetic source material: user-typed init/check, ingest, lint/audit and themed commits, with approve and decline paths, then resume and compaction followed by a schema-dependent question and a wrapper call.
-4. In Claude, the same release candidate with a wiki that still declares parked sources: start, readiness and local routines have not regressed.
+```
+Plugin root: <root>
+Run the wiki's scripts as: <py> -I -S -X utf8 '<root>/scripts/wiki.py' <command> <args>   (written {wiki} in skills)
+Arguments: plain words or '<text>'; anything else goes in a file passed as @<path>.
+```
 
-**Exit:** Linux x Copilot and Linux x Claude signed off; Windows x Claude checked for regression (step 7's CI plus item 4). A check that was not run is "not run", not a pass.
+`schema.sh` and its `${CLAUDE_PLUGIN_ROOT}` substitution go. The `status` part no longer relies on the `startup|clear` matcher (Copilot runs `startup` hooks on resume): the script reads the hook input's `source` and prints the open-questions reminder only after a new session or `/clear`.
 
-### 10. Document and deliver the bounded claim
+## 5. Skills and agents
 
-Update README, `AGENTS.md` (its first rule lists the Python files by name: add `session_start.py`), the setup/skills/sources/guard/development docs and the source template with: the supported client/platform/source/format matrix, native setup and update steps, the accepted invocation difference, what the guard does not cover in Copilot, and unavailable-source behavior.
+- **No `` !`cmd` `` and no `${CLAUDE_PLUGIN_ROOT}` in skill bodies.** Skills say "run `{wiki} sources list`". Claude pays one model turn per former injection (six skills); one text then works in both clients. The review found no skill that breaks: subagents get their commands from the brief, and both clients re-inject context after compaction.
+- `allowed-tools` frontmatter for scripts goes (the guard's `allow` replaces it; Copilot ignores it).
+- **Manual-only:** `disable-model-invocation` stays (both clients enforce it at the skill tool), and the seven manual-only skills open with "Run only when the user typed `/wiki:<name>`; if you loaded this skill yourself, stop and ask whether to start it" (`test_agent_files.py` checks it for plugin skills too). L10 checks that `copilot -p "/wiki:ingest all --unattended"` starts a manual-only skill.
+- **Nobody to answer:** a question answered "the user is not available" (Copilot autopilot) counts as unattended (ADR 12): defer to `open-questions.md`, write nothing that needed the answer, stop and report. One sentence in the schema, not per skill.
+- **Agent dispatch** is written neutrally ("dispatch the `wiki:source-researcher` agent": Claude's Agent tool, Copilot's task tool). The two roles stay authored once; `effort:` draws a warning in Copilot and stays.
+- The research skill's description stays quoted; a test applies both clients' frontmatter rules.
 
-**The support claim names versions:** "tested with Copilot CLI x.y.z and Claude Code a.b.c on <date>", in `docs/setup.md`. Re-run the smoke set (step 8) and update that line when a client release changes hooks, plugins or tool names according to its release notes, when `wiki-check` or a user reports a guard miss or an unclassified tool, and before any release that touches `hooks/` or the guard. Between runs the claim is the stated versions, not "current".
+## 6. Readers per client
 
-Normal PR CI stays deterministic and account-free. The live set is opt-in and is required evidence for this migration's merge; a protected manual CI job may run it later if both clients' credentials are provisioned, never on arbitrary PR code.
+### Data model
 
-Record the built decisions in `docs/adr.md`. Push only through the personal-data hook and the normal branch/PR workflow.
+The instance's `reader` list may name **several tools for one operation**; `reader_deny` lists tools to refuse. Item forms:
 
-When this plan is retired, move the remaining part C and the parked-source briefs into their roadmap rows before deleting the file. The parked "Guard hook for both agents" item concerns developing wiki-tools itself; do not enable wiki guards in this repo by accident. Coordinate fresh-clone activation checks with the Clone-anywhere layout item.
+| Form | Meaning | Example |
+|---|---|---|
+| `mcp:<server>/<tool>` | neutral MCP tool, rendered per client: `mcp__<server>__<tool>` (Claude), `<server>-<tool>` (Copilot) | `- search: mcp:atlassian/searchJiraIssuesUsingJql` |
+| `mcp__…` literal | a Claude tool, e.g. a claude.ai connector (cloud name from `connectors.md`) | `- read page: mcp__claude_ai_Microsoft_365__read_resource` |
+| `Bash(<prefix> *)` | a CLI reader, the same item for both clients, as today | `- read page: Bash(onenote page *)` |
 
-**Exit:** only the base, raw and local-folder capabilities that passed are advertised, for Copilot on Linux; the existing Claude claim for the other sources stands.
+Dispatcher limits (`<field>=<value>`, ADR 11) apply to any item. Validation: every item's operation is in the contract's `operations:`; a tool can't be in both `reader` and `reader_deny`. Existing instances stay valid unchanged.
 
-## Part C: Copilot on Windows
+**Which items a session can use:** the scripts (`sources list/show/due`, Check) read one marker, `COPILOT_CLI=1` (set by Copilot in hooks and its agent shell; L5 checks Linux), beside today's `CLAUDE_CODE_REMOTE` surface check. In a Copilot session a `mcp__…` literal is not usable; `mcp:` items render to Copilot names; `Bash(...)` items count where their command exists. An instance with no usable item for a required operation is **"no reader in this session"**: `list`, `show` and `due` say so, `due` and unattended runs skip it, ingest refuses it, audit marks its claims unresolved, and its state, cursor, cache and **Check needed** flag are untouched (a Check that fails because a tool is absent is not a failed Check).
 
-Its own delivery after part B, with its own short design built on step 1.7's observations. Until then the docs say Copilot is supported on Linux only; on Windows its hooks can't run (step 3, item 4), so every Copilot tool call in a wiki is refused.
+**Renderable is not available.** The marker tells the scripts which spelling applies, not whether that server is loaded, enabled or authenticated in this session (a binding copied from another machine renders fine and may have no server behind it). So the scripts report each MCP item as **"configured, unverified"**, never "available"; only shell items whose command is on PATH are "available" from a script. Actual availability is established in the session, per required operation, by a **reader probe** that every ingest, research and audit of the instance runs first, attended or unattended, even for an instance whose Check already passed: the model confirms each required operation's tool is in its tool list and makes one read-only call the type's contract names as its probe (the same call its Check starts with). Only after the probe passes may the run change the source's state, cursor or cache. A probe that fails because a tool is missing or unusable is "no reader in this session" (skip, nothing changed, said in the run's report); a probe that reaches the reader and gets an error is the existing failed Check. Tests: a configured `mcp:` binding with its server disabled (and one with the server removed) is skipped by `ingest all --unattended` with state, cursor and cache byte-identical; a fake reader whose probe errors sets **Check needed** as today. Nothing in the guard uses the marker. If L5 shows Copilot's agent shell lacks `COPILOT_CLI` on some platform, the session-start hook, which sees it in the hook environment, adds a `Session: copilot` line to the context and the skills pass `--session copilot` to `sources`; the scripts' rule is otherwise unchanged. A nested `claude` that would inherit the marker is refused by the guard anyway.
 
-What it must settle:
+**One declaration for both clients when possible:** a reader declared in the wiki's `.mcp.json` (read by both clients) is bound once with `mcp:` items. Secrets never go there (only `${VAR}` references; L6 checks their expansion in Copilot); a per-machine reader stays in user config and is bound by name. claude.ai connectors are Claude-only and stay literal.
 
-- ~~Whether Copilot on Windows can be given a Bash tool or shell setting at all~~: not in 1.0.113 (step 1.7): `COPILOT_BASH_PATH` changes neither the agent's shell nor the hook shell. Was the first candidate: `COPILOT_BASH_PATH` (Copilot 1.0.112's `copilot help environment`: the bash used for the agent's shell commands and for command hooks; on Windows, otherwise bash from PATH). Step 1.7 tried it with Git Bash.
-- **PowerShell text as `Bash`:** once the `powershell` field lets the guard run, Copilot's PowerShell commands reach it as `tool_name: "Bash"`; refuse them unless they have the accepted invocation form below.
-- **The hook route** (step 1.7): each hook gets a `powershell` field that starts Git Bash by its path and runs the same launcher; `command` stays for Claude. Check Claude on Windows at run time, and the cost (about 340 ms per hook) against option a's catch-all.
-- **Path forms:** compare `cwd`, the plugin root and roots after resolving 8.3 short names and separators, not as strings.
-- A single source-neutral invocation form for the agent's PowerShell commands, `& "<Git Bash executable>" "<native absolute script>" <args>`, that the guard recognizes only in that exact shape, rejecting WSL, `-c`/`-lc`, extra commands or operators and lookalike executables.
-- **How the Git Bash executable is found and trusted in plugin code.** Today only the test suite resolves it; "from the trusted Git installation" needs a definition (which registry key or path, who may write it) before the guard relies on it.
-- How the resolved executable and plugin root reach the skills (schema context, not a user-maintained registry, not a PowerShell `${CLAUDE_PLUGIN_ROOT}`).
-- Tests: guard fixtures for the accepted form and each rejected one, launcher e2e on Windows, and the step 8 smoke set plus step 9 on Windows x Copilot.
+**Binding flow:** `/wiki:bind-reader <key>` runs in the client being bound, runs the canary, tests the tools that session has, and drafts a **merged** instance file that keeps the other client's items. The user installs it with `install-source-file` in a terminal, as today. In Claude, `sources.sh settings` then emits the rules as today; in Copilot there is no settings step, and the guard's deny is verified with one refused probe of a denied tool.
 
-## Deferred sources (parked)
+### Readers outside this repo, and what parity depends on
 
-One parked roadmap row covers all seven, with the trigger "the first delivery has shipped and a user needs this source in Copilot". Each depends on part B, not on another source. These briefs are scope notes, not approved plans: a source that is picked up gets its own design, which must choose a real reader, state/citation equivalence, enforcement, fake-source cases and live acceptance.
+| Type | Claude (today) | Copilot, Linux | Copilot, Windows | Needs outside this repo |
+|---|---|---|---|---|
+| raw, local-folder | built in | phase 1c | phase 1c | nothing |
+| codebase | wrappers | phase 4 (L7) | phase 4 (L7), Git Bash | nothing |
+| Jira | Atlassian connector | Atlassian MCP server (L1) or a CLI reader | same | if L1 fails: a CLI reader |
+| Teams | Microsoft 365 connector | an MCP server (L1) or the `teams-reader` plugin's CLI | same | if L1 fails: `teams-reader` with a CLI |
+| OneNote | `onenote` plugin | `onenote` plugin | `onenote` plugin with a PowerShell-callable entry | that entry, in its plugin |
+| Proton files | `proton` plugin | `proton` plugin | `proton` plugin with a PowerShell-callable entry | that entry, in its plugin |
+| Gmail, Drive | claude.ai connectors | `gws` reader plugin | `gws` reader plugin | the `gws` reader (roadmap) |
 
-### Codebase
+Full parity is reached when each cell is filled; the core work ends at phase 4. The cells marked "outside this repo" are named dependencies with their own roadmap items, not footnotes.
 
-Expected effort: medium when named research agents and child identity work; otherwise blocked.
+## 7. Wiki files, migration and setup
 
-Native researcher dispatch, tool restrictions, trustworthy child identity, `agent_only` root enforcement and critic-to-checker nesting. Keep the git/gh wrappers, pinned citations, drift/verify operations and cache layout. Test raw gh write denials. Separate ordinary research from `--critique` if nesting is missing; the main session never reads the source as a fallback.
+**Wiki files:** none new. `CLAUDE.md`, `.claude/settings.json`, `.claude/sources/` serve both clients; `.mcp.json` optional. The template's settings stay and gain `extraKnownMarketplaces`; no allow rule for the `{wiki}` line (the guard's `allow` covers it, narrower than any wildcard rule). Contracts' `read_tools` and the rules `sources.sh settings` emits switch from `.sh` launcher patterns to the plugin's call form in phase 1c; `wiki-check` reports stale launcher rules as no longer needed.
 
-### OneNote
+**Existing wikis:** no page, state, citation, cache or instance migration. Optional: add `extraKnownMarketplaces` (wiki-check reports it), and run `/wiki:bind-reader <key>` in Copilot for each tool-neutral source wanted there. Local `.sh` types keep working through `wiki.py run`.
 
-Expected effort: low-to-medium if a compatible reader exists; high otherwise.
+**What changes in the repo's own rules and docs:** `AGENTS.md` (the Python file list, launcher rules), `docs/adr.md` 4, `/new-source-type` and `templates/source-type/` (a new type's wrapper is Python), `add-source`'s wrapper rules, `docs/setup.md`, `docs/guard.md`, `docs/skills.md`, `docs/development.md`.
 
-A reader with created timestamps, section modification times, fresh text/HTML, group paths, read-only scope and attachments. Preserve snapshot/cursor/citation semantics and their known limits. Reuse the reader-neutral contract rather than create a Copilot type.
+**Setup, Copilot only** (Linux or Windows, no Claude; Git Bash only for `codebase` and local `.sh` types on Windows):
+1. Install git, Python 3.11+ (Windows: python.org or the Python install manager, which provide `py`) and Copilot CLI.
+2. `copilot plugin marketplace add draitchbar/wiki-tools`; reader plugins as directory marketplaces from their clones.
+3. New wiki: `git init`, copy the settings template to `.claude/settings.json` (the docs give a `cp` and a `Copy-Item` line).
+4. `copilot`, trust the folder with "remember", then `/wiki:init <purpose>`, `/wiki:add-source`, `/wiki:bind-reader`.
+5. Daily: the start command (section 3, item 12), which runs the preflight and then `copilot` or `copilot --autopilot --allow-all`; unattended, the same start command with `-p "/wiki:ingest all --unattended" --autopilot --allow-all` in a folder saved as trusted (L10, L12). The `--allow-all` recipes are documented only together with the preflight.
 
-### Proton files
+**Both clients:** register the marketplace in each; one wiki, one settings file; bind a source once per client only when the clients use different readers.
 
-Expected effort: medium with a compatible external reader; high if it needs porting.
+## 8. Tests
 
-External plugin compatibility, registration/loading paths, read-only operation allowlists, roots on every call and download/cache behavior. Do not allow the underlying writable CLI or weaken protected cache rules to make an installed reader run.
+The pyramid stays (ADR 6).
+- **In-process:** every `wiki.py` command through `main(argv)`; the spike's `tests/fixtures/clients/copilot-pre-*.json` become guard `pass-`/`block-` fixtures; a **parity test** (each guard scenario in Claude's and in Copilot's spelling gets the same decision); patch fixtures; the call-form grammar (accepted and refused lines); denies per binding shape and name form; the model-callable set equal to today's list; MCP prefix matching with dashed names; reader items and the marker; protected paths.
+- **End to end (the process boundary only):** the `command` hook under dash, bash and Git Bash (missing Python exits 2, old Python is a JSON deny); the `powershell` hook under `pwsh` and `powershell.exe` on the Windows runner; **grammar fixtures run through real bash, Git Bash, pwsh and Windows PowerShell 5.1**, asserting identical argv for accepted lines; `wiki.py run` of a bash wrapper on Windows with a glob and a `/`-leading argument (no conversion, no glob); non-ASCII through each shell.
+- **Removed with the launchers:** `test_py_launch.py`, `test_py_run.py`, the launcher parts of `test_bash_scripts.py`.
+- **Live (opt-in, `tests/live/`, small):** per client and OS: schema canary at start, resume and compaction; guard deny probes (push, protected write, `agent_only` Grep with `paths`, a patch with one protected target) from the main session and a synchronous, background and nested child; raw and local-folder stories; cross-client handoff; nobody to ask; one MCP reader and one CLI reader. Each probe is classified attempted-and-denied, attempted-and-executed, not-attempted or infrastructure-failed; only the first passes. The support claim names the client versions tested.
 
-### Jira
+## 9. Delivery: a short spike, then phases
 
-Expected effort: medium-to-high.
+Not in one go: the change touches the guard, every hook, launcher and skill, and one pull request would leave no point to fall back to if Claude regresses. The design keeps the old `.sh` form working beside the new one until the cleanup, so phases cost little. Each phase is one or more pull requests, each with its tests, a green `bash tests/run-tests.sh` and `--e2e` on Linux and Windows (CI), and its own live checks. Each ships on its own and changes no format a later phase needs. Built through `/implement-feature-ai`; Claude implements and Copilot CLI (local, never `/delegate`) reviews the client-specific parts, as in the first spike; nothing merges without the owner.
 
-A Copilot-capable reader; compare JQL, fields, pagination, comment/link behavior and that reads leave "recently viewed" alone. Preserve named scopes, backfill completeness, cursor precision and citations. Since 2026-11-19 the type is tool-neutral (`access: tools`, `docs/adr.md`, 10), so a Copilot reader needs no new type if it does the contract's operations.
+### The live checks
 
-### Gmail
+| Check | Question | Run in |
+|---|---|---|
+| **L1** | MCP calls in Copilot: which hook fires (PreToolUse, or the reference's `permissionRequest`), with what `tool_name`, **and whether the client honours the guard's deny**. A harmless fake stdio MCP server (in `tests/live/`) with one tool that appends each invocation to a log: an allowed control call must appear in the log, and the same tool denied by the guard (bound in `reader_deny`) must leave no entry, in an interactive session and under `--autopilot --allow-all`, for each hook route found. Classified like every deny probe: only attempted-and-denied with an empty log passes; a call never attempted, or a hook record without the log check, is not a pass. The MCP path is chosen only on a pass. | spike |
+| **L2** | Claude accepts the `powershell` hook field (validator) and ignores it at run time on Windows; **L2b** if not, whether Copilot can read a hooks file Claude doesn't | spike |
+| **L3** | Copilot honours a hook `allow` without prompting | spike |
+| **L11** | which PowerShell Copilot's agent shell is (5.1 or 7), and how it decodes a child's UTF-8 output | spike |
+| L4 | a hook `ask` in Copilot interactive, `-p`, `--allow-all`: prompts or denies, never runs | 1c |
+| L5 | `COPILOT_CLI` in Copilot's Linux agent shell | 3 |
+| L6 | `${VAR}` in a project `.mcp.json` in Copilot | 3 |
+| L7 | background and nested children carry `agent_id`; Copilot honours agent `tools:` | 4 |
+| L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c |
+| L9 | a directory-marketplace reader plugin's commands in Copilot | 3 |
+| L10 | `copilot -p` starting a manual-only skill | 1c |
+| L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c |
 
-Expected effort: medium, after the `gws` reader plugin ([roadmap](../roadmap.md)).
+### Phases
 
-Reader: the `gws` reader plugin, the Google Workspace CLI behind a separate plugin like the `proton` reader, with only the `gmail.readonly` scope. The claude.ai connector doesn't exist in Copilot, and an MCP reader would need guard coverage of MCP calls first. Read-only is then enforced by Google, not by the guard: send, draft, delete and label writes fail in either client. The contract is tool-neutral already (`access: tools`, 2026-11, `docs/adr.md`, 10; the claude.ai connector is a bound reader in Claude); it gets `guard_words: gws` with the reader, so the session reaches Google only through it, never `gws` directly or `gws auth`.
+| Phase | Pull request content | Copilot after it |
+|---|---|---|
+| **Spike** | L1, L2/L2b, L3 and L11 only, the four checks that could change the design, with the existing `tests/live/` driver (about a day and a handful of premium requests). Ends by revising this plan, or confirming it, in the same pull request. L1 runs first: it decides the MCP rows of section 6. | nothing yet |
+| **1a. Guard input** | normaliser, patch parser, Copilot's tool classes, JSON reply, protected paths, `realpath`; the spike's `tests/fixtures/clients/` payloads become `pass-`/`block-` fixtures with the parity test. No change Claude can see. | its payloads are judged correctly |
+| **1b. Entry point and hooks** | `wiki.py` and the model-callable set, both hook fields, the call-form grammar with its four-shell e2e fixtures, the canary, `run-wrapper.sh`, one-line shims for the old launchers (accepted by the guard), denies from `forbidden_tools` and `reader_deny` in the guard | hooks run on Windows |
+| **1c. Context and skills** | session context (JSON, both keys) with the guard marker, the launch preflight and the start commands (L12), `{wiki}` in skills and schema, no `!` lines, manual-only lines, nobody-to-answer rule; `read.sh` → `read.py` and `install-source-file` in Python; contracts' and settings' launcher rules switched to the call form; setup docs; live smoke in both clients | **raw and local-folder, Linux and Windows** |
+| **2. Python helpers** | `ocr`, `decode-download`, `file-snapshot` in Python; new-source-type and add-source write Python wrappers, `read.py` their model | unchanged; fewer bash files |
+| **3. Readers** | reader alternatives, `mcp:` rendering, the marker, "configured, unverified", the reader probe before any state change, "no reader in this session", merged bind flow | every type with a reader in the session (section 6) |
+| **4. Codebase** | research and `--critique` through `wiki.py run codebase` (`git.sh`, `gh.sh` through `run-wrapper.sh`), after L7 | all types the core serves |
+| **5. Cleanup** | shims and the old form removed from the guard (after ADR 19's week of cloud-snapshot skew); optionally `git.sh`/`gh.sh` ported to Python, dropping `lib-source.sh` and the contract parity test; ADRs recorded; this plan deleted | unchanged |
 
-`gmail.readonly` can't apply a label, so state is dates, done in the contract (ADR 10): search from 7 days before `last_checked` (`after:` the day before that), and skip threads whose ID the sync log's history names in a row dated after their newest message. This replaced labels for safety, not portability, and applies in Claude and Copilot alike. Preserve thread retrieval, the instance's labels/senders/recipients/exclude filters and citations. Wikis with label state need no state migration: a thread read before the move counts as ingested up to the dates pages' `sources:` cite.
+Phase 1 is three pull requests because 1a merges with no visible change and 1b is the one a reviewer must read slowly. The support claim in `docs/setup.md` names the client versions each phase's live checks ran with.
 
-Ready when the reader exists and passes in Claude, its status reports the granted scopes, and Copilot runs it through part B's shell route and guard. Tests: late-arriving mail inside and outside the window, an already-ingested thread, a token with broader scopes (Check warns), and direct `gws` / `gws auth` refused in both clients.
+## 10. Copilot's cloud coding agent: main challenges (not designed)
 
-### Google Drive
+- **No plugins:** it loads repo hooks (`.github/hooks/*.json`) and `copilot-setup-steps.yml`, so each wiki would carry a hook file and the plugin would be cloned at setup (ADR 20's route in GitHub's form, against ADR 1's "nothing in a wiki"). The one-line Python hook keeps that file small.
+- **Weaker guard:** only the bash/`command` field runs; hook timeouts fail open; `ask` is a deny.
+- **It pushes by design** (a PR branch), against ADR 18's "the model never pushes": the PR review would become the permission, a different trust model.
+- **Nobody to ask:** unattended only; first ingest, `init` and `bind-reader` are impossible there.
+- **Readers:** no claude.ai connectors, no local readers; MCP servers come from repository settings with secrets; its firewall decides what is reachable.
+- Verdict: feasible only for unattended ingest of MCP and CLI sources, after phase 3. Parked. VS Code agent mode is not blocked: it reads Claude-format hooks, and the call form is valid in both its shells.
 
-Expected effort: medium, after the `gws` reader plugin ([roadmap](../roadmap.md)).
+## 11. What changes in size
 
-Reader: the same `gws` reader plugin, with only the `drive.readonly` scope, so sharing, editing and deleting fail at Google in either client. The contract is already tool-neutral (`access: tools`, 2026-11); what remains is `guard_words: gws`. State already needs no writes. Establish folder ID/path equivalence, recursive paging, modification dates, Docs/Sheets/Slides export and download shape against the current connector; preserve citations and cache behavior and explain formats the reader cannot export.
+| Removed | Lines | Added | Lines |
+|---|---|---|---|
+| `py-launch.sh`, `py-run.sh` | 212 | `wiki.py` (dispatch, Python rule, bash for `.sh` wrappers) | ~150 |
+| 11 Python-backed launchers and `schema.sh`, `cloud-update.sh` | ~460 | session start, cloud update, shell parts of install/decode/ocr in Python | ~250 |
+| `read.sh` | 83 | `read.py`; `run-wrapper.sh` | ~70; ~10 |
+| guard: `.sh` path matching, bash-only exceptions | ~80 | guard: normaliser, patch, grammar, Copilot classes, MCP prefixes, denies from bindings, `git config`, canary, paths | ~450 |
+| | | sourcelib: alternatives, `mcp:` rendering, marker | ~80 |
+| **Total** | **~835** | | **~1,000** |
 
-Ready when the reader exists and passes in Claude with traversal/export/citation equivalence, and Copilot runs it through part B's shell route and guard. Tests: paged trees, changed documents, missing formats, a token with broader scopes (Check warns), and direct `gws` refused.
+About 150-200 more plugin lines after phase 2, in exchange for: plugin launchers 14 → 0, one way to call any script from any shell, no Git Bash in any hook, one Python rule, no client switch in the guard, and no per-client data keys. The optional phase 5 port (`git.sh`, `gh.sh`, `lib-source.sh`: about 790 lines of bash for about 550 of Python) brings it to roughly 100 fewer lines than today, with one language and one contract parser. Test churn: about 2,000-3,000 lines touched, mostly mechanical. The earlier figure (1,050 fewer) counted removing the settings rules, which the review showed Claude still needs.
 
-### Microsoft Teams
+**ADRs when the work is done:** 4 rewritten ("Python through one entry point, started directly by each shell"); 3 amended (the guard enforces source denies in both clients; `git config`/`-c`; Copilot names); 11 and 17 amended (reader alternatives, `mcp:` rendering, the guard renders every name); 19 amended (Python hook); 9 extended from repo development to the plugin; new 21, "Two clients, one plugin".
 
-Expected effort: highest.
+## 12. Risks and open checks
 
-Channels, replies, chat-day fetching, SharePoint trees, resource URIs, auth scopes, conversation ordering and tenant-wide result filtering, each evaluated separately. The contract is already tool-neutral (`access: tools`, 2026-11); reuse the folder snapshot (a `teams-reader` plugin for the connector's details was built and not merged, [spike plan](teams-reader-plugin.md); its check 6 loaded it in Copilot CLI); no broad Microsoft 365 grants.
+1. **Copilot MCP coverage (L1).** If no hook the guard sees fires for MCP calls, MCP servers are disabled in Copilot wiki sessions (`--disable-builtin-mcps`, `--disable-mcp-server`), and Jira and Teams need CLI readers there. The gate depends on it.
+2. **The grammar** is the one place where the guard's view and the shell's argv could differ. Mitigated by the allow-list, by e2e fixtures through all four shells, and by moving free text into files. A divergence found later is a `block-` fixture and a narrower grammar, not a redesign.
+3. **Claude and the `powershell` field (L2/L2b).**
+4. **Copilot's fail-open timeout** plus Windows latency: a named gap.
+5. **Readers outside this repo** gate their cells of the parity table (section 6).
+6. **`py` missing** on a Windows machine with only a Python without the launcher: refused with a clear message.
+7. **Migration:** the guard's script recognition changes in phase 1b; shims keep the old form working until phase 5.
+8. Copilot refuses MCP tools of unknown servers (Claude prompts); Copilot start crashes (about 1 in 9 in the spike).
 
-## Evidence references
+## Review outcomes
 
-- Repository mechanisms: [ADR 1-6 and "Two coding agents, one set of rules"](../adr.md), [development](../development.md), [setup](../setup.md), [guard](../guard.md), [skills](../skills.md), [layout](../layout.md).
-- Copilot hook tests: `docs/development.md`, "Agents"; `docs/adr.md`, "Two coding agents, one set of rules".
-- Guard dispatch (after #24): `plugins/wiki/hooks/hooks.json` (matcher `*`), `plugins/wiki/scripts/guard.py` (`CHECKS`; `known_tool`: unknown tools refused; PowerShell refusal), `hookjson.py` (tool kinds, `HARMLESS`, required fields).
-- Discovery defect: `plugins/wiki/skills/research/SKILL.md`, description frontmatter.
-- Test reuse: `tests/conftest.py`, `test_guard.py`, `test_py_launch.py`, `test_install.py`, `test_sources.py`, `test_sync_status.py`, `test_wiki_check.py`, `test_agent_files.py`, `.github/workflows/ci.yml`.
-- Client contracts: Copilot 1.0.112 shipped docs (Claude compatibility, environment aliases and `COPILOT_CLI`, project activation, plugin mounting, prompt-mode permissions, JSONL, resume, isolated configuration); Claude 2.1.325 command help.
+An independent review (Fable 5.2, with runs on Windows: Git Bash, PowerShell 7.7 and 5.1; graded 7.35 with round 2's fixes, against about 6 for each rejected design) raised 2 blockers, 9 majors and 10 minors against revision 1. All were taken:
+- **Grammar injection through typographic quotes, and other argv divergences** (blocker, major): the grammar became an allow-list, free text moved to `@file`, every counterexample is an e2e fixture.
+- **Removing Claude's settings deny rules** (blocker): kept; the guard adds denies for both clients rather than replacing the rules.
+- **Git Bash path conversion** (major): words that would be converted are refused; bash wrappers get `MSYS2_ARG_CONV_EXCL` and `MSYS=noglob`.
+- **An ask rule by `permission_mode`** (major): dropped; `ask` stays as today.
+- **Availability without any client input** (major): admitted; the scripts read one marker, the guard none; "no reader in this session" defined, including unattended runs.
+- **Unspecified allows** (major): allows stay in Claude's settings; the guard allows only the plugin's call form.
+- **Model-callable commands** (major): fixed set equal to today's `CORE_SCRIPTS`.
+- **The gate depends on L1 and outside readers** (major): stated, with the parity table.
+- **Reader plugins under protected install folders** (major): directory marketplaces.
+- **Optimistic size** (major): re-estimated; the `git.sh` port became optional.
+- **Round 2** (0 blockers, 5 majors, 8 minors; reviewer: ready once the majors are in, all taken): the path exclusions apply to quoted text too; no argument starts with `@` (pattern files as `'@<path>'`); bash wrappers get their arguments NUL-separated on stdin through `run-wrapper.sh`, since Git Bash expanded `@file` arguments from a command line; no `MSYS2_ARG_CONV_EXCL` for wrappers; `reader_deny` shell items matched by prefix, not as guard words; minors: `..` rule restored, combining marks allowed, launcher rules switched to the call form, no template allow for `{wiki}`, a fallback if L5 fails, `read.py` and `install-source-file` in phase 1c, a canary with its own "no guard" output run once per session, `py` shims named.
+- **Pull request review** (Copilot, 5 comments, all taken): shell `reader_deny` items match every shell call whatever its tool name, with write-denied/read-allowed fixtures in three shapes; a launch preflight and a session marker make the guard's presence a precondition for any wiki work, unattended runs included (L12); MCP items are "configured, unverified" until a reader probe passes, before any state change; L1 must show the client honours the deny, with a fake MCP server's invocation log; the `onenote` cloud handoff waits for phase 3. A follow-up: a live deny probe through the actual client (guard record of the nonce, no canary marker) before every `--allow-all` start, unattended runs abort without it, and L12 covers a plugin whose PreToolUse hook is missing or broken.
+- Round 1 minors: Python by OS; `"shell": "bash"` kept; SessionStart tails; skills move into phase 1c so Windows is usable there; a canary for a live hook; Copilot's user-level settings and hooks protected; checks L10 and L11 added; MCP prefix matching; the docs that change listed; `git -c` listed as a Claude behaviour change; unknown MCP servers documented.
+
+## Rejected alternatives
+
+- **Incremental compatibility** (bash stays; Copilot on Windows calls `& "<Git Bash>" "<script>" args`; per-client `reader_copilot` keys): the guard would learn a PowerShell form with the same quoting and MSYS pitfalls, Git Bash stays in Copilot's hook path (340 ms), and every binding key gets a per-client twin. 6.5.
+- **Client profiles** (`clients/<client>.md` data read by a loader; `@client` tags on reader items; `--client` from the hook field): a new concept and grammar for differences that the union normaliser and reader alternatives remove without one. 6.8.
+- **The guard as the only enforcement point** (settings rules removed): Claude would lose protection where the plugin doesn't load, and the guard would have to reimplement Claude's allow matching.
+- A second plugin, generated Copilot instruction trees, copied skills or a PowerShell port: drift and two implementations.
+- `--deny-tool` start commands as protection: per invocation, not per wiki.
+- WSL-only Copilot on Windows: not native, and the owner's platform.
+
+## Evidence
+
+From the spike (Copilot CLI 1.0.112-1.0.117, Claude Code 2.1.326; `docs/development.md`, "Agents"), and the review's runs (Windows 11, 2026-11-29):
+- Both clients load the plugin from the wiki's `.claude/settings.json` in a trusted folder, and nothing in an unrelated folder. Copilot `-p` in a folder not saved as trusted loads no plugin, silently.
+- Copilot uses Claude's tool names but its own argument names; its patch arrives as `Edit` with a string `tool_input`; Grep/Glob `paths` is a string or a list.
+- Both send child calls through PreToolUse with `agent_id`; Claude's JSON deny reaches the model in both; Copilot lets a call through on hook timeout even with `onFailure: "block"`; under `--autopilot --allow-all` the guard still refused push and a protected write.
+- SessionStart context reaches Copilot only as top-level `additionalContext`; one object with both keys works in both, after resume and through compaction.
+- Skill bodies get no `` !`cmd` `` and no `${CLAUDE_PLUGIN_ROOT}` in Copilot; `allowed-tools` is ignored; `disable-model-invocation` is enforced at the skill tool, but a model once followed a refused skill by hand.
+- On Windows, Copilot's agent shell and hook commands are PowerShell (shell commands reach hooks as `tool_name: "Bash"`); a hook's `powershell` field runs instead of `command`.
+- A PowerShell hook line starting `py -3` fails closed (missing `py`, Python exit 1) and costs about 160-225 ms; PowerShell takes typographic quotes as quotes; Git Bash converts POSIX-looking arguments of native programs.
+- GitHub's hooks reference: `bash`/`powershell` fields per platform with `command` as fallback; timeouts fail open for preToolUse; ask is denied in autopilot. Claude's hooks reference: a hook `allow` skips the prompt, settings deny and ask rules still apply after it; a hook `ask` prompts in auto mode. Copilot reads a project `.mcp.json` and `.github/mcp.json` in trusted folders.
+- Lessons for the live driver (`tests/live/`): the container needs `--init`; Copilot crashed before its first hook on about 1 start in 9, so `run.sh` retries such a start once; `--resume` can't be combined with `--trust-folder`; a claude.ai login brings the organization's synced plugins and settings into a fresh profile, so isolation is per machine, not per account; captures carry the run's ID, so a late hook from an earlier run is set aside; a prompt-mode permission denial looks like a hook denial, so every deny probe allows its command (`--allow-tool`, or `--allow-all`) and reads the result from the hook's own record and the side effect.
+- On Windows (Copilot CLI 1.0.113): the payload's `cwd` is the long path while `CLAUDE_PLUGIN_ROOT` keeps the 8.3 form it was given; `COPILOT_GITHUB_TOKEN` doesn't reach the agent's shell; `COPILOT_BASH_PATH` and `"shell": "bash"` change neither the agent's shell nor the hook shell. With Copilot CLI 1.0.117 a local-directory marketplace install loads live from the folder, `enabledPlugins` and `extraKnownMarketplaces` are read only when a session starts, a plugin's `dependencies` key is ignored, and `user-invocable: false` is supported.

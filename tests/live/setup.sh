@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Provision the Copilot compatibility spike (docs/plans/copilot-wiki-support.md,
-# step 1) inside the disposable container (tests/live/Dockerfile). Never run
+# "Evidence") inside the disposable container (tests/live/Dockerfile). Never run
 # on a developer machine: it writes under $HOME.
 #
 #   bash setup.sh all       everything below, from the checkout at $SPIKE_SRC

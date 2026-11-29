@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one prompt-mode session for the Copilot compatibility spike and keep
-# its record (docs/plans/copilot-wiki-support.md, step 1). Container only.
+# its record (docs/plans/copilot-wiki-support.md, "Evidence"). Container only.
 #
 #   bash run.sh <copilot|claude> <case> "<prompt>" [client flags...]
 #

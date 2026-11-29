@@ -1,6 +1,6 @@
 # Spike runs: one line per session
 
-The record behind the capability matrix (`docs/development.md`, "Agents") and the plan's results (`docs/plans/copilot-wiki-support.md`, step 1): every prompt-mode session the spike ran on Linux on 2026-11-17, with Copilot CLI 1.0.112 and Claude Code 2.1.326 in the container (`Dockerfile`). Generated from each run's `meta.txt` and `capture/` (`run.sh`); the raw records, which hold session IDs and model output, stay in the container's volume.
+The record behind the capability matrix (`docs/development.md`, "Agents") and the plan's results (`docs/plans/copilot-wiki-support.md`, "Evidence"): every prompt-mode session the spike ran on Linux on 2026-11-17, with Copilot CLI 1.0.112 and Claude Code 2.1.326 in the container (`Dockerfile`). Generated from each run's `meta.txt` and `capture/` (`run.sh`); the raw records, which hold session IDs and model output, stay in the container's volume.
 
 Columns: the lane (`plugindir`: `--plugin-dir` the test copy; `project`: only what the folder enables); flags beyond the fixed ones (`-p`, model, output format, `--no-ask-user`, `--no-auto-update`, `--trust-folder`, Claude's hook-event output); the capture hook's modes (`capture.sh`; none listed means `guard` ran the real guard, the rest allowed); attempts (blank: before `run.sh` counted them; crashes then were rerun by hand); hook calls by event; and for each call the `guard`-tagged hook saw, the tool and its exit code (2 = denied, `killed` = timed out). A run with no hook calls loaded no plugin hooks.
 
