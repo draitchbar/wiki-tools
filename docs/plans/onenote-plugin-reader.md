@@ -1,0 +1,92 @@
+# Plan: the `onenote` source read through the `onenote` plugin
+
+Status: planned 2026-11-29, decided by the user. To be built with `/implement-feature-ai onenote-plugin-reader`, once the reader's pull request in `draitchbar/aitchbar-ai-tools` (plan #2, below) is merged. It ends with a live end-to-end test in a work wiki.
+
+## Why
+The user's wikis read OneNote through two readers:
+- the `onenote` plugin of `draitchbar/aitchbar-ai-tools` (personal account; raw REST, device code, a token file);
+- a personal skill around the Microsoft Graph PowerShell SDK (work tenant), which two work wikis bind today.
+
+They are merged into one generic, read-only reader: the `onenote` plugin, usable in any session, not only in wikis. The wiki keeps the tool-neutral `onenote` contract (ADR 10, ADR 2). Reader plugins inside wiki-tools are parked (ADR 2, PR #149); none of that machinery is needed here.
+
+## The reader (plan #2, in aitchbar-ai-tools, built there by its own session)
+The user's decisions for the reader, with their order of criteria: Windows and Linux, then token security, then ease of setup.
+- **Code:** A's code, without the Graph SDK or PowerShell modules; GET requests only, to `graph.microsoft.com` only.
+- **Commands:** one command interface with JSON output. Section paths are accepted as well as ids, and `status` doubles as the scope report.
+- **Fixes from the work skill:**
+  - paging with `$skip` (the 100-page cap, Caveats "Paging");
+  - always-fresh reads;
+  - its text rendering carried over verbatim, so existing snapshots still compare;
+  - a `files` command.
+- **Account:** one account per machine, from a local config file (tenant, client id, optional `out_root`). A work account uses a new app registration with only `Notes.Read` consented. The scope check refuses anything beyond `Notes.Read` and the sign-in scopes.
+- **Sign-in:**
+  - browser sign-in (PKCE), run by the user in a terminal;
+  - device code kept for personal accounts and machines without a browser;
+  - an access token from `ONENOTE_ACCESS_TOKEN`, for an Actions run ([OneNote cloud plan](onenote-cloud.md)).
+- **Token storage:** DPAPI on Windows; a 600 file on Linux, which relies on disk encryption.
+- **Out of scope:** Teams; the plugin stays named `onenote`.
+- **The guard stays as it is** (the user's decision, 2026-11-29). A wiki binds one rule for the reader's script, run from the user's clone of aitchbar-ai-tools, as the `proton` reader is: the guard refuses commands naming `.claude/plugins/` (`docs/guard.md`, "Known false positives"). A rule per section was weighed and not taken.
+
+The interface the wiki binds (final names come from plan #2's pull request):
+
+| Operation | Command (`pwsh -NoProfile -File <clone>/plugins/onenote/scripts/onenote.ps1 …`) |
+|---|---|
+| show scope | `status` |
+| list notebooks | `notebooks` |
+| list sections | `sections` (paths with section groups, modified times in UTC) |
+| list pages | `pages -Section <path>` (every page, created times) |
+| read page | `page -Id <id> -OutDir <dir> -NoAttachments -NoImages` (fresh) |
+| read section | `section-export -Section <path> -OutDir <dir>` (fresh) |
+| download page files | `files -Id <id> -OutDir <dir>` |
+
+## Tasks (wiki-tools)
+
+**T1, contract and docs** (depends on plan #2's merged interface)
+- Files: `plugins/wiki/sources/onenote/SOURCE.md`, `docs/sources.md`, `docs/setup.md`, `docs/layout.md`, `docs/plans/onenote-cloud.md`, `docs/roadmap.md`, `docs/adr.md` if a line changes.
+- **The contract's Caveats** name the reader seen working: the `onenote` plugin, run from a clone, with the operation table above. They also say that it needs PowerShell 7 and that sign-in is the user's, in a terminal, never allowed in settings. The contract stays tool-neutral: the tables are notes, not rules (ADR 10).
+- **List new:** one line for a change of reader. If the first ingest after the change finds most pages "edited", diff a few of them. If the differences are only rendering, rewrite those snapshots from the fresh text instead of re-ingesting, and say so in the report.
+- **`docs/sources.md`:** a paragraph like the `proton-files` one: the reader, its setup and its tests live in the `onenote` plugin of aitchbar-ai-tools; here, the contract.
+- **`docs/setup.md`** (the sources row) and **`docs/layout.md`** (the `onenote` line) name the plugin.
+- **`docs/plans/onenote-cloud.md`:** the reader that takes an access token is the `onenote` plugin's `ONENOTE_ACCESS_TOKEN`.
+- **Done when:** a contract-only change passes `tests/run-tests.sh` (parity and neutrality tests), and no doc names the personal skill.
+- Model: sonnet.
+
+**T2, `onenote` not available in a cloud session** (independent; from the [OneNote cloud plan](onenote-cloud.md), "Separately, now")
+- Files: `plugins/wiki/scripts/sources.py` (`platform_ok` and its callers), tests.
+- Today `sources.sh list`/`due` report an `access: tools` instance as available in a cloud session even when its `reader` list names only local commands (`Bash(...)`). In a cloud session (`CLAUDE_CODE_REMOTE`), such an instance is reported unavailable, and `due` skips it, with the reason "its reader is a local command; not in a cloud session". An instance whose readers are all connector tools (`mcp__…`) stays available. A mixed instance stays available, since Check names what's missing.
+- The rule must stay source-neutral: it keys on the reader items' form, never on a type name (`tests/test_source_neutral.py`).
+- **Done when:** there are tests for `list`, `show` and `due`, locally and in a cloud session, with a Bash reader, a connector reader and a mixed reader; `plugins/wiki/cloud/SETUP.md`'s line "`sources.sh list` still reports every source as available" is updated.
+- Model: opus.
+
+**T3, end** (the last task, or the coordinator)
+- Remove this page and its roadmap item, and add an ADR line if the build calls for one.
+
+## Migration (per wiki with an `onenote` instance bound to the personal skill: two work wikis)
+1. Pull the aitchbar-ai-tools clone; a work account also needs the config file and the new app registration (plan #2's README).
+2. Sign in, in a terminal: `pwsh <clone>/plugins/onenote/scripts/Connect-OneNote.ps1 -Browser`.
+3. In the user settings (`~/.claude/settings.json`), replace the skill's allow rule with `Bash(pwsh -NoProfile -File <clone>/plugins/onenote/scripts/onenote.ps1 *)`. The sign-in script gets no rule.
+4. `/wiki:bind-reader onenote` (the user's step) drafts the new `reader` list and `## Reader` section. Install it with `install-source-file.sh` and commit.
+5. `/wiki:ingest onenote` (the user's step). The first ingest must not report most pages as edited (T1's rule covers a rendering drift).
+6. Once both wikis have ingested through the plugin, retire the skill's OneNote script only; its Teams part stays.
+
+Citations, `cursor_onenote` and the snapshots carry over: a citation is section, title and created date, and the snapshots are written by the wiki.
+
+## Live test: end to end in one work wiki (the user's steps are marked)
+1. Migration steps 1 to 4 in that wiki. `check-settings` and `wiki-check.sh` must be clean.
+2. `/wiki:bind-reader onenote` (the user's) runs the contract's Bind tests against the plugin:
+   - scope;
+   - notebooks;
+   - sections with group paths;
+   - paging past 100 (a section with more pages than one batch, or a matching independent count);
+   - a fresh page with a link;
+   - one file.
+3. `/wiki:ingest onenote` (the user's): Check reports `Notes.Read` only; List new picks the changed sections; no mass "edited". A new or edited page is ingested and cited. The cursor moves.
+4. `/wiki:audit <a page with a OneNote citation>` (the user's): the citation resolves through the plugin.
+5. `/wiki:ingest onenote --unattended` (the user's): it runs without a prompt.
+6. In a cloud session of the wiki (after T2), `sources.sh due` skips `onenote` with the reason.
+7. Results in `tests/live/results.md`, with no names, sections or page titles.
+
+## Not in this plan
+- The Actions workflow for unattended OneNote ([OneNote cloud plan](onenote-cloud.md)).
+- Readers from installed plugins (parked).
+- Teams through Graph.
