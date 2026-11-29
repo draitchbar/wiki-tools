@@ -1,6 +1,6 @@
 # Plan: Copilot CLI in wikis, on par with Claude Code
 
-Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review), not started. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
+Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review); spike done 2026-11-29 (L1, L2, L3, L11 on Windows): the design holds, with Copilot's MCP name form recorded for phase 3; next phase 1a. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
 
 ## Goal and requirements
 
@@ -10,7 +10,7 @@ Constraint: no growth in the plugin's complexity. DRY in data and code, one resp
 
 How the design was chosen: three full designs (incremental compatibility; a shell-neutral Python entry point; the client as a pluggable profile) were graded with full parity as the gate, then maintenance cost 50%, requirements 30%, ease of setup 20%. The Python entry point won (8.0 against 6.8 and 6.5); this plan is that design with the profile design's neutral MCP reader form and the incremental design's path comparison folded in, then corrected by an independent review (21 findings, all taken; see [Review outcomes](#review-outcomes)). [Rejected alternatives](#rejected-alternatives) records the rest.
 
-**The gate is conditional on one live check (L1, run first in the spike, section 9):** whether Copilot sends MCP tool calls through a hook the guard sees. If it doesn't, the MCP-reader types reach parity in Copilot only through CLI readers ([section 6](#readers-outside-this-repo-and-what-parity-depends-on)).
+**The gate's one live condition (L1, section 9) is resolved:** Copilot sends MCP tool calls through PreToolUse and honours the guard's deny, so the MCP path holds ([section 6](#readers-outside-this-repo-and-what-parity-depends-on)). Copilot names them `<server>-<tool>`, which today's guard refuses as unknown (section 3, item 4).
 
 ## The design in seven lines
 
@@ -57,7 +57,7 @@ Each hook has two one-line fields. The guard:
 - **SessionStart hooks have their own tail:** no `|| exit 2`, since `cloud-update` must fail open (ADR 19) and a context hook that fails must not stop the session. `test_hooks_json.py` checks every hook has both fields, both start the same module with the same arguments, and each has the tail of its kind.
 - **Timeout:** explicit. Claude refuses on timeout (`onFailure: "block"`); Copilot lets the call through on any hook timeout (documented and seen). A named gap in `docs/guard.md`; the guard's own run stays far below it.
 - Latency, measured by the review: about 225 ms per hook through `pwsh`, 160 ms through Windows PowerShell (Git Bash route in the spike: 340 ms). Linux unchanged.
-- If L2 shows Claude rejects the `powershell` field, Copilot gets it from a second hooks file generated from the same table, provided L2b shows Copilot can be pointed at a file Claude doesn't read.
+- L2 passed (spike): Claude validates the `powershell` field and runs `command`; one hooks file serves both, L2b wasn't needed.
 
 ### The call form the guard recognises
 
@@ -88,7 +88,7 @@ Its structure stays (`CHECKS`, one `HookCall`, unknown tools refused, ADR 3).
 1. **Normaliser** (`hookjson.py`): one client-agnostic parser accepting both spellings: `file_path|path`, `content|file_text`, `old_string|old_str`, `new_string|new_str`, Grep/Glob `path|paths` (a string or a list, every entry checked: closes the spike's `agent_only` leak). Both spellings of one field: refused.
 2. **Copilot's patch:** an `Edit` whose `tool_input` is a string is parsed (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`); every target and every added line is checked; unparseable is refused (the hook runs before Copilot parses it).
 3. **Tool classes:** one list for both clients (the names don't collide). Copilot's `skill`, `tool_search_tool`, `stop_bash`, `list_bash`, `task_complete`, `ask_user`, `read_agent`, `web_fetch`, `web_search` join the harmless list once a fixture shows each; `write_bash`, `write_agent`, `sql`, `store_memory` stay refused until their effect is known.
-4. **MCP names:** Claude `mcp__<server>__<tool>` as today. A Copilot name `<server>-<tool>` is MCP only when `<server>` is a known server, matched as the **longest known server prefix** followed by `-`: named in a reader binding, or in the wiki's `.mcp.json` / `.github/mcp.json`. Any other dashed name is unknown and refused: this refuses Copilot's default GitHub MCP server (ADR 3's GitHub rule) and every server the user hasn't made known, where Claude passes an unbound server to its prompt. A functional difference, named in `docs/guard.md` with how to make a server known. If L1 shows MCP calls reach only another event (the reference lists `permissionRequest`), the same `hook guard` entry is registered there.
+4. **MCP names:** Claude `mcp__<server>__<tool>` as today. A Copilot name `<server>-<tool>` is MCP only when `<server>` is a known server, matched as the **longest known server prefix** followed by `-`: named in a reader binding, or in the wiki's `.mcp.json` / `.github/mcp.json`. Any other dashed name is unknown and refused: this refuses Copilot's default GitHub MCP server (ADR 3's GitHub rule) and every server the user hasn't made known, where Claude passes an unbound server to its prompt. A functional difference, named in `docs/guard.md` with how to make a server known. L1: the name reaches PreToolUse as `<server>-<tool>` and Copilot honours its deny (exit 2 and JSON); until this item lands, today's guard refuses every Copilot MCP call as unknown (fail closed). PreToolUse gives no split, so a server name with dashes makes the boundary ambiguous (`a-b-c`); the longest known prefix settles it except when two known servers are prefixes of each other (`a`, `a-b`): to settle in phase 3. `preMcpToolCall` (`serverName`, `toolName`) and `permissionRequest` (`<server>/<tool>`) give the split but aren't gates: the first honours no deny, the second only exit 2; nothing is registered there.
 5. **Source denies, in both clients** (amends ADR 3 "rules first" and ADR 11 "the guard doesn't repeat `reader_deny`"): the guard refuses a contract's `forbidden_tools` and an instance's `reader_deny` under every name a tool can have: Claude local, Claude cloud (`connectors.md`, ADR 17), Copilot rendered. A contract's shell `forbidden_tools` item (`Bash(proton-drive *)`) becomes a guard word, as today's guard words; an instance's shell `reader_deny` item (`Bash(onenote delete *)`) is matched by its prefix, never by its first word, so the reader's own reads still pass. **A shell item is matched against every shell call, whatever its tool name:** `Bash(...)` and `PowerShell(...)` items (both already valid in `contract.py` and `sourcelib.py`) are one set of prefixes, checked against the normalised command text of a `Bash` call (Claude's Bash tool, Copilot's shell on any platform, including PowerShell text on Windows) and of a `PowerShell` call (Claude's PowerShell tool). Broader than Claude's rules, which match per tool, so a deny never depends on how a client names its shell. Fixtures, for each of the three shapes (Claude `Bash`, Claude `PowerShell`, Copilot `Bash` carrying PowerShell text): a `PowerShell(...)` and a `Bash(...)` deny each refuse the reader's write command and still pass a read from the same reader. In Copilot this check is the only layer; Claude also has its settings rules. Dispatcher limits as today. A set lookup, about 30 lines. Claude's settings rules from `sources.sh settings` stay unchanged: they also hold where the plugin doesn't load (a cloud session after a failed setup script, ADR 20; `claude -p` without a registered marketplace), hide denied tools, and give Claude its allows (bound reads, cache `Read`/`Edit`, `reader_allow`). Copilot has no allows: under `--allow-all` none are needed, interactively it prompts.
 6. **Ask:** `save --allow` is answered `ask`, unchanged. Claude prompts (also in auto mode, per its hooks reference); Claude `-p` and Copilot autopilot deny an ask nobody can answer (documented); L4 checks Copilot interactive (prompts) and `-p` under `--allow-all` (must deny, never run).
 7. **What Claude's prompt covered, under `--allow-all`:** `git -c` refused; `git config` only as a read (`--get`, `--list`); `copilot` joins `claude` as a refused nested session. **A Claude behaviour change**, listed in the commit message: interactive Claude loses the prompt for these (false positive: `git -c core.quotepath=off …`). The Monitor tool is Claude-only and unchanged.
@@ -155,8 +155,8 @@ Dispatcher limits (`<field>=<value>`, ADR 11) apply to any item. Validation: eve
 |---|---|---|---|---|
 | raw, local-folder | built in | phase 1c | phase 1c | nothing |
 | codebase | wrappers | phase 4 (L7) | phase 4 (L7), Git Bash | nothing |
-| Jira | Atlassian connector | Atlassian MCP server (L1) or a CLI reader | same | if L1 fails: a CLI reader |
-| Teams | Microsoft 365 connector | an MCP server (L1) or the `teams-reader` plugin's CLI | same | if L1 fails: `teams-reader` with a CLI |
+| Jira | Atlassian connector | Atlassian MCP server (L1 passed) or a CLI reader | same | nothing |
+| Teams | Microsoft 365 connector | an MCP server (L1 passed) or the `teams-reader` plugin's CLI | same | nothing on the MCP path |
 | OneNote | `onenote` plugin | `onenote` plugin | `onenote` plugin with a PowerShell-callable entry | that entry, in its plugin |
 | Proton files | `proton` plugin | `proton` plugin | `proton` plugin with a PowerShell-callable entry | that entry, in its plugin |
 | Gmail, Drive | claude.ai connectors | `gws` reader plugin | `gws` reader plugin | the `gws` reader (roadmap) |
@@ -183,7 +183,7 @@ Full parity is reached when each cell is filled; the core work ends at phase 4. 
 ## 8. Tests
 
 The pyramid stays (ADR 6).
-- **In-process:** every `wiki.py` command through `main(argv)`; the spike's `tests/fixtures/clients/copilot-pre-*.json` become guard `pass-`/`block-` fixtures; a **parity test** (each guard scenario in Claude's and in Copilot's spelling gets the same decision); patch fixtures; the call-form grammar (accepted and refused lines); denies per binding shape and name form; the model-callable set equal to today's list; MCP prefix matching with dashed names; reader items and the marker; protected paths.
+- **In-process:** every `wiki.py` command through `main(argv)`; the spike's `tests/fixtures/clients/copilot-pre-*.json` become guard `pass-`/`block-` fixtures; a **parity test** (each guard scenario in Claude's and in Copilot's spelling gets the same decision); patch fixtures; the call-form grammar (accepted and refused lines); denies per binding shape and name form; the model-callable set equal to today's list; MCP prefix matching with dashed names, server names with dashes included; reader items and the marker; protected paths.
 - **End to end (the process boundary only):** the `command` hook under dash, bash and Git Bash (missing Python exits 2, old Python is a JSON deny); the `powershell` hook under `pwsh` and `powershell.exe` on the Windows runner; **grammar fixtures run through real bash, Git Bash, pwsh and Windows PowerShell 5.1**, asserting identical argv for accepted lines; `wiki.py run` of a bash wrapper on Windows with a glob and a `/`-leading argument (no conversion, no glob); non-ASCII through each shell.
 - **Removed with the launchers:** `test_py_launch.py`, `test_py_run.py`, the launcher parts of `test_bash_scripts.py`.
 - **Live (opt-in, `tests/live/`, small):** per client and OS: schema canary at start, resume and compaction; guard deny probes (push, protected write, `agent_only` Grep with `paths`, a patch with one protected target) from the main session and a synchronous, background and nested child; raw and local-folder stories; cross-client handoff; nobody to ask; one MCP reader and one CLI reader. Each probe is classified attempted-and-denied, attempted-and-executed, not-attempted or infrastructure-failed; only the first passes. The support claim names the client versions tested.
@@ -194,26 +194,26 @@ Not in one go: the change touches the guard, every hook, launcher and skill, and
 
 ### The live checks
 
-| Check | Question | Run in |
-|---|---|---|
-| **L1** | MCP calls in Copilot: which hook fires (PreToolUse, or the reference's `permissionRequest`), with what `tool_name`, **and whether the client honours the guard's deny**. A harmless fake stdio MCP server (in `tests/live/`) with one tool that appends each invocation to a log: an allowed control call must appear in the log, and the same tool denied by the guard (bound in `reader_deny`) must leave no entry, in an interactive session and under `--autopilot --allow-all`, for each hook route found. Classified like every deny probe: only attempted-and-denied with an empty log passes; a call never attempted, or a hook record without the log check, is not a pass. The MCP path is chosen only on a pass. | spike |
-| **L2** | Claude accepts the `powershell` hook field (validator) and ignores it at run time on Windows; **L2b** if not, whether Copilot can read a hooks file Claude doesn't | spike |
-| **L3** | Copilot honours a hook `allow` without prompting | spike |
-| **L11** | which PowerShell Copilot's agent shell is (5.1 or 7), and how it decodes a child's UTF-8 output | spike |
-| L4 | a hook `ask` in Copilot interactive, `-p`, `--allow-all`: prompts or denies, never runs | 1c |
-| L5 | `COPILOT_CLI` in Copilot's Linux agent shell | 3 |
-| L6 | `${VAR}` in a project `.mcp.json` in Copilot | 3 |
-| L7 | background and nested children carry `agent_id`; Copilot honours agent `tools:` | 4 |
-| L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c |
-| L9 | a directory-marketplace reader plugin's commands in Copilot | 3 |
-| L10 | `copilot -p` starting a manual-only skill | 1c |
-| L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c |
+| Check | Question | Run in | Result |
+|---|---|---|---|
+| **L1** | MCP calls in Copilot: which hook fires (PreToolUse, or the reference's `permissionRequest`), with what `tool_name`, **and whether the client honours the guard's deny**. A harmless fake stdio MCP server (in `tests/live/`) with one tool that appends each invocation to a log: an allowed control call must appear in the log, and the same tool denied by the guard (bound in `reader_deny`) must leave no entry, in an interactive session and under `--autopilot --allow-all`, for each hook route found. Classified like every deny probe: only attempted-and-denied with an empty log passes; a call never attempted, or a hook record without the log check, is not a pass. The MCP path is chosen only on a pass. | spike | passed under `--autopilot --allow-all` (Windows): PreToolUse sees the call as `spikemcp-probe`, its deny is honoured, no log entry (the deny from the capture hook's dispatcher limit: today's guard refused control and deny alike as unknown); `preMcpToolCall`'s deny isn't honoured, `permissionRequest`'s exit 2 is. Interactive: not yet run. Linux: phase 3 |
+| **L2** | Claude accepts the `powershell` hook field (validator) and ignores it at run time on Windows; **L2b** if not, whether Copilot can read a hooks file Claude doesn't | spike | passed; L2b not needed |
+| **L3** | Copilot honours a hook `allow` without prompting | spike | passed: in `-p` a call no `--allow-tool` allowed ran on one hook's JSON allow, without `permissionRequest` |
+| **L11** | which PowerShell Copilot's agent shell is (5.1 or 7), and how it decodes a child's UTF-8 output | spike | 7.7 from Git Bash, pwsh and Windows PowerShell; a child's UTF-8 intact. Not checked: a machine without pwsh 7 |
+| L4 | a hook `ask` in Copilot interactive, `-p`, `--allow-all`: prompts or denies, never runs | 1c | |
+| L5 | `COPILOT_CLI` in Copilot's Linux agent shell | 3 | |
+| L6 | `${VAR}` in a project `.mcp.json` in Copilot | 3 | |
+| L7 | background and nested children carry `agent_id`; Copilot honours agent `tools:` | 4 | |
+| L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c | |
+| L9 | a directory-marketplace reader plugin's commands in Copilot | 3 | |
+| L10 | `copilot -p` starting a manual-only skill | 1c | |
+| L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c | |
 
 ### Phases
 
 | Phase | Pull request content | Copilot after it |
 |---|---|---|
-| **Spike** | L1, L2/L2b, L3 and L11 only, the four checks that could change the design, with the existing `tests/live/` driver (about a day and a handful of premium requests). Ends by revising this plan, or confirming it, in the same pull request. L1 runs first: it decides the MCP rows of section 6. | nothing yet |
+| **Spike** (done 2026-11-29) | L1, L2/L2b, L3 and L11 only, the four checks that could change the design, with the existing `tests/live/` driver (about a day and a handful of premium requests). Ends by revising this plan, or confirming it, in the same pull request. L1 runs first: it decides the MCP rows of section 6. | nothing yet |
 | **1a. Guard input** | normaliser, patch parser, Copilot's tool classes, JSON reply, protected paths, `realpath`; the spike's `tests/fixtures/clients/` payloads become `pass-`/`block-` fixtures with the parity test. No change Claude can see. | its payloads are judged correctly |
 | **1b. Entry point and hooks** | `wiki.py` and the model-callable set, both hook fields, the call-form grammar with its four-shell e2e fixtures, the canary, `run-wrapper.sh`, one-line shims for the old launchers (accepted by the guard), denies from `forbidden_tools` and `reader_deny` in the guard | hooks run on Windows |
 | **1c. Context and skills** | session context (JSON, both keys) with the guard marker, the launch preflight and the start commands (L12), `{wiki}` in skills and schema, no `!` lines, manual-only lines, nobody-to-answer rule; `read.sh` → `read.py` and `install-source-file` in Python; contracts' and settings' launcher rules switched to the call form; setup docs; live smoke in both clients | **raw and local-folder, Linux and Windows** |
@@ -250,14 +250,15 @@ About 150-200 more plugin lines after phase 2, in exchange for: plugin launchers
 
 ## 12. Risks and open checks
 
-1. **Copilot MCP coverage (L1).** If no hook the guard sees fires for MCP calls, MCP servers are disabled in Copilot wiki sessions (`--disable-builtin-mcps`, `--disable-mcp-server`), and Jira and Teams need CLI readers there. The gate depends on it.
+1. **Copilot MCP coverage (L1).** Resolved: PreToolUse sees MCP calls and its deny is honoured. What remains is the name form (section 3, item 4): dashed server names, settled in phase 3; L1 on Linux in phase 3.
 2. **The grammar** is the one place where the guard's view and the shell's argv could differ. Mitigated by the allow-list, by e2e fixtures through all four shells, and by moving free text into files. A divergence found later is a `block-` fixture and a narrower grammar, not a redesign.
-3. **Claude and the `powershell` field (L2/L2b).**
+3. **Claude and the `powershell` field (L2/L2b).** Resolved: Claude validates and ignores it.
 4. **Copilot's fail-open timeout** plus Windows latency: a named gap.
 5. **Readers outside this repo** gate their cells of the parity table (section 6).
 6. **`py` missing** on a Windows machine with only a Python without the launcher: refused with a clear message.
 7. **Migration:** the guard's script recognition changes in phase 1b; shims keep the old form working until phase 5.
 8. Copilot refuses MCP tools of unknown servers (Claude prompts); Copilot start crashes (about 1 in 9 in the spike).
+9. **PowerShell 5.1.** L11 saw Copilot's agent shell as PowerShell 7 on a machine that has it; a machine with only 5.1, and which PowerShell runs a hook's `powershell` field, weren't checked. Nothing changes: the grammar is already built for both versions, and the e2e fixtures and hook tests run under 5.1 too.
 
 ## Review outcomes
 
@@ -297,4 +298,5 @@ From the spike (Copilot CLI 1.0.112-1.0.117, Claude Code 2.1.326; `docs/developm
 - A PowerShell hook line starting `py -3` fails closed (missing `py`, Python exit 1) and costs about 160-225 ms; PowerShell takes typographic quotes as quotes; Git Bash converts POSIX-looking arguments of native programs.
 - GitHub's hooks reference: `bash`/`powershell` fields per platform with `command` as fallback; timeouts fail open for preToolUse; ask is denied in autopilot. Claude's hooks reference: a hook `allow` skips the prompt, settings deny and ask rules still apply after it; a hook `ask` prompts in auto mode. Copilot reads a project `.mcp.json` and `.github/mcp.json` in trusted folders.
 - Lessons for the live driver (`tests/live/`): the container needs `--init`; Copilot crashed before its first hook on about 1 start in 9, so `run.sh` retries such a start once; `--resume` can't be combined with `--trust-folder`; a claude.ai login brings the organization's synced plugins and settings into a fresh profile, so isolation is per machine, not per account; captures carry the run's ID, so a late hook from an earlier run is set aside; a prompt-mode permission denial looks like a hook denial, so every deny probe allows its command (`--allow-tool`, or `--allow-all`) and reads the result from the hook's own record and the side effect.
+- The spike (Windows 11, Copilot CLI 1.0.117, Claude Code 2.1.332, `tests/live/results.md`): for one MCP call Copilot fires PreToolUse (`tool_name` `<server>-<tool>`), then `preMcpToolCall` (`serverName`, `toolName`), then `permissionRequest` (`<server>/<tool>`), which fires under `--allow-all` too; a PreToolUse deny (exit 2 or JSON) stops the rest and the call. `preMcpToolCall` honours no deny; `permissionRequest` honours exit 2, not Claude's PermissionRequest JSON. A single JSON allow among silent hooks skips Copilot's permission prompt and `permissionRequest`. The agent shell is pwsh 7.7 whatever started Copilot, with a child's UTF-8 intact. Claude validates the `powershell` hook field and runs `command`. An isolated `COPILOT_HOME` profile gets only the default model catalog (`--model auto`).
 - On Windows (Copilot CLI 1.0.113): the payload's `cwd` is the long path while `CLAUDE_PLUGIN_ROOT` keeps the 8.3 form it was given; `COPILOT_GITHUB_TOKEN` doesn't reach the agent's shell; `COPILOT_BASH_PATH` and `"shell": "bash"` change neither the agent's shell nor the hook shell. With Copilot CLI 1.0.117 a local-directory marketplace install loads live from the folder, `enabledPlugins` and `extraKnownMarketplaces` are read only when a session starts, a plugin's `dependencies` key is ignored, and `user-invocable: false` is supported.
