@@ -11,6 +11,8 @@ Status: planned 2026-11-29. The contract already names the plugin as the reader 
 5. `/wiki:ingest onenote` (the user's step). The first ingest must not report most pages as edited (the contract's List new rule for a change of reader covers a rendering drift).
 6. Once both wikis have ingested through the plugin, retire the earlier reader's OneNote part only.
 
+A wiki bound to the plugin's earlier `onenote.ps1` (gone from the plugin) moves by steps 2 to 5 without the gate: its snapshots differ from the new format in rendering only, which List new's change-of-reader rule handles. One personal wiki has moved (`tests/live/results.md`, "OneNote through the `onenote` plugin, personal account"); its first ingest that picks a section still has to show the snapshot rewrite and an edited page coming through.
+
 Citations, `cursor_onenote` and the snapshots carry over: a citation is section, title and created date, and the snapshots are written by the wiki.
 
 ## Live test: end to end in one work wiki (the user's steps are marked)
