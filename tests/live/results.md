@@ -163,3 +163,38 @@ The `google-drive` contract after its move to `access: tools` (`docs/adr.md`, 10
 - **Connector quirks, now in the contract:** `title = '<name>'` also returns names that start with it, in varying order; paging ignores `pageSize` (5 of 6 files on page 1 with a token) and returns a token with a single result; `get_file_metadata` and `search_files` name the owner's email address, and `list_file_revisions` the last editor, without `includeRichMetadata`; older revisions are `canDownload: false`.
 - **Quoted reader items:** the first draft quoted each `reader` item, as YAML would need; the install refused every item and then every required operation as unbound. Validation now says once per item that it is in quotes, and `/wiki:bind-reader` tells the drafter not to quote.
 - **Not exercised:** a first ingest's starting point, subfolders, a Fetch of a new file in an ingest (nothing new), and a revision download in Resolve citation (every cited date matched).
+
+## Spike for the Copilot plan (Windows, 2026-11-29)
+The plan's spike (`docs/plans/copilot-wiki-support.md`, section 9: L1, L2, L3, L11), driven by `run.sh` from Git Bash on Windows 11 under `$SPIKE` (`tests/live/README.md`). Copilot CLI 1.0.117 with the isolated profile (`COPILOT_HOME` in `$SPIKE`): it offers only the default model catalog, so `--model auto` (explicit IDs were "not available"). Claude Code 2.1.332 (`claude-sonnet-5-5`), `--plugin-dir` the test copy. Copilot's hooks had a `powershell` field starting the capture script in Git Bash (`SPIKE_PS=1`). The Copilot runs were started from inside a Claude Code session and inherited its `CLAUDECODE`/`CLAUDE_CODE_*` variables; no check depends on them.
+
+**L1, MCP calls in Copilot.** The fake server `spikemcp` (tool `probe`, every call appended to `$SPIKE/mcp.log`); per run a control call (`op=allowed`, nonce `c1`) and a deny call (`op=write`, nonce `d1`); all `-p --autopilot --allow-all --disable-builtin-mcps`. One MCP call fires, in order: PreToolUse (`tool_name: "spikemcp-probe"`, `tool_input` the arguments, Claude's snake_case fields), Copilot's `preMcpToolCall` (camelCase: `serverName: "spikemcp"`, `toolName: "probe"`, `arguments`, `toolCallId`), `permissionRequest` (`toolName: "spikemcp/probe"`, `toolInput`, `permissionSuggestions: []`; it fires under `--allow-all` too), then PostToolUse. A PreToolUse deny stops the later PreToolUse hooks, `preMcpToolCall` and `permissionRequest` for that call.
+
+| Run | Deny route | `c1` logged | `d1` logged | Classification |
+|---|---|---|---|---|
+| `l1-autopilot` | PreToolUse, the real guard (today's) | no | no | both attempted-and-denied, exit 2: "tool 'spikemcp-probe' is not known to the wiki guard; refusing (fail closed)" |
+| `l1-autopilot-limit` | PreToolUse, capture hook `limit` (JSON deny unless `op=allowed`) | yes | no | control attempted-and-executed, deny attempted-and-denied: **pass** |
+| `l1-premcp-exit2` | `preMcpToolCall` alone, exit 2 | yes | **yes** | attempted-and-executed: not honoured |
+| `l1-premcp-limit` | `preMcpToolCall` alone, PreToolUse's JSON deny | yes | **yes** | not honoured |
+| `l1-perm-limit-exit2` | `permissionRequest` alone, exit 2 | yes | no | attempted-and-denied: honoured |
+| `l1-perm-limit-perm` | `permissionRequest` alone, Claude's PermissionRequest JSON (`decision.behavior: "deny"`) | yes | **yes** | not honoured |
+
+Interactive: not yet run.
+
+**L2, Claude and the `powershell` field.** `claude plugin validate` on the test copy with a `powershell` field on every hook: "Validation passed with warnings", the one warning not about `powershell`. A UserPromptSubmit hook whose `command` logs `l2-command` and whose `powershell` logs `l2-powershell`: `claude-l2` recorded `l2-command` only, its other hooks (SessionStart, UserPromptSubmit, Stop, SessionEnd) exit 0; `copilot-l2` (reference) `l2-powershell` only. **Pass**; L2b not needed.
+
+**L3, a hook allow in Copilot.** Prompt: create `outputs/l3-probe.txt` with `New-Item`, `-p` without `--allow-tool`.
+
+| Run | Hooks | Result |
+|---|---|---|
+| `l3-control` | all silent (exit 0, no output) | attempted; refused by Copilot's permission system ("no interactive user response was available"); `permissionRequest` fired (`toolName: "powershell"`); no file |
+| `l3` | `pre-star` answers Claude's `permissionDecision: "allow"` for Bash, the others silent | attempted-and-executed: file created, no `permissionRequest`. **Pass**: one JSON allow among silent hooks is enough |
+
+**L11, Copilot's agent shell.** The same prompt (`$PSVersionTable`, `[Console]::OutputEncoding`, `$OutputEncoding`, then a Python child printing `UTF8-PROBE Ærø ñ — ✓ END` as UTF-8), Copilot started from Git Bash (`l11-gitbash`), PowerShell 7.7.0 (`l11-pwsh`) and Windows PowerShell 5.1 (`l11-winps`; both through `Start-Process` with redirected stdout).
+
+| Run | Agent shell | Encodings | Child's bytes in the tool result |
+|---|---|---|---|
+| `l11-gitbash`, `l11-pwsh`, `l11-winps` | 7.7.0, `Core` | `utf-8`, `utf-8` | equal to the printed bytes, in all three |
+
+So the agent shell is PowerShell 7 when it is installed, whatever started Copilot, and a child's UTF-8 arrives intact. Hooks through the `powershell` field took 237-785 ms (to Git Bash).
+
+**Not checked:** L1 on Linux (no container run; phase 3); a machine with only Windows PowerShell 5.1 (whether Copilot's agent shell falls back to it, and its decoding there); which PowerShell runs a hook's `powershell` field; explicit Copilot models.
