@@ -553,3 +553,116 @@ def test_continuation_readings():
     assert cmd("a `\nb") == "a `;b;a  b"
     assert cmd("a\nb") == "a;b"
     assert cmd("a \\ b") == "a \\ b"
+
+
+
+# --- round 2: mixed continuations, Unicode, bash spellings, command words ---
+
+NBSP, LS, NEL = " ", " ", "\u0085"
+LQ, RQ, LDQ, RDQ = "‘", "’", "“", "”"
+B2 = "\\"
+
+
+@pytest.mark.parametrize("shape,cmd,want", [
+    # A continuation in a comment, or an escaped backslash, continues
+    # nothing: the next lines join among themselves.
+    (B, "# foo " + B2 + NL + "git " + B2 + NL + "-c a=b log", "git_config"),
+    (B, "echo a" + B2 + B2 + NL + "git " + B2 + NL + "-c a=b log", "git_config"),
+    (B, "# foo " + B2 + NL + "git " + B2 + NL + "config core.hooksPath x", "git_config"),
+    (B, "# foo " + B2 + NL + "copi" + B2 + NL + "lot -p x", "nested_claude"),
+    (B, "# foo " + B2 + NL + "notes-cli " + B2 + NL + "delete p", "source_denies"),
+    (B, "# x " + B2 + "\r\n" + "git " + B2 + "\r\n" + "-c a=b log", "git_config"),
+    (B, "git " + B2 + "\r\n" + "-c a=b log", "git_config"),
+    (PS_, "# foo " + BT + NL + "git " + BT + NL + "-c a=b log", "git_config"),
+    (PS_, "<# x " + BT + NL + "#> git " + BT + NL + "-c a=b log", "git_config"),
+    (PS_, "echo a" + BT + BT + NL + "Remove-NotesPage " + BT + NL + "-Id 1", "source_denies"),
+    (B, "git config --get user.name" + NL + "git config --get user.email", "allow"),
+    # Unicode whitespace and typographic quotes and dashes, as PowerShell reads them.
+    (PS_, "git " + LQ + "-c" + RQ + " a=b log", "git_config"),
+    (PS_, "git" + NBSP + "-c a=b log", "git_config"),
+    (PS_, "git" + LS + "-c a=b log", "git_config"),
+    (PS_, "git" + NEL + "-c a=b log", "git_config"),
+    (PS_, "git " + LDQ + "-c" + RDQ + " a=b log", "git_config"),
+    (PS_, "git config" + NBSP + "core.hooksPath x", "git_config"),
+    (PS_, "notes-cli" + NBSP + "delete p", "source_denies"),
+    (PS_, "Remove–NotesPage -Id 1", "source_denies"),
+    (PS_, "gh " + LQ + "auth" + RQ + " token", "source_denies"),
+    (CP, "gh" + NBSP + "api x", "no_gh_write"),
+    (PS_, LQ + "copilot" + RQ + " -p x", "nested_claude"),
+    (PS_, "git pu" + LQ + "sh" + RQ + " origin", "no_push"),
+    (B, "git pu''sh origin", "no_push"),
+    (B, 'git commit -m "Café notes, “quoted”"', "allow"),
+    # bash's $'...', ${IFS} and braces, in the deny readings.
+    (B, "gh $'auth' token", "source_denies"),
+    (B, "notes-cli $'delete' p", "source_denies"),
+    (B, "notes-cli${IFS}delete p", "source_denies"),
+    (B, "notes-cli$IFS'delete' p", "source_denies"),
+    (B, "{notes-cli,delete} p", "source_denies"),
+    # Command words: quoted assignments, redirections, case, block
+    # comments, git< / git>, ., return, +=, @{k = ...}, trap, setsid,
+    # coproc, watch.
+    (B, "x='a b' git -c a=b log", "git_config"),
+    (B, 'x="a b" copilot -p x', "nested_claude"),
+    (B, "2>/dev/null git -c a=b log", "git_config"),
+    (B, ">x git config a.b c", "git_config"),
+    (B, "> x git config a.b c", "git_config"),
+    (B, "<<<x git -c a=b log", "git_config"),
+    (B, ">/dev/null copilot -p x", "nested_claude"),
+    (B, "case x in x) git -c a=b log;; esac", "git_config"),
+    (B, "case x in x) copilot -p x;; esac", "nested_claude"),
+    (PS_, "<# x #> git -c a=b log", "git_config"),
+    (PS_, "<# x #> copilot -p x", "nested_claude"),
+    (B, "git</dev/null -c a=b log", "git_config"),
+    (B, "git>out -c a=b log", "git_config"),
+    (PS_, "git>$null -c a=b log", "git_config"),
+    (PS_, ". git -c a=b log", "git_config"),
+    (PS_, "return git -c a=b log", "git_config"),
+    (PS_, "$x += git -c a=b log", "git_config"),
+    (PS_, "@{k = git -c a=b log}", "git_config"),
+    (PS_, "$h = @{ k = copilot -p x }", "nested_claude"),
+    (B, "trap 'git -c a=b log' EXIT", "git_config"),
+    (B, "setsid git -c a=b log", "git_config"),
+    (B, "coproc git -c a=b log", "git_config"),
+    (B, "watch git -c a=b log", "git_config"),
+    (B, "{git,-c,a=b,log}", "git_config"),
+    (B, "{copilot,-p,x}", "nested_claude"),
+    # Still passing.
+    (B, "git log --author=claude", "allow"),
+    (B, "git log --grep=git", "allow"),
+    (B, "git config --get user.name 2>/dev/null || true", "allow"),
+    (PS_, "$n = git config user.name", "allow"),
+    (B, "notes-cli read --delete-after 0 p", "allow"),
+])
+def test_spellings_round2(shape, cmd, want, dw, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+
+
+@pytest.mark.parametrize("arg", [
+    "'x" + RQ + "'", "'x" + NBSP + "y'", "'x" + LS + "y'", "x" + NBSP + "y", "'a" + LDQ + "b'",
+    "'x" + NEL + "y'", "'x–y'",
+])
+def test_call_form_refuses_unicode_readings(arg, dw, guard_run):
+    """A wiki.py call holding a character PowerShell reads as space, quote
+    or dash is never allowed (hookjson appends a reading, the grammar
+    refuses the character)."""
+    from conftest import PLUGIN_P, git
+    git(dw, "init", "-q")
+    cmd = "python3 -I -S -X utf8 '%s/scripts/wiki.py' lint %s" % (PLUGIN_P, arg)
+    data = claude("Bash", {"command": cmd, "description": "x"}, cwd=str(dw).replace("\\", "/"))
+    assert verdict(guard_run, data, dw) == "deny"
+
+
+def test_readings_round2():
+    def cmd(c):
+        return hookjson.parse(claude("Bash", {"command": c}).encode()).command
+    # The strict reading joins only real continuations.
+    assert cmd("# a \\\ngit \\\n-c x") == "# a \\;git \\;-c x;# a git -c x;# a \\;git -c x"
+    assert cmd("echo a\\\\\nb") == "echo a\\\\;b;echo a\\b"
+    assert cmd("a b ‘c’ “d”") == "a b ‘c’ “d”;a b 'c' \"d\""
+    assert cmd("Café") == "Café"
+
+
+@pytest.mark.parametrize("p,want", [("gh api", "gh.api"), ("proton-drive", "proton-driv."),
+                                    ("notes-cli delete", "notes-cli.delete")])
+def test_search_hint(p, want):
+    assert guard.search_hint(p) == want
