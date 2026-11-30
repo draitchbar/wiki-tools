@@ -13,6 +13,12 @@ the call form, refuses on an old Python (the JSON deny naming the floor),
 and exits 2 with its message when Python is missing (pwsh with
 $LASTEXITCODE preset to 0, M2) or fails; a SessionStart schema part prints
 the same bytes as in-process.
+
+The plain run takes each case under one shell per line, the one its host
+runs it in: Git Bash's bash (Claude Code on Windows) or sh (Linux), and
+pwsh (Copilot's agent shell, L11). Every other shell present (sh and dash
+in Git Bash, bash and dash on Linux, powershell.exe) is e2e_only: the
+full matrix is CI's e2e job's (docs/adr.md, 6).
 """
 
 import base64
@@ -53,10 +59,15 @@ def _powershells():
     return [("pwsh", shutil.which("pwsh"))] if shutil.which("pwsh") else []
 
 
+# The shell each line's host runs it in: the plain run's one per line.
+PRIMARY = {"gitbash-bash", "sh", "pwsh"}
+OTHER_SHELL = pytest.mark.e2e_only("the same hook line under another shell")
+
+
 def shells(case):
     """The parameters (kind, name, exe) of every shell, as check
-    hooks-e2e/<case>-<shell>."""
-    return [pytest.param(kind, n, e, id="hooks-e2e/%s-%s" % (case, n))
+    hooks-e2e/<case>-<shell>; all but PRIMARY e2e_only."""
+    return [pytest.param(kind, n, e, id="hooks-e2e/%s-%s" % (case, n), marks=() if n in PRIMARY else OTHER_SHELL)
             for kind, found in (("command", _command_shells()), ("powershell", _powershells()))
             for n, e in found]
 
@@ -180,7 +191,9 @@ STOP = "$ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreferenc
 
 
 @pytest.mark.parametrize("case", ["no-python", "allow-json-exit-1", "ls"])
-@pytest.mark.parametrize("name,exe", [pytest.param(n, e, id="hooks-e2e/stop-" + n) for n, e in _powershells()])
+@pytest.mark.parametrize("name,exe", [pytest.param(n, e, id="hooks-e2e/stop-" + n,
+                                                   marks=() if n in PRIMARY else OTHER_SHELL)
+                                      for n, e in _powershells()])
 def test_guard_hook_stop(name, exe, case, run, wiki, tmp_path, hook_python):
     """With errors made terminating: a missing or failing Python still
     exits 2 with the message; a pass still passes."""
@@ -202,13 +215,14 @@ def test_guard_hook_stop(name, exe, case, run, wiki, tmp_path, hook_python):
 
 
 @pytest.mark.checks("hooks-e2e/crash-blocks-message")
-def test_guard_hook_crash(run, wiki, tmp_path, hook_python):
-    """A guard that crashes (os._exit(2)): its own message, then the tail's."""
+def test_guard_hook_crash(run, wiki, tmp_path, hook_python, e2e):
+    """A guard that crashes (os._exit(2)): its own message, then the tail's;
+    under PRIMARY's shells, every shell with --e2e."""
     plug = copytree(Path(PLUGIN_P), tmp_path / "plug")
     hj = plug / "scripts" / "hookjson.py"
     write(hj, hj.read_text() + "\n\ndef parse(data):\n    raise RuntimeError('boom')\n")
     env = dict(_env(hook_python, wiki), CLAUDE_PLUGIN_ROOT=posix(plug))
-    for kind, name, exe in [p.values for p in shells("crash")]:
+    for kind, name, exe in [p.values for p in shells("crash") if e2e or p.values[1] in PRIMARY]:
         r = _hook(run, kind, exe, _guard_line(kind), env, _input("ls", wiki))
         assert r.rc == 2, (name, r)
         assert b"guard.py failed (RuntimeError); refusing (fail closed)." in r.err, (name, r)

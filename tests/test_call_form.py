@@ -8,18 +8,24 @@ form on Windows, never another case on Linux); the cwd rule; a broken
 source file. The guard's decisions on whole payloads are the allow-wiki-,
 block-wiki- and ask-wiki- fixtures (test_guard).
 
-End to end, the process boundary the grammar is about: every accepted
-command (each allow-wiki- fixture's, the units below, M1's generated
-cases, the bare words PowerShell might read as numbers) with its root
-replaced by a temp echo plugin (<tmp>/echo plug/scripts/wiki.py prints
-sys.argv[1:] as JSON), all written to one script per shell and run by
-the real shell with the real Python (`py -3` on Windows, `python3`
-elsewhere; no PATH shim): bash (Linux), Git Bash (Windows), pwsh
+End to end, the process boundary the grammar is about: accepted commands
+with their root replaced by a temp echo plugin (<tmp>/echo plug/scripts/
+wiki.py prints sys.argv[1:] as JSON), all written to one script per shell
+and run by the real shell with the real Python (`py -3` on Windows,
+`python3` elsewhere; no PATH shim): bash (Linux), Git Bash (Windows), pwsh
 (Windows; Linux when on PATH). Each shell's argv must equal the parser's.
 Each counterexample carries the shells it diverges on: run through the
 same shells (each with eval / Invoke-Expression, so a parse error stays
 in its case), its argv differs from its literal reading on the tagged
 shells present; the grammar refuses all of them.
+
+The plain run takes the chosen cases: the grammar's units (ACCEPTED, the
+bare words PowerShell might read as numbers among them) and the
+counterexamples. The sweeps are e2e_only (docs/adr.md, 6; CI's e2e job
+runs them): each allow-wiki- fixture's command, M1's generated cases and
+the slash texts, the generated ones batched many words to a call (each
+word is its own argument to the shell and to Python, so a call per word
+adds processes, not coverage).
 """
 
 import itertools
@@ -448,27 +454,29 @@ def _with_echo(command, echo):
     return command
 
 
-def _accepted_commands(echo):
-    """(id, command, parser argv after the script path) for every accepted
-    command; M1's generated ones that the grammar refuses are left out."""
-    cases = [("fixture-%d" % i, c) for i, c in enumerate(_fixture_commands())]
-    cases += [("unit-" + n, cf(a)) for n, a, _ in ACCEPTED]
-    cases += [("m1-%02x" % ord(c), cf("lint '%s/x'" % c)) for c in M1_CHARS]
+def _accepted_commands(echo, e2e):
+    """(id, command, parser argv after the script path) for the accepted
+    commands: the units (unit-); with e2e also each fixture's (fixture-)
+    and M1's generated texts that the grammar accepts, 16 to a call (m1-)."""
+    cases = [("unit-" + n, cf(a)) for n, a, _ in ACCEPTED]
+    if e2e:
+        cases += [("fixture-%d" % i, c) for i, c in enumerate(_fixture_commands())]
+        m1 = ["'%s/x'" % c for c in M1_CHARS if guard.parse_call_form(cf("lint '%s/x'" % c))[0] is not None]
+        assert len(m1) > 40
+        cases += [("m1-%d" % i, cf("lint " + " ".join(m1[i:i + 16]))) for i in range(0, len(m1), 16)]
     out = []
     for n, c in cases:
         c = _with_echo(c, echo)
         argv, why = guard.parse_call_form(c)
-        if argv is None:
-            assert n.startswith("m1-"), (n, c, why)
-            continue
+        assert argv is not None, (n, c, why)
         out.append((n, c, argv[1:]))
     return out
 
 
 # Every text of up to 4 characters holding a "/" over these (the
 # allow-list's ASCII punctuation, space, a letter, a digit) that the
-# grammar accepts, 25 to a call: Git Bash and bash must pass each
-# unchanged (pwsh passes '...' as written).
+# grammar accepts, 200 to a call (a command line of about 1.5 kB): Git
+# Bash and bash must pass each unchanged (pwsh passes '...' as written).
 SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/"
 
 
@@ -480,8 +488,8 @@ def _slash_cases(echo):
             if "/" in a and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None:
                 texts.append(a)
     out = []
-    for i in range(0, len(texts), 25):
-        chunk = texts[i:i + 25]
+    for i in range(0, len(texts), 200):
+        chunk = texts[i:i + 200]
         c = _with_echo(cf("lint " + " ".join("'%s'" % a for a in chunk)), echo)
         argv, why = guard.parse_call_form(c)
         assert argv is not None, why
@@ -528,17 +536,17 @@ def _run_script(shell, argv_of, lines, path):
 
 
 @pytest.fixture(scope="module")
-def shell_runs(tmp_path_factory):
-    """One script per shell present, every case in it: each accepted
-    command as written (a-<id>), each counterexample through eval or
-    Invoke-Expression (c-<id>). (accepted cases, counterexample cases,
-    {shell: {case id: output lines}})."""
+def shell_runs(tmp_path_factory, e2e):
+    """One script per shell present, every case of this mode in it: each
+    accepted command as written (a-<id>), each counterexample through eval
+    or Invoke-Expression (c-<id>). (accepted cases, counterexample cases,
+    {shell: {case id: output lines}}, slash cases (with e2e only))."""
     if shutil.which("py" if IS_WIN else "python3") is None:
         pytest.fail("%s not on PATH: the hooks and the call form need it" % INTERP)
     t = tmp_path_factory.mktemp("cf")
     echo = posix(write(t / "echo plug" / "scripts" / "wiki.py", ECHO))
-    accepted = _accepted_commands(echo)
-    slash = _slash_cases(echo)
+    accepted = _accepted_commands(echo, e2e)
+    slash = _slash_cases(echo) if e2e else []
     counter = [(n, _with_echo(cf(a), echo), lit, tags) for n, a, lit, tags in COUNTER]
     runs = {}
     for shell, argv_of in _shells():
@@ -554,27 +562,61 @@ def shell_runs(tmp_path_factory):
     return accepted, counter, runs, slash
 
 
+def _bad(cases, got):
+    """The cases whose output isn't the parser's argv: (id, the words that
+    differ as (index, want, got)), or (id, command, want, output) when the
+    output isn't one argv of the same length."""
+    out = []
+    for n, c, want in cases:
+        lines = got.get("a-" + n)
+        if lines == [json.dumps(want)]:
+            continue
+        try:
+            have = json.loads(lines[0]) if lines and len(lines) == 1 else None
+        except ValueError:
+            have = None
+        if isinstance(have, list) and len(have) == len(want):
+            out.append((n, [(i, w, h) for i, (w, h) in enumerate(zip(want, have, strict=True)) if w != h]))
+        else:
+            out.append((n, c, want, lines))
+    return out
+
+
 @pytest.mark.checks("call-form/e2e-accepted")
 def test_e2e_accepted(shell_runs):
-    """Every accepted command gives wiki.py the parser's argv in each shell."""
+    """Every unit of the grammar gives wiki.py the parser's argv in each shell."""
     accepted, _, runs, _ = shell_runs
-    assert any(n.startswith("fixture-") for n, _, _ in accepted)
+    units = [a for a in accepted if a[0].startswith("unit-")]
+    assert len(units) == len(ACCEPTED)
     for shell, got in runs.items():
-        bad = [(n, c, want, got.get("a-" + n)) for n, c, want in accepted
-               if got.get("a-" + n) != [json.dumps(want)]]
+        bad = _bad(units, got)
         assert not bad, (shell, bad)
 
 
+@pytest.mark.e2e_only("a sweep: every allow-wiki- fixture's command and M1's generated texts")
+@pytest.mark.checks("call-form/e2e-fixtures")
+def test_e2e_fixtures(shell_runs):
+    """Every allow-wiki- fixture's command, and every M1 text the grammar
+    accepts, gives wiki.py the parser's argv in each shell."""
+    accepted, _, runs, _ = shell_runs
+    cases = [a for a in accepted if not a[0].startswith("unit-")]
+    assert any(n.startswith("fixture-") for n, _, _ in cases) and any(n.startswith("m1-") for n, _, _ in cases)
+    for shell, got in runs.items():
+        bad = _bad(cases, got)
+        assert not bad, (shell, bad)
+
+
+@pytest.mark.e2e_only("a sweep: every short text holding a slash")
 @pytest.mark.checks("call-form/e2e-slash-texts")
 def test_e2e_slash_texts(shell_runs):
     """Every accepted text of up to 4 characters holding a "/" (over
     SLASH_ALPHABET) reaches wiki.py unchanged through bash or Git Bash."""
     _, _, runs, slash = shell_runs
-    assert len(slash) > 100
+    assert sum(len(w) - 1 for _, _, w in slash) > 2500
     for shell, got in runs.items():
         if shell == "pwsh":
             continue
-        bad = [(n, want, got.get("a-" + n)) for n, _, want in slash if got.get("a-" + n) != [json.dumps(want)]]
+        bad = _bad(slash, got)
         assert not bad, (shell, bad[:5])
 
 

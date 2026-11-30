@@ -379,6 +379,7 @@ def test_no_git_hooks(hook, cu, tmp_path):
     assert not mark.exists()
 
 
+@pytest.mark.e2e_only("a real 15 s wait; the timeout's steps are test_timeout_terminate_first's, in-process")
 @pytest.mark.checks("cloud-update/fetch-timeout")
 def test_fetch_timeout(run, cu):
     """A fetch that hangs is stopped after about 15 s; the session goes on.

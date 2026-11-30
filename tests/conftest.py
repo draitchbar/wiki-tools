@@ -12,7 +12,11 @@ cross the boundary through its launcher, in both modes: a test marked
 launcher; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
 still send their chosen cases through the launcher only with `--e2e`
-(`launcher="e2e"`) (docs/development.md, "Tests").
+(`launcher="e2e"`). The process matrices (the hook lines under every
+shell present, the call form's sweeps, a real 15 s timeout) run in full
+only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
+deselected without it, and the plain run keeps one chosen case of each
+(docs/development.md, "Tests").
 
 Paths: every test works in pytest's tmp_path, written with forward slashes,
 on both platforms; `norm` maps the spellings a path can come back in
@@ -97,6 +101,28 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "checks(*names): the check names (<area>/<case>) this test carries, for --check-names")
     config.addinivalue_line("markers", "boundary(id, reason): also run this test with `cli` through the launcher, "
                             "in both modes, as check `id`; reason: the boundary risk it covers")
+    config.addinivalue_line("markers", "e2e_only(reason): a process case beyond the plain run's chosen ones "
+                            "(another shell, a sweep, a real timeout): deselected without --e2e")
+
+
+# The full process matrix is CI's e2e job's (docs/adr.md, 6): without --e2e
+# the cases marked e2e_only are deselected, so the summary counts them.
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--e2e"):
+        return
+    keep, drop = [], []
+    for item in items:
+        (drop if item.get_closest_marker("e2e_only") else keep).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
+@pytest.fixture(scope="session")
+def e2e(request):
+    """True with --e2e: a test that loops over the process matrix itself
+    takes all of it, else its plain run's chosen case."""
+    return request.config.getoption("--e2e")
 
 
 # A test marked boundary(id, reason) runs twice: in-process, and with cli

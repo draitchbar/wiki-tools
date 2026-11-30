@@ -49,6 +49,25 @@ def gw(tmp_path):
     return copytree(GUARD_WIKI, tmp_path / "gw")
 
 
+@pytest.fixture(scope="module")
+def gw_read(tmp_path_factory):
+    """gw_read(git_repo) -> the guard wiki for tests that only read it (the
+    guard never writes): one copy per module, made a git repository for
+    git_repo=True. A fresh copy per test cost a copy, a git init and the
+    guard's first reads of new files (slow on Windows), for nothing a test
+    changes."""
+    made = {}
+
+    def _gw(git_repo=False):
+        if git_repo not in made:
+            w = copytree(GUARD_WIKI, tmp_path_factory.mktemp("gw-read") / "gw")
+            if git_repo:
+                git(w, "init", "-q")
+            made[git_repo] = w
+        return made[git_repo]
+    return _gw
+
+
 DECISION = {"pass": "allow", "allow": "allow", "block": "deny", "ask": "ask"}
 PREFIXES = tuple(k + "-" for k in DECISION)
 
@@ -68,15 +87,19 @@ def _message(r, wiki):
 
 
 @pytest.mark.parametrize("fixture", _fixture_params())
-def test_fixture(fixture, gw, guard_run):
-    _check_fixture(fixture, gw, guard_run)
+def test_fixture(fixture, gw_read, guard_run):
+    _check_fixture(fixture, gw_read(_is_wiki_fixture(fixture)), guard_run)
+
+
+def _is_wiki_fixture(fixture):
+    return fixture.stem.split("-", 1)[1].startswith("wiki-")
 
 
 def wiki_fixture(fixture, gw):
     """For a wiki- fixture (the call form): the guard wiki made a git
     repository, and a bare-root fixture skipped where the plugin's path
     can't be written bare."""
-    if not fixture.stem.split("-", 1)[1].startswith("wiki-"):
+    if not _is_wiki_fixture(fixture):
         return
     if "-bare-root" in fixture.stem and not guard._CF_ROOT_BARE.fullmatch(PLUGIN_P):
         pytest.skip("the plugin's path has a character a bare root can't hold")
@@ -643,12 +666,21 @@ def _cache_params():
     return out
 
 
-@pytest.mark.parametrize("env,tool,ti,want", _cache_params())
-def test_plugin_cache_root(env, tool, ti, want, tmp_path, gw, monkeypatch):
-    x = tmp_path / "cfg"
+@pytest.fixture(scope="module")
+def cache_layout(tmp_path_factory):
+    """(home, X, the plugin placed in X's cache layout, the guard wiki), made
+    once per module: the cases only read them (as gw_read)."""
+    t = tmp_path_factory.mktemp("cache-root")
+    x = t / "cfg"
     assert ".claude" not in posix(x)
     plug = _place(x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0")
-    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, tmp_path))
+    return t, x, plug, copytree(GUARD_WIKI, t / "gw")
+
+
+@pytest.mark.parametrize("env,tool,ti,want", _cache_params())
+def test_plugin_cache_root(env, tool, ti, want, cache_layout, monkeypatch):
+    t, x, plug, gw = cache_layout
+    r = _placed_run(t, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, t))
     decision, reason = guard_verdict(r)
     assert decision == want, r
     if want == "deny":

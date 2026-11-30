@@ -26,14 +26,27 @@ DENIES = TESTS / "fixtures" / "guard-denies"
 INST = Path(".claude/sources/instances")
 
 
-@pytest.fixture
-def dw(tmp_path):
-    """The deny wiki."""
-    w = copytree(GUARD_WIKI, tmp_path / "dw")
+def _deny_wiki(d):
+    w = copytree(GUARD_WIKI, d / "dw")
     for f in sorted((DENIES / "instances").glob("*.md")):
         shutil.copy(f, w / INST / f.name)
     copytree(DENIES / "types" / "tasker", w / ".claude/sources/types/tasker")
     return w
+
+
+@pytest.fixture
+def dw(tmp_path):
+    """The deny wiki, for a test that changes it."""
+    return _deny_wiki(tmp_path)
+
+
+@pytest.fixture(scope="module")
+def dw_read(tmp_path_factory):
+    """The deny wiki for the cases that only read it (the guard never
+    writes): one copy per module. A copy per case cost a copy and the
+    guard's first reads of new files (slow on Windows), for nothing a case
+    changes."""
+    return _deny_wiki(tmp_path_factory.mktemp("dw-read"))
 
 
 def claude(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
@@ -110,8 +123,8 @@ def check_case(guard_run, data, wiki, want):
     pytest.param("notes-cli read page-1", "allow", id="bash-reader-read"),
     pytest.param("Get-NotesPage -Section Plans", "allow", id="powershell-reader-read"),
 ])
-def test_shell_shapes(shape, cmd, want, dw, guard_run):
-    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+def test_shell_shapes(shape, cmd, want, dw_read, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
 # Matched by prefix, never by first word, at a boundary on each side.
@@ -130,8 +143,8 @@ def test_shell_shapes(shape, cmd, want, dw, guard_run):
     pytest.param("notes-cli mover", "allow", id="colon-star-boundary"),
     pytest.param("notes-cli sections Plans", "allow", id="other-read"),
 ])
-def test_shell_prefix(cmd, want, dw, guard_run):
-    check_case(guard_run, bash(cmd), dw, want)
+def test_shell_prefix(cmd, want, dw_read, guard_run):
+    check_case(guard_run, bash(cmd), dw_read, want)
 
 
 @pytest.mark.parametrize("data,want", [
@@ -171,8 +184,8 @@ def test_shell_prefix(cmd, want, dw, guard_run):
     pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/n.txt", "content": "notes-cli delete x\n"}),
                  "allow", id="reader-deny-not-in-content"),
 ])
-def test_forbidden_tools(data, want, dw, guard_run):
-    check_case(guard_run, data, dw, want)
+def test_forbidden_tools(data, want, dw_read, guard_run):
+    check_case(guard_run, data, dw_read, want)
 
 
 # --- MCP items, every name -------------------------------------------------
@@ -200,8 +213,8 @@ def test_forbidden_tools(data, want, dw, guard_run):
     pytest.param("mcp__notes_server__delete_pages", "allow", id="exact-tool-name"),
     pytest.param("mcp__notes_administer__x", "allow", id="server-rule-exact-server"),
 ])
-def test_mcp_names(tool, want, dw, guard_run):
-    check_case(guard_run, mcp(tool, id="x"), dw, want)
+def test_mcp_names(tool, want, dw_read, guard_run):
+    check_case(guard_run, mcp(tool, id="x"), dw_read, want)
 
 
 # --- fail closed -----------------------------------------------------------
@@ -400,16 +413,16 @@ def test_shell_words(text, ps, want):
     pytest.param("echo git -c x=y", "allow", id="text"),
     pytest.param("git config --list --show-origin", "allow", id="list"),
 ])
-def test_git_config_cases(cmd, want, dw, guard_run):
-    check_case(guard_run, bash(cmd), dw, want)
+def test_git_config_cases(cmd, want, dw_read, guard_run):
+    check_case(guard_run, bash(cmd), dw_read, want)
 
 
 @pytest.mark.parametrize("cmd", ["git config user.name", "git config user.email"])
-def test_init_identity_check(cmd, dw, guard_run):
+def test_init_identity_check(cmd, dw_read, guard_run):
     """/wiki:init's identity check (step 6) still runs, in the main
     session and in a subagent, and in each shell shape."""
     for data in [bash(cmd), bash(cmd, agent="a1")] + [s(cmd) for s in SHAPES.values()]:
-        check_case(guard_run, data, dw, "allow")
+        check_case(guard_run, data, dw_read, "allow")
 
 
 def test_checks_order():
@@ -530,8 +543,8 @@ NL, BT = "\n", "`"
     (B, "git config --get branch.feature/x.remote", "allow"),
     (B, "git${IFS}-c a=b log", "git_config"),
 ])
-def test_spellings(shape, cmd, want, dw, guard_run):
-    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+def test_spellings(shape, cmd, want, dw_read, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
 @pytest.mark.parametrize("args", [
@@ -634,8 +647,8 @@ B2 = "\\"
     (PS_, "$n = git config user.name", "allow"),
     (B, "notes-cli read --delete-after 0 p", "allow"),
 ])
-def test_spellings_round2(shape, cmd, want, dw, guard_run):
-    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+def test_spellings_round2(shape, cmd, want, dw_read, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
 @pytest.mark.parametrize("arg", [
@@ -677,13 +690,13 @@ def test_search_hint(p, want):
     "bash %s/scripts/lint.sh x \\\nrm .claude/settings.json" % guard.C.PLUGIN,
     "bash %s/scripts/lint.sh x `\nrm .claude/settings.json" % guard.C.PLUGIN,
 ])
-def test_continued_command_never_plain(cmd, dw, guard_run):
+def test_continued_command_never_plain(cmd, dw_read, guard_run):
     """A command with a line break is never a plain script call, whatever
     its joined readings say (its command holds a ;): PowerShell or bash
     would run the next line as a command of its own."""
     call = hookjson.parse(claude("Bash", {"command": cmd}).encode())
     assert ";" in call.command and call.readings
-    check_case(guard_run, bash(cmd), dw, "protected_shell")
+    check_case(guard_run, bash(cmd), dw_read, "protected_shell")
 
 
 @pytest.mark.parametrize("shape,cmd,want", [
@@ -702,8 +715,8 @@ def test_continued_command_never_plain(cmd, dw, guard_run):
     (B, 'bash %s/scripts/sources.sh show "x = copilot -p y"' % guard.C.PLUGIN, "allow"),
     (B, 'bash %s/scripts/sources.sh show x; copilot -p y' % guard.C.PLUGIN, "nested_claude"),
 ])
-def test_integration_cases(shape, cmd, want, dw, guard_run):
-    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+def test_integration_cases(shape, cmd, want, dw_read, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
 @pytest.mark.parametrize("cmd,want", [
