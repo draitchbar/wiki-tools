@@ -1,7 +1,9 @@
 """PreToolUse guard (every tool, matcher "*"): keep the sources read-only,
-keep Claude away from the guard machinery, and block git push. Run through
-py-launch.sh, which turns any exit other than 0 (allow) or 2 (block) into a
-block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
+keep Claude away from the guard machinery, and block git push. Exit 0 is a
+decision: allow (no output), or a refusal or question (hookjson's JSON deny
+or ask on stdout). Any other exit is a failure, which py-launch.sh, the
+launcher, turns into exit 2, a block. Replaced guard.sh and block-push.sh
+(speed plan, step 2b).
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
 of call: shell, write, read, harmless, mcp or unknown; its command, paths
@@ -237,14 +239,10 @@ SAVE_MAX_CHARS = 2000
 
 
 def block(msg: str) -> NoReturn:
-    b = ("wiki guard: %s\n" % msg)
-    try:
-        data = b.encode("utf-8", errors="surrogateescape")
-    except UnicodeEncodeError:
-        data = b.encode("utf-8", errors="replace")
-    sys.stderr.buffer.write(data)
-    sys.stderr.flush()
-    sys.exit(2)
+    """Refuse the call: the JSON deny on stdout, exit 0, nothing on stderr."""
+    sys.stdout.buffer.write(hookjson.deny("wiki guard: " + msg))
+    sys.stdout.flush()
+    sys.exit(0)
 
 
 def drive_form(p: str) -> str | None:

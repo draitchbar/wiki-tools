@@ -1,6 +1,6 @@
-"""hookjson.py: read Claude Code hook input, and write the one reply the
-guard gives besides allow (exit 0, no output) and block (exit 2, the reason
-on stderr): ask(reason), the PreToolUse "ask" reply.
+"""hookjson.py: read Claude Code hook input, and write the guard's replies
+besides allow (exit 0, no output): deny(reason) and ask(reason), the
+PreToolUse "deny" and "ask" replies, JSON on stdout with exit 0.
 
 parse(raw) takes the hook JSON as bytes and returns a HookCall, or None when
 the input can't be used: not valid JSON, not an object, no tool_name, a
@@ -185,13 +185,25 @@ def parse(raw: bytes) -> HookCall | None:
     return h
 
 
-def ask(reason: str) -> bytes:
-    """The PreToolUse reply that sends the call to the user's permission
-    prompt, reason shown there: printed on stdout, exit 0 (Claude Code reads
-    JSON only then). ASCII, so any encoding passes it unchanged."""
+def _reply(decision: str, reason: str) -> bytes:
+    """A PreToolUse decision reply, printed on stdout, exit 0 (Claude Code
+    reads JSON only then). ASCII: json.dumps escapes everything else, a lone
+    surrogate included, so the encode can't fail and any encoding passes the
+    reply unchanged."""
     return json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "ask",
+        "hookEventName": "PreToolUse", "permissionDecision": decision,
         "permissionDecisionReason": reason}}).encode("ascii")
+
+
+def ask(reason: str) -> bytes:
+    """The reply that sends the call to the user's permission prompt, reason
+    shown there."""
+    return _reply("ask", reason)
+
+
+def deny(reason: str) -> bytes:
+    """The reply that refuses the call, reason shown to the model."""
+    return _reply("deny", reason)
 
 
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")

@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from conftest import CACHE, PLUGIN, PLUGIN_BASH, TESTS, copytree, hooks_guard_command, posix, write
+from conftest import CACHE, PLUGIN, PLUGIN_BASH, TESTS, copytree, guard_verdict, hooks_guard_command, posix, write
 
 PUSH = '{"tool_name":"Bash","tool_input":{"command":"git push"}}'
 LS = '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
@@ -51,7 +51,7 @@ def pl(tmp_path_factory, run):
 def test_launcher(pl, run):
     """One story, as the old section: each step leaves the cache the next expects."""
     t, hook, fk, setcache, pdata = pl
-    assert hook(LS).rc == 0
+    assert guard_verdict(hook(LS))[0] == "allow"
     realpy = (pdata / CACHE).read_text().rstrip("\n")
     assert re.fullmatch(r"(/|[A-Za-z]:/).*/python[^/]*", realpy), realpy
     assert (pdata / CACHE).read_text().count("\n") == 1
@@ -59,24 +59,24 @@ def test_launcher(pl, run):
     (t / "fk/none").mkdir(parents=True)
     # A warm cache, used with no python on PATH at all.
     setcache(realpy)
-    assert hook(LS, path=none).rc == 0
-    assert hook(PUSH, path=none).rc == 2
+    assert guard_verdict(hook(LS, path=none))[0] == "allow"
+    assert guard_verdict(hook(PUSH, path=none))[0] == "deny"
     setcache(realpy, newline=False)
-    assert hook(LS, path=none).rc == 0
+    assert guard_verdict(hook(LS, path=none))[0] == "allow"
     # Stale, relative or non-python cache entries: ignored, probed again, rewritten.
     setcache(posix(t / "gone/python3"))
-    assert hook(LS).rc == 0
+    assert guard_verdict(hook(LS))[0] == "allow"
     assert (pdata / CACHE).read_text().rstrip("\n") == realpy
     setcache("python3")
-    assert hook(LS).rc == 0
+    assert guard_verdict(hook(LS))[0] == "allow"
     assert (pdata / CACHE).read_text().rstrip("\n") == realpy
     setcache(run(["bash", "-c", "command -v true"]).out.decode().strip())
-    assert hook(PUSH).rc == 2
+    assert guard_verdict(hook(PUSH))[0] == "deny"
     # A cache from before the floor rose (the old file name, `python`) is
     # never read: its interpreter doesn't run, the new cache is written.
     (pdata / CACHE).unlink(missing_ok=True)
     write(pdata / "python", fk("oldcache", "python", ': > "%s"; exit 0' % posix(t / "oldcache-ran")) + "/python\n")
-    assert hook(PUSH).rc == 2
+    assert guard_verdict(hook(PUSH))[0] == "deny"
     assert not (t / "oldcache-ran").exists()
     assert (pdata / CACHE).read_text().rstrip("\n") == realpy
     # A cached interpreter that fails: blocked, whatever the call.
@@ -96,11 +96,11 @@ def test_launcher(pl, run):
     r = hook(LS, path=aged(fk, realpy, "v310", (3, 10)))
     assert r.rc == 2 and b"no Python 3.11 or later found" in r.err
     assert not (pdata / CACHE).exists()
-    assert hook(LS, path=aged(fk, realpy, "v311", (3, 11))).rc == 0
+    assert guard_verdict(hook(LS, path=aged(fk, realpy, "v311", (3, 11))))[0] == "allow"
     pyonly = fk("pyonly", "py", '[ "$1" = -3 ] && shift; exec "%s" "$@"' % realpy)
-    assert hook(LS, path=pyonly).rc == 0
+    assert guard_verdict(hook(LS, path=pyonly))[0] == "allow"
     (pdata / CACHE).unlink(missing_ok=True)
-    assert hook(PUSH, path=pyonly).rc == 2
+    assert guard_verdict(hook(PUSH, path=pyonly))[0] == "deny"
     # No cache and no Python: blocked. (The call before may have cached the
     # interpreter: on Windows Git's bin/bash.exe puts its own folders before
     # the test's PATH, so mkdir and mv are found; the old runner's bash didn't.)
@@ -112,16 +112,16 @@ def test_launcher(pl, run):
     order = fk("order", "python3", ': > "%s"; exit 9009' % posix(t / "python3-ran"))
     if (pdata / CACHE).exists():
         (pdata / CACHE).unlink(missing_ok=True)
-    assert hook(LS, path=order).rc == 0
+    assert guard_verdict(hook(LS, path=order))[0] == "allow"
     assert not (t / "python3-ran").exists()
     # No CLAUDE_PLUGIN_DATA: probes every time, caches nothing.
-    assert hook(LS, data_dir="").rc == 0
-    # Empty stdin.
-    assert hook("").rc == 2
-    # WIKI_HOOK_TIMING=1 logs one line per call.
+    assert guard_verdict(hook(LS, data_dir=""))[0] == "allow"
+    # Empty stdin: refused (the JSON deny), not a launcher failure.
+    assert guard_verdict(hook(""))[0] == "deny"
+    # WIKI_HOOK_TIMING=1 logs one line per call; a refusal is exit 0.
     setcache(realpy)
     hook(PUSH, extra={"WIKI_HOOK_TIMING": "1"})
-    assert re.match(r"guard [0-9]+ rc=2 %s " % re.escape(realpy), (pdata / "hook-timing.log").read_text())
+    assert re.match(r"guard [0-9]+ rc=0 %s " % re.escape(realpy), (pdata / "hook-timing.log").read_text())
 
 
 def aged(fk, realpy, name, version):
@@ -162,5 +162,5 @@ def test_bad_script(name, run):
 def test_space_in_root(pl, tmp_path):
     _, hook, _, setcache, _ = pl
     plug = copytree(PLUGIN, tmp_path / "plug in" / "wiki")
-    assert hook(PUSH, root=posix(plug)).rc == 2
-    assert hook(LS, root=posix(plug)).rc == 0
+    assert guard_verdict(hook(PUSH, root=posix(plug)))[0] == "deny"
+    assert guard_verdict(hook(LS, root=posix(plug)))[0] == "allow"

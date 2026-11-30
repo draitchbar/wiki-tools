@@ -3,9 +3,11 @@ guard failing closed on broken source files (formerly the guard-fixtures and
 guard-broken sections of run-tests.sh).
 
 Fixtures live in tests/fixtures/<group>/<pass|block|ask>-<case>.json (group
-push or guard). "pass" expects exit 0 and no output, "block" 2, "ask" exit 0
-and the "ask" reply on stdout (hookjson.ask); a <case>.msg beside it holds
-the exact message (for "ask", the reply's reason) (@PLUGIN@ the plugin folder as bash prints it,
+push or guard). Every decision is exit 0 with nothing on stderr: "pass"
+expects no output, "block" the "deny" reply on stdout (hookjson.deny), "ask"
+the "ask" reply (hookjson.ask); conftest's guard_verdict reads them. A
+<case>.msg beside it holds the exact message, the reply's reason (@PLUGIN@
+the plugin folder as bash prints it,
 @PLUGIN_DRIVE@ as Claude Code substitutes it on Windows, C:/...; @WIKI@ the
 test wiki). They run on a copy of tests/guard-wiki with HOME=/home/u, the
 home the fixtures use, in-process in both modes. A few chosen fixtures
@@ -26,7 +28,7 @@ import hookjson
 import pytest
 
 from conftest import (BASH, IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
-                      copytree, home_env, hooks_guard_command, msys, norm, posix, write)
+                      copytree, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, write)
 
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"
@@ -42,6 +44,9 @@ def gw(tmp_path):
     return copytree(GUARD_WIKI, tmp_path / "gw")
 
 
+DECISION = {"pass": "allow", "block": "deny", "ask": "ask"}
+
+
 def _fixture_params():
     out = []
     for f in sorted(FIXTURES.glob("*/*.json")):
@@ -52,7 +57,8 @@ def _fixture_params():
 
 
 def _message(r, wiki):
-    return norm(r.err.decode("utf-8", errors="surrogateescape").rstrip("\n"), wiki)
+    """The reason of the guard's deny or ask reply in r, "" if none."""
+    return norm(guard_verdict(r)[1] or "", wiki)
 
 
 @pytest.mark.parametrize("fixture", _fixture_params())
@@ -64,28 +70,25 @@ def _check_fixture(fixture, gw, guard_run, launcher=False):
     wiki = str(gw).replace("\\", "/")
     data = subst(fixture.read_bytes().decode("utf-8"), wiki)
     r = guard_run(data, wiki, launcher=launcher)
-    assert r.rc == (2 if fixture.stem.startswith("block-") else 0), r
-    got = _message(r, wiki)
-    if r.rc == 0:
-        # A pass prints nothing; an ask prints only its reply.
-        assert r.err == b"", r
-        if fixture.stem.startswith("ask-"):
-            got = _ask_reason(r)
-        else:
-            assert r.out == b"", r
+    # The decision from the name: a pass prints nothing, a block only the
+    # deny reply, an ask only the ask reply; exit 0, nothing on stderr.
+    decision, reason = guard_verdict(r)
+    assert decision == DECISION[fixture.stem.split("-", 1)[0]], r
     # The message, when a <case>.msg is beside it: same guard run.
     msg = fixture.with_suffix(".msg")
     if msg.is_file():
         want = subst(msg.read_bytes().decode("utf-8"), wiki).rstrip("\n")
-        assert norm(got, wiki) == norm(want, wiki)
+        assert norm(reason or "", wiki) == norm(want, wiki)
 
 
 # The fixtures that also cross the process boundary (hooks.json's command,
 # sh, py-launch.sh, Python's stdin/stdout/stderr), in both modes: each covers
 # something the boundary can break that the in-process run can't see.
 BOUNDARY = [
-    # A refusal: exit 2 and the message on stderr.
+    # A refusal: exit 0, the JSON deny on stdout, nothing on stderr.
     ("refusal", "push/block-git-push"),
+    # Input that isn't JSON: refused the same way (fail closed).
+    ("parse-failure", "push/block-truncated-json"),
     # An allow: exit 0, nothing on stdout or stderr.
     ("allow", "guard/pass-ordinary-bash"),
     # Non-ASCII in the command and in the reply: stdin and stdout encodings.
@@ -109,14 +112,6 @@ def test_boundary(fixture, gw, guard_run):
     """The chosen fixtures through hooks.json's command, whatever --e2e
     says: same exit code, output and message as in-process."""
     _check_fixture(fixture, gw, guard_run, launcher=True)
-
-
-def _ask_reason(r):
-    """The reason of the "ask" reply on r's stdout, which holds nothing else."""
-    reply = json.loads(r.out)
-    reason = reply["hookSpecificOutput"].pop("permissionDecisionReason")
-    assert reply == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}
-    return reason
 
 
 @pytest.mark.parametrize("msg", [pytest.param(m, id="fixtures/%s has a fixture" % m.name)
@@ -179,7 +174,7 @@ def test_save_hint(fixture, named, config, gw, guard_run):
     elif config is not None:
         write(path, config)
     r = guard_run(subst((FIXTURES / (fixture + ".json")).read_text(encoding="utf-8"), wiki), wiki)
-    assert r.rc == 2
+    assert guard_verdict(r)[0] == "deny", r
     want = (FIXTURES / (fixture + ".msg")).read_text(encoding="utf-8").rstrip("\n")
     assert _message(r, wiki) == norm(want + (" Or run /wiki:save." if named else ""), wiki)
 
@@ -317,12 +312,12 @@ def test_parse_non_string(tool, parsed):
 
 
 @pytest.mark.parametrize("tool,want", [
-    pytest.param("mcp__example__write_page", 0, id="guard/mcp-non-string-input"),
-    pytest.param("TodoWrite", 0, id="guard/harmless-non-string-input"),
-    pytest.param("NoSuchTool", 2, id="guard/unknown-non-string-input"),
+    pytest.param("mcp__example__write_page", "allow", id="guard/mcp-non-string-input"),
+    pytest.param("TodoWrite", "allow", id="guard/harmless-non-string-input"),
+    pytest.param("NoSuchTool", "deny", id="guard/unknown-non-string-input"),
 ])
 def test_non_string_input(tool, want, gw, guard_run):
-    assert guard_run(_bash_input(tool, ODD_INPUT), str(gw)).rc == want
+    assert guard_verdict(guard_run(_bash_input(tool, ODD_INPUT), str(gw)))[0] == want
 
 
 @pytest.mark.checks("hookjson/harmless-list")
@@ -367,19 +362,19 @@ def test_hooks_json_sync_status_matcher():
 
 
 @pytest.mark.parametrize("tool,ti,want", [
-    pytest.param("Monitor", {"command": "git push"}, 2, id="py-launch/hooks-json-monitor-push"),
-    pytest.param("Monitor", {"ws": {"url": "wss://example.com/x"}}, 0, id="py-launch/hooks-json-monitor-ws"),
-    pytest.param("NotebookEdit", {"notebook_path": "/home/u/Scans/a.ipynb", "new_source": "x"}, 2,
+    pytest.param("Monitor", {"command": "git push"}, "deny", id="py-launch/hooks-json-monitor-push"),
+    pytest.param("Monitor", {"ws": {"url": "wss://example.com/x"}}, "allow", id="py-launch/hooks-json-monitor-ws"),
+    pytest.param("NotebookEdit", {"notebook_path": "/home/u/Scans/a.ipynb", "new_source": "x"}, "deny",
                  id="py-launch/hooks-json-notebook-edit-root"),
-    pytest.param("mcp__example__search", {"query": ["x"]}, 0, id="py-launch/hooks-json-mcp"),
-    pytest.param("WebSearch", {"query": "x"}, 0, id="py-launch/hooks-json-harmless"),
-    pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, 2,
+    pytest.param("mcp__example__search", {"query": ["x"]}, "allow", id="py-launch/hooks-json-mcp"),
+    pytest.param("WebSearch", {"query": "x"}, "allow", id="py-launch/hooks-json-harmless"),
+    pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "deny",
                  id="py-launch/hooks-json-unknown"),
 ])
 def test_hooks_json_every_tool(tool, ti, want, gw, guard_run):
     """The matcher sends every tool to the guard; through hooks.json's
     command, whatever --e2e says."""
-    assert guard_run(_bash_input(tool, ti), str(gw), launcher=True).rc == want
+    assert guard_verdict(guard_run(_bash_input(tool, ti), str(gw), launcher=True))[0] == want
 
 
 @pytest.mark.checks("py-launch/hooks-json-guard-once")
@@ -401,20 +396,19 @@ def _shell(name):
 @pytest.mark.parametrize("sh,cmd,want", [
     pytest.param(sh, cmd, want, id="py-launch/hooks-json-under-%s-%s" % (sh, kind))
     for sh in ("sh", "bash", "dash")
-    for kind, cmd, want in (("push", "git push", 2), ("pass", "ls", 0))])
+    for kind, cmd, want in (("push", "git push", "deny"), ("pass", "ls", "allow"))])
 def test_hooks_json_under_shell(sh, cmd, want, run, gw, tmp_path):
     exe = _shell(sh)
     if not exe:
         pytest.skip("no %s" % sh)
     data = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
-    r = run([exe, "-c", hooks_guard_command()], input=data.encode(), merged=True,
+    r = run([exe, "-c", hooks_guard_command()], input=data.encode(),
             env={"CLAUDE_PLUGIN_ROOT": PLUGIN_BASH, "CLAUDE_PLUGIN_DATA": str(tmp_path / "pdata"),
                  "CLAUDE_PROJECT_DIR": str(gw)})
-    assert r.rc == want, r
-    if want == 2:
-        assert r.merged.startswith(b"wiki guard: git push is not allowed")
-    else:
-        assert r.merged == b""
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert reason.startswith("wiki guard: git push is not allowed")
 
 
 @pytest.mark.checks("guard/crash-blocks")
@@ -439,17 +433,17 @@ def _clone_cases():
     text names a protected path), allowed through Read."""
     top, plug = "@TOP@", "@TOP@/plugins/wiki"
     return [
-        ("checkout", True, "Bash", {"command": "git -C %s checkout x" % top}, 2),
-        ("git-dir", True, "Bash", {"command": "git --git-dir=%s/.git reset --hard x" % top}, 2),
-        ("rev-parse", True, "Bash", {"command": "git -C %s rev-parse --short HEAD" % top}, 2),
-        ("tilde", True, "Bash", {"command": "git -C ~/clone checkout x"}, 2),
-        ("write-git", True, "Write", {"file_path": top + "/.git/HEAD", "content": "x"}, 2),
+        ("checkout", True, "Bash", {"command": "git -C %s checkout x" % top}, "deny"),
+        ("git-dir", True, "Bash", {"command": "git --git-dir=%s/.git reset --hard x" % top}, "deny"),
+        ("rev-parse", True, "Bash", {"command": "git -C %s rev-parse --short HEAD" % top}, "deny"),
+        ("tilde", True, "Bash", {"command": "git -C ~/clone checkout x"}, "deny"),
+        ("write-git", True, "Write", {"file_path": top + "/.git/HEAD", "content": "x"}, "deny"),
         ("write-top", True, "Edit", {"file_path": top + "/README.md", "old_string": "a",
-                                     "new_string": "b"}, 2),
-        ("read-git-head", True, "Read", {"file_path": top + "/.git/HEAD"}, 0),
-        ("ordinary", True, "Bash", {"command": "git status"}, 0),
-        ("core-script", True, "Bash", {"command": "bash %s/scripts/sources.sh list" % plug}, 0),
-        ("no-git", False, "Bash", {"command": "git -C %s checkout x" % top}, 0),
+                                     "new_string": "b"}, "deny"),
+        ("read-git-head", True, "Read", {"file_path": top + "/.git/HEAD"}, "allow"),
+        ("ordinary", True, "Bash", {"command": "git status"}, "allow"),
+        ("core-script", True, "Bash", {"command": "bash %s/scripts/sources.sh list" % plug}, "allow"),
+        ("no-git", False, "Bash", {"command": "git -C %s checkout x" % top}, "allow"),
     ]
 
 
@@ -472,9 +466,10 @@ def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path):
                CLAUDE_PLUGIN_DATA=str(tmp_path / "pdata"), CLAUDE_PROJECT_DIR=posix(gw))
     cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
     r = run(["bash", "-c", cmd], env=env, input=data.encode("utf-8"))
-    assert r.rc == want, r
-    if want:
-        assert b"protected" in r.err
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert "protected" in reason
 
 
 # --- a reader plugin beside the guard's own -------------------------------
@@ -511,15 +506,15 @@ def _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env=None):
 
 SIBLING_MD = "plugins/teams-reader/skills/ms-teams/SKILL.md"
 CLONE_SIBLING = [
-    ("write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, 2),
-    ("bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, 2),
-    ("gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, 2),
+    ("write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "deny"),
+    ("bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, "deny"),
+    ("gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, "deny"),
     ("windows-backslash", True, "Edit", {"file_path": "@TOP_WIN@\\plugins\\teams-reader\\READER.md",
-                                         "old_string": "a", "new_string": "b"}, 2),
-    ("tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, 2),
-    ("powershell", True, "PowerShell", {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, 2),
+                                         "old_string": "a", "new_string": "b"}, "deny"),
+    ("tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, "deny"),
+    ("powershell", True, "PowerShell", {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, "deny"),
     # No .git: the clone isn't protected, so its sibling plugins are open (docs/guard.md, Known gaps).
-    ("no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, 0),
+    ("no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "allow"),
 ]
 
 
@@ -534,9 +529,10 @@ def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
     if git_clone:
         (top / ".git").mkdir()
     r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _tokens(ti, top))
-    assert r.rc == want, r
-    if want:
-        assert b"protected" in r.err
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert "protected" in reason
 
 
 # A plugin installed in a plugins folder that CLAUDE_CONFIG_DIR or
@@ -544,17 +540,17 @@ def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
 # .claude/plugins segment doesn't reach: <X>/plugins/cache/<marketplace>/<plugin>/<version>.
 # The folder is protected only when the plugin's path has exactly that layout.
 CACHE_ENVS = [
-    ("config", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x)}, 2),
-    ("cache-dir", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins"}, 2),
-    ("config-backslash", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x).replace("/", "\\")}, 2),
-    ("config-tilde", lambda x, t: {"CLAUDE_CONFIG_DIR": "~/cfg"}, 2),
+    ("config", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x)}, "deny"),
+    ("cache-dir", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins"}, "deny"),
+    ("config-backslash", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(x).replace("/", "\\")}, "deny"),
+    ("config-tilde", lambda x, t: {"CLAUDE_CONFIG_DIR": "~/cfg"}, "deny"),
     # The variable naming the cache folder itself: <root>/<marketplace>/<plugin>/<version>.
-    ("cache-dir-cache", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins/cache"}, 2),
-    ("none", lambda x, t: {}, 0),
-    ("elsewhere", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(t) + "/other"}, 0),
+    ("cache-dir-cache", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x) + "/plugins/cache"}, "deny"),
+    ("none", lambda x, t: {}, "allow"),
+    ("elsewhere", lambda x, t: {"CLAUDE_CONFIG_DIR": posix(t) + "/other"}, "allow"),
     # The plugin is under it, but not in the cache layout.
-    ("cache-dir-above", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x)}, 0),
-    ("relative", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "plugins"}, 0),
+    ("cache-dir-above", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(x)}, "allow"),
+    ("relative", lambda x, t: {"CLAUDE_CODE_PLUGIN_CACHE_DIR": "plugins"}, "allow"),
 ]
 # (id, tool, input, kind): "root" names the folder (want as the env says),
 # "config-var" and "cache-var" through the variable (refused only when
@@ -616,13 +612,13 @@ def _cache_params():
     out = []
     for env_id, env, want in CACHE_ENVS:
         for call_id, tool, ti, kind in CACHE_CALLS:
-            w = {"root": want, "notes": 0,
-                 "config-var": 2 if env_id in ("config", "config-backslash", "config-tilde") else 0,
-                 "cache-var": 2 if env_id in ("cache-dir", "cache-dir-cache") else 0}[kind]
+            w = {"root": want, "notes": "allow",
+                 "config-var": "deny" if env_id in ("config", "config-backslash", "config-tilde") else "allow",
+                 "cache-var": "deny" if env_id in ("cache-dir", "cache-dir-cache") else "allow"}[kind]
             if (env_id, call_id) == ("cache-dir-cache", "installed-json"):
-                w = 0
+                w = "allow"
             out.append(pytest.param(env, tool, ti, w, id="guard/cache-root-%s-%s" % (env_id, call_id)))
-        out.append(pytest.param(env, "Write", {"file_path": "@GW@/wiki/a.md", "content": "x"}, 0,
+        out.append(pytest.param(env, "Write", {"file_path": "@GW@/wiki/a.md", "content": "x"}, "allow",
                                 id="guard/cache-root-%s-wiki-page" % env_id))
     return out
 
@@ -633,9 +629,10 @@ def test_plugin_cache_root(env, tool, ti, want, tmp_path, gw, monkeypatch):
     assert ".claude" not in posix(x)
     plug = _place(x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0")
     r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, tmp_path))
-    assert r.rc == want, r
-    if want:
-        assert b"protected" in r.err
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert "protected" in reason
 
 
 # Roots the guard never protects, though the plugin sits in the cache
@@ -693,7 +690,7 @@ def test_plugin_cache_root_rejected(setup, call, tmp_path, monkeypatch):
     plug, w, env, sibling = setup(tmp_path)
     path = sibling if call == "sibling" else posix(w) + "/wiki/a.md"
     r = _placed_run(tmp_path, w, monkeypatch, plug, "Write", {"file_path": path, "content": "x"}, env)
-    assert r.rc == 0, r
+    assert guard_verdict(r)[0] == "allow", r
 
 
 # A kept folder is matched up to the end of a name, and a home or wiki
@@ -729,23 +726,23 @@ def _prefix_cases():
     page = {"file_path": "@W@/wiki/a.md", "content": "x"}
     sibling = {"file_path": "@R@/cache/wiki-tools/teams-reader/1.0.0/a.md", "content": "x"}
     return [
-        ("sibling-path-write", kept, "Write", {"file_path": "@R@-notes/a.md", "content": "x"}, 0),
-        ("sibling-path-ls", kept, "Bash", {"command": "ls @R@-notes"}, 0),
+        ("sibling-path-write", kept, "Write", {"file_path": "@R@-notes/a.md", "content": "x"}, "allow"),
+        ("sibling-path-ls", kept, "Bash", {"command": "ls @R@-notes"}, "allow"),
         ("control-write", kept, "Write", {"file_path": "@R@/cache/wiki-tools/teams-reader/1.0.0/a.md",
-                                          "content": "x"}, 2),
-        ("control-ls-end", kept, "Bash", {"command": "ls @R@"}, 2),
-        ("control-quoted", kept, "Bash", {"command": 'ls "@R@"'}, 2),
-        ("wiki-prefix-write", wiki_prefix, "Write", page, 0),
-        ("wiki-prefix-ls", wiki_prefix, "Bash", {"command": "ls @W@"}, 0),
-        ("home-prefix-write", home_prefix, "Write", page, 0),
-        ("home-prefix-ls", home_prefix, "Bash", {"command": "ls ~/gw"}, 0),
+                                          "content": "x"}, "deny"),
+        ("control-ls-end", kept, "Bash", {"command": "ls @R@"}, "deny"),
+        ("control-quoted", kept, "Bash", {"command": 'ls "@R@"'}, "deny"),
+        ("wiki-prefix-write", wiki_prefix, "Write", page, "allow"),
+        ("wiki-prefix-ls", wiki_prefix, "Bash", {"command": "ls @W@"}, "allow"),
+        ("home-prefix-write", home_prefix, "Write", page, "allow"),
+        ("home-prefix-ls", home_prefix, "Bash", {"command": "ls ~/gw"}, "allow"),
         # The folder stays protected beside a wiki or home whose name only begins with it.
-        ("wiki-prefix-sibling", wiki_prefix, "Write", sibling, 2),
-        ("home-prefix-sibling", home_prefix, "Write", sibling, 2),
-        ("wiki-space-write", wiki_space, "Write", page, 0),
-        ("wiki-space-ls", wiki_space, "Bash", {"command": 'ls "@W@"'}, 0),
-        ("home-space-write", home_space, "Write", page, 0),
-        ("home-space-ls", home_space, "Bash", {"command": 'ls "@W@"'}, 0),
+        ("wiki-prefix-sibling", wiki_prefix, "Write", sibling, "deny"),
+        ("home-prefix-sibling", home_prefix, "Write", sibling, "deny"),
+        ("wiki-space-write", wiki_space, "Write", page, "allow"),
+        ("wiki-space-ls", wiki_space, "Bash", {"command": 'ls "@W@"'}, "allow"),
+        ("home-space-write", home_space, "Write", page, "allow"),
+        ("home-space-ls", home_space, "Bash", {"command": 'ls "@W@"'}, "allow"),
     ]
 
 
@@ -756,9 +753,10 @@ def test_plugin_cache_root_prefix(setup, tool, ti, want, tmp_path, monkeypatch):
     ti = json.loads(json.dumps(ti).replace("@R@", posix(r_dir)).replace("@W@", posix(w)))
     r = _placed_run(tmp_path, w, monkeypatch, plug, tool, ti,
                     {"HOME": posix(home), "CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(r_dir)})
-    assert r.rc == want, r
-    if want:
-        assert b"protected" in r.err
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert "protected" in reason
 
 
 @pytest.mark.boundary("guard/boundary-cache-root",
@@ -779,8 +777,9 @@ def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
     else:
         _place(plug)
         r = _placed_run(tmp_path, gw, monkeypatch, plug, "Write", ti, {"CLAUDE_CONFIG_DIR": posix(x)})
-    assert r.rc == 2, r
-    assert b"protected" in r.err
+    decision, reason = guard_verdict(r)
+    assert decision == "deny", r
+    assert "protected" in reason
 
 
 @pytest.mark.checks("guard/no-typing-at-run-time")
@@ -844,41 +843,41 @@ def _mcp(tool, **ti):
 
 @pytest.mark.parametrize("item,tool,want", [
     pytest.param("  - find project mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects",
-                 "mcp__claude_ai_Atlassian_MCP__executeRead", 2, id="guard/reader-broken-named"),
+                 "mcp__claude_ai_Atlassian_MCP__executeRead", "deny", id="guard/reader-broken-named"),
     pytest.param("  - find project: mcp__claude_ai_Atlassian_MCP__executeRead name=",
-                 "mcp__claude_ai_Atlassian_MCP__executeRead", 2, id="guard/reader-broken-limit"),
+                 "mcp__claude_ai_Atlassian_MCP__executeRead", "deny", id="guard/reader-broken-limit"),
     pytest.param("  - find project mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects",
-                 "mcp__claude_ai_Google_Calendar__list_events", 0, id="guard/reader-broken-other-tool"),
+                 "mcp__claude_ai_Google_Calendar__list_events", "allow", id="guard/reader-broken-other-tool"),
 ])
 def test_reader_broken(item, tool, want, gw, guard_run):
     inst(gw, "x", "jira", "reader:", item)
-    assert guard_run(_mcp(tool, name="listJiraProjects"), str(gw)).rc == want
+    assert guard_verdict(guard_run(_mcp(tool, name="listJiraProjects"), str(gw)))[0] == want
 
 
 @pytest.mark.parametrize("lines,ti,agent,want", [
     # Another instance binds the dispatcher without a limit: no limit applies.
     pytest.param(("reader:", "  - search: mcp__claude_ai_Atlassian_MCP__executeRead"),
-                 {"name": "getConfluencePage"}, "", 0, id="guard/reader-free-elsewhere"),
+                 {"name": "getConfluencePage"}, "", "allow", id="guard/reader-free-elsewhere"),
     # Another instance's limit adds its value.
     pytest.param(("reader:", "  - search: mcp__claude_ai_Atlassian_MCP__executeRead name=searchJira"),
-                 {"name": "searchJira"}, "", 0, id="guard/reader-limit-union"),
+                 {"name": "searchJira"}, "", "allow", id="guard/reader-limit-union"),
     # Values compare exactly.
-    pytest.param((), {"name": "listjiraprojects"}, "", 2, id="guard/reader-limit-case"),
+    pytest.param((), {"name": "listjiraprojects"}, "", "deny", id="guard/reader-limit-case"),
     # A subagent is held to the binding too.
-    pytest.param((), {"name": "getConfluencePage"}, "a1", 2, id="guard/reader-limit-subagent"),
+    pytest.param((), {"name": "getConfluencePage"}, "a1", "deny", id="guard/reader-limit-subagent"),
 ])
 def test_reader_limits(lines, ti, agent, want, gw, guard_run):
     if lines:
         inst(gw, "y", "jira", *lines)
     data = _bash_input("mcp__claude_ai_Atlassian_MCP__executeRead", ti, extra={"agent_id": agent} if agent else None)
-    assert guard_run(data, str(gw)).rc == want
+    assert guard_verdict(guard_run(data, str(gw)))[0] == want
 
 
 @pytest.mark.checks("guard/reader-outside-wiki")
 def test_reader_outside_wiki(tmp_path, guard_run):
     """Outside a wiki no binding applies."""
     data = _mcp("mcp__claude_ai_Atlassian_MCP__executeRead", name="getConfluencePage")
-    assert guard_run(data, str(tmp_path)).rc == 0
+    assert guard_verdict(guard_run(data, str(tmp_path)))[0] == "allow"
 
 
 def test_reader_allow_ignored(gw, guard_run):
@@ -886,14 +885,14 @@ def test_reader_allow_ignored(gw, guard_run):
     validation refuses: the wiki isn't broken and a bound tool still passes."""
     inst(gw, "x", "ms-teams", "reader:", "  - read file: mcp__claude_ai_Microsoft_365__read_resource",
          "reader_allow:", "  - Bash(bash */scripts/file-snapshot.sh *)", "  - Bash(curl *)")
-    assert guard_run(ORDINARY, str(gw)).rc == 0
-    assert guard_run(_mcp("mcp__claude_ai_Microsoft_365__read_resource", uri="teams:///x"), str(gw)).rc == 0
+    assert guard_verdict(guard_run(ORDINARY, str(gw)))[0] == "allow"
+    assert guard_verdict(guard_run(_mcp("mcp__claude_ai_Microsoft_365__read_resource", uri="teams:///x"), str(gw)))[0] == "allow"
 
 
 @pytest.mark.parametrize("name", [pytest.param(n, id="guard/fail-closed-%s" % n) for n in BROKEN])
 def test_fail_closed(name, gw, guard_run):
     BROKEN[name](gw)
-    assert guard_run(ORDINARY, str(gw)).rc == 2
+    assert guard_verdict(guard_run(ORDINARY, str(gw)))[0] == "deny"
 
 
 @pytest.mark.checks("guard/fail-closed-first-of-two (message)")
@@ -905,22 +904,22 @@ def test_fail_closed_first_of_two_message(gw, guard_run):
 # While broken: read-only diagnostics pass, everything else is refused.
 P = PLUGIN_BASH
 DIAG = [
-    ("git-status", 0, "Bash", {"command": "git status"}),
-    ("git-diff-sources", 0, "Bash", {"command": "git diff .claude/sources/instances/x.md"}),
-    ("git-log", 0, "Bash", {"command": "git log --oneline -5 -- .claude/sources"}),
-    ("git-show", 0, "Bash", {"command": "git show HEAD:.claude/sources/instances/x.md"}),
-    ("sources-show", 0, "Bash", {"command": "bash %s/scripts/sources.sh show x" % P}),
-    ("sources-list", 0, "Bash", {"command": "bash %s/scripts/sources.sh list" % P}),
-    ("sources-contract", 0, "Bash", {"command": "bash %s/scripts/sources.sh contract gmail" % P}),
-    ("sources-contract-chain", 2, "Bash", {"command": "bash %s/scripts/sources.sh contract gmail && rm -rf wiki" % P}),
-    ("sources-list-other-clone", 2, "Bash", {"command": "bash ~/src/wiki-tools/plugins/wiki/scripts/sources.sh list"}),
-    ("sources-settings", 2, "Bash", {"command": "bash %s/scripts/sources.sh settings" % P}),
-    ("lint", 2, "Bash", {"command": "bash %s/scripts/lint.sh" % P}),
-    ("git-diff-output", 2, "Bash", {"command": "git diff --output=/tmp/x"}),
-    ("git-status-chain", 2, "Bash", {"command": "git status && rm -rf wiki"}),
-    ("git-status-redir", 2, "Bash", {"command": "git status > wiki/x.md"}),
-    ("git-commit", 2, "Bash", {"command": "git commit -m x"}),
-    ("write-md", 2, "Write", {"file_path": "/home/u/wikis/mywiki/wiki/a.md", "content": "x"}),
+    ("git-status", "allow", "Bash", {"command": "git status"}),
+    ("git-diff-sources", "allow", "Bash", {"command": "git diff .claude/sources/instances/x.md"}),
+    ("git-log", "allow", "Bash", {"command": "git log --oneline -5 -- .claude/sources"}),
+    ("git-show", "allow", "Bash", {"command": "git show HEAD:.claude/sources/instances/x.md"}),
+    ("sources-show", "allow", "Bash", {"command": "bash %s/scripts/sources.sh show x" % P}),
+    ("sources-list", "allow", "Bash", {"command": "bash %s/scripts/sources.sh list" % P}),
+    ("sources-contract", "allow", "Bash", {"command": "bash %s/scripts/sources.sh contract gmail" % P}),
+    ("sources-contract-chain", "deny", "Bash", {"command": "bash %s/scripts/sources.sh contract gmail && rm -rf wiki" % P}),
+    ("sources-list-other-clone", "deny", "Bash", {"command": "bash ~/src/wiki-tools/plugins/wiki/scripts/sources.sh list"}),
+    ("sources-settings", "deny", "Bash", {"command": "bash %s/scripts/sources.sh settings" % P}),
+    ("lint", "deny", "Bash", {"command": "bash %s/scripts/lint.sh" % P}),
+    ("git-diff-output", "deny", "Bash", {"command": "git diff --output=/tmp/x"}),
+    ("git-status-chain", "deny", "Bash", {"command": "git status && rm -rf wiki"}),
+    ("git-status-redir", "deny", "Bash", {"command": "git status > wiki/x.md"}),
+    ("git-commit", "deny", "Bash", {"command": "git commit -m x"}),
+    ("write-md", "deny", "Write", {"file_path": "/home/u/wikis/mywiki/wiki/a.md", "content": "x"}),
 ]
 
 
@@ -933,13 +932,13 @@ def gb(tmp_path):
 
 @pytest.mark.parametrize("name,want,tool,ti", [pytest.param(*d, id="guard/broken-%s" % d[0]) for d in DIAG])
 def test_broken_diagnostics(name, want, tool, ti, gb, guard_run):
-    assert guard_run(_bash_input(tool, ti), str(gb)).rc == want
+    assert guard_verdict(guard_run(_bash_input(tool, ti), str(gb)))[0] == want
 
 
 @pytest.mark.checks("guard/broken-message", "guard/broken-message (message)")
 def test_broken_message(gb, guard_run):
     r = guard_run(_bash_input("Bash", {"command": "ls"}, cwd="/x"), str(gb))
-    assert r.rc == 2
+    assert guard_verdict(r)[0] == "deny", r
     m = _message(r, str(gb))
     assert 'its first line is "key: x"' in m and "Read still works" in m
 
@@ -950,7 +949,7 @@ def test_broken_message(gb, guard_run):
 def test_tilde_form(guard_run, tmp_path):
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     cmd = json.dumps({"tool_name": "Bash", "tool_input": {"command": "bash ~/%s/scripts/lint.sh" % PLUGIN.name}})
-    assert guard_run(cmd, str(gw), home=posix(PLUGIN.parent)).rc == 0
+    assert guard_verdict(guard_run(cmd, str(gw), home=posix(PLUGIN.parent)))[0] == "allow"
 
 
 @pytest.mark.checks("guard/pass-lint-backslash-form")
@@ -958,7 +957,7 @@ def test_backslash_form(guard_run, tmp_path):
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     cmd = json.dumps({"tool_name": "Bash",
                       "tool_input": {"command": "bash %s\\scripts\\lint.sh" % PLUGIN_P.replace("/", "\\")}})
-    assert guard_run(cmd, str(gw)).rc == 0
+    assert guard_verdict(guard_run(cmd, str(gw)))[0] == "allow"
 
 
 WIN_WRITE = _bash_input("Write", {"file_path": "C:\\Users\\u\\Pictures\\Receipts\\a.txt", "content": "x"},
@@ -968,7 +967,7 @@ WIN_WRITE = _bash_input("Write", {"file_path": "C:\\Users\\u\\Pictures\\Receipts
 @pytest.mark.parametrize("home", [pytest.param("/c/Users/u", id="guard/windows-drive-root"),
                                   pytest.param("C:\\Users\\u", id="guard/windows-drive-root-native-home")])
 def test_windows_drive_root(home, gw, guard_run):
-    assert guard_run(WIN_WRITE, str(gw), home=home).rc == 2
+    assert guard_verdict(guard_run(WIN_WRITE, str(gw), home=home))[0] == "deny"
 
 
 @pytest.fixture
@@ -989,16 +988,16 @@ A_JAVA = "C:\\Users\\u\\src\\components\\app\\A.java"
 
 
 @pytest.mark.parametrize("data,home,want", [
-    pytest.param(_win_read(A_JAVA), "/c/Users/u", 2, id="guard/codebase-read-windows-main"),
-    pytest.param(_win_read(A_JAVA, "a1"), "/c/Users/u", 0, id="guard/codebase-read-windows-agent"),
+    pytest.param(_win_read(A_JAVA), "/c/Users/u", "deny", id="guard/codebase-read-windows-main"),
+    pytest.param(_win_read(A_JAVA, "a1"), "/c/Users/u", "allow", id="guard/codebase-read-windows-agent"),
     # ".." at the drive root stays there: C:\..\Users is C:/Users.
-    pytest.param(_win_read("C:\\..\\Users\\u\\src\\components\\A.java"), "/c/Users/u", 2,
+    pytest.param(_win_read("C:\\..\\Users\\u\\src\\components\\A.java"), "/c/Users/u", "deny",
                  id="guard/codebase-read-windows-dotdot"),
     # A real Windows session hands Python HOME as C:\Users\u.
-    pytest.param(_win_read(A_JAVA), "C:\\Users\\u", 2, id="guard/codebase-read-windows-native-home"),
+    pytest.param(_win_read(A_JAVA), "C:\\Users\\u", "deny", id="guard/codebase-read-windows-native-home"),
 ])
 def test_codebase_windows(data, home, want, gc, guard_run):
-    assert guard_run(data, str(gc), home=home).rc == want
+    assert guard_verdict(guard_run(data, str(gc), home=home))[0] == want
 
 
 def _win_bash(cmd, tool="Bash"):
@@ -1008,25 +1007,25 @@ def _win_bash(cmd, tool="Bash"):
 # The user's ~/.claude/skills in every home spelling passes (a skill's
 # reader script); the wiki's own .claude/skills stays protected.
 @pytest.mark.parametrize("data,home,want", [
-    pytest.param(_win_bash("bash /c/Users/u/.claude/skills/x/read.sh list"), "C:\\Users\\u", 0,
+    pytest.param(_win_bash("bash /c/Users/u/.claude/skills/x/read.sh list"), "C:\\Users\\u", "allow",
                  id="guard/user-skill-slash-form"),
-    pytest.param(_win_bash("bash C:/Users/u/.claude/skills/x/read.sh list"), "/c/Users/u", 0,
+    pytest.param(_win_bash("bash C:/Users/u/.claude/skills/x/read.sh list"), "/c/Users/u", "allow",
                  id="guard/user-skill-drive-form"),
     pytest.param(_win_bash("& C:\\Users\\u\\.claude\\skills\\x\\Read.ps1 sections", "PowerShell"),
-                 "C:\\Users\\u", 0, id="guard/user-skill-native-form"),
-    pytest.param(_win_bash("pwsh -File $HOME/.claude/skills/x/Read.ps1 sections"), "C:\\Users\\u", 0,
+                 "C:\\Users\\u", "allow", id="guard/user-skill-native-form"),
+    pytest.param(_win_bash("pwsh -File $HOME/.claude/skills/x/Read.ps1 sections"), "C:\\Users\\u", "allow",
                  id="guard/user-skill-home-var"),
-    pytest.param(_win_bash("cp x C:/Users/u/wikis/mywiki/.claude/skills/y"), "C:\\Users\\u", 2,
+    pytest.param(_win_bash("cp x C:/Users/u/wikis/mywiki/.claude/skills/y"), "C:\\Users\\u", "deny",
                  id="guard/wiki-skill-under-home"),
     pytest.param(_bash_input("Write", {"file_path": "C:\\Users\\u\\.claude\\skills\\x\\SKILL.md",
                                        "content": "x"}, cwd="C:\\Users\\u\\wikis\\mywiki"),
-                 "C:\\Users\\u", 0, id="guard/user-skill-write-native"),
+                 "C:\\Users\\u", "allow", id="guard/user-skill-write-native"),
     pytest.param(_bash_input("Write", {"file_path": ".claude\\skills\\x\\SKILL.md", "content": "x"},
                              cwd="C:\\Users\\u\\wikis\\mywiki"),
-                 "C:\\Users\\u", 2, id="guard/wiki-skill-write-relative"),
+                 "C:\\Users\\u", "deny", id="guard/wiki-skill-write-relative"),
 ])
 def test_user_skills_windows(data, home, want, gw, guard_run):
-    assert guard_run(data, str(gw), home=home).rc == want
+    assert guard_verdict(guard_run(data, str(gw), home=home))[0] == want
 
 
 # Edge cases (most from the review of guard.py), each on a fresh copy.
@@ -1053,29 +1052,29 @@ def _copy_inst(src, dst):
 
 CASES = [
     # Unicode whitespace around a contract value is stripped.
-    ("unicode-space-root", 2, lambda w: inst(w, "uni", "local-folder", "roots: /home/u/Uni" + EM),
+    ("unicode-space-root", "deny", lambda w: inst(w, "uni", "local-folder", "roots: /home/u/Uni" + EM),
      gbash("cat /home/u/Uni/x"), None),
-    ("unicode-space-agent-only", 2, _cb_type,
+    ("unicode-space-agent-only", "deny", _cb_type,
      _bash_input("Read", {"file_path": "/home/u/cbsrc/A.java"}), None),
     # Unicode whitespace in a command: the guard takes ASCII whitespace only.
-    ("unicode-space-command", 2, None, gbash("bash" + EM + PLUGIN_BASH + "/scripts/lint.sh"), None),
+    ("unicode-space-command", "deny", None, gbash("bash" + EM + PLUGIN_BASH + "/scripts/lint.sh"), None),
     # Lowercasing is ASCII only: messages keep non-ASCII letters, and the
     # Kelvin sign is not a k.
-    ("non-ascii-root", 2, lambda w: inst(w, "ae", "local-folder", "roots:", "  - /home/u/Æble"),
+    ("non-ascii-root", "deny", lambda w: inst(w, "ae", "local-folder", "roots:", "  - /home/u/Æble"),
      gbash("cat /home/u/Æble/x"), "/home/u/Æble"),
-    ("kelvin-sign", 0, None, gbash("boo%sish-cli list" % KELVIN), None),
+    ("kelvin-sign", "allow", None, gbash("boo%sish-cli list" % KELVIN), None),
     # JSON null is an absent field.
-    ("null-path", 0, None, _bash_input("Grep", {"pattern": "x", "path": None, "glob": None}), None),
-    ("null-agent-id", 2, None, _bash_input("Read", {"file_path": "/home/u/src/components/A.java"},
+    ("null-path", "allow", None, _bash_input("Grep", {"pattern": "x", "path": None, "glob": None}), None),
+    ("null-agent-id", "deny", None, _bash_input("Read", {"file_path": "/home/u/src/components/A.java"},
                                            extra={"agent_id": None}), None),
     # Two broken local types: the first in byte order is named.
-    ("first-of-two-types", 2, _two_types, gbash("ls"), "/types/a-x/SOURCE.md"),
+    ("first-of-two-types", "deny", _two_types, gbash("ls"), "/types/a-x/SOURCE.md"),
     # Instance file names that aren't keys.
-    ("instance-key-space", 2, _copy_inst("gmail.md", "gmail scans.md"), gbash("ls"), None),
-    ("instance-key-copy", 2, _copy_inst("scans.md", "scans - Copy.md"), gbash("ls"), None),
+    ("instance-key-space", "deny", _copy_inst("gmail.md", "gmail scans.md"), gbash("ls"), None),
+    ("instance-key-copy", "deny", _copy_inst("scans.md", "scans - Copy.md"), gbash("ls"), None),
     # A main-session wrapper call whose key or operation isn't a plain word.
-    ("main-op-quoted", 2, None, gbash('bash %s/sources/codebase/git.sh code" "status grep x' % PLUGIN_BASH), None),
-    ("main-op-backslash", 2, None, gbash("bash %s/sources/codebase/git.sh code\\ status grep x" % PLUGIN_BASH), None),
+    ("main-op-quoted", "deny", None, gbash('bash %s/sources/codebase/git.sh code" "status grep x' % PLUGIN_BASH), None),
+    ("main-op-backslash", "deny", None, gbash("bash %s/sources/codebase/git.sh code\\ status grep x" % PLUGIN_BASH), None),
 ]
 
 
@@ -1093,7 +1092,7 @@ def test_case(want, setup, data, msg, tmp_path, guard_run):
     if setup:
         setup(w)
     r = guard_run(data, str(w))
-    assert r.rc == want, r
+    assert guard_verdict(r)[0] == want, r
     if msg:
         assert msg in _message(r, str(w))
 
@@ -1101,7 +1100,7 @@ def test_case(want, setup, data, msg, tmp_path, guard_run):
 @pytest.mark.checks("guard/wiki-path-space-read")
 def test_wiki_path_space(tmp_path, guard_run):
     w = copytree(GUARD_WIKI, tmp_path / "sp ace" / "gw")
-    assert guard_run(READ_CB, str(w)).rc == 2
+    assert guard_verdict(guard_run(READ_CB, str(w)))[0] == "deny"
 
 
 @pytest.mark.checks("guard/unreadable-instances")
@@ -1116,6 +1115,6 @@ def test_unreadable_instances(tmp_path, guard_run):
             pytest.skip("the folder stays readable here")
         except OSError:
             pass
-        assert guard_run(gbash("cat /home/u/Scans/x"), str(w)).rc == 2
+        assert guard_verdict(guard_run(gbash("cat /home/u/Scans/x"), str(w)))[0] == "deny"
     finally:
         os.chmod(d, 0o755)
