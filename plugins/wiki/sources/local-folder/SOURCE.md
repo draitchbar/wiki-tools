@@ -55,7 +55,8 @@ The path ends at the file's extension (file names may contain commas; a page lis
 ## Caveats
 - `new` uses modification times; a file copied in with an old timestamp may be missed. Use `list` on the folder the user names.
 - On Windows, roots may be written `C:/Users/...` or `/c/Users/...`.
-- A path is matched literally first; if no root holds that name, each segment is matched as a glob (`*`, `?`, `[...]`, case-sensitive). Write `?` for each character the call form can't carry (`(`, `)`, `'`, `&` or any other character outside the set the context lists): `copy '2026/a ?1?.pdf'` for `2026/a (1).pdf`. `list`, `info` and `copy` need exactly one match; the wrapper names the candidates otherwise, so narrow the pattern.
+- A path is matched literally first; if no root holds that name, each segment is matched as a glob (`*`, `?`, `[...]`, case-sensitive). Write `?` for each character the call form can't carry (`(`, `)`, `'`, `&` or any other character outside the set the context lists): `copy '2026/a ?1?.pdf'` for `2026/a (1).pdf`. Once a path has a `?` for such a character, write each `[` and `]` in it as `?` too (`2026/a[1] (2).pdf` is `'2026/a?1? ?2?.pdf'`), since `[...]` is a pattern there. `list`, `info` and `copy` need exactly one match; the wrapper names the candidates otherwise, so narrow the pattern.
 - With several roots, a path found below more than one of them (and `.`) needs `--root=<n>` before it, `<n>` as the `root <n>:` lines number them: `{wiki} run local-folder read.py <key> list --root=2 '.'`.
-- A leading `./` is dropped (`./_archive/x.pdf` is `_archive/x.pdf`); `.` and `..` segments are refused.
+- A leading `./` is dropped (`./_archive/x.pdf` is `_archive/x.pdf`); write a path that starts with `_` or `-` with it. `.` and `..` segments are refused.
+- `list` refuses a folder reached through a link or junction, and `new` doesn't follow them; `info` shows the link itself.
 - Absolute paths under a root still work (the older form; on Windows also `C:/...`), and then the wrapper prints absolute paths.

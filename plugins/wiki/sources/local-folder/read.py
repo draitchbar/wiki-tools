@@ -56,6 +56,7 @@ USAGE = "usage: read.py <key> <list|info|new|copy> [--root=<n>] '<path or date>'
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _ROOT_OPT = re.compile(r"--root=([0-9]+)", re.ASCII)
 _MAGIC = re.compile(r"[*?[]")
+_MOUNT_POINT = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: a junction
 
 
 class Refused(Exception):
@@ -113,6 +114,28 @@ def listing(entries: list[tuple[str, str]]) -> list[str]:
     bytes (LC_ALL=C sort -k5)."""
     got = [x for x in (line(p, s) for p, s in entries) if x is not None]
     return [ln for _, ln in sorted(got)]
+
+
+def is_link(path: str) -> bool:
+    """A symbolic link, or a junction (a mount point) on Windows. Other
+    reparse points, such as a OneDrive folder's, are folders."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == _MOUNT_POINT
+
+
+def linked_part(r: Root, path: str) -> str:
+    """The first part of path below root r (or path itself) that is a link
+    or a junction, as a path below the root; "" if none."""
+    if path == r.path:
+        return ""
+    parts = path[len(r.path) + 1:].split("/")
+    for i in range(len(parts)):
+        if is_link(r.path + "/" + "/".join(parts[:i + 1])):
+            return "/".join(parts[:i + 1])
+    return ""
 
 
 def below(base: str, name: str) -> str:
@@ -231,7 +254,12 @@ def new(roots: list[Root], arg: str, several: bool) -> None:
             d = datetime.date.fromisoformat(arg)
         except ValueError:
             raise Refused("date must be YYYY-MM-DD or never") from None
-        since = time.mktime(d.timetuple())
+        try:
+            since = time.mktime(d.timetuple())
+        except (OverflowError, OSError, ValueError):
+            # Outside the platform's time range (Windows: before 1970 or
+            # far ahead): too early is no lower bound, too late lists nothing.
+            since = float("-inf") if d.year < 2000 else float("inf")
     for r in roots:
         if not os.path.lexists(r.path):
             note("root %s does not exist" % r.path)
@@ -242,7 +270,9 @@ def new(roots: list[Root], arg: str, several: bool) -> None:
         else:
             for d0, dirs, names in os.walk(r.path):
                 d0 = d0.replace("\\", "/")
-                dirs.sort()
+                # find without -L: never into a linked folder (a junction
+                # on Windows included, which os.walk follows on 3.11).
+                dirs[:] = sorted(x for x in dirs if not is_link(d0 + "/" + x))
                 rel = d0[len(r.path) + 1:] if d0 != r.path else "."
                 files.extend((d0 + "/" + n, below(rel, n)) for n in names)
         keep: list[tuple[str, str]] = []
@@ -314,6 +344,10 @@ def _main(argv: list[str]) -> int:
     header = "root %d: %s" % (r.n, r.path) if several and not absolute else None
 
     if op == "list":
+        link = linked_part(r, path)
+        if link:
+            raise Refused("'%s' is a link or junction; list folders below the root itself (use info on it)."
+                          % link)
         if not os.path.isdir(path):
             raise Refused("'%s' is not a folder; use info." % shown)
         try:

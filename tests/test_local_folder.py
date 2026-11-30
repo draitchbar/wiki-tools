@@ -59,6 +59,7 @@ def lf(tmp_path_factory):
     _mtime(write(t / "scans/2026/x1.pdf", "x1\n"), "2026-02-03")
     _mtime(write(t / "scans/\u00e6ble.txt", "apple\n"), "2026-03-01")
     _mtime(write(t / "scans/_archive/x.pdf", "arch\n"), "2026-03-02")
+    _mtime(write(t / "scans/brackets/a[1] (2).pdf", "both\n"), "2026-03-03")
     _mtime(write(t / "other/one.pdf", "one\n"), "2026-09-01")
     _mtime(write(t / "more/2026/old.pdf", "more\n"), "2026-01-01")
     write(t / "scans-old/x.pdf", "x\n")
@@ -75,7 +76,8 @@ def paths(o):
 
 
 @pytest.mark.parametrize("args,want", [
-    pytest.param(["one", "list", "."], ["2026", "_archive", "\u00e6ble.txt"], id="local-folder-py/list-root"),
+    pytest.param(["one", "list", "."], ["2026", "_archive", "brackets", "\u00e6ble.txt"],
+                 id="local-folder-py/list-root"),
     pytest.param(["one", "list", "2026"], ["2026/a (1).pdf", "2026/it's.pdf", "2026/old.pdf", "2026/sub",
                                            "2026/x1.pdf", "2026/x[1].pdf"], id="local-folder-py/list-folder"),
     pytest.param(["one", "list", "./2026/sub/"], ["2026/sub/new file.pdf"], id="local-folder-py/list-dot-slash"),
@@ -85,6 +87,8 @@ def paths(o):
     pytest.param(["one", "info", "2026/it?s.pdf"], ["2026/it's.pdf"], id="local-folder-py/glob-apostrophe"),
     pytest.param(["one", "info", "20*/s?b/*"], ["2026/sub/new file.pdf"], id="local-folder-py/glob-segments"),
     pytest.param(["one", "info", "2026/x[1].pdf"], ["2026/x[1].pdf"], id="local-folder-py/literal-first"),
+    pytest.param(["one", "info", "brackets/a?1? ?2?.pdf"], ["brackets/a[1] (2).pdf"],
+                 id="local-folder-py/glob-brackets-as-question"),
     pytest.param(["one", "info", "\u00e6ble.txt"], ["\u00e6ble.txt"], id="local-folder-py/non-ascii"),
     pytest.param(["one", "info", "?ble.txt"], ["\u00e6ble.txt"], id="local-folder-py/non-ascii-glob"),
     pytest.param(["two", "list", "2026/sub"], ["root 1: @TMP@/scans", "2026/sub/new file.pdf"],
@@ -112,7 +116,64 @@ def test_new_never(lf):
     _lf, _ = lf
     rc, o, _ = _lf("one", "new", "never")
     assert rc == 0 and paths(o) == ["2026/a (1).pdf", "2026/it's.pdf", "2026/old.pdf", "2026/sub/new file.pdf",
-                                    "2026/x1.pdf", "2026/x[1].pdf", "_archive/x.pdf", "\u00e6ble.txt"]
+                                    "2026/x1.pdf", "2026/x[1].pdf", "_archive/x.pdf", "brackets/a[1] (2).pdf",
+                                    "\u00e6ble.txt"]
+
+
+@pytest.mark.parametrize("date,count", [
+    pytest.param("1970-01-01", 9, id="local-folder-py/new-1970"),
+    pytest.param("1900-01-01", 9, id="local-folder-py/new-1900"),
+    pytest.param("9999-12-31", 0, id="local-folder-py/new-9999"),
+])
+def test_new_far_dates(date, count, lf):
+    """A date outside the platform's time range: too early is no lower
+    bound, too late lists nothing (never an error)."""
+    _lf, _ = lf
+    rc, o, e = _lf("one", "new", date)
+    assert (rc, e, len(paths(o))) == (0, "", count), (o, e)
+
+
+def _link(target, link, kind):
+    """A folder link: a symlink, or a junction (Windows); skip when the
+    system won't make one."""
+    if kind == "symlink":
+        try:
+            os.symlink(str(target), str(link), target_is_directory=True)
+        except (OSError, NotImplementedError) as e:
+            pytest.skip("can't create a symlink here: %s" % e)
+    else:
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            pytest.skip("mklink /J failed: %s" % r.stdout.decode(errors="replace"))
+
+
+@pytest.mark.parametrize("kind", [
+    pytest.param("symlink", id="local-folder-py/link-symlink"),
+    pytest.param("junction", id="local-folder-py/link-junction",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="junctions are Windows only")),
+])
+def test_links(kind, tmp_path):
+    """A linked folder below the root leads outside it: `new` doesn't
+    follow it, `list` refuses it and anything through it (find printed
+    nothing there either)."""
+    git(tmp_path, "init", "-q", "lk")
+    w = tmp_path / "lk"
+    write(w / ".claude/sources/instances/lk.md",
+          "---\nkey: lk\ntype: local-folder\nroots:\n  - %s/root\n---\n" % posix(tmp_path))
+    write(tmp_path / "root/real/a.txt", "a\n")
+    write(tmp_path / "outside/sub/secret.txt", "s\n")
+    _link(tmp_path / "outside", tmp_path / "root/link", kind)
+
+    def lk(*args):
+        r = call_main(lf_read.main, ["lk"] + list(args), cwd=w)
+        return r.rc, norm(r.out, tmp_path), norm(r.err, tmp_path)
+    rc, o, _ = lk("new", "never")
+    assert rc == 0 and paths(o) == ["real/a.txt"], o
+    for p in ("link", "link/sub", "@T/root/link"):
+        rc, o, e = lk("list", p.replace("@T", posix(tmp_path)))
+        assert (rc, o) == (1, "") and "is a link or junction" in e, (p, e)
+    assert lk("list", ".")[0] == 0
 
 
 @pytest.mark.checks("local-folder-py/listing-line")

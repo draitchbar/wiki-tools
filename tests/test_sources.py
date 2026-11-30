@@ -44,6 +44,8 @@ LIST_ETC = [
     ("settings-proton-deny", '"Bash(proton-drive *)"', ["settings", "proton-files"]),
     ("settings-proton-note", "proton-files (access: tools) names no tools", ["settings", "proton-files"]),
     ("contract-call-form", "{wiki} run local-folder read.py <key> list", ["contract", "local-folder"]),
+    # sources contract fills in ${CLAUDE_PLUGIN_ROOT} where a contract still has it.
+    ("contract-root", "bash %s/scripts/decode-download.sh <key>" % PLUGIN_BASH, ["contract", "gmail"]),
     # google-drive (access: tools): no tool rules until an instance is bound.
     ("settings-gdrive-note", "google-drive (access: tools) names no tools", ["settings", "google-drive"]),
     ("catalog-gdrive", "- google-drive (standard, tools): Google Drive", ["catalog"]),
@@ -308,7 +310,7 @@ def story(tmp_path_factory, cli, pydata, request):
     memo = {}
     for n, text, args in LIST_ETC:
         st.found("sources/" + n, text, srun(*args, memo=memo))
-    st.check("sources/contract-root-filled", "${CLAUDE_PLUGIN_ROOT}" not in srun("contract", "local-folder", memo=memo))
+    st.check("sources/contract-root-filled", "${CLAUDE_PLUGIN_ROOT}" not in srun("contract", "gmail", memo=memo))
     for n, args, rx in COUNTS:
         st.eq("sources/" + n, 0, sum(bool(re.search(rx, ln)) for ln in srun(*args, memo=memo).split("\n")))
     for n, args, rx in COUNT_ONE:
