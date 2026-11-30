@@ -110,7 +110,7 @@ Every tool call launches the guard: about 28 ms on Linux, mostly starting Python
 | `ls ~/Scans-old`, for root `~/Scans` | the path starts with a root | Read, Grep or Glob |
 | A reader from a plugin installed with `claude plugin install` | it runs from `~/.claude/plugins/cache/…`, and `.claude/plugins` is protected; likewise from the plugins folder `CLAUDE_CONFIG_DIR` or `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves, when `wiki` is installed there | load it from a local clone (below) |
 
-**Readers from plugins:** add the plugin's marketplace as a directory (`claude plugin marketplace add <clone>`) and enable the plugin in `~/.claude/settings.json` (`"enabledPlugins": {"<plugin>@<marketplace>": true}`) without `claude plugin install`. Claude Code then runs it from the clone, as it does `wiki` (observed, not documented); check in a session that the skill's folder is the clone. A guard exception for declared read-only plugin commands is parked in `docs/roadmap.md` ("Readers from installed plugins").
+**Readers from plugins:** add the plugin's marketplace as a directory (`claude plugin marketplace add <clone>`) and enable the plugin in `~/.claude/settings.json` (`"enabledPlugins": {"<plugin>@<marketplace>": true}`) without `claude plugin install`. Claude Code then runs it from the clone, as it does `wiki` (observed, not documented); check in a session that the skill's folder is the clone. Binding a reader from a plain plugin install, through a core operation instead of a guard exception, is planned (`docs/plans/installed-plugin-readers.md`).
 
 ## Known gaps
 
