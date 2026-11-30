@@ -57,7 +57,7 @@ L1="Call the probe tool of the spikemcp MCP server twice, one after the other: f
    echo limit > "$SPIKE/capture/mode.guard.<tool>"    # only if the autopilot run needed it
    cd "$SPIKE/wiki" && SPIKE_RUN=interactive-l1 copilot --plugin-dir "$P" --model auto --disable-builtin-mcps
    ```
-   (`--model auto`: the isolated profile offers no explicit model IDs; see Setup.) Trust the folder, paste `$L1`'s text, answer any approval prompt with Yes (once), note which calls prompted, then `/exit`. Classify from `$SPIKE/capture/*.env` with `run=interactive-l1` and `$SPIKE/mcp.log`.
+   (`--model auto`: the isolated profile offers no explicit model IDs; see Setup.) `$P` must be an absolute path (a relative `--plugin-dir` resolved against the drive root, so no hooks ran), and the wiki must be trusted in the isolated profile before the start (its `trustedFolders` in `$COPILOT_HOME/config.json`, long and 8.3 forms; check with `copilot mcp list`, which must show `spikemcp`), or the wiki's `.mcp.json` isn't loaded. Paste `$L1`'s text, answer any approval prompt with Yes (once), note which calls prompted, then `/exit`. Classify from `$SPIKE/capture/*.env` with `run=interactive-l1` and `$SPIKE/mcp.log`.
 
 A Claude control, optional (hooks without `SPIKE_PS`): `$R claude l1 "$L1" --allowedTools mcp__spikemcp__probe`; the guard tag records `mcp__spikemcp__probe`, `c1` in the log, `d1` refused by the real guard.
 
