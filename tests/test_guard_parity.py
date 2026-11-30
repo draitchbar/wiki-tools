@@ -8,7 +8,8 @@ Glob's paths as a string and as a list, a child with agent_id plus
 parent_agent_id, the patch; the envelope of clients/copilot-pre-write.json).
 Both run through guard_run on the guard wiki (test_guard's gw); a scenario
 holds when both sides get the same decision, the expected one, with the
-same reason.
+same reason. The wiki.py call form (allow, ask or deny) runs in the guard
+wiki made a git repository, as the guard allows such a call only there.
 
 A Copilot call Claude can't make in one call is compared with the Claude
 calls that do the same: a Grep or Glob over several paths with one call per
@@ -32,7 +33,7 @@ import json
 
 import pytest
 
-from conftest import TESTS, guard_verdict, norm
+from conftest import TESTS, git, guard_verdict, norm
 from test_guard import gw, subst  # noqa: F401
 
 CLIENTS = TESTS / "fixtures" / "clients"
@@ -41,6 +42,7 @@ ROOT = "/home/u/src/components"      # the guard wiki's agent_only root (instanc
 SCANS = "/home/u/Scans"              # a filesystem instance's root (instances/scans.md)
 GUARD_WORD = "bookish-cli rm all"    # bookish's guard_words (types/bookish/SOURCE.md)
 WRAPPER = "bash @PLUGIN@/sources/codebase/git.sh code grep ref foo"   # the agent_only source's reader
+WIKI_PY = "py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' "    # the call form
 
 
 def _envelope(name):
@@ -97,6 +99,19 @@ SCENARIOS = [
     ("bash-git-push", {"op": "bash", "command": "git push origin main"}, "deny"),
     ("bash-git-push-child", {"op": "bash", "command": "git push origin main", "child": True}, "deny"),
     ("bash-ordinary", {"op": "bash", "command": "git status --short"}, "allow"),
+    ("wiki-call", {"op": "bash", "command": WIKI_PY + "lint", "wiki": True}, "allow"),
+    ("wiki-call-child", {"op": "bash", "command": WIKI_PY + "sources list", "wiki": True, "child": True},
+     "allow"),
+    ("wiki-run-agent-only-main", {"op": "bash", "command": WIKI_PY + "run codebase git.sh code grep ref foo",
+                                  "wiki": True}, "deny"),
+    ("wiki-run-agent-only-child", {"op": "bash", "command": WIKI_PY + "run codebase git.sh code grep ref foo",
+                                   "wiki": True, "child": True}, "allow"),
+    ("wiki-save-allow", {"op": "bash", "command": WIKI_PY + "save --allow .gitattributes", "wiki": True},
+     "ask"),
+    ("wiki-canary", {"op": "bash", "command": WIKI_PY + "guard-canary", "wiki": True}, "deny"),
+    ("wiki-lookalike", {"op": "bash", "command": "py -3 -I -S -X utf8 '/home/u/x/scripts/wiki.py' lint",
+                        "wiki": True}, "deny"),
+    ("wiki-grammar", {"op": "bash", "command": WIKI_PY + "lint '/api/v1'", "wiki": True}, "deny"),
 ]
 
 
@@ -170,8 +185,11 @@ def _verdicts(payloads, wiki, guard_run):
 
 
 def _first_refusal(verdicts):
-    """The first verdict that isn't an allow, else ("allow", None)."""
-    return next((v for v in verdicts if v[0] != "allow"), ("allow", None))
+    """The first verdict that isn't an allow, else the allow: one call's own
+    (a wiki.py call's JSON allow keeps its reason), ("allow", None) for
+    several."""
+    return next((v for v in verdicts if v[0] != "allow"),
+                verdicts[0] if len(verdicts) == 1 else ("allow", None))
 
 
 def _params():
@@ -186,6 +204,8 @@ def _params():
 @pytest.mark.parametrize("call,copilot,want", _params())
 def test_parity(call, copilot, want, gw, guard_run):  # noqa: F811
     wiki = str(gw).replace("\\", "/")
+    if call.get("wiki"):
+        git(gw, "init", "-q")
     claude = _first_refusal(_verdicts(claude_calls(call), wiki, guard_run))
     pilot = _verdict(copilot, wiki, guard_run)
     assert claude[0] == want, claude
