@@ -222,7 +222,7 @@ Not in one go: the change touches the guard, every hook, launcher and skill, and
 | **2. Python helpers** | `ocr`, `decode-download`, `file-snapshot` in Python; new-source-type and add-source write Python wrappers, `read.py` their model | unchanged; fewer bash files |
 | **3. Readers** | reader alternatives, `mcp:` rendering, the marker, "configured, unverified", the reader probe before any state change, "no reader in this session", merged bind flow | every type with a reader in the session (section 6) |
 | **4. Codebase** | research and `--critique` through `wiki.py run codebase` (`git.sh`, `gh.sh` through `run-wrapper.sh`), after L7 | all types the core serves |
-| **5. Cleanup** | shims and the old form removed from the guard (after ADR 19's week of cloud-snapshot skew); optionally `git.sh`/`gh.sh` ported to Python, dropping `lib-source.sh` and the contract parity test; ADRs recorded; this plan deleted | unchanged |
+| **5. Cleanup** | shims and the old form removed from the guard (after ADR 19's week of cloud-snapshot skew); optionally `git.sh`/`gh.sh` ported to Python, dropping `lib-source.sh` and the contract parity test; `py_version.py` removed (nothing runs it since 1b; its docstring and `mypy.ini` entry go too); ADRs recorded; this plan deleted | unchanged |
 
 Phase 1 is three pull requests because 1a merges with no visible change and 1b is the one a reviewer must read slowly. The support claim in `docs/setup.md` names the client versions each phase's live checks ran with.
 
