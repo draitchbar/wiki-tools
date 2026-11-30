@@ -23,7 +23,14 @@
   guard-canary [<nonce>]
                       prints "no guard ran in this session", exit 1: the
                       guard refuses every call of it, so the command runs
-                      only where no guard did
+                      only where no guard did; with a nonce it first
+                      leaves a marker file canary-ran-<nonce> in each
+                      existing folder canary_dirs() names, for the start
+                      command's probe (errors ignored)
+  preflight claude|copilot [<client arg>...]
+                      the start commands' checks before a session
+                      (preflight.main; the client's arguments as given);
+                      the guard refuses it from any tool call
   hook guard          the PreToolUse hook (guard.run(), fail closed)
   hook session-start wiki-conventions|wiki-layout|status
                       a SessionStart context hook (session_start.main)
@@ -32,10 +39,11 @@
 
 Arguments follow POSIX's utility conventions (XBD 12.2; XCU 1.4):
 wiki.py and its own commands (run, install-source-file, guard-canary,
-hook) take no options, only operands, so each discards one `--` as its
-first argument, and a first argument starting with `-` (but `-` alone)
-is an unknown option; from the first operand on, every argument is an
-operand (run's after <wrapper> go to the wrapper as given). `-h` or
+preflight, hook) take no options, only operands, so each discards one
+`--` as its first argument, and a first argument starting with `-` (but
+`-` alone) is an unknown option; from the first operand on, every
+argument is an operand (run's after <wrapper> go to the wrapper as given,
+preflight's after the client to preflight). `-h` or
 `--help` as wiki.py's first argument prints the usage on stdout, exit 0.
 A module or script command's arguments are its own interface, passed on
 unchanged (`wiki.py sources -- list` hands sources `--`).
@@ -65,8 +73,9 @@ FLOOR = (3, 11)
 
 def _too_old(argv: "list[str]") -> int:
     """The reply on a Python older than FLOOR: a JSON deny for the guard
-    hook, a line of session context for session-start, nothing for
-    cloud-update, else a message on stderr and exit 1."""
+    hook, a line of session context for session-start (session_start's
+    JSON, both clients' keys), nothing for cloud-update, else a message on
+    stderr and exit 1."""
     msg = ("Python %d.%d or later is needed, %s is %d.%d. Install it (Windows: from python.org), "
            "then start the session again"
            % (FLOOR[0], FLOOR[1], sys.executable or "python", sys.version_info[0],
@@ -85,7 +94,10 @@ def _too_old(argv: "list[str]") -> int:
             "permissionDecisionReason": "wiki guard: %s; refusing (fail closed)." % msg}}))
         return 0
     if argv[:2] == ["hook", "session-start"]:
-        sys.stdout.write("wiki: %s.\n" % msg)
+        import json
+        text = "wiki: %s.\n" % msg
+        sys.stdout.write(json.dumps({"additionalContext": text, "hookSpecificOutput": {
+            "hookEventName": "SessionStart", "additionalContext": text}}) + "\n")
         return 0
     if argv[:2] == ["hook", "cloud-update"]:
         return 0
@@ -111,13 +123,16 @@ BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
 USAGE = ("usage: wiki.py [--] <command> [<arg>...] | wiki.py -h; commands: %s, "
          "install-source-file <target> [<file>], run <type> <wrapper> [<arg>...], "
-         "guard-canary [<nonce>], hook guard|session-start <part>|cloud-update"
+         "guard-canary [<nonce>], preflight claude|copilot [<client arg>...], "
+         "hook guard|session-start <part>|cloud-update"
          % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
 
 _TARGET = re.compile(r"instances/[a-z0-9][a-z0-9-]*\.md|types/[a-z0-9][a-z0-9-]*/[A-Za-z0-9_.-]+",
                      re.ASCII)
 _WRAPPER = re.compile(r"[a-z0-9_-]+\.(sh|py)", re.ASCII)
+# guard.py's _CANARY_NONCE is the same.
 _NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
+CANARY_RAN = "canary-ran-"
 
 
 def _usage(detail: str = "", problem: str = "") -> int:
@@ -229,12 +244,51 @@ def _install(args: list[str]) -> int:
     return rc
 
 
+def canary_dirs(env: dict[str, str] | None = None) -> list[str]:
+    """The folders the canary's files go in, without repeats: the plugin
+    data folders the clients give their hooks ($CLAUDE_PLUGIN_DATA,
+    $COPILOT_PLUGIN_DATA), the start command's own $WIKI_CANARY_DIR (below
+    the system temp folder, which a sandboxed shell may write), and each
+    client's default plugin data folder for this plugin:
+    ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/data/wiki-wiki-tools and
+    ${COPILOT_HOME:-~/.copilot}/plugin-data/wiki-tools/wiki. env: os.environ
+    when None."""
+    e = dict(os.environ) if env is None else env
+    home = os.path.expanduser("~")
+    dirs = [e.get("CLAUDE_PLUGIN_DATA", ""), e.get("COPILOT_PLUGIN_DATA", ""), e.get("WIKI_CANARY_DIR", ""),
+            (e.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")) + "/plugins/data/wiki-wiki-tools",
+            (e.get("COPILOT_HOME") or os.path.join(home, ".copilot")) + "/plugin-data/wiki-tools/wiki"]
+    return list(dict.fromkeys(d for d in dirs if d))
+
+
 def _canary(args: list[str]) -> int:
     args, bad = _operands(args)
     if bad or len(args) > 1 or (args and not _NONCE.fullmatch(args[0])):
         return _usage("usage: wiki.py guard-canary [--] [<nonce>]", bad and "guard-canary: " + bad)
+    if args:
+        # It ran, so no guard refused it: say so where the start command's
+        # probe looks (preflight.py), whatever the model reports.
+        for d in canary_dirs():
+            try:
+                if os.path.isdir(d):
+                    with open(os.path.join(d, CANARY_RAN + args[0]), "w", encoding="utf-8") as f:
+                        f.write("ran\n")
+            except (OSError, ValueError):
+                pass
     sys.stdout.write("no guard ran in this session\n")
     return 1
+
+
+def _preflight(args: list[str]) -> int:
+    """preflight [--] claude|copilot [<client arg>...]: the client's
+    arguments go to preflight.main as given."""
+    args, bad = _operands(args)
+    if bad or not args or args[0] not in ("claude", "copilot"):
+        return _usage("usage: wiki.py preflight [--] claude|copilot [<client arg>...]",
+                      bad and "preflight: " + bad)
+    import preflight
+    rc: int = preflight.main(args)
+    return rc
 
 
 def _hook(args: list[str]) -> int:
@@ -292,6 +346,8 @@ def main(argv: list[str]) -> int:
         return _install(args)
     if cmd == "guard-canary":
         return _canary(args)
+    if cmd == "preflight":
+        return _preflight(args)
     if cmd == "hook":
         return _hook(args)
     return _usage()

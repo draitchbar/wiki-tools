@@ -29,6 +29,22 @@ STD_TYPE, STD_SCRIPT = next((t, s[0]) for t in TYPES
                             if s and s[0].endswith(".sh"))
 
 
+_CANARY_DIRS = wiki.canary_dirs
+
+
+@pytest.fixture(autouse=True)
+def _canary_in_tmp(monkeypatch, tmp_path_factory):
+    """No test leaves a canary marker outside the test's temp folders (the
+    clients' real plugin data folders): canary_dirs() must name only those."""
+    base = os.path.realpath(tmp_path_factory.getbasetemp())
+
+    def in_tmp(env=None):
+        dirs = _CANARY_DIRS(env)
+        assert all(os.path.realpath(d).startswith(base) for d in dirs), dirs
+        return dirs
+    monkeypatch.setattr(wiki, "canary_dirs", in_tmp)
+
+
 def wk(*argv, cwd=None, env=None, input=b""):
     return call_main(wiki.main, list(argv), cwd=cwd, env=env, input=input)
 
@@ -62,6 +78,8 @@ def test_plugin_passthrough(tmp_path):
     pytest.param([], id="wiki/usage-empty"),
     pytest.param(["nosuch"], id="wiki/usage-unknown"),
     pytest.param(["preflight"], id="wiki/usage-preflight"),
+    pytest.param(["preflight", "nosuch"], id="wiki/usage-preflight-client"),
+    pytest.param(["preflight", "--"], id="wiki/usage-preflight-end-only"),
     pytest.param(["hook"], id="wiki/usage-hook-bare"),
     pytest.param(["hook", "nosuch"], id="wiki/usage-hook-unknown"),
     pytest.param(["hook", "guard", "x"], id="wiki/usage-hook-guard-extra"),
@@ -105,6 +123,7 @@ def test_usage(argv, monkeypatch):
     pytest.param(["guard-canary", "-x"], "guard-canary: unknown option '-x'", id="wiki/posix-canary-option"),
     pytest.param(["guard-canary", "--", "a", "b"], None, id="wiki/posix-canary-end-two"),
     pytest.param(["hook", "-x", "guard"], "hook: unknown option '-x'", id="wiki/posix-hook-option"),
+    pytest.param(["preflight", "-p", "claude"], "preflight: unknown option '-p'", id="wiki/posix-preflight-option"),
 ])
 def test_posix_usage(argv, option, monkeypatch):
     """An option where wiki.py or its own command takes none: the problem,
@@ -140,11 +159,24 @@ def test_posix_end_of_options_module(monkeypatch):
     assert seen == [["--", "x"]]
 
 
+@pytest.fixture
+def homes(tmp_path):
+    """The canary's folders in tmp_path: env (the clients' homes too, so no
+    default folder is the real one) and the four folders, made."""
+    env = {"CLAUDE_CONFIG_DIR": posix(tmp_path / "claude"), "COPILOT_HOME": posix(tmp_path / "copilot"),
+           "CLAUDE_PLUGIN_DATA": posix(tmp_path / "data"), "WIKI_CANARY_DIR": posix(tmp_path / "canary")}
+    dirs = [tmp_path / "data", tmp_path / "canary", tmp_path / "claude/plugins/data/wiki-wiki-tools",
+            tmp_path / "copilot/plugin-data/wiki-tools/wiki"]
+    for d in dirs:
+        d.mkdir(parents=True)
+    return env, dirs
+
+
 @pytest.mark.parametrize("args", [pytest.param(["--"], id="wiki/posix-canary-end"),
                                   pytest.param(["--", "-a"], id="wiki/posix-canary-end-dash-nonce")])
-def test_posix_canary(args):
+def test_posix_canary(args, homes):
     for argv in (["guard-canary"] + args, ["--", "guard-canary"] + args):
-        r = wk(*argv)
+        r = wk(*argv, env=homes[0])
         assert (r.rc, r.out, r.err) == (1, b"no guard ran in this session\n", b""), (argv, r)
 
 
@@ -179,10 +211,62 @@ def test_posix_hook_end(monkeypatch):
 @pytest.mark.parametrize("args", [pytest.param([], id="wiki/canary-bare"),
                                   pytest.param(["Ab-12"], id="wiki/canary-nonce"),
                                   pytest.param(["x" * 64], id="wiki/canary-nonce-64")])
-def test_canary(args):
+def test_canary(args, homes):
     """Run at all, the canary says no guard refused it."""
-    r = wk("guard-canary", *args)
+    r = wk("guard-canary", *args, env=homes[0])
     assert (r.rc, r.out, r.err) == (1, b"no guard ran in this session\n", b"")
+
+
+@pytest.mark.checks("wiki/canary-marker")
+def test_canary_marker(homes):
+    """With a nonce, a canary-ran-<nonce> marker in every canary folder
+    (canary_dirs()), for the start command's probe; none without one."""
+    env, dirs = homes
+    assert wk("guard-canary", env=env).rc == 1
+    assert [list(d.iterdir()) for d in dirs] == [[]] * 4
+    assert wk("guard-canary", "n-1", env=env).rc == 1
+    assert [sorted(p.name for p in d.iterdir()) for d in dirs] == [["canary-ran-n-1"]] * 4
+
+
+@pytest.mark.checks("wiki/canary-marker-errors-ignored")
+def test_canary_marker_errors(homes, tmp_path):
+    """A folder that doesn't exist gets no marker (none is made); one that
+    can't take it (a file) is skipped; the canary's reply is the same."""
+    env = dict(homes[0], CLAUDE_PLUGIN_DATA=posix(tmp_path / "missing"),
+               WIKI_CANARY_DIR=posix(write(tmp_path / "afile", "x")))
+    r = wk("guard-canary", "n-2", env=env)
+    assert (r.rc, r.out, r.err) == (1, b"no guard ran in this session\n", b"")
+    assert not (tmp_path / "missing").exists()
+    assert (tmp_path / "copilot/plugin-data/wiki-tools/wiki/canary-ran-n-2").is_file()
+
+
+def test_canary_dirs(monkeypatch):
+    """The folders in order, without repeats or empty values; the clients'
+    default plugin data folders below the home when their homes aren't set."""
+    env = {"CLAUDE_PLUGIN_DATA": "/d", "COPILOT_PLUGIN_DATA": "/d", "WIKI_CANARY_DIR": "",
+           "CLAUDE_CONFIG_DIR": "/c", "COPILOT_HOME": "/p"}
+    assert _CANARY_DIRS(env) == ["/d", "/c/plugins/data/wiki-wiki-tools", "/p/plugin-data/wiki-tools/wiki"]
+    monkeypatch.setattr(os.path, "expanduser", lambda p: "/h")
+    assert _CANARY_DIRS({}) == [os.path.join("/h", ".claude") + "/plugins/data/wiki-wiki-tools",
+                                    os.path.join("/h", ".copilot") + "/plugin-data/wiki-tools/wiki"]
+
+
+# --- preflight -----------------------------------------------------------------
+
+@pytest.mark.parametrize("argv,want", [
+    pytest.param(["preflight", "claude"], ["claude"], id="wiki/preflight-dispatch"),
+    pytest.param(["preflight", "--", "copilot", "-p", "--", "x y"], ["copilot", "-p", "--", "x y"],
+                 id="wiki/preflight-end-of-options"),
+    pytest.param(["--", "preflight", "claude", "-x"], ["claude", "-x"], id="wiki/preflight-args-as-given"),
+])
+def test_preflight_dispatch(argv, want, monkeypatch):
+    """preflight.main gets the client and its arguments as given (one
+    leading -- discarded), its exit code passed through."""
+    import preflight
+    seen = []
+    monkeypatch.setattr(preflight, "main", lambda a: seen.append(a) or 5)
+    assert wk(*argv).rc == 5
+    assert seen == [want]
 
 
 # --- hook guard --------------------------------------------------------------
@@ -447,8 +531,14 @@ def test_old_python_guard_end(monkeypatch):
 
 @pytest.mark.checks("wiki/old-python-session-start")
 def test_old_python_session_start(monkeypatch):
+    """session_start's JSON shape, both clients' keys, the message as the text."""
     r = _old_python(["hook", "session-start", "status"], monkeypatch)
-    assert r.rc == 0 and r.err == b"" and r.out.startswith(b"wiki: Python 3.11 or later is needed"), r
+    assert r.rc == 0 and r.err == b"" and r.out.endswith(b"\n"), r
+    reply = json.loads(r.out)
+    text = reply["additionalContext"]
+    assert reply == {"additionalContext": text,
+                     "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    assert text.startswith("wiki: Python 3.11 or later is needed") and text.endswith(".\n"), text
 
 
 @pytest.mark.checks("wiki/old-python-cloud-update")
