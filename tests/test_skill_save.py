@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import PLUGIN_BASH, TESTS, posix
+from conftest import PLUGIN_BASH, TESTS, guard_verdict, posix
 from test_guard import gbash, gw  # noqa: F401
 
 PLUGIN = TESTS.parent / "plugins" / "wiki"
@@ -128,14 +128,14 @@ def test_allow_call_asks(gw, guard_run):  # noqa: F811
 
 # The diff forms the save skill's Permission step prescribes pass; the
 # file forms they replace are refused (protected path, or "push").
-@pytest.mark.parametrize("cmd,rc", [pytest.param(c, rc, id="save-skill/look-forms-" + n) for n, c, rc in (
-    ("diff-claude", "git diff 1a2b3c4 5d6e7f8 -- .claude", 0),
-    ("log-claude", "git log --oneline 1a2b3c4..5d6e7f8 -- .claude", 0),
-    ("diff-all", "git diff 1a2b3c4 5d6e7f8 -- .", 0),
-    ("diff-templates", "git diff 1a2b3c4 5d6e7f8 -- templates", 0),
-    ("file-settings-wiki", "git diff 1a2b3c4 5d6e7f8 -- .claude/settings.wiki.json", 2),
-    ("file-mcp-json", "git diff 1a2b3c4 5d6e7f8 -- .mcp.json", 2),
-    ("file-push-plan", "git diff 1a2b3c4 5d6e7f8 -- templates/push-plan.md", 2),
+@pytest.mark.parametrize("cmd,want", [pytest.param(c, w, id="save-skill/look-forms-" + n) for n, c, w in (
+    ("diff-claude", "git diff 1a2b3c4 5d6e7f8 -- .claude", "allow"),
+    ("log-claude", "git log --oneline 1a2b3c4..5d6e7f8 -- .claude", "allow"),
+    ("diff-all", "git diff 1a2b3c4 5d6e7f8 -- .", "allow"),
+    ("diff-templates", "git diff 1a2b3c4 5d6e7f8 -- templates", "allow"),
+    ("file-settings-wiki", "git diff 1a2b3c4 5d6e7f8 -- .claude/settings.wiki.json", "deny"),
+    ("file-mcp-json", "git diff 1a2b3c4 5d6e7f8 -- .mcp.json", "deny"),
+    ("file-push-plan", "git diff 1a2b3c4 5d6e7f8 -- templates/push-plan.md", "deny"),
 )])
-def test_look_forms(cmd, rc, gw, guard_run):  # noqa: F811
-    assert _guard(gw, guard_run, cmd).rc == rc
+def test_look_forms(cmd, want, gw, guard_run):  # noqa: F811
+    assert guard_verdict(_guard(gw, guard_run, cmd))[0] == want

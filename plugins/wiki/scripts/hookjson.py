@@ -1,22 +1,51 @@
-"""hookjson.py: read Claude Code hook input, and write the one reply the
-guard gives besides allow (exit 0, no output) and block (exit 2, the reason
-on stderr): ask(reason), the PreToolUse "ask" reply.
+"""hookjson.py: read PreToolUse hook input, Claude Code's or Copilot CLI's,
+and write the guard's replies besides allow (exit 0, no output): deny(reason)
+and ask(reason), the PreToolUse "deny" and "ask" replies, JSON on stdout
+with exit 0.
 
 parse(raw) takes the hook JSON as bytes and returns a HookCall, or None when
 the input can't be used: not valid JSON, not an object, no tool_name, a
-tool_input that isn't an object, a cwd or agent_id that isn't a string, or,
-for a tool the guard checks (shell, write, read), a field it reads that
-isn't a string (JSON null counts as absent: an optional field may be
-null). Callers block on None (fail closed). The input of any other tool is
-not read, so it may hold lists, objects or numbers.
+tool_input that isn't an object (except Copilot's patch, below), a cwd or
+agent_id that isn't a string, or, for a tool the guard checks (shell, write,
+read), a field it reads that isn't a string (JSON null counts as absent: an
+optional field may be null), or a field given in both spellings. Callers
+block on None (fail closed). The input of any other tool is not read, so it
+may hold lists, objects or numbers.
+
+One parser for both clients, which spell some fields differently (Claude's
+first): file_path or path, content or file_text, new_string or new_str
+(MultiEdit's edits[] entries too); old_string or old_str is not read.
+Grep's and Glob's path is Claude's; Copilot's paths is a string or a list
+of strings (any other type, or a non-string entry: None), each entry
+checked. Both spellings of one field non-empty is refused (None): file_path
+and path, path and paths, content and file_text, new_string and new_str.
+
+Copilot's patch: an Edit whose tool_input is a string, the patch text
+before Copilot applies it. Blank lines may stand before "*** Begin Patch"
+and after "*** End Patch"; between them only file sections:
+  *** Add File: <path>     then lines "+<text>" (a blank line is an
+                           empty one);
+  *** Delete File: <path>  no lines;
+  *** Update File: <path>  optionally "*** Move to: <path>" as the next
+                           line, then hunk lines: "@@" or "@@ <context>",
+                           " <context>", "-<old>", "+<new>", blank, and
+                           "*** End of File".
+Every target (Move's too) is a write path, in patch order; the "+" lines,
+without the "+", are its contents, joined as one Write's content. A
+target is taken exactly as written after the header's ": ". Anything else
+is unparseable, None: a missing marker, another "*** " line, an empty
+target or one starting or ending with whitespace or a control character,
+a line before the first section, text outside the markers, no section, or
+a line break other than LF and CRLF (a lone CR, U+2028, U+2029, U+0085,
+vertical tab, form feed).
 
 Every tool is classified (kind()):
   shell     Bash, PowerShell, Monitor (its command; a Monitor WebSocket
             watch, with ws and no command, runs none and is "harmless");
-  write     Write, Edit, MultiEdit, NotebookEdit;
+  write     Write, Edit (Copilot's patch too), MultiEdit, NotebookEdit;
   read      Read, Grep, Glob;
-  harmless  the built-in tools in HARMLESS, which neither run commands nor
-            write or read files;
+  harmless  the built-in tools in HARMLESS, Claude's and Copilot's, which
+            neither run commands nor write or read files;
   mcp       any mcp__* tool (settings rules govern them; the guard checks
             only the reader bindings' limits, docs/adr.md, 11);
   unknown   anything else, which the guard refuses.
@@ -27,9 +56,11 @@ A HookCall says what the call does, whatever the tool:
   shell     "bash" (Bash, Monitor) or "powershell" for a shell call, else "";
   command   the shell command ("" if none);
   paths     the paths the call names, empty ones left out: a write call's
-            file_path or notebook_path; a read call's file_path and path;
-  contents  what a write call writes: content, new_source, then every
-            new_string;
+            file_path (or path) and notebook_path, or every target of a
+            patch; a read call's file_path (or path), then every entry of
+            paths;
+  contents  what a write call writes: content (or file_text), new_source,
+            then every new_string (or new_str); a patch's added lines;
   pattern   Grep's/Glob's pattern and glob, joined by a space;
   subagent  the hook input's agent_id ("" in the main session);
   cwd       the hook input's cwd;
@@ -61,6 +92,9 @@ HARMLESS = frozenset((
     "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow",
     # The same tools' names in older Claude Code versions: Agent, TaskOutput, TaskStop.
     "Task", "BashOutput", "KillShell",
+    # Copilot CLI's names (its Agent is Claude's), each added once a recorded
+    # payload showed it (tests/fixtures/clients/).
+    "skill", "stop_bash", "tool_search_tool",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
@@ -71,7 +105,13 @@ _CHECKED = ("shell", "write", "read")
 
 # Fields of tool_input the guard reads, for the kinds it checks.
 _INPUT_KEYS = ("command", "file_path", "notebook_path", "path", "pattern", "glob", "content",
-               "new_string", "new_source")
+               "file_text", "new_string", "new_str", "new_source")
+# One field in Claude's and Copilot's spelling: both non-empty is refused.
+_SPELLINGS = (("file_path", "path"), ("content", "file_text"), ("new_string", "new_str"))
+
+# Copilot's patch: the file section headers (Add, Update, Delete).
+_PATCH_HEADS = (("*** Add File: ", "A"), ("*** Update File: ", "U"), ("*** Delete File: ", "D"))
+_MOVE = "*** Move to: "
 
 
 def kind(tool: str) -> str:
@@ -112,6 +152,75 @@ def _opt(v: object) -> object:
     return "" if v is None else v
 
 
+def _blank(line: str) -> bool:
+    return not line.strip(" \t")
+
+
+def _edge_ok(c: str) -> bool:
+    """A target's first or last character: no whitespace (Unicode's, NBSP
+    included) and no control character, which a path resolver might drop."""
+    n = ord(c)
+    return not c.isspace() and n >= 32 and not 127 <= n < 160
+
+
+def _patch_target(line: str, head: str) -> str:
+    """The target after the header, exactly as given; "" (refused) when it
+    is empty or starts or ends with whitespace or a control character."""
+    t = line[len(head):]
+    return _clean(t) if t and _edge_ok(t[0]) and _edge_ok(t[-1]) else ""
+
+
+# Line breaks to some splitters but not to split("\n"): a patch holding one
+# is refused, so no reader sees a line the guard didn't.
+_ODD_BREAKS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c")
+
+
+def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """(targets, contents) of Copilot's patch text, or None if it doesn't
+    parse (the grammar is in the module docstring)."""
+    if any(b in text for b in _ODD_BREAKS) or "\r" in text.replace("\r\n", ""):
+        return None
+    lines = [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
+    i, j = 0, len(lines)
+    while i < j and _blank(lines[i]):
+        i += 1
+    while j > i and _blank(lines[j - 1]):
+        j -= 1
+    if j - i < 2 or lines[i] != "*** Begin Patch" or lines[j - 1] != "*** End Patch":
+        return None
+    targets: list[str] = []
+    added: list[str] = []
+    section = ""
+    move_ok = False
+    for ln in lines[i + 1:j - 1]:
+        if ln.startswith("*** "):
+            for head, sec in _PATCH_HEADS:
+                if ln.startswith(head):
+                    section, move_ok = sec, sec == "U"
+                    targets.append(_patch_target(ln, head))
+                    break
+            else:
+                if move_ok and ln.startswith(_MOVE):
+                    targets.append(_patch_target(ln, _MOVE))
+                elif section != "U" or ln != "*** End of File":
+                    return None
+                move_ok = False
+            if not targets[-1]:
+                return None
+            continue
+        move_ok = False
+        if ln.startswith("+") and section in ("A", "U"):
+            added.append(_clean(ln[1:]))
+        elif _blank(ln):
+            if section == "A":
+                added.append("")
+        elif section != "U" or not ln.startswith((" ", "-", "@@")):
+            return None
+    if not targets:
+        return None
+    return tuple(targets), (";".join(added),)
+
+
 def parse(raw: bytes) -> HookCall | None:
     try:
         data: object = json.loads(raw.decode("utf-8", errors="replace"))
@@ -124,6 +233,12 @@ def parse(raw: bytes) -> HookCall | None:
         return None
     ti: object = data.get("tool_input")
     if ti is None:
+        ti = {}
+    patch = None
+    if tool == "Edit" and isinstance(ti, str):
+        patch = _patch(ti)
+        if patch is None:
+            return None
         ti = {}
     if not isinstance(ti, dict):
         return None
@@ -149,6 +264,9 @@ def parse(raw: bytes) -> HookCall | None:
         h.inputs = {k: v for k, v in ti.items() if isinstance(k, str) and isinstance(v, str)}
     if h.kind not in _CHECKED:
         return h
+    if patch is not None:
+        h.paths, h.contents = patch
+        return h
 
     vals: dict[str, str] = {}
     for k in _INPUT_KEYS:
@@ -156,7 +274,9 @@ def parse(raw: bytes) -> HookCall | None:
         if not isinstance(v, str):
             return None
         vals[k] = _clean(v)
-    new_strings = [vals["new_string"]]
+    if any(vals[a] and vals[b] for a, b in _SPELLINGS):
+        return None
+    new_strings = [vals["new_string"] or vals["new_str"]]
     edits: object = ti.get("edits")
     if edits is None:
         edits = []
@@ -165,33 +285,61 @@ def parse(raw: bytes) -> HookCall | None:
     for e in edits:
         if not isinstance(e, dict):
             return None
-        v = _opt(e.get("new_string"))
-        if not isinstance(v, str):
+        new, alt = _opt(e.get("new_string")), _opt(e.get("new_str"))
+        if not isinstance(new, str) or not isinstance(alt, str) or (new and alt):
             return None
-        new_strings.append(_clean(v))
+        new_strings.append(_clean(new or alt))
+    paths: list[str] = []
+    if h.kind == "read":
+        pv: object = _opt(ti.get("paths"))
+        if isinstance(pv, str):
+            pv = [pv]
+        if not isinstance(pv, list):
+            return None
+        for v in pv:
+            if not isinstance(v, str):
+                return None
+            if v:
+                paths.append(_clean(v))
+        if vals["path"] and paths:
+            return None
 
     h.command = vals["command"]
     if tool == "Monitor" and not h.command and ti.get("ws") is not None:
         # A WebSocket watch runs no command.
         h.kind, h.shell = "harmless", ""
         return h
+    path = vals["file_path"] or vals["path"]
+    content = vals["content"] or vals["file_text"]
     if h.kind == "write":
-        h.paths = tuple(v for v in (vals["file_path"], vals["notebook_path"]) if v)
-        h.contents = (vals["content"], vals["new_source"]) + tuple(new_strings)
+        h.paths = tuple(v for v in (path, vals["notebook_path"]) if v)
+        h.contents = (content, vals["new_source"]) + tuple(new_strings)
     else:
-        h.paths = tuple(v for v in (vals["file_path"], vals["path"]) if v)
-        h.contents = (vals["content"],) + tuple(new_strings)
+        h.paths = tuple(v for v in [path, *paths] if v)
+        h.contents = (content,) + tuple(new_strings)
     h.pattern = vals["pattern"] + " " + vals["glob"]
     return h
 
 
-def ask(reason: str) -> bytes:
-    """The PreToolUse reply that sends the call to the user's permission
-    prompt, reason shown there: printed on stdout, exit 0 (Claude Code reads
-    JSON only then). ASCII, so any encoding passes it unchanged."""
+def _reply(decision: str, reason: str) -> bytes:
+    """A PreToolUse decision reply, printed on stdout, exit 0 (Claude Code
+    reads JSON only then). ASCII: json.dumps escapes everything else, a lone
+    surrogate included, so the encode can't fail and any encoding passes the
+    reply unchanged."""
     return json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "ask",
+        "hookEventName": "PreToolUse", "permissionDecision": decision,
         "permissionDecisionReason": reason}}).encode("ascii")
+
+
+def ask(reason: str) -> bytes:
+    """The reply that sends the call to the user's permission prompt, reason
+    shown there."""
+    return _reply("ask", reason)
+
+
+def deny(reason: str) -> bytes:
+    """The reply that refuses the call, reason shown to the model."""
+    return _reply("deny", reason)
 
 
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")

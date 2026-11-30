@@ -24,6 +24,7 @@ parametrize id or in a `checks` marker, and a boundary run the id of its
 """
 
 import io
+import json
 import os
 import re
 import shutil
@@ -248,7 +249,7 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
          "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "WIKI_LINT_TODAY", "WIKI_CHECK_TEMPLATE",
          "WIKI_INSTALL_ANSWER", "WIKI_HOOK_TIMING", "MSYS2_ARG_CONV_EXCL", "MSYS2_ENV_CONV_EXCL", "GIT_DIR",
          "GIT_WORK_TREE", "WIKI_TOOLS_DEV_VENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON_DOWNLOADS",
-         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG")
+         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME")
 
 
 @pytest.fixture(scope="session")
@@ -518,6 +519,29 @@ def guard_run(run, pydata):
         return call_main(guard.main, None, env={"HOME": home, "USERPROFILE": None,
                                                  "CLAUDE_PROJECT_DIR": project}, input=data)
     return _g
+
+
+def guard_verdict(r):
+    """(decision, reason) of a guard Result, strict: ("allow", None) for exit
+    0 with no output; ("deny", reason) or ("ask", reason) for exit 0, nothing
+    on stderr, and on stdout exactly the PreToolUse reply (hookjson.deny,
+    hookjson.ask); anything else ("exit <rc>", None), so a deny with stray
+    stderr, or any failure (py-launch.sh's exit 2), is neither."""
+    if r.rc == 0 and r.err == b"":
+        if r.out == b"":
+            return "allow", None
+        try:
+            reply = json.loads(r.out)
+        except ValueError:
+            reply = None
+        if isinstance(reply, dict) and list(reply) == ["hookSpecificOutput"]:
+            spec = reply["hookSpecificOutput"]
+            if (isinstance(spec, dict)
+                    and sorted(spec) == ["hookEventName", "permissionDecision", "permissionDecisionReason"]
+                    and spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] in ("deny", "ask")
+                    and isinstance(spec["permissionDecisionReason"], str)):
+                return spec["permissionDecision"], spec["permissionDecisionReason"]
+    return "exit %d" % r.rc, None
 
 
 # --- output ---------------------------------------------------------------
