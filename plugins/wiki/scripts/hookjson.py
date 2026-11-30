@@ -73,7 +73,11 @@ A HookCall says what the call does, whatever the tool:
 
 - \\uXXXX escapes are decoded, and every MultiEdit new_string is read;
 - newlines and carriage returns in a value become ";" so a multi-line
-  command looks chained; a tab becomes a space;
+  command looks chained; a tab becomes a space; a command that continues
+  a line (bash's backslash-newline, PowerShell's backtick-newline) also
+  gets each shell's joined reading after it, ";"-separated
+  (_readings); so does one with Unicode whitespace or typographic
+  quotes;
 - "description" is never read, so prose can't trigger the guard.
 
 norm() lowercases ASCII letters only, so the guard's matching doesn't depend
@@ -150,6 +154,54 @@ class HookCall:
 
 def _clean(s: str) -> str:
     return s.replace("\r", ";").replace("\n", ";").replace("\t", " ")
+
+
+# PowerShell reads these as quotes and dashes (hookjson's reading for them:
+# _readings).
+_UNI_QUOTES = {0x2018: "'", 0x2019: "'", 0x201A: "'", 0x201B: "'", 0x201C: '"', 0x201D: '"', 0x201E: '"',
+               0x2013: "-", 0x2014: "-", 0x2015: "-"}
+
+
+def _joined(lines: list[str], ch: str, rep: str, strict: bool) -> str:
+    """lines joined where a line ends in the continuation character ch
+    (bash's backslash, PowerShell's backtick), which gives way to rep;
+    every other line break a ;. strict: only an odd run of ch (an even
+    one escapes itself) on a line without # (in a comment it continues
+    nothing) continues the line."""
+    parts: list[str] = []
+    cur = last = lines[0]
+    for nxt in lines[1:]:
+        run = len(last) - len(last.rstrip(ch))
+        if (run % 2 == 1 and "#" not in last) if strict else run > 0:
+            cur = cur[:-1] + rep + nxt
+        else:
+            parts.append(cur)
+            cur = nxt
+        last = nxt
+    parts.append(cur)
+    return _clean(";".join(parts))
+
+
+def _readings(raw: str, cleaned: str) -> str:
+    """The command as the guard reads it: cleaned (every line break a ;)
+    and after it, ;-separated, each other reading that differs, all
+    checked as text, none ever a plain call (fail closed: one holds a ;).
+    For a command with a line break: bash's and PowerShell's joined
+    readings (backslash-newline dropped, backtick-newline a space), each
+    once joining every continuation and once only the real ones (_joined
+    strict: `# x \\<newline>git \\<newline>-c` is a comment, then git -c).
+    For a command with Unicode whitespace (U+0085, U+2028, NBSP, ...),
+    typographic quotes or dashes: the reading with them as a space, ',
+    " and -, as PowerShell reads them."""
+    out = [cleaned]
+    if "\n" in raw or "\r" in raw:
+        lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        out += [_joined(lines, ch, rep, strict) for ch, rep in (("\\", ""), ("`", " "))
+                for strict in (False, True)]
+    if any(ord(c) > 127 and (c.isspace() or ord(c) in _UNI_QUOTES) for c in raw):
+        out.append(_clean("".join(" " if ord(c) > 127 and c.isspace() else _UNI_QUOTES.get(ord(c), c)
+                                  for c in raw)))
+    return ";".join(dict.fromkeys(out))
 
 
 def _opt(v: object) -> object:
@@ -310,8 +362,9 @@ def parse(raw: bytes) -> HookCall | None:
         if vals["path"] and paths:
             return None
 
-    h.command = vals["command"]
-    h.tab = "	" in str(ti.get("command") or "")
+    raw_cmd = str(ti.get("command") or "")
+    h.command = _readings(raw_cmd, vals["command"])
+    h.tab = "	" in raw_cmd
     if tool == "Monitor" and not h.command and ti.get("ws") is not None:
         # A WebSocket watch runs no command.
         h.kind, h.shell = "harmless", ""
