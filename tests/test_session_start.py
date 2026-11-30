@@ -50,6 +50,18 @@ def test_as_schema_sh_edge(monkeypatch, tmp_path):
     assert r.out == (FIX / "edge.out").read_bytes()
 
 
+@pytest.mark.checks("session-start/root-literal")
+def test_root_literal(monkeypatch, tmp_path):
+    """The root goes in literally: characters sed's replacement read as
+    special (&, the # delimiter, \\1) in schema.sh are plain text now (a
+    fix: schema.sh garbled such a root)."""
+    write(tmp_path / "schema" / "wiki-layout.md", b"run ${CLAUDE_PLUGIN_ROOT}/scripts/x.sh\n")
+    monkeypatch.setattr(session_start, "PLUGIN", posix(tmp_path))
+    r = hook("wiki-layout", env={"WIKI_SCHEMA_ROOT": "C:/a&b#c\\1"})
+    assert (r.rc, r.err) == (0, b"")
+    assert r.out.endswith(b"\n\nrun C:/a&b#c\\1/scripts/x.sh\n")
+
+
 @pytest.mark.checks("schema/conventions", "schema/layout", "schema/root-filled")
 def test_schema():
     """The real schema, the plugin folder filled in (an empty
@@ -95,10 +107,11 @@ def test_status(monkeypatch):
 def test_status_wiki(tmp_path):
     """status in a wiki, as sync-status prints it."""
     git(tmp_path, "init", "-q", "w")
-    write(tmp_path / "w" / "raw" / "sync-log.md", "# Sync log\n\n- notes: never\n")
+    write(tmp_path / "w" / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
     want = call_main(wiki.main, ["sync-status"], cwd=tmp_path / "w")
     r = hook("status", cwd=tmp_path / "w")
-    assert r.rc == 0 and r.out and r.out == want.out and r.err == want.err
+    assert r.rc == 0 and b"- notes: never checked" in r.out
+    assert (r.out, r.err) == (want.out, want.err)
 
 
 @pytest.mark.parametrize("args", [

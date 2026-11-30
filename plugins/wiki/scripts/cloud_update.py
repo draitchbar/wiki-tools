@@ -13,8 +13,9 @@ fetches main from origin and fast-forwards.
 Output (stdout, into the session context), one line or nothing:
   wiki plugin updated <old> -> <new>
   wiki plugin: update check failed; this session runs <old>
-Never blocks a session: exit 0 on every path; the fetch is stopped after
-15 s (git's low-speed limit and a timeout that kills it). Git runs
+Never blocks a session: exit 0 on every path, extra arguments included;
+the fetch is stopped after 15 s (git's low-speed limit, and a timeout that
+terminates it, then kills it if it lingers). Git runs
 cleaned, as save.py's: every GIT_* variable dropped but GIT_SSL_CAINFO and
 GIT_SSL_CAPATH (the cloud proxy's CA), no prompt, no replace objects, the
 plugin's empty git-hooks-off as hooks, TLS checked.
@@ -60,16 +61,33 @@ def update(root: str) -> str | None:
     hooks = root.replace("\\", "/") + "/git-hooks-off"
     g = ["git", "-C", top, "-c", "core.hooksPath=" + hooks, "-c", "http.sslVerify=true"]
 
-    def git(*args: str, timeout: float | None = None) -> tuple[int, str]:
-        # No pipe for a command with a timeout: a process git started
-        # could hold it open after git is killed.
-        out = subprocess.DEVNULL if timeout else subprocess.PIPE
+    def git(*args: str) -> tuple[int, str]:
         try:
-            r = subprocess.run(g + list(args), stdin=subprocess.DEVNULL, stdout=out,
-                               stderr=subprocess.DEVNULL, env=env, timeout=timeout)
-        except (OSError, subprocess.SubprocessError):
+            r = subprocess.run(g + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, env=env)
+        except OSError:
             return 1, ""
-        return r.returncode, (r.stdout or b"").decode("utf-8", "replace").strip()
+        return r.returncode, r.stdout.decode("utf-8", "replace").strip()
+
+    def fetch(*args: str) -> int:
+        """git with no output, stopped after FETCH_TIMEOUT: terminated
+        first (SIGTERM, so git can remove its locks), killed if it lingers.
+        No pipe: a process git started could hold it open."""
+        try:
+            p = subprocess.Popen(g + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, env=env)
+        except OSError:
+            return 1
+        try:
+            return p.wait(FETCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            p.terminate()
+            try:
+                p.wait(2)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            return 1
 
     rc, old = git("rev-parse", "-q", "--verify", "HEAD^{commit}")
     if rc != 0:
@@ -80,9 +98,8 @@ def update(root: str) -> str | None:
     if rc != 0 or branch != "main":
         return None
     # The fetch, stopped after 15 s whatever hangs (DNS, the proxy, a stall).
-    rc, _ = git("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10", "fetch", "-q",
-                "--no-tags", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch),
-                timeout=FETCH_TIMEOUT)
+    rc = fetch("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10", "fetch", "-q",
+               "--no-tags", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
     if rc == 0:
         rc, _ = git("merge", "-q", "--ff-only", "refs/remotes/origin/" + branch)
     if rc == 0:

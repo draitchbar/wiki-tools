@@ -308,10 +308,63 @@ def test_import_fails(monkeypatch):
 
 
 @pytest.mark.checks("cloud-update/usage-extra")
-def test_usage_extra():
-    r = call_main(wiki.main, ["hook", "cloud-update", "x"])
-    assert (r.rc, r.out) == (2, b"")
-    assert r.err == b"wiki: usage: wiki.py hook guard|session-start <part>|cloud-update\n"
+def test_usage_extra(hook, cu):
+    """An extra argument: silent, exit 0, nothing done (a SessionStart hook
+    never fails)."""
+    assert hook() == ""  # the module's plugin folder is the clone's from here
+    new_commit(cu)
+    r = call_main(wiki.main, ["hook", "cloud-update", "x"], env=REMOTE)
+    assert (r.rc, r.out, r.err) == (0, b"", b"")
+    unchanged(cu)
+
+
+class _HangingFetch:
+    """A Popen stand-in for the fetch (the real Popen for the other git
+    calls, which subprocess.run makes through it): never ends by itself;
+    terminate() ends it unless `stubborn`, then only kill() does. Records
+    the calls."""
+    calls: list = []
+    stubborn = False
+    real = subprocess.Popen
+
+    def __new__(cls, argv, **kw):
+        if "fetch" not in argv:
+            return cls.real(argv, **kw)
+        return super().__new__(cls)
+
+    def __init__(self, argv, **kw):
+        self.done = False
+
+    def wait(self, timeout=None):
+        self.calls.append(("wait", timeout))
+        if not self.done:
+            raise subprocess.TimeoutExpired("git", timeout)
+        return -15
+
+    def terminate(self):
+        self.calls.append(("terminate",))
+        self.done = not self.stubborn
+
+    def kill(self):
+        self.calls.append(("kill",))
+        self.done = True
+
+
+@pytest.mark.parametrize("stubborn,want", [
+    pytest.param(False, [("wait", 15), ("terminate",), ("wait", 2)], id="cloud-update/timeout-terminates"),
+    pytest.param(True, [("wait", 15), ("terminate",), ("wait", 2), ("kill",), ("wait", None)],
+                 id="cloud-update/timeout-kills-lingering"),
+])
+def test_timeout_terminate_first(hook, cu, monkeypatch, stubborn, want):
+    """A fetch past the limit gets SIGTERM first (git can remove its locks),
+    SIGKILL only if it is still there 2 s later; the check failed."""
+    monkeypatch.setattr(_HangingFetch, "calls", [])
+    monkeypatch.setattr(_HangingFetch, "stubborn", stubborn)
+    monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
+    new_commit(cu)
+    assert hook() == FAILED % cu["first"][:7]
+    assert _HangingFetch.calls == want
+    unchanged(cu)
 
 
 @pytest.mark.checks("cloud-update/no-git-hooks")

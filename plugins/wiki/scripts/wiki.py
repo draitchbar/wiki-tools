@@ -216,7 +216,11 @@ def _hook(args: list[str]) -> int:
     if args[:1] == ["session-start"]:
         import session_start
         return session_start.main(args[1:])
-    if args == ["cloud-update"]:
+    if args[:1] == ["cloud-update"]:
+        # Exit 0 on every path, bad usage too: a SessionStart hook that
+        # must never fail (docs/adr.md, 19).
+        if args[1:]:
+            return 0
         try:
             import cloud_update
         except Exception:  # noqa: BLE001 - fails open (docs/adr.md, 19)
