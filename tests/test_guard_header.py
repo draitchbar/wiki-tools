@@ -113,3 +113,13 @@ def test_header_posix_parse(root, monkeypatch):
     ctx.plugin = root
     monkeypatch.setattr(guard, "real_path", lambda p: p)
     assert ctx.own_wiki_py(argv[0])
+
+
+@pytest.mark.checks("guard-header/root-chars-agree")
+def test_root_chars_agree():
+    """The session header (session_start.unquotable) and the guard
+    (guard.bad_root_char) refuse exactly the same plugin-root characters,
+    over every code point of the Basic Multilingual Plane."""
+    differ = [hex(i) for i in range(0x10000) if not 0xD800 <= i <= 0xDFFF
+              and session_start.unquotable(chr(i)) != guard.bad_root_char(chr(i))]
+    assert differ == []
