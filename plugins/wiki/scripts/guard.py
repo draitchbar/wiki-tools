@@ -419,6 +419,9 @@ CANARY = ("guard canary: the guard ran and refused this call, as it always does;
 # wiki.py's _NONCE: a canary nonce the guard records (record_canary).
 _CANARY_NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
 CANARY_LOG = "canary.log"
+# In a plugin root: typographic quotes and guillemets, which a shell or a
+# model may turn into ASCII quotes (preflight.py refuses the same set).
+_ROOT_QUOTES = frozenset("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab\u00bb")
 _NOT_CALLABLE = {
     "hook": "the hooks run it, never a tool call",
     "install-source-file": "the user installs source files, in a terminal outside the session",
@@ -441,22 +444,46 @@ SAVE_MAX_PATHS = 50
 SAVE_MAX_CHARS = 2000
 
 
+def bad_root_char(root: str) -> bool:
+    """root holds ', a typographic quote or guillemet, or a control
+    character (Unicode category Cc)."""
+    import unicodedata
+    return any(c == "'" or c in _ROOT_QUOTES or unicodedata.category(c) == "Cc" for c in root)
+
+
 def record_canary(args: list[str]) -> None:
     """For a refused guard-canary call in the call form whose one
     argument is a nonce (as wiki.py takes it; the grammar has no --):
     append `<nonce>\\n` to canary.log in $CLAUDE_PLUGIN_DATA, else
     $COPILOT_PLUGIN_DATA, the plugin data folder the client gives its
-    hooks. The start command's probe (preflight.py) reads it back. Never
-    fails and never changes the decision: errors are ignored."""
+    hooks. The start command's probe (preflight.py) reads it back. Only
+    into a canary.log that is absent or a regular file with one link (never
+    through a symlink, O_NOFOLLOW where there is one, or a hard link); else
+    nothing. Never fails and never changes the decision: errors are
+    ignored."""
+    import stat
     if len(args) != 1 or not _CANARY_NONCE.fullmatch(args[0]):
         return
     d = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("COPILOT_PLUGIN_DATA")
     if not d:
         return
+    log = os.path.join(d, CANARY_LOG)
     try:
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, CANARY_LOG), "a", encoding="utf-8", newline="\n") as f:
-            f.write(args[0] + "\n")
+        try:
+            st = os.lstat(log)
+        except FileNotFoundError:
+            st = None
+        if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
+            return
+        fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                os.write(fd, (args[0] + "\n").encode("ascii"))
+        finally:
+            os.close(fd)
     except (OSError, ValueError):
         pass
 
@@ -1302,10 +1329,14 @@ class Context:
         normalised forms; Git Bash's /c/... is not one: PowerShell would
         open \\c\\... on the current drive); elsewhere the whole path
         exactly, <root>/scripts/wiki.py with an absolute root (case and
-        backslashes matter there). Never ~ or a variable."""
+        backslashes matter there). Never ~ or a variable, never a root
+        holding a quote character of another form or a control character
+        (bad_root_char), which no shell passes as the context prints it."""
         if path[:1] in ("~", "$") or not norm(path).endswith(WIKI_PY):
             return False
         root = path[: -len(WIKI_PY)]
+        if bad_root_char(root):
+            return False
         if os.name == "nt":
             r = norm(root)
             return bool(_CF_DRIVE.match(r)) and r in self.guard_forms

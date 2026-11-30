@@ -6,6 +6,7 @@ the one side effect of a check, and a record that can't be written is
 ignored. Each test has its own CLAUDE_PLUGIN_DATA."""
 
 import json
+import os
 
 import contract
 import guard
@@ -103,3 +104,29 @@ def test_nonce_pattern():
     """The guard records exactly the nonces wiki.py takes."""
     assert guard._CANARY_NONCE.pattern == wiki._NONCE.pattern
     assert guard._CANARY_NONCE.flags == wiki._NONCE.flags
+
+
+@pytest.mark.checks("guard-canary/hard-link-skipped")
+def test_record_hard_link(gw, tmp_path):  # noqa: F811
+    """canary.log hard-linked to another file: no record (the other file
+    unchanged), the decision unchanged."""
+    other = write(tmp_path / "other.txt", "keep\n")
+    (tmp_path / "d").mkdir()
+    os.link(other, tmp_path / "d" / "canary.log")
+    v = _bash(gw, CALL + "guard-canary abc", {"CLAUDE_PLUGIN_DATA": posix(tmp_path / "d")})
+    assert v == ("deny", "wiki guard: " + guard.CANARY)
+    assert other.read_bytes() == b"keep\n"
+
+
+@pytest.mark.checks("guard-canary/symlink-skipped")
+def test_record_symlink(gw, tmp_path):  # noqa: F811
+    """canary.log a symlink: no record through it."""
+    other = write(tmp_path / "other.txt", "keep\n")
+    (tmp_path / "d").mkdir()
+    try:
+        os.symlink(other, tmp_path / "d" / "canary.log")
+    except OSError:
+        pytest.skip("no symlinks here (Windows without the privilege)")
+    v = _bash(gw, CALL + "guard-canary abc", {"CLAUDE_PLUGIN_DATA": posix(tmp_path / "d")})
+    assert v == ("deny", "wiki guard: " + guard.CANARY)
+    assert other.read_bytes() == b"keep\n"

@@ -19,7 +19,7 @@ from conftest import IS_WIN, call_main, git, guard_verdict, posix
 from test_guard import _long_short, _place, gw  # noqa: F401
 
 NAMES = ["plain", "with space", "plügin 日本", "Program Files (x86)", "a&b", "a#b", "a+b,c=d@e",
-         "a!b", "a%b", "a;b", "a$b", "a`b", "a[1]", "a{b}", "x" * 100, "a’b", "a-b_c.d",
+         "a!b", "a%b", "a;b", "a$b", "a`b", "a[1]", "a{b}", "x" * 100, "a-b_c.d",
          "é", "a^b", "~a", "$a", "-a"]
 
 
@@ -53,6 +53,29 @@ def test_header_line_accepted(name, tool, tmp_path, gw, monkeypatch):  # noqa: F
     for cmd in ("sources list", "lint"):
         v = run_guard(gw, line + " " + cmd, root, monkeypatch, tool)
         assert v[0] == "allow", (line, v)
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("name", [pytest.param("a\u2019b", id="right-single-quote"),
+                                  pytest.param("a\u201cb\u201d", id="double-quotes"),
+                                  pytest.param("a\u00abb\u00bb", id="guillemets"),
+                                  pytest.param("a\x7fb", id="control-del")])
+def test_root_bad_char_refused(name, tool, tmp_path, gw, monkeypatch):  # noqa: F811
+    """A plugin root holding a typographic quote, a guillemet or a control
+    character: the guard takes no call form of it as this plugin's
+    (bad_root_char; preflight refuses the same roots)."""
+    plug = _place(tmp_path / name / "plugins" / "wiki")
+    root = os.path.abspath(str(plug)).replace("\\", "/")
+    assert guard.bad_root_char(root)
+    py = "py -3" if IS_WIN else "python3"
+    v = run_guard(gw, "%s -I -S -X utf8 '%s/scripts/wiki.py' lint" % (py, root), root, monkeypatch, tool)
+    assert v[0] == "deny", v
+
+
+def test_bad_root_char():
+    for c in "'\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab\u00bb\x00\x1f\x7f\x85":
+        assert guard.bad_root_char("/opt/a%sb" % c), repr(c)
+    assert not guard.bad_root_char("/opt/plügin 日本 (x86) a&b")
 
 
 def test_header_no_line_for_quote(monkeypatch):
