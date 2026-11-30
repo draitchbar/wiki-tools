@@ -1,10 +1,24 @@
-"""install_source.py: the checks and the writing for install-source-file.sh.
+"""install_source.py: the user's installer (docs/adr.md, 2), in Python.
 
-The user (docs/adr.md, 2)
-installs one file into a wiki's protected .claude/sources/ tree from a
-terminal outside Claude; install-source-file.sh keeps everything that
-touches the terminal (the refusal inside Claude, reading the pasted file,
-the diff, the y/n prompt) and calls this script for the rest:
+The user installs one file into a wiki's protected .claude/sources/ tree
+from a terminal outside the agent session, in one of two ways:
+
+  wiki.py install-source-file TARGET [FILE]
+      -> install_source.main(["terminal", TARGET] + [FILE]): the whole
+      flow here, no bash (works in PowerShell on Windows). Refused when
+      CLAUDECODE or COPILOT_CLI is set (inside a session). On a terminal
+      without FILE, TARGET is checked before the paste is asked for. The
+      content is FILE, else stdin (on a terminal: paste, then Ctrl-D, or
+      Ctrl-Z and Enter on Windows). Then `check`, the new file or the diff
+      (`--- current` / `+++ pasted`), `Install it? [y/N]`, and `write`.
+      The answer: WIKI_INSTALL_ANSWER (tests); with FILE, a line of stdin;
+      else the terminal (CONIN$ on Windows, /dev/tty elsewhere), since
+      stdin carried the content; no terminal: refused, "pass the file as
+      an argument". Exit: 0 installed or already exactly this; 1 refused or
+      not installed; `write`'s, 3 an internal error.
+  bash install-source-file.sh TARGET [< FILE]
+      (Git Bash on Windows) keeps the terminal itself (the refusal, the
+      paste, the diff, the prompt) and calls this script for the rest:
 
   install_source.py [--plugin DIR] target TARGET
       check TARGET only (run before asking for a paste on a terminal);
@@ -39,10 +53,13 @@ test suite on both).
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import shutil
 import sys
+import tempfile
+from typing import BinaryIO
 
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -253,6 +270,111 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:
     return rc
 
 
+# Inside an agent session (Claude Code, Copilot CLI) these are set.
+SESSION_VARS = ("CLAUDECODE", "COPILOT_CLI")
+YES = ("y", "Y", "yes", "Yes")
+
+
+def _w(s: str) -> None:
+    sys.stdout.buffer.write(s.encode("utf-8", errors="surrogateescape"))
+
+
+def _isatty(stream: object) -> bool:
+    f = getattr(stream, "isatty", None)
+    try:
+        return bool(f and f())
+    except (ValueError, OSError):  # a closed stream
+        return False
+
+
+def terminal_path(name: str = os.name) -> str:
+    """The terminal to ask on when stdin carried the content."""
+    return "CONIN$" if name == "nt" else "/dev/tty"
+
+
+def open_terminal() -> BinaryIO | None:
+    """The terminal, opened for reading; None when there is none."""
+    try:
+        return open(terminal_path(), "rb")
+    except OSError:
+        return None
+
+
+def _shown(scratch: str, target: str) -> None:
+    """The new file, or the diff of the current and the new one."""
+    new = _read(scratch + "/new").decode("utf-8", errors="surrogateescape")
+    if os.path.isfile(scratch + "/current"):
+        cur = _read(scratch + "/current").decode("utf-8", errors="surrogateescape")
+        _w("\nChanges to .claude/sources/%s:\n" % target)
+        _w("".join(difflib.unified_diff(cur.splitlines(True), new.splitlines(True),
+                                        "current", "pasted", lineterm="\n")))
+    else:
+        _w("\nNew file .claude/sources/%s:\n" % target)
+        _w("".join("  " + ln for ln in new.splitlines(True)))
+
+
+def terminal(target_arg: str, file: str | None, plugin: str) -> int:
+    """The whole flow for `wiki.py install-source-file` (see the docstring)."""
+    if any(os.environ.get(v) for v in SESSION_VARS):
+        raise Die("run this in a terminal outside Claude Code and Copilot CLI; it writes "
+                  "protected files.")
+    target = parse_target(target_arg, plugin)[0]
+    answer = os.environ.get("WIKI_INSTALL_ANSWER") or None
+    tty = None
+    if file is None:
+        if _isatty(sys.stdin):
+            wiki_root()  # check the target before asking for the paste
+        if answer is None:
+            tty = open_terminal()
+            if tty is None:
+                raise Die("no terminal to ask on; pass the file as an argument: "
+                          "wiki.py install-source-file %s <file>" % target)
+    try:
+        if file is not None:
+            try:
+                data = _read(file)
+            except OSError as e:
+                raise Die("cannot read %s: %s" % (file, e.strerror or e)) from None
+        else:
+            if _isatty(sys.stdin):
+                end = "Ctrl-Z and Enter" if os.name == "nt" else "Ctrl-D"
+                sys.stderr.write("Paste the content of .claude/sources/%s, then press %s on an "
+                                 "empty line\n(safer for a long file: save it and run this again "
+                                 "with the file as an argument):\n" % (target, end))
+                sys.stderr.flush()
+            data = sys.stdin.buffer.read()
+        scratch = tempfile.mkdtemp(prefix="wiki-install-").replace("\\", "/")
+        try:
+            with open(scratch + "/pasted", "wb") as fh:
+                fh.write(data)
+            # 1. Check.
+            rc = check(target_arg, scratch, plugin)
+            if rc == 2:
+                return 0
+            if rc:
+                return rc
+            # 2. Show and confirm.
+            _shown(scratch, target)
+            _w("\nInstall it? [y/N] ")
+            if answer is not None:
+                _w(answer + "\n")
+            else:
+                sys.stdout.flush()
+                sys.stdout.buffer.flush()
+                src = tty if tty is not None else sys.stdin.buffer
+                answer = src.readline().decode("utf-8", errors="replace").strip()
+            if answer not in YES:
+                _w("Not installed.\n")
+                return 1
+            # 3. Install, and the settings rules still missing.
+            return write(target_arg, scratch, plugin)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    finally:
+        if tty is not None:
+            tty.close()
+
+
 def _main(argv: list[str]) -> int:
     plugin = contract.PLUGIN
     if argv[:1] == ["--plugin"] and len(argv) > 1:
@@ -266,6 +388,8 @@ def _main(argv: list[str]) -> int:
         return check(args[0], sourcelib.native(args[1]), plugin)
     if op == "write" and len(args) == 2:
         return write(args[0], sourcelib.native(args[1]), plugin)
+    if op == "terminal" and len(args) in (1, 2):
+        return terminal(args[0], args[1] if len(args) == 2 else None, plugin)
     sourcelib.err("usage: see the docstring of install_source.py")
     return 3
 
@@ -279,6 +403,9 @@ def main(argv: list[str]) -> int:
     except sourcelib.GitBashPath as e:
         sourcelib.err("install-source-file: %s" % e)
         rc = 3
+    except KeyboardInterrupt:  # Ctrl-C at the paste or the prompt
+        sourcelib.err("\ninstall-source-file: interrupted.")
+        rc = 130
     except Exception as e:
         sourcelib.err("install-source-file: internal error: %s: %s" % (type(e).__name__, e))
         rc = 3

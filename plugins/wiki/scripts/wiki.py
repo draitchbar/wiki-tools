@@ -10,9 +10,11 @@
                       (a shim's `--plugin <dir>` passes through)
   decode-download, ocr
                       their .sh, through run-wrapper.sh
-  install-source-file instances/<key>.md | types/<type>/<file>
-                      bash install-source-file.sh <target>; stdin and the
-                      terminal are its own (the paste, the prompt)
+  install-source-file instances/<key>.md | types/<type>/<file> [<file>]
+                      the user's installer, in-process
+                      (install_source.main(["terminal", ...]), no bash):
+                      the content from <file>, else stdin; the prompt
+                      answered from stdin with <file>, else the terminal
   run <type> <wrapper> [<arg>...]
                       a wrapper the type's contract lists in `scripts:`
                       (standard or local type); a .sh through
@@ -108,7 +110,7 @@ MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "sa
 BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
 USAGE = ("usage: wiki.py [--] <command> [<arg>...] | wiki.py -h; commands: %s, "
-         "install-source-file <target>, run <type> <wrapper> [<arg>...], "
+         "install-source-file <target> [<file>], run <type> <wrapper> [<arg>...], "
          "guard-canary [<nonce>], hook guard|session-start <part>|cloud-update"
          % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
 
@@ -216,14 +218,15 @@ def _run(args: list[str]) -> int:
 
 
 def _install(args: list[str]) -> int:
+    """install-source-file [--] <target> [<file>]: the user's installer,
+    in Python (install_source.py's terminal flow)."""
     args, bad = _operands(args)
-    if bad or len(args) != 1 or not _TARGET.fullmatch(args[0]):
+    if bad or len(args) not in (1, 2) or not _TARGET.fullmatch(args[0]) or "" in args:
         return _usage("usage: wiki.py install-source-file [--] instances/<key>.md | "
-                      "types/<type>/<file>", bad and "install-source-file: " + bad)
-    bash = find_bash()
-    if bash is None:
-        return _fail("install-source-file", "no bash found (Windows: install Git for Windows)")
-    return spawn([bash, HERE + "/install-source-file.sh", args[0]])
+                      "types/<type>/<file> [<file>]", bad and "install-source-file: " + bad)
+    import install_source
+    rc: int = install_source.main(["terminal"] + args)
+    return rc
 
 
 def _canary(args: list[str]) -> int:

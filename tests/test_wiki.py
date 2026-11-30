@@ -68,7 +68,8 @@ def test_plugin_passthrough(tmp_path):
     pytest.param(["run"], id="wiki/usage-run-bare"),
     pytest.param(["run", "t"], id="wiki/usage-run-no-wrapper"),
     pytest.param(["install-source-file"], id="wiki/usage-install-bare"),
-    pytest.param(["install-source-file", "instances/a.md", "x"], id="wiki/usage-install-extra"),
+    pytest.param(["install-source-file", "instances/a.md", "x", "y"], id="wiki/usage-install-extra"),
+    pytest.param(["install-source-file", "instances/a.md", ""], id="wiki/usage-install-empty-file"),
     pytest.param(["install-source-file", ".claude/sources/instances/a.md"], id="wiki/usage-install-prefix"),
     pytest.param(["install-source-file", "instances/A.md"], id="wiki/usage-install-upper-key"),
     pytest.param(["install-source-file", "instances/a.txt"], id="wiki/usage-install-not-md"),
@@ -147,10 +148,21 @@ def test_posix_canary(args):
         assert (r.rc, r.out, r.err) == (1, b"no guard ran in this session\n", b""), (argv, r)
 
 
+@pytest.fixture
+def fake_install(monkeypatch):
+    """The calls of install_source.main, exit code 6; bash never looked for."""
+    import install_source
+    calls = []
+    monkeypatch.setattr(install_source, "main", lambda argv: calls.append(argv) or 6)
+    monkeypatch.setattr(wiki, "find_bash", lambda: pytest.fail("looked for bash"))
+    monkeypatch.setattr(wiki, "spawn", lambda *a, **k: pytest.fail("spawned"))
+    return calls
+
+
 @pytest.mark.checks("wiki/posix-install-end")
-def test_posix_install_end(fake_spawn):
-    assert wk("install-source-file", "--", "instances/my-key.md").rc == 5
-    assert fake_spawn == [(["/fake/bash", HERE + "/install-source-file.sh", "instances/my-key.md"], None)]
+def test_posix_install_end(fake_install):
+    assert wk("install-source-file", "--", "instances/my-key.md", "-f.md").rc == 6
+    assert fake_install == [["terminal", "instances/my-key.md", "-f.md"]]
 
 
 @pytest.mark.checks("wiki/posix-hook-end")
@@ -219,16 +231,17 @@ def test_bash_backed(cmd, args, fake_spawn):
                            nul(HERE + "/%s.sh" % cmd, *args))]
 
 
-@pytest.mark.parametrize("target", [pytest.param("instances/my-key.md", id="wiki/install-instance"),
-                                    pytest.param("types/my-type/read.sh", id="wiki/install-type-file")])
-def test_install_source_file(target, fake_spawn):
-    """install-source-file: the target on the command line, stdin its own."""
-    assert wk("install-source-file", target).rc == 5
-    assert fake_spawn == [(["/fake/bash", HERE + "/install-source-file.sh", target], None)]
+@pytest.mark.parametrize("args", [pytest.param(["instances/my-key.md"], id="wiki/install-instance"),
+                                  pytest.param(["types/my-type/read.sh"], id="wiki/install-type-file"),
+                                  pytest.param(["instances/my-key.md", "C:/x/my file.md"], id="wiki/install-file-arg")])
+def test_install_source_file(args, fake_install):
+    """install-source-file: install_source's terminal flow in-process, no
+    bash (tests/test_install_terminal.py); its exit code."""
+    assert wk("install-source-file", *args).rc == 6
+    assert fake_install == [["terminal"] + args]
 
 
-@pytest.mark.parametrize("cmd,args", [pytest.param("ocr", ["x.pdf"], id="wiki/no-bash-ocr"),
-                                      pytest.param("install-source-file", ["instances/k.md"], id="wiki/no-bash-install")])
+@pytest.mark.parametrize("cmd,args", [pytest.param("ocr", ["x.pdf"], id="wiki/no-bash-ocr")])
 def test_no_bash(cmd, args, monkeypatch):
     monkeypatch.setattr(wiki, "find_bash", lambda: None)
     monkeypatch.setattr(wiki, "spawn", lambda *a, **k: pytest.fail("spawned"))
