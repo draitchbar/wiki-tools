@@ -62,6 +62,26 @@ def test_validate_contract(ls, tmp_path):
     assert rc == 1 and "missing section '## Fetch'" in msg and "missing section '## Caveats'" in msg
 
 
+@pytest.mark.parametrize("scripts,msg", [
+    pytest.param(["read.py", "read.sh"], "", id="lib-source/contract-script-py"),
+    pytest.param(["read.rb"], "script name 'read.rb' must be a plain <name>.sh or <name>.py",
+                 id="lib-source/contract-script-other"),
+    pytest.param(["gone.py"], "script 'gone.py' is listed but missing", id="lib-source/contract-script-py-missing"),
+])
+def test_contract_scripts(scripts, msg, ls, tmp_path):
+    """A contract's scripts: <name>.sh or <name>.py, each on disk."""
+    _, plug = ls
+    std = (tmp_path / "ls/plugin/sources/std/SOURCE.md").read_text()
+    c = write(tmp_path / "py/std/SOURCE.md", std.replace("  - read.sh\n", "".join("  - %s\n" % s for s in scripts)))
+    for f in ("read.py", "read.sh", "read.rb"):
+        write(tmp_path / "py/std" / f, "")
+    got, rc = vc(posix(c))
+    if msg:
+        assert rc == 1 and msg in got, got
+    else:
+        assert (rc, got) == (0, ""), got
+
+
 BAD = [  # name, key, text
     ("missing-param", "missing-param", "required parameter 'roots' is empty"),
     ("relative-root", "bad-root", "root 'relative/path' isn't an absolute path"),

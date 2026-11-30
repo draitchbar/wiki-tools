@@ -305,6 +305,40 @@ def test_decode_raw(dd):
     assert out.read_bytes() == data
 
 
+@pytest.mark.parametrize("where,args", [
+    pytest.param("iw/_in", ["gmail", "_in/plain.b64"], id="decode-download/relative-wiki"),
+    pytest.param("iw/_in", ["gmail", "./_in/plain.b64"], id="decode-download/relative-dot-slash"),
+    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["gmail", "dl/plain.b64"], id="decode-download/relative-cache"),
+    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["--raw", "gmail", "dl/plain.b64"],
+                 id="decode-download/raw-relative-cache"),
+])
+def test_decode_relative(where, args, dd, run):
+    """A relative input is below the wiki's top folder, else below the
+    key's cache folder; from a subfolder of the wiki too."""
+    _dd, d, out = dd
+    t = d.parent
+    src = write(t / where / "plain.b64", INPUTS["plain.b64"])
+    try:
+        if out.exists():
+            out.unlink()
+        r = run(["bash", DDS] + args + ["Projects/plan.drawio"], cwd=t / "iw/.claude", merged=True,
+                env={"HOME": posix(t / "home")})
+        assert r.rc == 0, r
+        assert out.read_text() == (INPUTS["plain.b64"] if args[0] == "--raw" else WANT)
+    finally:
+        src.unlink()
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["gmail", "../dd/plain.b64", "a.drawio"], id="decode-download/refuse-relative-dotdot"),
+    pytest.param(["gmail", "_in/nosuch.b64", "a.drawio"], id="decode-download/refuse-relative-missing"),
+])
+def test_decode_relative_refused(args, dd):
+    _dd, _, _ = dd
+    o, rc = _dd(*args)
+    assert rc == 1 and o.startswith("decode-download: "), o
+
+
 @pytest.mark.parametrize("args", [
     pytest.param(["--raw", "gmail", "blob.bin", "../x.drawio"], id="decode-download/raw-refuse-dotdot"),
     pytest.param(["--raw", "gmail", "nosuch.bin", "a.drawio"], id="decode-download/raw-refuse-no-input"),
