@@ -12,7 +12,7 @@ state:
   - last_checked: date of the newest ingest (YYYY-MM-DD, or never); required
 cite_prefix: <Prefix>
 read_tools:
-  - <permission rule, e.g. mcp__server__get_item or Bash(bash */sources/<type>/read.sh *)>
+  - <permission rule, e.g. mcp__server__get_item; none for a Python wrapper (see scripts)>
 bookkeeping_tools:
 forbidden_tools:
   - <permission rule for every write the connector or CLI offers>
@@ -37,7 +37,7 @@ How to fill this contract
     guard_words and scripts stay empty, read_tools holds at most Read/Edit
     rules on ~/.cache/wiki-sources/, and read-only rests on the connection's
     scope, which Check should report).
-  - platforms: where it works: linux, windows (Git Bash).
+  - platforms: where it works: linux, windows.
   - parameters: one item per instance setting, `name (required|optional): description`.
     A parameter named `roots` holds absolute paths; the guard treats them as
     read-only and the type's scripts must stay inside them.
@@ -48,14 +48,20 @@ How to fill this contract
   - cite_prefix: the word that starts this type's citations in `sources:`,
     e.g. `Gmail` for `"Gmail: <subject> (<date>)"`.
   - read_tools / bookkeeping_tools: permission rules to allow in the wiki's
-    .claude/settings.json. Bookkeeping is the only write allowed and must be
+    .claude/settings.json. A Python wrapper (`.py`, run as
+    `{wiki} run <type> <wrapper>.py <args>`) needs no rule: the guard allows
+    the call. A bash wrapper keeps `Bash(bash */sources/<type>/<script>.sh *)`
+    (still accepted until phase 2). Bookkeeping is the only write allowed and must be
     narrow (e.g. a label that marks an item as ingested).
   - forbidden_tools: permission rules to deny: every write, send, delete or
     share the connector or CLI offers.
   - guard_words: words the guard blocks in Bash and in non-Markdown files
     (e.g. the CLI's binary name), so the CLI is reached only through `scripts`.
   - scripts: file names of wrapper scripts next to this file that the guard
-    lets through as a plain `bash <path>/<script> <args>` call.
+    lets through: `{wiki} run <type> <script> <args>` (a `.py` runs with the
+    plugin's Python; `plugins/wiki/sources/local-folder/read.py` is the worked
+    example), or for a `.sh` also a plain `bash <path>/<script> <args>` call
+    (bash wrappers are still accepted until phase 2).
   - mode (optional): `ingest` (default) or `research`. A research type is
     not ingested: `/wiki:research <key> "<question>"` researches it on
     demand and needs a `## Research` section; List new, Fetch and Mark

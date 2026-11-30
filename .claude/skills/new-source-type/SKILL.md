@@ -14,13 +14,13 @@ A source type is a contract, `plugins/wiki/sources/<type>/SOURCE.md`, that tells
 Repo rules: `AGENTS.md`. In short: POSIX bash for Linux and Git Bash, no jq, Python only where `AGENTS.md` allows it; LF endings; every script change has tests or fixtures and a green `bash tests/run-tests.sh`; never weaken the guard without saying so in the commit message.
 
 ## 0. Mode
-- `promote <wiki path> <type>`: copy `<wiki>/.claude/sources/types/<type>/` to `plugins/wiki/sources/<type>/`, then run steps 3 to 7 on the copy (rewrite script paths from `.claude/sources/types/<type>/`: in `read_tools` to `*/sources/<type>/`, in the body to `${CLAUDE_PLUGIN_ROOT}/sources/<type>/`; source `lib-source.sh` relative to the script). At the end, tell the user to delete the local copy in the wiki (the guard blocks Claude there), and that the type name must stay the same so instances keep working.
+- `promote <wiki path> <type>`: copy `<wiki>/.claude/sources/types/<type>/` to `plugins/wiki/sources/<type>/`, then run steps 3 to 7 on the copy (rewrite script paths from `.claude/sources/types/<type>/`: a bash wrapper's rule in `read_tools` to `*/sources/<type>/`, the body's commands to `{wiki} run <type> <script> ...`; source `lib-source.sh` relative to the script). At the end, tell the user to delete the local copy in the wiki (the guard blocks Claude there), and that the type name must stay the same so instances keep working.
 - Otherwise: a new type named `<type>` (kebab-case; refuse a name that exists). Also look for a wiki-local type of the same name in the user's wikis (ask where they are; `<wiki>/.claude/sources/types/<type>/`): once the standard type exists, that wiki's guard fails closed until the local type is deleted and its instances are rewritten. If there is one, say so before the interview, choose another name or plan the migration (step 8), and treat the local contract as research material.
 
 ## 1. Interview (one question at a time, recommended answer first)
 1. What the source is and which wikis will use it.
 2. Access: an MCP connector (which server, as it appears in tool names `mcp__<server>__*`), a CLI (binary name, install, auth), files on disk, or **tool-neutral** (`access: tools`: the contract names no tools, only the operations it needs; each machine supplies its own reader, and read-only rests on the connection's scope). Prefer tool-neutral when the user wants the type independent of their own tooling and accepts that the guard enforces nothing for it.
-3. Platforms: Linux, Windows (Git Bash), both.
+3. Platforms: Linux, Windows, both.
 4. What an item is (a thread, a file, a page), what makes it new (a date, a cursor the API gives), and what an instance must supply (labels, roots, a notebook id...).
 5. How to cite an item so `/wiki:audit` can find it again; pick a `cite_prefix` that no other type uses (`grep -h '^cite_prefix' plugins/wiki/sources/*/SOURCE.md`).
 6. How it is used: **ingested** (items copied into wiki pages, `mode: ingest`, the default) or **researched on demand** (too large or too fast-moving to ingest; agents answer questions through `/wiki:research`, `mode: research`). For research: must the main session stay out of it (`agent_only: yes`, so its context doesn't grow), and which operations may it still run itself (`main_ops`, e.g. status and citation checks)? `plugins/wiki/sources/codebase/` is the worked example.
@@ -40,15 +40,15 @@ Copy the template to `plugins/wiki/sources/<type>/SOURCE.md` and fill every fron
 - `forbidden_tools`: every write/send/delete/share operation as a permission rule (`mcp__<server>__<tool>`, `Bash(<cli> *)`).
 - File rules: `Read(<path>)` for reading, `Edit(<path>)` for writing. Claude Code accepts `Write(<path>)` but never matches it, so it still prompts.
 - `guard_words`: the CLI binary name, if Claude must reach it only through the wrapper.
-- `scripts` and `read_tools`: one entry per wrapper, `Bash(bash */sources/<type>/<script>.sh *)`. The rule has no clone path, because a wiki's settings are the same on every machine; the guard lets only the plugin's own copy run. In the body, write commands as `bash ${CLAUDE_PLUGIN_ROOT}/sources/<type>/<script>.sh ...`; `sources.sh` fills in the path when it prints the contract.
+- `scripts`: one entry per wrapper. In the body, call a wrapper in the call form, `{wiki} run <type> <script> <args>` (`{wiki}` is filled in from the session context; the guard allows exactly the wrappers `scripts:` lists, and `sources show` prints the contract as written). `local-folder/read.py` is the worked example of a call-form wrapper and its contract, which needs no `read_tools` rule: leave it empty, since the guard's allow covers the call and a rule would only be reported stale by wiki-check. New wrappers are still bash until phase 2 (a Python wrapper beyond the standard `read.py` needs a decision in `docs/adr.md` and a place in `AGENTS.md`'s Python list); a bash wrapper keeps the old rule in `read_tools`, `Bash(bash */sources/<type>/<script>.sh *)`, with no clone path, and is called as `{wiki} run <type> <script>.sh ...`.
 - `state`: `last_checked` plus only what the type really needs.
 - Parameters with paths: call them `roots` if the guard should treat them as read-only local folders (only for `access: filesystem`).
 - `mode`, `agent_only`, `main_ops` from interview question 6. `mode: research` needs a `## Research` section. With `agent_only: yes`, list in `main_ops` only the wrapper operations the reasoning agent needs (status, verify, drift); everything else is for subagents.
 
 ## 4. Wrapper scripts (if any)
-Model them on `plugins/wiki/sources/local-folder/read.sh`:
-- usage `read.sh <key> <op> <arg>`; exactly the expected number of arguments; an allowlist of operations checked **before** anything touches the CLI;
-- instance from `src_instance_dir`, type checked, `src_validate_instance` must pass; paths checked with `src_is_abs`, `src_has_dots`, `src_expand`, `src_match_root`;
+Model them on `plugins/wiki/sources/local-folder/read.sh` (bash, accepted until phase 2). Its Python successor, `read.py`, shows the call form's rules: it runs through `wiki.py run`, takes paths relative below a root (the call form can't carry an absolute one) with `?` for a character the form can't carry, and prints paths below the root:
+- usage `<script> <key> <op> <arg>`; exactly the expected number of arguments; an allowlist of operations checked **before** anything touches the CLI;
+- instance read and validated as `read.py` does (in bash: `src_instance_dir`, `src_validate_instance`; paths checked with `src_is_abs`, `src_has_dots`, `src_expand`, `src_match_root`); the type checked;
 - a CLI syntax check against recorded help output (see `check_syntax` in `plugins/wiki/sources/codebase/gh.sh`) so a CLI update can't change what the wrapper runs;
 - never prompt (a prompt hangs an agent's shell call); downloads to `~/.cache/wiki-sources/<wiki>/<key>/<path below root>`;
 - nothing from the caller passed to the CLI except checked values;
