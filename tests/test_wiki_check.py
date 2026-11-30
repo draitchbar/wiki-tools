@@ -578,7 +578,8 @@ def test_guard_section(mk, cli):
 
 def _root_line(root, commit):
     return ("- INFO plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, \"Start "
-            "commands\") set WIKI_PLUGIN_ROOT to `%s` (again after every plugin update), then start the wiki with "
+            "commands\") set WIKI_PLUGIN_ROOT to `%s` (once: any working copy will do, the start "
+            "commands hand over to the copy each client loads), then start the wiki with "
             "`wikistart claude|copilot` (bash) or `Start-Wiki claude|copilot` (PowerShell)" % (root, commit, root))
 
 

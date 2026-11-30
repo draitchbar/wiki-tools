@@ -44,7 +44,8 @@ class Homes:
                     "HOME": posix(tmp / "home"), "USERPROFILE": posix(tmp / "home"),
                     "PATH": FAKES + os.pathsep + os.environ.get("PATH", ""),
                     # Switches a developer's environment may carry.
-                    "COPILOT_ALLOW_ALL": None, "CLAUDE_CODE_SIMPLE": None, "CLAUDE_CODE_SAFE_MODE": None}
+                    "COPILOT_ALLOW_ALL": None, "CLAUDE_CODE_SIMPLE": None, "CLAUDE_CODE_SAFE_MODE": None,
+                    "WIKI_PREFLIGHT_HANDOFF": None}
 
     @staticmethod
     def json(path, data):
@@ -354,7 +355,8 @@ def test_guard_line(h, tmp_path, monkeypatch):
             x["command"] = x["command"].replace("wiki.py", "wiki2.py")
     h.json(root / "hooks" / "hooks.json", hooks)
     monkeypatch.setattr(preflight, "ROOT", posix(root))
-    r = pf(h, "claude")
+    # A handed-over run: this copy judged, not the one Claude loads.
+    r = pf(h, "claude", env={"WIKI_PREFLIGHT_HANDOFF": "1"})
     assert r.rc == 1 and "PreToolUse line for every tool" in failed(r, "guard line")[0], r
 
 
@@ -379,7 +381,8 @@ def test_root_without_call_form(root, h, monkeypatch):
     control character (the guard's bad_root_char): no call form, so no probe."""
     monkeypatch.setattr(preflight, "ROOT", root)
     run = Runner(h)
-    r = pf(h, "claude", "-p", "x", runner=run)
+    # A handed-over run: this copy judged, not the one Claude loads.
+    r = pf(h, "claude", "-p", "x", runner=run, env={"WIKI_PREFLIGHT_HANDOFF": "1"})
     assert r.rc == 1 and run.calls == [] and "can't be written in the call form" in failed(r, "plugin root")[0]
 
 
@@ -647,3 +650,74 @@ def test_run_client(tmp_path):
     rc, out = preflight.run_client([sys.executable, "-c", "import time; print('x', flush=True); time.sleep(60)"],
                                    dict(os.environ), str(tmp_path), 1)
     assert rc is None and "x" in out
+
+
+# --- the hand-over to the copy the client loads ---------------------------------------
+
+def _second_copy(h, client):
+    """A second plugin copy (scripts/wiki.py only: the hand-over runs it),
+    the one the client loads for this wiki."""
+    copy = h.tmp / "cache" / "wiki" / "0123456789ab"
+    write(copy / "scripts" / "wiki.py", "# a copy\n")
+    if client == "claude":
+        h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
+            {"scope": "project", "projectPath": posix(h.tmp / "other"), "installPath": PLUGIN_P},
+            {"scope": "project", "projectPath": str(h.wiki), "installPath": str(copy)}]}})
+    else:
+        h.config({"trustedFolders": [posix(h.wiki)], "installedPlugins": [
+            {"name": "wiki", "marketplace": "wiki-tools", "enabled": True, "cache_path": str(copy)}]})
+    return posix(copy)
+
+
+@pytest.mark.parametrize("client", ["claude", "copilot"])
+def test_handover(client, h, monkeypatch):
+    """The client loads another copy that can run: that copy's own
+    preflight runs, once, with this Python, the same arguments and
+    WIKI_PREFLIGHT_HANDOFF=1; its exit code is preflight's; no check or
+    probe of this copy runs."""
+    copy = _second_copy(h, client)
+    seen = []
+    monkeypatch.setattr(preflight, "handover", lambda argv, env: seen.append((argv, env)) or 7)
+    run = Runner(h)
+    args = ["-p", "a prompt, ü", "--model", "x"]
+    r = pf(h, client, *args, runner=run)
+    assert r.rc == 7 and run.calls == [] and len(seen) == 1, r
+    argv, env = seen[0]
+    assert argv == [sys.executable, "-I", "-S", "-X", "utf8", copy + "/scripts/wiki.py", "preflight", client] + args
+    assert env["WIKI_PREFLIGHT_HANDOFF"] == "1" and env["CLAUDE_CONFIG_DIR"] == posix(h.claude)
+    assert lines(r) == ["wiki preflight: handing over to the copy %s loads: %s" % (client, copy)]
+
+
+def test_handover_not_twice(h, monkeypatch):
+    """A handed-over run whose client still loads another copy: no second
+    hand-over, the abort as before."""
+    _second_copy(h, "claude")
+    monkeypatch.setattr(preflight, "handover", lambda argv, env: pytest.fail("handed over again"))
+    r = pf(h, "claude", env={"WIKI_PREFLIGHT_HANDOFF": "1"})
+    assert r.rc == 1 and "but claude loads" in failed(r, "plugin root")[0], r
+
+
+@pytest.mark.parametrize("bad", ["no-wiki-py", "no-call-form"])
+def test_handover_refused(bad, h, monkeypatch, tmp_path):
+    """The client's copy has no scripts/wiki.py, or its root no call form:
+    no hand-over, the abort as before."""
+    copy = tmp_path / ("cache\u2019s" if bad == "no-call-form" else "cache") / "wiki"
+    copy.mkdir(parents=True)
+    if bad == "no-call-form":
+        write(copy / "scripts" / "wiki.py", "# a copy\n")
+    h.json(h.claude / "plugins" / "installed_plugins.json", {"plugins": {"wiki@wiki-tools": [
+        {"scope": "user", "installPath": str(copy)}]}})
+    monkeypatch.setattr(preflight, "handover", lambda argv, env: pytest.fail("handed over"))
+    r = pf(h, "claude")
+    assert r.rc == 1 and "can't run the checks itself" in failed(r, "plugin root")[0], r
+
+
+def test_handover_real(h, tmp_path):
+    """The real hand-over: a copy whose wiki.py prints its arguments and
+    the marker and exits 4 runs with this process's streams."""
+    copy = _second_copy(h, "claude")
+    write(tmp_path / "cache" / "wiki" / "0123456789ab" / "scripts" / "wiki.py",
+          "import os, sys\nprint(sys.argv[1:], os.environ.get('WIKI_PREFLIGHT_HANDOFF'), flush=True)\nsys.exit(4)\n")
+    rc = preflight.handover([sys.executable, copy + "/scripts/wiki.py", "preflight", "claude", "-p", "x y"],
+                            dict(os.environ, WIKI_PREFLIGHT_HANDOFF="1"))
+    assert rc == 4

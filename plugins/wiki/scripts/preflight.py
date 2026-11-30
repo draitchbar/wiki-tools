@@ -36,10 +36,16 @@ probe in the top level):
 - plugin root: this copy (WIKI_PLUGIN_ROOT, where the start command runs
   this from) holds no ', typographic quote or control character (the
   guard's bad_root_char) and, on Windows, is a drive path, as the call
-  form needs; and is the copy the client loads (Claude: installed_plugins.json's
-  entry for this wiki or the user's, else the directory marketplace's
-  plugins/wiki; Copilot: installedPlugins' cache_path, else the directory
-  marketplace's plugins/wiki), when that can be told;
+  form needs; and is the copy the client loads (Claude: installed_plugins
+  .json's entry for this wiki or the user's, else the directory
+  marketplace's plugins/wiki; Copilot: installedPlugins' cache_path, else
+  the directory marketplace's plugins/wiki), when that can be told. When
+  it isn't, and that copy has scripts/wiki.py and a call form, this hands
+  over (before any other check): that copy's own `wiki.py preflight
+  <client> <args>`, this Python, the same arguments, environment and
+  folder, with WIKI_PREFLIGHT_HANDOFF=1, so it doesn't hand over again;
+  its exit code is this one's. So WIKI_PLUGIN_ROOT may name any working
+  copy. Else (no wiki.py, no call form, already handed over) an abort;
 - guard line: this copy's hooks.json has a PreToolUse entry for every
   tool (matcher *) whose command and powershell lines run wiki.py hook
   guard, and that guard, started as the hooks start it (`py -3` or
@@ -97,6 +103,8 @@ NO_GUARD = "no guard ran in this session"
 KEEP_LOG = 100
 DEFAULT_TIMEOUT = 180.0
 PLUGIN_ID = "wiki@wiki-tools"
+# Set in a run handed over to the copy the client loads: no second hand-over.
+HANDOFF = "WIKI_PREFLIGHT_HANDOFF"
 MARKETPLACE = "wiki-tools"
 _DRIVE = re.compile(r"[A-Za-z]:/")
 _GUARD_LINE = re.compile(r"/scripts/wiki\.py[\"']?\s+hook\s+guard(?![\w-])")
@@ -470,21 +478,50 @@ def loaded_copy(client: str, wiki: str, got: dict[str, dict[str, object]]) -> st
     return ""
 
 
-def root_check(client: str, wiki: str, got: dict[str, dict[str, object]], r: Report) -> bool:
-    """The call form's root, and this copy against the client's. False
-    when there is no call form."""
-    fix = "run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints"
+def callable_root(root: str) -> bool:
+    """root (forward slashes) can be written in the call form: none of the
+    guard's bad_root_char characters, and on Windows a drive path."""
     from guard import bad_root_char
-    if bad_root_char(ROOT) or (os.name == "nt" and not _DRIVE.match(ROOT)):
+    return not bad_root_char(root) and not (os.name == "nt" and not _DRIVE.match(root))
+
+
+def handover_to(client: str, wiki: str, got: dict[str, dict[str, object]]) -> str:
+    """The copy the client loads for this wiki when it isn't this one, has
+    scripts/wiki.py and a call form, and this run isn't a handed-over one
+    already (WIKI_PREFLIGHT_HANDOFF); else "" (root_check then judges)."""
+    loaded = loaded_copy(client, wiki, got)
+    if not loaded or same_path(loaded, ROOT) or os.environ.get(HANDOFF):
+        return ""
+    root = disp(os.path.abspath(loaded))
+    if not os.path.isfile(root + "/scripts/wiki.py") or not callable_root(root):
+        return ""
+    return root
+
+
+def handover(argv: list[str], env: dict[str, str]) -> int:
+    """argv with env, this process's stdin, stdout and stderr, the cwd
+    unchanged: its exit code."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    return subprocess.run(argv, env=env).returncode
+
+
+def root_check(client: str, wiki: str, got: dict[str, dict[str, object]], r: Report) -> bool:
+    """The call form's root, and this copy against the client's (when no
+    hand-over took place: the client's copy has no wiki.py or no call
+    form, or this run is the handed-over one). False when there is no call
+    form."""
+    fix = "reinstall the plugin, then re-run wiki-check"
+    if not callable_root(ROOT):
         r.fail("plugin root", "'%s' can't be written in the call form (a ', a typographic quote or a "
                "control character in it, or not a local drive path)" % ROOT,
                "install the plugin in a folder on a local drive whose path has none of them")
         return False
     loaded = loaded_copy(client, wiki, got)
     if loaded and not same_path(loaded, ROOT):
-        r.fail("plugin root", "this is the copy in '%s', but %s loads '%s'"
-               % (ROOT, client, disp(loaded)),
-               "set WIKI_PLUGIN_ROOT to '%s' (%s)" % (disp(loaded), fix))
+        r.fail("plugin root", "this is the copy in '%s', but %s loads '%s', which can't run the checks "
+               "itself (no scripts/wiki.py, no call form, or handed over to already)"
+               % (ROOT, client, disp(loaded)), fix)
     return True
 
 
@@ -737,6 +774,13 @@ def main(argv: list[str], runner: Runner | None = None) -> int:
         return 1
     a = read_args(client, args)
     got = settings_checks(client, wiki, r)
+    other = handover_to(client, wiki, got)
+    if other:
+        # One WIKI_PLUGIN_ROOT serves every wiki and client: the copy the
+        # client loads here runs its own checks, with the same arguments.
+        sys.stderr.write("wiki preflight: handing over to the copy %s loads: %s\n" % (client, other))
+        return handover([sys.executable, "-I", "-S", "-X", "utf8", other + "/scripts/wiki.py", "preflight", client]
+                        + args, dict(os.environ, **{HANDOFF: "1"}))
     marketplace_check(client, got, r)
     if client == "copilot":
         trust_check(cwd, a, got, r)
