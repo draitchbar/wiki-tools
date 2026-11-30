@@ -20,7 +20,7 @@ For wikis that follow the raw/wiki pattern. Each wiki's CLAUDE.md names its fold
 - Fetched source files are cached outside the repo in `~/.cache/wiki-sources/<wiki>/<key>/`. Don't copy them into the repo.
 
 ## Script calls
-`{wiki}` and `{plugin}` stand for the lines at the top of this context: scripts run as `{wiki} <command> <arguments>`, a source's wrapper as its contract says (`{wiki} run <type> <script> ...`); `{plugin}/<file>` is a plugin file. One call per command: no `;`, `&&`, pipes, `echo` around it or redirection. Arguments as the **Arguments** line says; other text goes into a file below the wiki, passed as `'@<path>'`.
+`{wiki}` and `{plugin}` stand for the lines at the top of the wiki-conventions part of this context (a subagent gets them resolved in its brief): scripts run as `{wiki} <command> <arguments>`, a source's wrapper as its contract says (`{wiki} run <type> <script> ...`); `{plugin}/<file>` is a plugin file. One call per command: no `;`, `&&`, pipes, `echo` around it or redirection. Arguments as the **Arguments** line says; other text goes into a file below the wiki, passed as `'@<path>'`.
 
 ## Installing source files
 The user installs each file under `.claude/sources/`, one at a time:
