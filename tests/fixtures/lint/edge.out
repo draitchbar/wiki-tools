@@ -308,8 +308,8 @@ Failures: 22.
 - FAIL lint finds 11 structural error(s). Fix: run /wiki:lint
 - INFO lint flags 2 past commit(s) that rewrote `wiki/log.md`; not a setup failure, restoring the lines won't clear it, the last ages out on @D@
 - FAIL uncommitted setup files: CLAUDE.md wiki/log.md .gitignore raw/sync-log.md "templates/with. Fix: review and commit them
-- PASS the guard hooks and the source scripts find Python @V@
-- INFO no interpreter cached yet; the first guard call caches it (about 0.2 s, once)
+- PASS the source scripts find Python @V@
+- PASS the hooks find Python @V@
 -- err
 == lint-no-commits
 rc=0
@@ -343,8 +343,8 @@ Failures: 10.
 - INFO no sources besides `raw/` (no files in `.claude/sources/instances/`)
 - PASS lint finds no structural errors
 - PASS setup files are committed
-- PASS the guard hooks and the source scripts find Python @V@
-- INFO no interpreter cached yet; the first guard call caches it (about 0.2 s, once)
+- PASS the source scripts find Python @V@
+- PASS the hooks find Python @V@
 -- err
 == lint-no-git
 rc=1

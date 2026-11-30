@@ -474,9 +474,13 @@ def test_hooks_json_cloud_update_first():
     groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]["SessionStart"]
     first = groups[0]
     assert first.get("matcher") == "startup|resume"
-    assert [h["command"] for h in first["hooks"]] == ['bash "${CLAUDE_PLUGIN_ROOT}/scripts/cloud-update.sh"']
-    assert 15 < first["hooks"][0]["timeout"] <= 60
-    assert "onFailure" not in first["hooks"][0]
-    later = [h["command"] for g in groups[1:] for h in g["hooks"]]
+    assert len(first["hooks"]) == 1
+    hook = first["hooks"][0]
+    assert hook["command"].endswith('/scripts/wiki.py" hook cloud-update')
+    assert hook["powershell"].endswith('/scripts/wiki.py" hook cloud-update')
+    assert 15 < hook["timeout"] <= 60
+    assert "onFailure" not in hook
+    later = [h[k] for g in groups[1:] for h in g["hooks"] for k in ("command", "powershell")]
     assert not any("cloud-update" in c for c in later)
-    assert sum("schema.sh" in c for c in later) == 2 and sum("sync-status.sh" in c for c in later) == 1
+    assert sum(" hook session-start wiki-" in c for c in later) == 4
+    assert sum(c.endswith(" hook session-start status") for c in later) == 2

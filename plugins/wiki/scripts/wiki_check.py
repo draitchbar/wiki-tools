@@ -11,8 +11,10 @@ of the test suite on both), except:
   directly, so a failure there is an internal error (exit 3), not "all
   present";
 - the Python check names the interpreter running this check (bash probed
-  one like py-launch.sh does). Without Python the launcher prints its own
-  message and exits 1 instead of a report;
+  one like py-launch.sh does), and the one the hooks start (`py -3` on
+  Windows, `python3` elsewhere), failing when that is missing or older
+  than 3.11. Without Python the launcher prints its own message and exits
+  1 instead of a report;
 - two checks the bash version never had: Markdown files outside the
   layout (INFO), and, outside a git repo, a pointer to /wiki:init when
   the folder's settings enable the plugin;
@@ -39,6 +41,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 # -I leaves this folder off sys.path.
@@ -68,6 +72,11 @@ _ENABLED = '"wiki@wiki-tools":true'
 # that aren't pages.
 _LAYOUT_DIRS = ("raw", "wiki", "outputs", "templates", "work")
 _ROOT_MD = ("CLAUDE.md", "README.md", "open-questions.md")
+# The hooks' Python floor (wiki.py's FLOOR), and the probe that prints
+# "<version> <path>" as UTF-8 on any Python 3.
+FLOOR = (3, 11)
+_PY_PROBE = ("import sys; v = sys.version_info; sys.stdout.buffer.write(('%d.%d.%d %s' % "
+             "(v[0], v[1], v[2], sys.executable.replace(chr(92), '/'))).encode('utf-8'))")
 
 
 class Die(Exception):
@@ -132,6 +141,40 @@ class Check:
 
     def info(self, m: str) -> None:
         self.out.append("- INFO %s" % m)
+
+    def hooks_python(self) -> None:
+        """The Python the hooks start (hooks.json): `py -3` on Windows,
+        `python3` elsewhere, found on PATH as the hook's shell finds it.
+        Missing or older than the floor: every guarded call is refused and
+        the SessionStart hooks fail."""
+        win = os.name == "nt"
+        label = "py -3" if win else "python3"
+        exe = shutil.which("py" if win else "python3")
+        out = b""
+        if exe:
+            try:
+                r = subprocess.run([exe] + (["-3"] if win else []) + ["-I", "-S", "-c", _PY_PROBE],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, timeout=30)
+                out = r.stdout if r.returncode == 0 else b""
+            except (OSError, subprocess.SubprocessError):
+                pass
+        m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+) (.+)", out.decode("utf-8", "replace").strip())
+        fix = ("install Python %d.%d or later from python.org, with its py launcher (a Python "
+               "without the launcher, from conda, scoop or uv, needs the launcher installed too)"
+               % FLOOR if win else
+               "install Python %d.%d or later as `python3` on PATH" % FLOOR)
+        fix += "; until then the guard refuses every call and the SessionStart hooks fail"
+        if not m:
+            self.fail("the hooks find no Python as `%s`" % label, fix)
+            return
+        ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if ver[:2] < FLOOR:
+            self.fail("the hooks find Python %d.%d.%d as `%s` (%s), older than %d.%d"
+                      % (ver + (label, m.group(4)) + FLOOR), fix)
+        else:
+            # Its path last: tests normalise "find Python <version> <path>".
+            self.ok("the hooks find Python %d.%d.%d %s" % (ver + (m.group(4),)))
 
     def source_rules(self, root: str, miss_l: list[tuple[str, str]],
                      blocked_l: list[tuple[str, str]]) -> None:
@@ -467,19 +510,12 @@ class Check:
                       "(drafts) or `raw/` (source material), or delete it"
                       % (len(stray), " ".join("`%s`" % f for f in stray)))
 
-        # 10. Python for the guard hooks and the scripts: this check runs in it.
+        # 10. Python for the scripts (this check runs in it) and for the
+        # hooks, which start their own (hooks_python).
         v = sys.version_info
-        self.ok("the guard hooks and the source scripts find Python %d.%d.%d %s"
+        self.ok("the source scripts find Python %d.%d.%d %s"
                 % (v[0], v[1], v[2], sys.executable.replace("\\", "/")))
-        cfg = os.environ.get("CLAUDE_CONFIG_DIR") or \
-            (os.environ.get("HOME") or os.path.expanduser("~")) + "/.claude"
-        # py-launch.sh's cache, named after its floor (_pl_floor).
-        cache = cfg + "/plugins/data/wiki-wiki-tools/python-3.11"
-        if os.path.isfile(cache):
-            first = read_text(cache).split("\n", 1)[0].replace("\r", "")
-            self.info("the guard hooks have cached `%s`" % first)
-        else:
-            self.info("no interpreter cached yet; the first guard call caches it (about 0.2 s, once)")
+        self.hooks_python()
 
         sourcelib.out("## Wiki check: %s\n\nFailures: %d.\n\n%s"
                       % (root.rstrip("/").rsplit("/", 1)[-1], self.fails, "\n".join(self.out)))

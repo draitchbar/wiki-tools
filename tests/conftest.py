@@ -452,19 +452,23 @@ _BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
 
 
 @pytest.fixture(scope="session")
-def cli(request, run, pydata):
+def cli(request, run, pydata, hook_python):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
     the script `name` (lint, wiki-check, ...) in-process through wiki.main
     (sourcelib: its own main), in both modes; launcher=True through bash
     <plugin>/scripts/<name>.sh, in both modes, as in a boundary marker's
     launcher run; launcher="e2e" through it only with --e2e (save's and
-    sources' chosen cases)."""
+    sources' chosen cases). wiki-check probes the hooks' Python on PATH
+    (check 10): it gets hook_python's PATH unless env sets PATH, so its
+    report doesn't depend on the machine's `py -3` / `python3`."""
     e2e = request.config.getoption("--e2e")
 
     def _cli(name, *args, cwd, env=None, input=b"", both=False, launcher=False):
         """both: separate streams and the real merged order (the launcher
         runs a second time for it, when both streams have output; with one
         empty the merged order is the other stream)."""
+        if name == "wiki-check" and "PATH" not in (env or {}):
+            env = dict(env or {}, **hook_python.env())
         if launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e):
             if name == "sourcelib":
                 argv = ["bash", "-c", _BRIDGE, "_", SCRIPTS_P, PLUGIN_BASH] + list(args)
@@ -484,11 +488,92 @@ def cli(request, run, pydata):
     return _cli
 
 
-# The guard as hooks.json runs it, for its launcher tests (guard_run(launcher=True)).
+# --- hooks.json -------------------------------------------------------------
+
+def hooks_entries():
+    """Every hook of hooks.json: (event, matcher or None, the hook object)."""
+    groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    return [(event, g.get("matcher"), h) for event, gs in groups.items() for g in gs for h in g["hooks"]]
+
+
+def _guard_hook():
+    hooks = [h for event, _, h in hooks_entries() if event == "PreToolUse"]
+    assert len(hooks) == 1, hooks
+    return hooks[0]
+
+
 def hooks_guard_command():
-    text = (PLUGIN / "hooks" / "hooks.json").read_text()
-    m = re.search(r'"command": "(.*py-launch\.sh\\" guard.*?)"\s*$', text, re.M)
-    return m.group(1).replace('\\"', '"')
+    """The guard hook's `command` line (bash or sh: Claude everywhere,
+    Copilot on Linux), for its launcher tests (guard_run(launcher=True))."""
+    return _guard_hook()["command"]
+
+
+def hooks_powershell_command():
+    """The guard hook's `powershell` line (Copilot on Windows)."""
+    return _guard_hook()["powershell"]
+
+
+# hooks.json's lines before phase 1b, which a cloud snapshot may still run
+# (docs/adr.md, 19): py-launch.sh and the bash scripts behind them stay
+# working until phase 5 (test_hooks_skew.py, test_py_launch.py).
+OLD_HOOK_LINES = {
+    "guard": 'if [ -n "$BASH_VERSION" ]; then . "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; '
+             'else exec bash "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; fi',
+    "cloud-update": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/cloud-update.sh"',
+    "wiki-conventions": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-conventions',
+    "wiki-layout": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-layout',
+    "status": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh"',
+}
+
+
+# --- the hooks' Python, on PATH ------------------------------------------------
+# The hook lines start `py -3` (Windows) or `python3` (elsewhere) from PATH.
+# For the hook tests a shim folder first on PATH makes that the Python
+# running the tests: `python3` and `py` (sh scripts: Linux, Git Bash) and
+# `py.cmd` (pwsh, powershell.exe), each dropping `-3`. Passed through env=
+# to the hook runs only, never session-wide (the grammar e2e builds its own
+# PATH without it). Mode "old": the same Python with sys.version_info set
+# to 3.9 before wiki.py runs, as an old interpreter would answer.
+
+_OLDPY = ("import runpy, sys\n"
+          "sys.argv = sys.argv[1:]\n"
+          "sys.version_info = (3, 9, 0, 'final', 0)\n"
+          "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+
+def _write_py_shim(d, old):
+    d.mkdir(parents=True, exist_ok=True)
+    exe = posix(sys.executable)
+    if old:
+        write(d / "oldpy.py", _OLDPY)
+        # The hook's own flags, then oldpy.py before wiki.py's path.
+        sh_run = '"%s" -I -S -X utf8 "%s" "$@"' % (exe, posix(d / "oldpy.py"))
+        cmd_run = '"%s" -I -S -X utf8 "%s" %%5 %%6 %%7 %%8 %%9' % (exe.replace("/", "\\"),
+                                                                   str(d / "oldpy.py"))
+        sh_drop = '[ "$1" = -3 ] && shift\nshift 4\n'
+    else:
+        sh_run = '"%s" "$@"' % exe
+        cmd_run = '"%s" %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9' % exe.replace("/", "\\")
+        sh_drop = '[ "$1" = -3 ] && shift\n'
+    for name in ("python3", "py"):
+        write(d / name, "#!/bin/sh\n%sexec %s\n" % (sh_drop, sh_run)).chmod(0o755)
+    write(d / "py.cmd", '@echo off\r\nif "%%~1"=="-3" shift\r\n%s\r\nexit /b %%ERRORLEVEL%%\r\n' % cmd_run)
+    return d
+
+
+class PyShim:
+    """hook_python.env(mode="ok"): {"PATH": <shim folder>, then PATH}."""
+
+    def __init__(self, root):
+        self.dirs = {"ok": _write_py_shim(root / "ok", False), "old": _write_py_shim(root / "old", True)}
+
+    def env(self, mode="ok"):
+        return {"PATH": str(self.dirs[mode]) + os.pathsep + os.environ.get("PATH", "")}
+
+
+@pytest.fixture(scope="session")
+def hook_python(tmp_path_factory):
+    return PyShim(tmp_path_factory.mktemp("hookpy"))
 
 
 def home_env(home):
@@ -501,11 +586,12 @@ def home_env(home):
 
 
 @pytest.fixture(scope="session")
-def guard_run(run, pydata):
+def guard_run(run, hook_python):
     """guard_run(input_bytes, project_dir, home, launcher=False) -> Result:
     guard.py's decision in-process, in both modes; with launcher=True
-    through the hooks.json command and py-launch.sh, in both modes too. The
-    boundary is tested by a few chosen cases, not every fixture (docs/adr.md, 6)."""
+    through the hooks.json command (wiki.py hook guard, the test's Python
+    through hook_python), in both modes too. The boundary is tested by a few
+    chosen cases, not every fixture (docs/adr.md, 6)."""
     import guard
 
     def _g(data, project, home="/home/u", launcher=False):
@@ -513,8 +599,8 @@ def guard_run(run, pydata):
         if isinstance(data, str):
             data = data.encode("utf-8")
         if launcher:
-            env = dict(home_env(home), CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PLUGIN_DATA=pydata,
-                       CLAUDE_PROJECT_DIR=project)
+            env = dict(home_env(home), CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PROJECT_DIR=project,
+                       **hook_python.env())
             # On Windows Git Bash sets an unset HOME from the account's real
             # profile, which Python would prefer to USERPROFILE: unset it
             # inside bash (found on Windows 2026-11-14).
@@ -531,7 +617,7 @@ def guard_verdict(r):
     for exit 0, nothing on stderr, and on stdout exactly the PreToolUse
     reply (hookjson.deny, hookjson.ask, hookjson.allow: a wiki.py call in
     the call form); anything else ("exit <rc>", None), so a deny with stray
-    stderr, or any failure (py-launch.sh's exit 2), is neither. A plain
+    stderr, or any failure (a hook line's exit 2), is neither. A plain
     pass is ("allow", None): reason None tells it from the JSON allow."""
     if r.rc == 0 and r.err == b"":
         if r.out == b"":
