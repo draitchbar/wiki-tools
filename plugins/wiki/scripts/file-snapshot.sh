@@ -31,11 +31,11 @@
 
 set -u
 #
-# The work is in file_snapshot.py (docs/adr.md, 4); this launcher only
-# runs it.
+# The work is in file_snapshot.py (docs/adr.md, 4); this shim only
+# runs it, as `wiki.py file-snapshot` through py-run.sh.
 
 d=${BASH_SOURCE[0]%/*}
 [ "$d" != "${BASH_SOURCE[0]}" ] || d=.
 . "$d/py-run.sh"
-_pr_label=file-snapshot _pr_call file_snapshot "$@"
+_pr_label=file-snapshot _pr_call wiki file-snapshot "$@"
 exit $?

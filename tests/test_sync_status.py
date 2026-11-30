@@ -12,7 +12,7 @@ import pytest
 from conftest import SCRIPTS, git, posix, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
-SS_FILES = ("sync-status.sh", "sync_status.py", "py-run.sh", "sourcelib.py", "contract.py")
+SS_FILES = ("sync-status.sh", "wiki.py", "sync_status.py", "py-run.sh", "sourcelib.py", "contract.py")
 
 
 def text(r):
