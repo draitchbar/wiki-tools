@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import HOME_U, PLUGIN, SCRIPTS_P, TESTS, copytree, git, posix, write
+from conftest import HOME_U, PLUGIN, SCRIPTS_P, TESTS, copytree, git, hooks_entries, posix, write
 
 # --- lib-source.sh's bash helpers -----------------------------------------
 
@@ -104,4 +104,7 @@ def test_no_conflict_markers():
 @pytest.mark.parametrize("name", [pytest.param(p.stem, id="schema/hook-" + p.stem)
                                   for p in sorted((PLUGIN / "schema").glob("*.md"))])
 def test_hook_loads_schema(name):
-    assert 'schema.sh\\" %s"' % name in (PLUGIN / "hooks/hooks.json").read_text()
+    """A SessionStart hook loads each schema file, in both of its lines."""
+    hooks = [h for event, _, h in hooks_entries() if event == "SessionStart"
+             and h["command"].endswith(" hook session-start " + name)]
+    assert len(hooks) == 1 and hooks[0]["powershell"].endswith(" hook session-start " + name)

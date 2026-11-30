@@ -8,7 +8,9 @@
             "type": "command",
             "shell": "bash",
             "onFailure": "block",
-            "command": "if [ -n \"$BASH_VERSION\" ]; then . \"${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh\" guard; else exec bash \"${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh\" guard; fi"
+            "timeout": 30,
+            "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook guard || { echo \"wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).\" >&2; exit 2; }",
+            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook guard; if (-not $? -or $LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).'); exit 2 }"
           }
         ]
       }
@@ -21,7 +23,8 @@
             "type": "command",
             "shell": "bash",
             "timeout": 30,
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/cloud-update.sh\""
+            "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook cloud-update",
+            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook cloud-update"
           }
         ]
       },
@@ -30,12 +33,14 @@
           {
             "type": "command",
             "shell": "bash",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh\" wiki-conventions"
+            "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook session-start wiki-conventions",
+            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook session-start wiki-conventions"
           },
           {
             "type": "command",
             "shell": "bash",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh\" wiki-layout"
+            "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook session-start wiki-layout",
+            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook session-start wiki-layout"
           }
         ]
       },
@@ -45,7 +50,8 @@
           {
             "type": "command",
             "shell": "bash",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh\""
+            "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook session-start status",
+            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook session-start status"
           }
         ]
       }

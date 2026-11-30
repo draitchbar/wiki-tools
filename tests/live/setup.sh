@@ -87,6 +87,15 @@ hk() {
   printf ' }'
 }
 
+# wk <args>: one hook object as plugins/wiki/hooks/hooks.json writes its
+# SessionStart hooks: wiki.py <args> in both fields, Python found as
+# `py -3` (Windows) or `python3`.
+wk() {
+  # shellcheck disable=SC2016 # the hook line's $OS, $@ and $env: are literal
+  printf '{ "type": "command", "shell": "bash", "command": "case \\"$OS\\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \\"$@\\" -I -S -X utf8 \\"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\\" %s", "powershell": "py -3 -I -S -X utf8 \\"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\\" %s" }' \
+    "$1" "$1"
+}
+
 hooks_json() {
   c=spike-capture.sh
   of=
@@ -115,12 +124,12 @@ hooks_json() {
     "SessionEnd": [ { "hooks": [ $(hk '' $c session-end) ] } ],
     "SessionStart": [
       { "hooks": [
-          $(hk '' schema.sh wiki-conventions),
-          $(hk '' schema.sh wiki-layout),
+          $(wk "hook session-start wiki-conventions"),
+          $(wk "hook session-start wiki-layout"),
           $(hk '' $c start) ] },
       { "matcher": "startup",
         "hooks": [
-          $(hk '' sync-status.sh ''),
+          $(wk "hook session-start status"),
           $(hk '' $c start-startup) ] }
     ]
   }

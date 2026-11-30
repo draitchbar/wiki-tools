@@ -1,13 +1,16 @@
-"""py-launch.sh, the hooks' launcher: interpreter cache, probe, fail-closed
-exits, end to end through bash with fake interpreters (formerly the
-py-launch section of run-tests.sh)."""
+"""py-launch.sh, the hooks' launcher before phase 1b: interpreter cache,
+probe, fail-closed exits, end to end through bash with fake interpreters
+(formerly the py-launch section of run-tests.sh). hooks.json runs wiki.py
+directly now; py-launch.sh stays, unchanged, for the old guard line a cloud
+snapshot may still run (docs/adr.md, 19), so these run that old line
+(conftest.OLD_HOOK_LINES), not hooks.json's."""
 
 import re
 import sys
 
 import pytest
 
-from conftest import CACHE, PLUGIN, PLUGIN_BASH, TESTS, copytree, guard_verdict, hooks_guard_command, posix, write
+from conftest import CACHE, OLD_HOOK_LINES, PLUGIN, PLUGIN_BASH, TESTS, copytree, guard_verdict, posix, write
 
 PUSH = '{"tool_name":"Bash","tool_input":{"command":"git push"}}'
 LS = '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
@@ -25,7 +28,7 @@ def pl(tmp_path_factory, run):
         if path is not None:
             env["PATH"] = path
         env.update(extra or {})
-        return run(["bash", "-c", hooks_guard_command()], env=env, input=data.encode())
+        return run(["bash", "-c", OLD_HOOK_LINES["guard"]], env=env, input=data.encode())
 
     def fk(name, prog, body):
         f = write(t / "fk" / name / prog, "#!/bin/sh\n%s\n" % body)

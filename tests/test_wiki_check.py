@@ -8,12 +8,13 @@ import datetime
 import os
 import re
 import shutil
+import sys
 
 import lint
 import pytest
 import wiki_check
 
-from conftest import CACHE, GMAIL_READER, PLUGIN, SCRIPTS, copytree, git, home_env, posix, write
+from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, copytree, git, home_env, posix, write
 
 
 def text(r):
@@ -82,20 +83,64 @@ def test_good(good, cli, tmp_path):
     assert r.rc == 0, out
     assert r.err == b"", r
     assert "Failures: 0." in out
-    assert "PASS the guard hooks and the source scripts find Python 3." in out
+    assert "PASS the source scripts find Python 3." in out
+    assert "PASS the hooks find Python 3." in out
     assert "PASS CLAUDE.md has no schema imports" in out
     assert "outside the wiki layout" not in out
 
 
-@pytest.mark.checks("wiki-check/python-cached", "wiki-check/python-not-cached", "wiki-check/python-old-cache")
-def test_python_cache(good, cli, tmp_path):
-    # A cache from before the floor rose (`python`) isn't the hooks' cache.
-    write(tmp_path / "old/plugins/data/wiki-wiki-tools/python", "/opt/py/python3.9\n")
-    assert "INFO no interpreter cached yet" in text(wc(cli, good[1], {"CLAUDE_CONFIG_DIR": posix(tmp_path / "old")}))
-    write(tmp_path / "cfg/plugins/data/wiki-wiki-tools" / CACHE, "/opt/py/python3\n")
-    assert "INFO the guard hooks have cached `/opt/py/python3`" in text(
-        wc(cli, good[1], {"CLAUDE_CONFIG_DIR": posix(tmp_path / "cfg")}))
-    assert "INFO no interpreter cached yet" in text(wc(cli, good[1], {"CLAUDE_CONFIG_DIR": posix(tmp_path / "none")}))
+def _fake_python(d, sh, cmd):
+    """A folder whose `python3` (sh) and `py.cmd` (Windows) run sh / cmd."""
+    write(d / "python3", "#!/bin/sh\n%s\n" % sh).chmod(0o755)
+    write(d / "py.cmd", "@%s\r\n" % cmd)
+    return d
+
+
+def _git_only(d):
+    """A PATH folder with git and no Python: git's own folder on Windows
+    (Git's cmd/ or bin/), a link to git elsewhere."""
+    g = shutil.which("git")
+    if IS_WIN:
+        assert not shutil.which("py", path=os.path.dirname(g)), "git's folder has a py"
+        return os.path.dirname(g)
+    d.mkdir(parents=True, exist_ok=True)
+    os.symlink(g, d / "git")
+    return str(d)
+
+
+@pytest.mark.checks("wiki-check/hooks-python-found", "wiki-check/hooks-python-old",
+                    "wiki-check/hooks-python-fails", "wiki-check/hooks-python-missing")
+def test_hooks_python(good, cli, tmp_path, hook_python):
+    """Check 10: the Python the hooks start (`py -3` on Windows, `python3`
+    elsewhere, from PATH), found, too old, failing or missing; each failure
+    with the fix."""
+    label = "py -3" if IS_WIN else "python3"
+    path = os.environ.get("PATH", "")
+    out = text(wc(cli, good[1], hook_python.env()))
+    exe = re.escape(posix(sys.executable))
+    assert re.search(r"^- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ %s$" % exe, out, re.M), out
+    assert "Failures: 0." in out
+    old = _fake_python(tmp_path / "old", 'echo "3.9.0 /opt/py/python3"', "echo 3.9.0 /opt/py/python3")
+    out = text(wc(cli, good[1], {"PATH": str(old) + os.pathsep + path}))
+    assert ("- FAIL the hooks find Python 3.9.0 as `%s` (/opt/py/python3), older than 3.11. Fix: install "
+            "Python 3.11" % label) in out
+    assert "until then the guard refuses every call and the SessionStart hooks fail" in out
+    assert "Failures: 1." in out
+    fails = _fake_python(tmp_path / "fails", "exit 1", "exit /b 1")
+    out = text(wc(cli, good[1], {"PATH": str(fails) + os.pathsep + path}))
+    assert "- FAIL the hooks find no Python as `%s`. Fix: install Python 3.11" % label in out
+    out = text(wc(cli, good[1], {"PATH": _git_only(tmp_path / "gitonly")}))
+    assert "- FAIL the hooks find no Python as `%s`. Fix: install Python 3.11" % label in out
+    if IS_WIN:
+        assert ("with its py launcher (a Python without the launcher, from conda, scoop or uv, needs the "
+                "launcher installed too)") in out
+
+
+@pytest.mark.checks("wiki-check/hooks-python-floor")
+def test_hooks_python_floor():
+    """wiki-check's floor is the one wiki.py's version gate uses."""
+    import wiki
+    assert wiki_check.FLOOR == wiki.FLOOR
 
 
 @pytest.mark.checks("wiki-check/python-missing")
