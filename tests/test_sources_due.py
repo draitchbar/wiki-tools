@@ -159,4 +159,4 @@ def test_due_nothing(cli, tmp_path):
 def test_due_usage(cli, wiki):
     rc, out = due(cli, wiki, "extra")
     assert rc == 1
-    assert out == "sources: usage: sources.sh due\n"
+    assert out == "sources: usage: {wiki} sources due\n"

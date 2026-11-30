@@ -2,6 +2,7 @@
 
 The setup is in save_wiki.py."""
 
+import itertools
 import os
 import shlex
 import subprocess
@@ -260,6 +261,54 @@ def test_push_word(plugin, paths, want, linux):
     refused_by_guard = bool(guard._PUSH.search(guard._STASH_PUSH.sub("git stash", hookjson.norm(cmd))))
     assert refused_by_guard == (not want.startswith("run: "))
     assert line.startswith("run: ") == want.startswith("run: ")
+
+
+@pytest.mark.checks("save/call-root-unicode-space")
+@pytest.mark.parametrize("ch", ["\u00a0", "\u200b", "\u3000"])
+def test_call_root_unicode_space(ch, linux):
+    """A root with a Unicode space or an invisible character has a call
+    form (inside '...'), as the session context's header says; only a '
+    and control characters (Cc) have none."""
+    import session_start
+    root = "/opt/a%sb/wiki" % ch
+    assert save.call_root(root) == (root, "")
+    assert save.call(root, ["CLAUDE.md"]) == _run(root, "CLAUDE.md")
+    assert "Run the wiki's scripts as: python3 -I -S -X utf8 '%s/scripts/wiki.py'" % root in session_start.header(root)
+    for bad in ("\x01", "\n", "\x85", "'"):
+        assert save.call_root("/opt/a%sb/wiki" % bad) == ("", "holds a ' or a control character")
+
+
+@pytest.mark.checks("save/call-root-git-bash-anchored")
+@pytest.mark.parametrize("plugin,want", [
+    ("/c/x/wiki", ("C:/x/wiki", "")),
+    ("/tmp/c/x", ("", "is not on a drive (a network or \\\\?\\ path)")),
+    ("/cc/x", ("", "is not on a drive (a network or \\\\?\\ path)")),
+    ("D:/x/c/y", ("D:/x/c/y", "")),
+])
+def test_call_root_git_bash_anchored(plugin, want, windows):
+    """Only a leading /<letter>/ is Git Bash's drive: /tmp/c/x stays as it
+    is (and is no drive path), never /tmpC:/x."""
+    assert save.call_root(plugin) == want
+
+
+def _generated_paths():
+    alphabet = "aB1./_-=:@~#,+% *?[é"
+    paths = ["".join(t) for n in (1, 2, 3) for t in itertools.product(alphabet, repeat=n)]
+    paths += [chr(i) for i in range(0x80, 0x3100, 3)]
+    paths += ["a%s/b" % chr(i) for i in range(0x80, 0x3100, 5)]
+    return paths
+
+
+@pytest.mark.checks("save/allow-path-as-guard-generated")
+def test_allow_path_matches_guard_generated():
+    """save's two path checks together agree with the guard's own (the
+    call form's quoted argument and save's --allow words) over every
+    string of length 1-3 over an awkward alphabet and a sample of code
+    points: the duplicated grammar can't drift."""
+    diff = [p for p in _generated_paths()
+            if (save.allow_path_ok(p) and save.call_arg_ok(p))
+            != (guard._cf_arg_problem(p, True) == "" and guard.allow_problem(["--allow", p]) == "")]
+    assert diff == []
 
 
 @pytest.mark.checks("save/call-form-constants-as-guard")

@@ -2,30 +2,30 @@
 rc=1
 -- out
 -- err
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
+sources: usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
 -- merged
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
+sources: usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
 == bogus
 rc=1
 -- out
 -- err
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
+sources: usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
 -- merged
-sources: usage: sources.sh <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
+sources: usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|settings [<type>... [--key <key>]]|check-settings>
 == list extra
 rc=1
 -- out
 -- err
-sources: usage: sources.sh list
+sources: usage: {wiki} sources list
 -- merged
-sources: usage: sources.sh list
+sources: usage: {wiki} sources list
 == show
 rc=1
 -- out
 -- err
-sources: usage: sources.sh show <key>
+sources: usage: {wiki} sources show <key>
 -- merged
-sources: usage: sources.sh show <key>
+sources: usage: {wiki} sources show <key>
 == show a?b
 rc=1
 -- out
@@ -44,16 +44,16 @@ raw is built in: new or changed files in raw/ that the raw/sync-log.md history d
 rc=1
 -- out
 -- err
-sources: usage: sources.sh catalog
+sources: usage: {wiki} sources catalog
 -- merged
-sources: usage: sources.sh catalog
+sources: usage: {wiki} sources catalog
 == contract
 rc=1
 -- out
 -- err
-sources: usage: sources.sh contract <type>
+sources: usage: {wiki} sources contract <type>
 -- merged
-sources: usage: sources.sh contract <type>
+sources: usage: {wiki} sources contract <type>
 == contract nosuch
 rc=1
 -- out
@@ -65,9 +65,9 @@ unknown source type 'nosuch' (looked in @PLUGIN@/sources/nosuch/SOURCE.md and @T
 rc=1
 -- out
 -- err
-sources: usage: sources.sh check-settings
+sources: usage: {wiki} sources check-settings
 -- merged
-sources: usage: sources.sh check-settings
+sources: usage: {wiki} sources check-settings
 == settings nosuch
 rc=1
 -- out

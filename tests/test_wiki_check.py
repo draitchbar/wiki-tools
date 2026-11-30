@@ -352,7 +352,7 @@ def test_lint_failure_is_named(mk, monkeypatch):
     monkeypatch.chdir(mk("f25"))
     c = wiki_check.Check(posix(PLUGIN))
     c.run()
-    assert any(ln.startswith("- FAIL lint.sh didn't run (internal error: RuntimeError: no luck). Fix: ")
+    assert any(ln.startswith("- FAIL lint didn't run (internal error: RuntimeError: no luck). Fix: ")
                for ln in c.out), c.out
 
 

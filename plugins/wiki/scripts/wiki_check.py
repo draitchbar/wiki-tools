@@ -552,7 +552,7 @@ class Check:
             if n == 0:
                 self.ok("lint finds no structural errors")
             elif n is None:
-                self.fail("lint.sh didn't run (%s)" % " ".join(why.split()),
+                self.fail("lint didn't run (%s)" % " ".join(why.split()),
                           "run `{wiki} lint` and read its error")
             else:
                 self.fail("lint finds %d structural error(s)" % n, "run /wiki:lint")

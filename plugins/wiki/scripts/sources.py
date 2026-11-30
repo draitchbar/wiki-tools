@@ -51,7 +51,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-USAGE = ("usage: sources.sh <list|show <key>|due|catalog|contract <type>|"
+USAGE = ("usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
@@ -161,7 +161,7 @@ class Wiki:
 
 def op_list(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh list")
+        raise Die("usage: {wiki} sources list")
     out("Sources of %s (platform: %s):" % (basename(w.root), w.plat))
     out("- raw: built in (raw/), last checked: %s" % w.state_of("raw"))
     for k in sourcelib.words(contract.instances(w.root)):
@@ -301,7 +301,7 @@ def reader_names(w: Wiki, f: str) -> None:
 
 def op_show(w: Wiki, args: list[str]) -> int:
     if len(args) != 1:
-        raise Die("usage: sources.sh show <key>")
+        raise Die("usage: {wiki} sources show <key>")
     k = args[0]
     if k == "raw":
         out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
@@ -395,7 +395,7 @@ def op_due(w: Wiki, args: list[str]) -> int:
     today, oldest first; raw only when sync-status doesn't find it
     unchanged. The rest, with the reason, under Not due or Skipped."""
     if len(args) != 0:
-        raise Die("usage: sources.sh due")
+        raise Die("usage: {wiki} sources due")
     today = datetime.date.today()
     due: list[tuple[datetime.date, str]] = []
     quiet: list[tuple[str, str]] = []
@@ -441,7 +441,7 @@ def op_due(w: Wiki, args: list[str]) -> int:
 
 def op_catalog(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh catalog")
+        raise Die("usage: {wiki} sources catalog")
     out("Source types (platform: %s):" % w.plat)
     for t, kind, title in w.catalog():
         try:
@@ -456,7 +456,7 @@ def op_catalog(w: Wiki, args: list[str]) -> int:
 
 def op_contract(w: Wiki, args: list[str]) -> int:
     if len(args) != 1:
-        raise Die("usage: sources.sh contract <type>")
+        raise Die("usage: {wiki} sources contract <type>")
     t = args[0]
     try:
         c = w.contract(t)
@@ -601,7 +601,7 @@ def _f(ln: str, n: int) -> str:
 
 def op_check_settings(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh check-settings")
+        raise Die("usage: {wiki} sources check-settings")
     sf = w.root + "/.claude/settings.json"
     if not os.path.isfile(sf):
         out("settings.json: missing (%s)" % sf)

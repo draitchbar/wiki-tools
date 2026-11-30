@@ -100,7 +100,7 @@ _PAGE = 100  # rules asked for in one page; a full page refuses
 HOOKS_DIR = "git-hooks-off"
 SETUP = 'docs/setup.md, "Optional: the wiki on GitHub"'
 MERGE_MSG = "Merge %s from the wiki's remote"
-USAGE = ("usage: save.sh [--check | --update | --unattended | --update --unattended "
+USAGE = ("usage: {wiki} save [--check | --update | --unattended | --update --unattended "
          "| --allow <path>...]")
 FORMS = {(): "save", ("--check",): "check", ("--update",): "update",
          ("--unattended",): "unattended", ("--update", "--unattended"): "update-unattended"}
@@ -712,13 +712,14 @@ def call_root(plugin: str) -> tuple[str, str]:
     """(the plugin folder as the call form names it, "") or ("", why no
     call can name it), as the session context's header decides: forward
     slashes, on Windows a Git Bash /c/... as C:/...; never a root holding
-    a ' (it can't be quoted) or a control character, and on Windows only a
-    drive path (the guard takes no //server/share or //?/ root)."""
+    a ' (it can't be quoted) or a control character (Unicode Cc), and on
+    Windows only a drive path (the guard takes no //server/share or //?/
+    root). Other characters (U+00A0, U+3000 and the like) go in '...'."""
     root = plugin.replace("\\", "/")
-    if os.name == "nt" and not root.startswith("//"):
-        root = _GIT_BASH_DRIVE.sub(lambda m: m.group(1).upper() + ":", root, count=1) \
-            if root.startswith("/") else root
-    if "'" in root or not root.isprintable():
+    m = _GIT_BASH_DRIVE.match(root) if os.name == "nt" else None
+    if m:
+        root = m.group(1).upper() + ":" + root[2:]
+    if "'" in root or any(unicodedata.category(c) == "Cc" for c in root):
         return "", "holds a ' or a control character"
     if os.name == "nt" and not _CF_DRIVE.match(root):
         return "", "is not on a drive (a network or \\\\?\\ path)"

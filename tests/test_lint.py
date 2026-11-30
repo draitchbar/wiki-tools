@@ -360,7 +360,7 @@ def test_edge_contains(edge, needle, present):
 @pytest.mark.checks("lint-edge/wiki-check-bad-today")
 def test_wiki_check_bad_today(edge):
     """A lint refusal (lint.Die) is wiki-check's failure line, with lint's reason."""
-    assert "- FAIL lint.sh didn't run (bad WIKI_LINT_TODAY 'bad'). Fix: run `{wiki} lint` and read its error" in edge[3], edge[3]
+    assert "- FAIL lint didn't run (bad WIKI_LINT_TODAY 'bad'). Fix: run `{wiki} lint` and read its error" in edge[3], edge[3]
 
 
 @pytest.mark.checks("lint-edge/symlink-skipped")
