@@ -62,30 +62,58 @@ printf 'langs=%s\\n' "$langs" > "$side"
 
 @pytest.fixture(scope="module")
 def ocr(tmp_path_factory, run):
+    """A wiki ocrw (scan.pdf at its top, a subfolder sub, instance scans
+    whose cache holds 2026/cached.pdf); ocr.sh run in it: (exit code, the
+    sidecar's text)."""
     import os
     t = tmp_path_factory.mktemp("ocr")
     write(t / "ocrbin/ocrmypdf", FAKE_OCR).chmod(0o755)
     git(t, "init", "-q", "ocrw")
     write(t / "ocrw/scan.pdf", "pdf")
+    write(t / "ocrw/sub/keep.txt", "")
+    write(t / "ocrw/.claude/sources/instances/scans.md", "---\nkey: scans\ntype: local-folder\n---\n")
+    write(t / "home/.cache/wiki-sources/ocrw/scans/2026/cached.pdf", "pdf")
     path = str(t / "ocrbin") + os.pathsep + os.environ.get("PATH", "")
 
-    def _ocr(*args):
-        r = run(["bash", SCRIPTS_P + "/ocr.sh"] + list(args), cwd=t / "ocrw", env={"PATH": path})
-        side = t / "ocrw/raw/ocr/scan.txt"
-        return r.rc, side.read_text().rstrip("\n") if side.exists() else ""
+    def _ocr(*args, cwd="ocrw", side="scan"):
+        r = run(["bash", SCRIPTS_P + "/ocr.sh"] + list(args), cwd=t / cwd,
+                env={"PATH": path, "HOME": posix(t / "home")})
+        f = t / "ocrw/raw/ocr" / (side + ".txt")
+        got = f.read_text().rstrip("\n") if f.exists() else ""
+        if f.exists():
+            f.unlink()
+        return r.rc, got
     return _ocr
 
 
 @pytest.mark.parametrize("args,want", [
     pytest.param(["scan.pdf"], "langs=eng", id="ocr/default-eng"),
     pytest.param(["scan.pdf", "dan+eng"], "langs=dan+eng", id="ocr/languages"),
+    pytest.param(["./scan.pdf"], "langs=eng", id="ocr/dot-slash"),
 ])
 def test_ocr(args, want, ocr):
     assert ocr(*args) == (0, want)
 
 
+@pytest.mark.checks("ocr/relative-to-top")
+def test_ocr_relative_to_top(ocr):
+    """A relative pdf is below the wiki's top folder, not the current one."""
+    assert ocr("scan.pdf", cwd="ocrw/sub") == (0, "langs=eng")
+
+
+@pytest.mark.checks("ocr/key-cache")
+def test_ocr_key_cache(ocr):
+    """--key: the pdf below the key's cache folder; the sidecar in the wiki."""
+    assert ocr("--key=scans", "2026/cached.pdf", "dan", side="cached") == (0, "langs=dan")
+
+
 @pytest.mark.parametrize("args", [pytest.param(["scan.pdf", "dan;rm"], id="ocr/refuse-bad-languages"),
-                                  pytest.param(["scan.pdf", "eng", "x"], id="ocr/refuse-extra-args")])
+                                  pytest.param(["scan.pdf", "eng", "x"], id="ocr/refuse-extra-args"),
+                                  pytest.param(["../ocrw/scan.pdf"], id="ocr/refuse-dotdot"),
+                                  pytest.param(["--key=scans", "scan.pdf"], id="ocr/refuse-key-not-cached"),
+                                  pytest.param(["--key=nosuch", "2026/cached.pdf"], id="ocr/refuse-key-unknown"),
+                                  pytest.param(["--key=../x", "2026/cached.pdf"], id="ocr/refuse-key-bad"),
+                                  pytest.param(["--key=scans", "/x/2026/cached.pdf"], id="ocr/refuse-key-absolute")])
 def test_ocr_refused(args, ocr):
     assert ocr(*args)[0] == 1
 
