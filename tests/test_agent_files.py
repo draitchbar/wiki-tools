@@ -3,8 +3,9 @@ written once for Claude Code and Copilot CLI. CLAUDE.md only imports
 AGENTS.md, which imports CONTRIBUTING.md; no instruction, skill or config files only
 one agent reads; skills in .claude/skills/ have the frontmatter both need,
 and a manual-only skill carries the guard line Copilot needs; the wiki
-plugin's skills have a name and a description."""
+plugin's skills have a name and a description, no Claude-only patterns (`!` lines, `${CLAUDE_PLUGIN_ROOT}`, script allow rules) and the guard line when manual-only."""
 
+import re
 import subprocess
 
 import pytest
@@ -96,15 +97,112 @@ def test_frontmatter_plain_scalars():
     assert bad == []
 
 
+PLUGIN_MD = sorted(REPO.glob("plugins/*/skills/**/*.md")) + sorted(REPO.glob("plugins/*/agents/*.md"))
+# Old-form core scripts that a standard source contract still names (until
+# phase 3 switches those contracts to the call form), and ocr.sh: the one
+# allowed-tools shape a plugin skill may keep, because the guard is silent
+# on the old form and only the skill's allow spares Claude a prompt.
+KEPT_SCRIPTS = ("decode-download.sh", "file-snapshot.sh", "ocr.sh")
+KEPT_FORM = "Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/%s *)"
+
+
+def allowed_tools(path):
+    lines = path.read_text(encoding="utf-8").split("\n")
+    assert lines[0] == "---", path
+    head = lines[1:lines.index("---", 1)]
+    if "allowed-tools:" not in head:
+        return []
+    items = []
+    for line in head[head.index("allowed-tools:") + 1:]:
+        if not line.startswith("  - "):
+            break
+        items.append(line[4:])
+    return items
+
+
+def split_md(path):
+    """Frontmatter lines without the allowed-tools items, and the body."""
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---\n"):
+        return "", text
+    head, _, body = text[4:].partition("\n---\n")
+    return "\n".join(ln for ln in head.split("\n") if not ln.startswith("  - ")), body
+
+
 @pytest.mark.checks("agents/plugin-skills")
 def test_plugin_skills():
-    """The wiki plugin's skills have the frontmatter both agents need: a
-    name equal to the folder and a description. The manual-only guard line
-    (AGENTS.md, Agents) is for this repo's own skills; the wiki plugin's
-    waits for Copilot wiki support (docs/plans/copilot-wiki-support.md)."""
+    """The wiki plugin's skills have the frontmatter both agents need (a
+    name equal to the folder, a description) and, when manual-only, a body
+    that starts with the guard line naming `/wiki:<name>` (AGENTS.md,
+    Agents)."""
     paths = sorted(REPO.glob("plugins/*/skills/*/SKILL.md"))
     assert {p.parts[-4] for p in paths} == {"wiki"}
+    manual = []
     for path in paths:
-        fm, _ = frontmatter(path)
-        assert fm.get("name") == path.parent.name, path
+        fm, body = frontmatter(path)
+        name = path.parent.name
+        assert fm.get("name") == name, path
         assert fm.get("description"), path
+        if fm.get("disable-model-invocation") == "true":
+            manual.append(name)
+            line = ("Run only when the user typed `/wiki:%s`; if you loaded this skill yourself, "
+                    "stop and ask whether to start it." % name)
+            assert body.lstrip("\n").startswith(line), "%s: manual-only, but the body doesn't start with the guard line" % path
+    assert manual == ["add-source", "audit", "clarify", "commit-themes", "ingest", "init", "lint"]
+
+
+@pytest.mark.checks("agents/plugin-skills-neutral")
+def test_plugin_skills_are_client_neutral():
+    """No skill, sub-file or agent of a plugin uses a Claude-only pattern: a
+    `!` command line, `${CLAUDE_PLUGIN_ROOT}` in the text (skills write
+    `{plugin}` and `{wiki}`, which the session context defines), or an
+    allowed-tools item naming a plugin script or source wrapper, except the
+    old-form core scripts kept for the contracts that still name them."""
+    assert PLUGIN_MD
+    kept = [KEPT_FORM % s for s in KEPT_SCRIPTS]
+    bad = []
+    for path in PLUGIN_MD:
+        head, body = split_md(path)
+        rel = str(path.relative_to(REPO))
+        bad += ["%s: `!` line: %s" % (rel, ln) for ln in body.split("\n") if ln.startswith("!`")]
+        if "${CLAUDE_PLUGIN_ROOT}" in head + body:
+            bad.append("%s: ${CLAUDE_PLUGIN_ROOT}" % rel)
+        if path.name == "SKILL.md":
+            bad += ["%s: allowed-tools: %s" % (rel, i) for i in allowed_tools(path)
+                    if re.search(r"scripts/|sources/|\.sh", i) and i not in kept]
+    assert bad == []
+
+
+def _contract_scripts():
+    """The core scripts (old form) each standard contract's body names."""
+    found = {}
+    for path in sorted(REPO.glob("plugins/wiki/sources/*/SOURCE.md")):
+        _, body = split_md(path)
+        names = set(re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([a-z-]+\.sh)", body))
+        if names:
+            found[path.parent.name] = names
+    return found
+
+
+@pytest.mark.checks("agents/contract-calls-approved")
+def test_contract_old_form_calls_are_preapproved():
+    """A standard contract that still names an old-form core script (which
+    runs without a prompt only through a skill's allowed-tools: the guard is
+    silent on that form) is covered by every skill that fetches with a
+    contract: ingest and clarify, and audit too for the download decoder.
+    Calls in the call form (`{wiki} ...`) need nothing here. Nothing is kept
+    without a reason: each kept script is named by a contract, or is ocr.sh."""
+    scripts = _contract_scripts()
+    assert scripts, "the standard contracts name old-form scripts until phase 3"
+    skills = REPO / "plugins" / "wiki" / "skills"
+    for source, names in scripts.items():
+        assert names <= set(KEPT_SCRIPTS), (source, names)
+        for name in names:
+            readers = ["ingest", "clarify"] + (["audit"] if name == "decode-download.sh" else [])
+            for skill in readers:
+                assert KEPT_FORM % name in allowed_tools(skills / skill / "SKILL.md"), (source, name, skill)
+    named = set().union(*scripts.values()) | {"ocr.sh"}
+    for path in skills.glob("*/SKILL.md"):
+        for item in allowed_tools(path):
+            if "scripts/" in item:
+                assert item[len("Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/"):].split(" ")[0] in named, (path, item)

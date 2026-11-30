@@ -11,6 +11,8 @@ allowed-tools:
   - Bash(git commit *)
 ---
 
+Run only when the user typed `/wiki:commit-themes`; if you loaded this skill yourself, stop and ask whether to start it.
+
 # Commit by theme
 
 1. Run `git status --porcelain` and `git diff --stat`, and read the diffs of modified files.

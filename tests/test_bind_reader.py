@@ -1,7 +1,7 @@
 """/wiki:bind-reader and the tool-neutral contracts it binds
 (docs/plans/reader-binding.md, phase 2): every access: tools contract
 has a ## Bind section and sends Check to the skill, and the skill is
-model-invocable with only sources.sh pre-allowed."""
+model-invocable, runs the call form and names no script allow rule."""
 
 import re
 
@@ -68,8 +68,9 @@ def test_skill_frontmatter():
     fm = _frontmatter(SKILL)
     assert re.search(r"^name: bind-reader$", fm, re.M)
     assert "disable-model-invocation" not in fm, "Check starts it (phase 1: no prompt)"
-    tools = re.findall(r"^  - (.*)$", fm.split("allowed-tools:", 1)[1], re.M)
-    assert tools == ["Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh *)"]
+    # The call form needs no allow rule; no script is named in the frontmatter.
+    assert "allowed-tools" not in fm and "${CLAUDE_PLUGIN_ROOT}" not in fm
+    assert "{wiki} sources show $ARGUMENTS" in SKILL.read_text(encoding="utf-8")
 
 
 @pytest.mark.checks("bind-reader/skill-rules")
