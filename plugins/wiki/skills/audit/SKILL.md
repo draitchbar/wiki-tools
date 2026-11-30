@@ -4,15 +4,14 @@ description: Fact-check one wiki page against its sources. Each figure, date and
 argument-hint: "<page slug or path>"
 disable-model-invocation: true
 allowed-tools:
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh *)
   - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/decode-download.sh *)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/sources/*/*.sh *)
-  - Bash(bash .claude/sources/types/*/*.sh *)
   - Bash(pdftotext *)
   - Bash(libreoffice --headless --convert-to *)
   - Bash(git add *)
   - Bash(git commit *)
 ---
+
+Run only when the user typed `/wiki:audit`; if you loaded this skill yourself, stop and ask whether to start it.
 
 # Audit: $ARGUMENTS
 
@@ -33,12 +32,12 @@ Claims with no plausible source in `sources:` are **uncited**. Claims sourced to
 Also mark claims that are the page's own **inference** (a conclusion, an interpretation of a clause, a computed figure) rather than something the source states. They are still checked: a source that contradicts the inference is a mismatch, reported with "(inference)".
 
 ## 3. Verify the claims
-By default, group the claims by source and dispatch one `Agent` per source in a single message. Two alternatives are fine when they are simpler:
+By default, group the claims by source and dispatch one subagent per source in a single message. Two alternatives are fine when they are simpler:
 - **Fetch once, check in subagents** (not for a contract with `agent_only: yes`, whose source only subagents may read; **the default for `access: tools`**, whose reader a subagent may not know how to use): fetch the source yourself (e.g. through its wrapper script), extract the text (`pdftotext` into the scratchpad), and give the subagents the extract instead of the access route.
 - **Check inline:** with only a handful of claims (about five or fewer) against short sources, read the sources and check them yourself.
 Either way, use the rubric below. Each subagent gets:
 - the source reference and how to read it:
-  - **A source of this wiki**: a citation starts with a type's `cite_prefix` (e.g. `Gmail:`, `Proton:`, `Folder scans:`). Map it to the instance: run `bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list`, then `sources.sh show <key>` for the instance whose type has that prefix (if several instances share a type, the citation or the page's context names which; else try each). Give the subagent the contract's **Resolve citation**, **Fetch** and **Caveats** sections verbatim, the instance's parameters, and the file-reading rules in `${CLAUDE_PLUGIN_ROOT}/skills/ingest/reading-files.md`. If no instance matches, mark the claims `source-missing` and say which prefix had no source. If `show` refuses the instance (e.g. not available in this session), mark those claims not checked here and give the message.
+  - **A source of this wiki**: a citation starts with a type's `cite_prefix` (e.g. `Gmail:`, `Proton:`, `Folder scans:`). Map it to the instance: run `{wiki} sources list`, then `{wiki} sources show <key>` for the instance whose type has that prefix (if several instances share a type, the citation or the page's context names which; else try each). Give the subagent the contract's **Resolve citation**, **Fetch** and **Caveats** sections verbatim, the instance's parameters, and the file-reading rules in `{plugin}/skills/ingest/reading-files.md`, with `{wiki}` and `{plugin}` resolved to the call form and plugin root from your context header (a subagent may lack that context). If no instance matches, mark the claims `source-missing` and say which prefix had no source. If `show` refuses the instance (e.g. not available in this session), mark those claims not checked here and give the message.
   - **Local file** (`raw/...`, `raw: <file>` or another repo path): check that the file exists (`raw/` files are often untracked and may exist on one machine only). If it does, read it directly. If it doesn't, look for a recorded duplicate in another source: the `raw/sync-log.md` history or the page may say the same document is also in a source of this wiki (e.g. "identical to Proton: …"). Use that copy and say so in the report; without one, the claims are `source-missing` ("not on this machine").
   - **URL**: fetch it with WebFetch and note the access date.
 - the list of claims against that source (exact text and line);

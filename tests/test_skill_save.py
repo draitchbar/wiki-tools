@@ -1,5 +1,6 @@
-"""The skills that run save.sh (docs/adr.md, 18): /wiki:save and the
-unattended ingest. What they may run is fixed in their allowed-tools, and
+"""The skills that run the save command (docs/adr.md, 18): /wiki:save and
+the unattended ingest. The forms they may run are fixed in their text (the
+call form, `{wiki} save ...`; no allowed-tools entry names a script), and
 the conflict rules live in one place, the save skill."""
 
 import json
@@ -7,12 +8,13 @@ import re
 
 import pytest
 
-from conftest import PLUGIN_BASH, TESTS, guard_verdict, posix
+from conftest import PLUGIN_P, TESTS, git, guard_verdict, posix
 from test_guard import gbash, gw  # noqa: F401
 
 PLUGIN = TESTS.parent / "plugins" / "wiki"
 SKILLS = PLUGIN / "skills"
-SAVE = "Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/save.sh"
+SAVE = "{wiki} save"
+SAVE_CALL = re.compile(r"`(\{wiki\} save(?: [^`]*)?)`")
 
 
 def _frontmatter(path):
@@ -26,7 +28,13 @@ def _tools(path):
 
 
 def _save_tools(path):
-    return [t for t in _tools(path) if t.startswith(SAVE)]
+    """The save command forms a skill's text names in the call form, each
+    once, in order. The anchor for the exact forms: --allow is never one."""
+    forms = []
+    for f in SAVE_CALL.findall(path.read_text(encoding="utf-8")):
+        if f not in forms and " --allow" not in f:
+            forms.append(f)
+    return forms
 
 
 @pytest.mark.checks("save-skill/frontmatter")
@@ -35,9 +43,11 @@ def test_save_skill_frontmatter():
     fm = _frontmatter(path)
     assert re.search(r"^name: save$", fm, re.M)
     assert "disable-model-invocation" not in fm, "model-invocable: an ingest offers it"
-    # Exact forms only: --allow is never pre-approved (the guard asks),
-    # and the unattended forms belong to ingest.
-    assert _save_tools(path) == [SAVE + ")", SAVE + " --check)"]
+    # Exact forms only: --allow is never a form of the skill's own (the
+    # guard asks when a refusal prints it), and the unattended forms belong
+    # to ingest. No allowed-tools entry names a script.
+    assert _save_tools(path) == [SAVE, SAVE + " --check"]
+    assert not [t for t in _tools(path) if "save" in t]
     assert "Bash(git push" not in fm
     # Conflicts step 3 aborts a merge: the same exact form as ingest's.
     assert "Bash(git merge --abort)" in _tools(path)
@@ -47,17 +57,24 @@ def test_save_skill_frontmatter():
 @pytest.mark.checks("save-skill/ingest-forms")
 def test_ingest_save_forms():
     path = SKILLS / "ingest" / "SKILL.md"
-    assert _save_tools(path) == [SAVE + " --update --unattended)", SAVE + " --unattended)"]
+    assert _save_tools(path) == [SAVE + " --update --unattended", SAVE + " --unattended"]
+    assert not [t for t in _tools(path) if "save" in t]
     text = path.read_text(encoding="utf-8")
-    assert "save.sh --update --unattended" in text and "save.sh --unattended" in text
     assert "--allow" not in text, "an unattended run can't answer a prompt"
 
 
 @pytest.mark.checks("save-skill/no-other-skill")
 def test_only_save_and_ingest_run_save():
     users = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md")
-                   if "scripts/save.sh" in p.read_text(encoding="utf-8"))
+                   if _save_tools(p))
     assert users == ["ingest", "save"]
+    # The old name appears only in the save skill's hard rule on what the guard matches.
+    for p in SKILLS.rglob("*.md"):
+        lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if "save.sh" in ln]
+        if p.parent.name == "save" and p.name == "SKILL.md":
+            assert all(ln.startswith("- The guard matches command text") or ln.startswith("description:") for ln in lines), (p, lines)
+        else:
+            assert lines == [], p
 
 
 @pytest.mark.checks("save-skill/conflict-rules-once")
@@ -102,28 +119,32 @@ def test_init_writes_save_lines():
 def _guard(folder, guard_run, cmd):
     # Forward slashes, as test_guard spells the wiki: a native Windows path
     # put into the JSON text raw would hold invalid \ escapes.
+    if not (folder / ".git").exists():
+        git(folder, "init", "-q")    # the call form runs only in a wiki that is a repository
     wiki = posix(folder)
     return guard_run(gbash(cmd).replace("/home/u/wikis/mywiki", wiki), wiki)
 
 
 @pytest.mark.parametrize("skill", [pytest.param(s, id="save-skill/forms-pass-guard-" + s) for s in ("save", "ingest")])
 def test_allowed_forms_pass_guard(skill, gw, guard_run):  # noqa: F811
-    """Each save.sh form a skill may run, with the plugin root filled in as
-    Claude Code does, passes the guard plainly (no refusal, no "ask")."""
-    forms = [t[len("Bash("):-1].replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN_BASH)
-             for t in _save_tools(SKILLS / skill / "SKILL.md")]
+    """Each save form a skill may run, as the context's {wiki} line spells
+    it with the plugin root filled in, is allowed by the guard (no refusal,
+    no "ask")."""
+    forms = [f.replace("{wiki}", "python3 -I -S -X utf8 '%s/scripts/wiki.py'" % PLUGIN_P)
+             for f in _save_tools(SKILLS / skill / "SKILL.md")]
     assert forms
     for cmd in forms:
         r = _guard(gw, guard_run, cmd)
-        assert (r.rc, r.out, r.err) == (0, b"", b""), (cmd, r)
+        verdict = guard_verdict(r)
+        assert verdict[0] == "allow" and verdict[1] is not None, (cmd, r)    # the call form's JSON allow, not a silent pass
 
 
 @pytest.mark.checks("save-skill/allow-asks")
 def test_allow_call_asks(gw, guard_run):  # noqa: F811
-    cmd = "bash %s/scripts/save.sh --allow .claude/settings.wiki.json .mcp.json CLAUDE.md" % PLUGIN_BASH
+    cmd = "python3 -I -S -X utf8 '%s/scripts/wiki.py' save --allow '.claude/settings.wiki.json' '.mcp.json' 'CLAUDE.md'" % PLUGIN_P
     r = _guard(gw, guard_run, cmd)
     assert r.rc == 0 and r.err == b""
-    assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "ask", r.out
 
 
 # The diff forms the save skill's Permission step prescribes pass; the
