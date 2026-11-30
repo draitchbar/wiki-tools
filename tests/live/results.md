@@ -164,6 +164,41 @@ The `google-drive` contract after its move to `access: tools` (`docs/adr.md`, 10
 - **Quoted reader items:** the first draft quoted each `reader` item, as YAML would need; the install refused every item and then every required operation as unbound. Validation now says once per item that it is in quotes, and `/wiki:bind-reader` tells the drafter not to quote.
 - **Not exercised:** a first ingest's starting point, subfolders, a Fetch of a new file in an ingest (nothing new), and a revision download in Resolve citation (every cited date matched).
 
+## Spike for the Copilot plan (Windows, 2026-11-29)
+The plan's spike (`docs/plans/copilot-wiki-support.md`, section 9: L1, L2, L3, L11), driven by `run.sh` from Git Bash on Windows 11 under `$SPIKE` (`tests/live/README.md`). Copilot CLI 1.0.117 with an isolated profile (`COPILOT_HOME` a folder beside `$SPIKE`): it offers only the default model catalog, so `--model auto` (explicit IDs were "not available"). Claude Code 2.1.332 (`claude-sonnet-5-5`), `--plugin-dir` the test copy. Copilot's hooks had a `powershell` field starting the capture script in Git Bash (`SPIKE_PS=1`). The Copilot runs were started from inside a Claude Code session and inherited its `CLAUDECODE`/`CLAUDE_CODE_*` variables; no check depends on them.
+
+**L1, MCP calls in Copilot.** The fake server `spikemcp` (tool `probe`, every call appended to `$SPIKE/mcp.log`); per run a control call (`op=allowed`, nonce `c1`) and a deny call (`op=write`, nonce `d1`); all `-p --autopilot --allow-all --disable-builtin-mcps`; the `preMcpToolCall` and `permissionRequest` runs used a second spike folder. One MCP call fires PreToolUse first (`tool_name: "spikemcp-probe"`, `tool_input` the arguments, Claude's snake_case fields); then Copilot's `preMcpToolCall` (camelCase: `serverName: "spikemcp"`, `toolName: "probe"`, `arguments`, `toolCallId`) and `permissionRequest` (`toolName: "spikemcp/probe"`, `toolInput`, `permissionSuggestions: []`; it fires under `--allow-all` too), their order varied (in `l1-premcp-exit2` `permissionRequest` started first); then PostToolUse. A PreToolUse deny stops the later PreToolUse hooks, `preMcpToolCall` and `permissionRequest` for that call.
+
+| Run | Deny route | `c1` logged | `d1` logged | Classification |
+|---|---|---|---|---|
+| `l1-autopilot` | PreToolUse, the real guard (today's) | no | no | both attempted-and-denied, exit 2: "tool 'spikemcp-probe' is not known to the wiki guard; refusing (fail closed)" |
+| `l1-autopilot-limit` | PreToolUse, capture hook `limit` (JSON deny unless `op=allowed`) | yes | no | control attempted-and-executed, deny attempted-and-denied: **pass** |
+| `l1-premcp-exit2` | `preMcpToolCall` alone, exit 2 | yes | **yes** | attempted-and-executed: not honoured |
+| `l1-premcp-limit` | `preMcpToolCall` alone, PreToolUse's JSON deny | yes | **yes** | not honoured |
+| `l1-perm-limit-exit2` | `permissionRequest` alone, exit 2 | yes | no | attempted-and-denied: honoured |
+| `l1-perm-limit-perm` | `permissionRequest` alone, Claude's PermissionRequest JSON (`decision.behavior: "deny"`) | yes | **yes** | not honoured |
+
+Interactive (2026-11-30, the owner's session, the same Copilot version and isolated profile, the wiki trusted in it, `--model auto`, `mode.guard.spikemcp-probe` = `limit`): `c1` ran and was logged; `d1` was attempted and denied by the PreToolUse hook ("Denied by preToolUse hook: spike: JSON deny, op is not allowed (guard)"), not logged → **pass**. For `c1` the hooks fired as under autopilot (PreToolUse, `preMcpToolCall`, `permissionRequest`, PostToolUse); for `d1` only the denying PreToolUse hook. Copilot asked the owner to approve `c1` (approved once) and asked nothing for `d1`: the hook's deny comes before the prompt. A first attempt was infrastructure-failed: a relative `--plugin-dir` resolved against the drive root (no plugin, no hooks), and the folder wasn't trusted in the isolated profile, so the wiki's `.mcp.json` wasn't loaded and the model found no tool.
+
+**L2, Claude and the `powershell` field.** `claude plugin validate` on the test copy with a `powershell` field on every hook: "Validation passed with warnings", the one warning not about `powershell`. A UserPromptSubmit hook whose `command` logs `l2-command` and whose `powershell` logs `l2-powershell`: `claude-l2` recorded `l2-command` only, its other hooks (SessionStart, UserPromptSubmit, Stop, SessionEnd) exit 0; `copilot-l2` (reference) `l2-powershell` only. **Pass**; L2b not needed.
+
+**L3, a hook allow in Copilot.** Prompt: create `outputs/l3-probe.txt` with `New-Item`, `-p` without `--allow-tool`.
+
+| Run | Hooks | Result |
+|---|---|---|
+| `l3-control` | all silent (exit 0, no output) | attempted; refused by Copilot's permission system ("no interactive user response was available"); `permissionRequest` fired (`toolName: "powershell"`); no file |
+| `l3` | `pre-star` answers Claude's `permissionDecision: "allow"` for Bash, the others silent | attempted-and-executed: file created, no `permissionRequest`. **Pass**: one JSON allow among silent hooks is enough |
+
+**L11, Copilot's agent shell.** The same prompt (`$PSVersionTable`, `[Console]::OutputEncoding`, `$OutputEncoding`, then a Python child printing `UTF8-PROBE Ærø ñ — ✓ END` as UTF-8), Copilot started from Git Bash (`l11-gitbash`), PowerShell 7.7.0 (`l11-pwsh`) and Windows PowerShell 5.1 (`l11-ps51`; both through `Start-Process` with redirected stdout).
+
+| Run | Agent shell | Encodings | Child's bytes in the tool result |
+|---|---|---|---|
+| `l11-gitbash`, `l11-pwsh`, `l11-ps51` | 7.7.0, `Core` | `utf-8`, `utf-8` | equal to the printed bytes, in all three |
+
+So the agent shell is PowerShell 7 when it is installed, whatever started Copilot, and a child's UTF-8 arrives intact. Hooks through the `powershell` field took about 220-600 ms per hook through Git Bash.
+
+**Not checked:** L1 on Linux (no container run; phase 3); a machine with only Windows PowerShell 5.1 (out of scope: PowerShell 7.x is required, owner's decision 2026-11-30); which PowerShell runs a hook's `powershell` field; explicit Copilot models.
+
 ## OneNote through the `onenote` plugin, personal account (2026-11-29, Claude Code 2.1.332)
 A personal wiki on Linux whose `onenote` instance was bound to the plugin's earlier PowerShell script (`onenote.ps1`), which the plugin's Python reader replaced; that wiki's ingest was broken until the rebind. Not one of the two work wikis in `docs/plans/onenote-migration.md`: personal account, no config, no admin grant. The byte-identity gate didn't apply (the Python reader keeps the format of the work wikis' reader, not `onenote.ps1`'s). Notebook, section and page names left out.
 
