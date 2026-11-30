@@ -24,7 +24,7 @@
 #
 # Claude can't run it: the guard blocks every command that names the
 # plugin folder except its listed scripts, and the script refuses to run
-# inside a Claude Code session.
+# inside a Claude Code or Copilot CLI session (CLAUDECODE, COPILOT_CLI).
 #
 # The checks and the writing are in install_source.py (docs/adr.md, 4);
 # this launcher keeps the terminal: the paste, the diff, the
@@ -36,7 +36,8 @@ set -u
 
 die() { printf 'install-source-file: %s\n' "$1" >&2; exit 1; }
 
-[ -z "${CLAUDECODE:-}" ] || die "run this in a terminal outside Claude; it writes protected files."
+[ -z "${CLAUDECODE:-}" ] && [ -z "${COPILOT_CLI:-}" ] ||
+  die "run this in a terminal outside Claude Code and Copilot CLI; it writes protected files."
 [ $# -eq 1 ] || die "usage: install-source-file.sh <instances/<key>.md | types/<type>/<file>> [< file] (on Windows, in Git Bash)"
 
 d=${BASH_SOURCE[0]%/*}

@@ -13,8 +13,11 @@ from a terminal outside the agent session, in one of two ways:
       (`--- current` / `+++ pasted`), `Install it? [y/N]`, and `write`.
       The answer: WIKI_INSTALL_ANSWER (tests); with FILE, a line of stdin;
       else the terminal (CONIN$ on Windows, /dev/tty elsewhere), since
-      stdin carried the content; no terminal: refused, "pass the file as
-      an argument". Exit: 0 installed or already exactly this; 1 refused or
+      stdin carried the content; no terminal: refused before stdin is
+      read, "pass the file as an argument". On Windows CONIN$ only when
+      stdin is the console (a paste): in Git Bash's mintty, a redirect or a
+      pipe, CONIN$ would be a hidden console nobody can type into. A
+      closed stdin is end of input. Exit: 0 installed or already exactly this; 1 refused or
       not installed; `write`'s, 3 an internal error.
   bash install-source-file.sh TARGET [< FILE]
       (Git Bash on Windows) keeps the terminal itself (the refusal, the
@@ -300,17 +303,33 @@ def open_terminal() -> BinaryIO | None:
         return None
 
 
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def _lines(s: str) -> list[str]:
+    """s split after each \\n only, as sed and diff split it (str.splitlines
+    also splits on \\f, \\v, \\x1c-\\x1e, U+0085, U+2028 and U+2029)."""
+    parts = s.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def _stdin() -> BinaryIO | None:
+    """stdin's bytes; None when stdin is closed."""
+    return sys.stdin.buffer if sys.stdin is not None else None
+
+
 def _shown(scratch: str, target: str) -> None:
     """The new file, or the diff of the current and the new one."""
     new = _read(scratch + "/new").decode("utf-8", errors="surrogateescape")
     if os.path.isfile(scratch + "/current"):
         cur = _read(scratch + "/current").decode("utf-8", errors="surrogateescape")
         _w("\nChanges to .claude/sources/%s:\n" % target)
-        _w("".join(difflib.unified_diff(cur.splitlines(True), new.splitlines(True),
+        _w("".join(difflib.unified_diff(_lines(cur), _lines(new),
                                         "current", "pasted", lineterm="\n")))
     else:
         _w("\nNew file .claude/sources/%s:\n" % target)
-        _w("".join("  " + ln for ln in new.splitlines(True)))
+        _w("".join("  " + ln for ln in _lines(new)))
 
 
 def terminal(target_arg: str, file: str | None, plugin: str) -> int:
@@ -325,7 +344,8 @@ def terminal(target_arg: str, file: str | None, plugin: str) -> int:
         if _isatty(sys.stdin):
             wiki_root()  # check the target before asking for the paste
         if answer is None:
-            tty = open_terminal()
+            # Windows: CONIN$ opens even with no console anyone can type into.
+            tty = open_terminal() if _isatty(sys.stdin) or not _windows() else None
             if tty is None:
                 raise Die("no terminal to ask on; pass the file as an argument: "
                           "wiki.py install-source-file %s <file>" % target)
@@ -342,7 +362,8 @@ def terminal(target_arg: str, file: str | None, plugin: str) -> int:
                                  "empty line\n(safer for a long file: save it and run this again "
                                  "with the file as an argument):\n" % (target, end))
                 sys.stderr.flush()
-            data = sys.stdin.buffer.read()
+            stdin = _stdin()
+            data = stdin.read() if stdin is not None else b""
         scratch = tempfile.mkdtemp(prefix="wiki-install-").replace("\\", "/")
         try:
             with open(scratch + "/pasted", "wb") as fh:
@@ -361,8 +382,9 @@ def terminal(target_arg: str, file: str | None, plugin: str) -> int:
             else:
                 sys.stdout.flush()
                 sys.stdout.buffer.flush()
-                src = tty if tty is not None else sys.stdin.buffer
-                answer = src.readline().decode("utf-8", errors="replace").strip()
+                src = tty if tty is not None else _stdin()
+                line = src.readline() if src is not None else b""
+                answer = line.decode("utf-8", errors="replace").strip()
             if answer not in YES:
                 _w("Not installed.\n")
                 return 1

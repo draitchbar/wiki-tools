@@ -4,8 +4,10 @@ wiki.main (docs/adr.md, 6): the refusals, inside a session too (CLAUDECODE,
 COPILOT_CLI), the content from a file or stdin, where the y/N answer comes
 from, CRLF and non-ASCII input; the launcher's recorded output
 (tests/fixtures/install/edge.out) replayed through the Python flow, byte for
-byte. One end-to-end run: pwsh with a file argument, the answer piped in.
-install-source-file.sh stays the full bash flow (tests/test_install.py)."""
+byte, and against install-source-file.sh for line-break characters other
+than \\n and the in-session refusal. One end-to-end run: pwsh with a file
+argument, the answer piped in. install-source-file.sh stays the full bash
+flow (tests/test_install.py)."""
 
 import io
 import os
@@ -17,7 +19,7 @@ import install_source
 import pytest
 import wiki
 
-from conftest import GMAIL_READER, IS_WIN, SCRIPTS, TESTS, call_main, git, norm, posix, write
+from conftest import GMAIL_READER, IS_WIN, SCRIPTS, SCRIPTS_P, TESTS, call_main, git, norm, posix, write
 
 GM = "---\nkey: gmail\ntype: gmail\nlabels: X\n" + GMAIL_READER + "---\n"
 GM_FILE = ".claude/sources/instances/gmail.md"
@@ -145,8 +147,10 @@ def test_refused_outside_wiki(tmp_path):
 
 @pytest.mark.checks("install-terminal/stdin-terminal-answer")
 def test_stdin_terminal_answer(w, monkeypatch):
-    """The content on stdin: the answer from the terminal, not stdin."""
+    """The content on stdin (not a terminal; Linux, macOS): the answer from
+    /dev/tty, not stdin."""
     d, env = w
+    monkeypatch.setattr(install_source, "_windows", lambda: False)
     monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\r\n"))
     r = isf(d, env, "instances/gmail.md", input=GM.encode())
     assert r.rc == 0 and "Install it? [y/N] Installed" in txt(r.out), r
@@ -155,9 +159,11 @@ def test_stdin_terminal_answer(w, monkeypatch):
 
 @pytest.mark.checks("install-terminal/stdin-no-terminal")
 def test_stdin_no_terminal(w, monkeypatch):
-    """The content on stdin and no terminal to ask on: refused before reading."""
+    """The content on stdin and no terminal to ask on (no /dev/tty): refused before reading."""
     d, env = w
+    monkeypatch.setattr(install_source, "_windows", lambda: False)
     monkeypatch.setattr(install_source, "open_terminal", lambda: None)
+    monkeypatch.setattr(install_source, "_stdin", lambda: pytest.fail("read stdin"))
     r = isf(d, env, "instances/gmail.md", input=GM.encode())
     assert r.rc == 1 and r.out == b"", r
     assert r.err == (b"install-source-file: no terminal to ask on; pass the file as an argument: "
@@ -172,6 +178,51 @@ def test_stdin_answer_env(w, monkeypatch):
     monkeypatch.setattr(install_source, "open_terminal", lambda: pytest.fail("terminal"))
     r = isf(d, env, "instances/gmail.md", input=GM.encode(), extra={"WIKI_INSTALL_ANSWER": "y"})
     assert r.rc == 0 and "Install it? [y/N] y\nInstalled" in txt(r.out), r
+
+
+@pytest.mark.checks("install-terminal/windows-not-console")
+def test_windows_not_console(w, monkeypatch):
+    """Windows, the content on stdin but stdin no console (a redirect, a
+    pipe, Git Bash's mintty): CONIN$ would be a hidden console nobody can
+    type into, so refused before stdin is read."""
+    d, env = w
+    monkeypatch.setattr(install_source, "_windows", lambda: True)
+    monkeypatch.setattr(install_source, "open_terminal", lambda: pytest.fail("opened CONIN$"))
+    monkeypatch.setattr(install_source, "_stdin", lambda: pytest.fail("read stdin"))
+    r = isf(d, env, "instances/gmail.md", input=GM.encode())
+    assert r.rc == 1 and r.out == b"", r
+    assert r.err == (b"install-source-file: no terminal to ask on; pass the file as an argument: "
+                     b"wiki.py install-source-file instances/gmail.md <file>\n"), r
+
+
+@pytest.mark.checks("install-terminal/windows-console-paste")
+def test_windows_console_paste(w, monkeypatch):
+    """Windows, stdin the console (a paste): the answer from CONIN$."""
+    d, env = w
+    monkeypatch.setattr(install_source, "_windows", lambda: True)
+    monkeypatch.setattr(install_source, "_isatty", lambda s: True)
+    monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\r\n"))
+    r = isf(d, env, "instances/gmail.md", input=GM.encode())
+    assert r.rc == 0 and "Install it? [y/N] Installed" in txt(r.out), r
+
+
+def _closed_stdin(argv):
+    sys.stdin = None
+    return wiki.main(argv)
+
+
+@pytest.mark.checks("install-terminal/stdin-closed")
+def test_stdin_closed(w, monkeypatch):
+    """A closed stdin (`<&-`) is end of input: no answer with a file, nothing pasted without."""
+    d, env = w
+    write(d / "in.md", GM)
+    r = call_main(_closed_stdin, ["install-source-file", "instances/gmail.md", "in.md"], cwd=d, env=env)
+    assert r.rc == 1 and txt(r.out).endswith("Install it? [y/N] Not installed.\n"), r
+    monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\n"))
+    monkeypatch.setattr(install_source, "_windows", lambda: False)
+    r = call_main(_closed_stdin, ["install-source-file", "instances/gmail.md"], cwd=d, env=env)
+    assert r.rc == 1 and r.err == b"install-source-file: nothing pasted; nothing installed.\n", r
+    assert not (d / GM_FILE).exists()
 
 
 @pytest.mark.checks("install-terminal/terminal-path")
@@ -317,6 +368,45 @@ def test_edge_parity(tmp_path):
     assert list(got) == list(want)
     for name in want:
         assert got[name] == want[name], name
+
+
+# Line-break characters other than \n, which str.splitlines would split on.
+ODD = "a\fb\vc\x1cd\x1de\x1ef\x85g h i\n"
+
+
+@pytest.mark.parametrize("current", [pytest.param(None, id="install-terminal/odd-breaks-new"),
+                                     pytest.param(GM + "old\n", id="install-terminal/odd-breaks-diff")])
+def test_odd_breaks(current, tmp_path, run):
+    """Only \\n ends a line: the new file or the diff shows as the bash
+    flow (sed, diff -u) shows it, byte for byte."""
+    outs = []
+    for flow in ("bash", "python"):
+        git(tmp_path, "init", "-q", flow)
+        d = tmp_path / flow
+        write(d / "CLAUDE.md", "# W\n")
+        if current is not None:
+            write(d / GM_FILE, current)
+        env = {"HOME": posix(tmp_path), "WIKI_INSTALL_ANSWER": "n"}
+        if flow == "bash":
+            r = run(["bash", SCRIPTS_P + "/install-source-file.sh", "instances/gmail.md"], cwd=d,
+                    input=(GM + ODD).encode(), env=dict(env, CLAUDECODE=None))
+        else:
+            r = call_main(install_source.main, ["terminal", "instances/gmail.md"], cwd=d,
+                          input=(GM + ODD).encode(), env=env)
+        assert r.rc == 1, (flow, r)
+        outs.append(r.out)
+    assert outs[0] == outs[1]
+    assert ("  " + ODD if current is None else "+" + ODD).encode() in outs[1]
+
+
+@pytest.mark.parametrize("var", [pytest.param("CLAUDECODE", id="install-terminal/bash-refused-claude-code"),
+                                 pytest.param("COPILOT_CLI", id="install-terminal/bash-refused-copilot-cli")])
+def test_bash_refused_in_session(var, tmp_path, run):
+    """install-source-file.sh refuses inside either session, with the Python flow's message."""
+    r = run(["bash", SCRIPTS_P + "/install-source-file.sh", "instances/gmail.md"], cwd=tmp_path,
+            input=GM.encode(), env={var: "1", "WIKI_INSTALL_ANSWER": "y"})
+    py = call_main(install_source.main, ["terminal", "instances/gmail.md"], cwd=tmp_path, env={var: "1"})
+    assert (r.rc, r.out) == (1, b"") and r.err == py.err != b"", (r, py)
 
 
 # --- end to end: pwsh, a file argument ------------------------------------------

@@ -2,9 +2,11 @@
 real Python starting wiki.py, which starts bash (Linux) or Git Bash found
 from git (Windows) on run-wrapper.sh. `run` of a local type's .sh wrapper
 gets awkward arguments unchanged (no glob, no @file, no path conversion);
-one case each for the bash-backed commands ocr, decode-download and
-install-source-file; run-wrapper.sh's own refusal; `hook guard` failing
-closed. What wiki.py decides runs in-process in test_wiki.py.
+one case each for the bash-backed commands ocr and decode-download;
+install-source-file, which runs in Python without bash (its other process
+case, pwsh, is in test_install_terminal.py); run-wrapper.sh's own refusal;
+`hook guard` failing closed. What wiki.py decides runs in-process in
+test_wiki.py.
 
 These are process cases only (their in-process twins are test_wiki.py's),
 so not `boundary` markers: each is named in BOUNDARY with the boundary risk
@@ -24,7 +26,8 @@ BOUNDARY = {
     "exit-code": "the wrapper's exit code through bash, run-wrapper.sh and wiki.py",
     "ocr": "a bash-backed command through run-wrapper.sh: its argument and its stderr",
     "decode-download": "a bash-backed command that runs Python again (py-run.sh) and writes the cache",
-    "install-source-file": "the target on bash's command line, the file on its own stdin",
+    "install-source-file": "the target and the file on wiki.py's command line, the answer on its stdin, "
+                           "a refusal's exit code and stderr; no bash",
     "wrapper-empty-stdin": "run-wrapper.sh given nothing fails closed instead of reading commands",
     "guard-import-fails": "a guard that can't be imported blocks the call (exit 2)",
     "guard-run-fails": "a guard whose run() raises blocks the call (exit 2)",
@@ -105,12 +108,14 @@ def test_decode_download(ew, run, tmp_path):
 
 @bnd("install-source-file")
 def test_install_source_file(ew, run):
-    """install-source-file.sh: the target on its command line, the file on
-    its stdin; refused here by install_source.py's check."""
-    r = wiki_py(run, "install-source-file", "instances/k2.md", cwd=ew[1],
-                input=b"---\nkey: other\ntype: echo-type\n---\n")
-    assert r.rc == 1, r
+    """install-source-file in Python: the target and the file on wiki.py's
+    command line, the answer on stdin (never a terminal); refused here by
+    install_source.py's check, nothing written."""
+    f = write(ew[0] / "k2 in.md", "---\nkey: other\ntype: echo-type\n---\n")
+    r = wiki_py(run, "install-source-file", "instances/k2.md", posix(f), cwd=ew[1], input=b"y\n")
+    assert r.rc == 1 and r.out == b"", r
     assert b"key 'other' doesn't match the file name" in r.err, r
+    assert not (ew[1] / ".claude/sources/instances/k2.md").exists()
 
 
 @bnd("wrapper-empty-stdin")
