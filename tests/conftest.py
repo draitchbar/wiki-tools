@@ -454,8 +454,8 @@ _BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
 @pytest.fixture(scope="session")
 def cli(request, run, pydata):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
-    the script `name` (lint, wiki-check, ...) in-process through its module's
-    main, in both modes; launcher=True through bash
+    the script `name` (lint, wiki-check, ...) in-process through wiki.main
+    (sourcelib: its own main), in both modes; launcher=True through bash
     <plugin>/scripts/<name>.sh, in both modes, as in a boundary marker's
     launcher run; launcher="e2e" through it only with --e2e (save's and
     sources' chosen cases)."""
@@ -474,9 +474,13 @@ def cli(request, run, pydata):
             if both and r.out and r.err:
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
             return r
-        mod = __import__(_MODULES[name])
         env = dict(env or {}, CLAUDE_PLUGIN_DATA=pydata)
-        return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+        if name == "sourcelib":
+            mod = __import__(_MODULES[name])
+            return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+        # A shim's command, through wiki.py's dispatcher as the shim runs it.
+        import wiki
+        return call_main(wiki.main, [name] + _launcher_args(name, args), cwd=cwd, env=env, input=input)
     return _cli
 
 

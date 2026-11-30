@@ -1499,7 +1499,9 @@ def main() -> NoReturn:
     sys.exit(0)
 
 
-if __name__ == "__main__":
+def run() -> NoReturn:
+    """main(), fail closed: any failure exits 2 (wiki.py hook guard, and
+    this file run as a script)."""
     try:
         main()
     except SystemExit:
@@ -1509,3 +1511,7 @@ if __name__ == "__main__":
             sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n" % type(e).__name__)
         finally:
             os._exit(2)
+
+
+if __name__ == "__main__":
+    run()

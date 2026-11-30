@@ -14,11 +14,11 @@
 # stderr), 3 merge conflict left in progress (`conflict: <path>` lines).
 #
 # The work is in save.py (docs/adr.md, 4), which lists the checks; this
-# launcher only runs it, with the plugin folder as bash spells it (for the
-# --allow call it prints).
+# shim only runs it, as `wiki.py save` through py-run.sh, with the plugin
+# folder as bash spells it (for the --allow call it prints).
 
 d=${BASH_SOURCE[0]%/*}
 [ "$d" != "${BASH_SOURCE[0]}" ] || d=.
 . "$d/py-run.sh"
-_pr_label=save _pr_call save --plugin "$(cd "$d/.." && pwd)" "$@"
+_pr_label=save _pr_call wiki save --plugin "$(cd "$d/.." && pwd)" "$@"
 exit $?
