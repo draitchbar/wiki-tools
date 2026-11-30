@@ -423,8 +423,11 @@ def test_old_python_guard(monkeypatch):
 
 @pytest.mark.checks("wiki/old-python-guard-end-of-options")
 def test_old_python_guard_end(monkeypatch):
-    """-- hook guard on an old Python: the same JSON deny."""
+    """-- hook guard and hook -- guard on an old Python: the same JSON deny."""
     r = _old_python(["--", "hook", "guard"], monkeypatch)
+    assert r.rc == 0 and r.err == b"", r
+    assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    r = _old_python(["hook", "--", "guard"], monkeypatch)
     assert r.rc == 0 and r.err == b"", r
     assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "deny"
 

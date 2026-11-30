@@ -74,6 +74,8 @@ def _too_old(argv: "list[str]") -> int:
                 "(conda, scoop, uv) needs the launcher installed too")
     if argv[:1] == ["--"]:
         argv = argv[1:]
+    if argv[:2] == ["hook", "--"]:
+        argv = argv[:1] + argv[2:]
     if argv[:2] == ["hook", "guard"]:
         import json
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
