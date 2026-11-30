@@ -31,10 +31,13 @@ and after "*** End Patch"; between them only file sections:
                            " <context>", "-<old>", "+<new>", blank, and
                            "*** End of File".
 Every target (Move's too) is a write path, in patch order; the "+" lines,
-without the "+", are its contents, joined as one Write's content. Anything
-else (a missing marker, another "*** " line, an empty target, a line
-before the first section, text outside the markers, no section) is
-unparseable: None.
+without the "+", are its contents, joined as one Write's content. A
+target is taken exactly as written after the header's ": ". Anything else
+is unparseable, None: a missing marker, another "*** " line, an empty
+target or one starting or ending with whitespace or a control character,
+a line before the first section, text outside the markers, no section, or
+a line break other than LF and CRLF (a lone CR, U+2028, U+2029, U+0085,
+vertical tab, form feed).
 
 Every tool is classified (kind()):
   shell     Bash, PowerShell, Monitor (its command; a Monitor WebSocket
@@ -153,13 +156,30 @@ def _blank(line: str) -> bool:
     return not line.strip(" \t")
 
 
+def _edge_ok(c: str) -> bool:
+    """A target's first or last character: no whitespace (Unicode's, NBSP
+    included) and no control character, which a path resolver might drop."""
+    n = ord(c)
+    return not c.isspace() and n >= 32 and not 127 <= n < 160
+
+
 def _patch_target(line: str, head: str) -> str:
-    return _clean(line[len(head):].strip(" \t"))
+    """The target after the header, exactly as given; "" (refused) when it
+    is empty or starts or ends with whitespace or a control character."""
+    t = line[len(head):]
+    return _clean(t) if t and _edge_ok(t[0]) and _edge_ok(t[-1]) else ""
+
+
+# Line breaks to some splitters but not to split("\n"): a patch holding one
+# is refused, so no reader sees a line the guard didn't.
+_ODD_BREAKS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c")
 
 
 def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     """(targets, contents) of Copilot's patch text, or None if it doesn't
     parse (the grammar is in the module docstring)."""
+    if any(b in text for b in _ODD_BREAKS) or "\r" in text.replace("\r\n", ""):
+        return None
     lines = [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
     i, j = 0, len(lines)
     while i < j and _blank(lines[i]):
