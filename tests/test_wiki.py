@@ -360,12 +360,28 @@ def test_parses_on_37():
     tree = ast.parse(src, feature_version=(3, 7))
     assert not any(isinstance(n, ast.ImportFrom) and n.module == "__future__" for n in tree.body)
     assert not any(isinstance(n, (ast.NamedExpr, ast.Match)) for n in ast.walk(tree))
-    # Before the gate: imports of sys and os only.
+    # Before the gate: imports of sys and os only, and every annotation a
+    # string or a plain name (evaluated at def time on the old Python).
     for n in tree.body:
         if isinstance(n, ast.If) and "version_info" in ast.unparse(n.test):
             break
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             assert isinstance(n, ast.Import) and {a.name for a in n.names} <= {"os", "sys"}
+        for f in ast.walk(n):
+            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                a = f.args
+                anns = [x.annotation for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+                        if x is not None]
+                anns.append(getattr(f, "returns", None))
+            elif isinstance(f, ast.AnnAssign):
+                anns = [f.annotation]
+            else:
+                continue
+            for x in anns:
+                assert x is None or isinstance(x, ast.Name) or (
+                    isinstance(x, ast.Constant) and isinstance(x.value, str)), ast.unparse(x)
+    else:
+        pytest.fail("no version gate")
 
 
 @pytest.mark.skipif(not IS_WIN, reason="the py launcher: Windows")

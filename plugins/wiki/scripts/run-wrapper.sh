@@ -10,6 +10,11 @@
 # argument as the file's contents. They reach the script unchanged; its own
 # stdin is then empty. Never in the guard's CORE_SCRIPTS: it runs any
 # script it is given.
+#
+# Fails closed, exit 2: a bash whose mapfile can't split on NUL (before
+# 4.4), or no script given, must never fall through to `bash` reading
+# commands from stdin.
 
-mapfile -d '' -t a
+mapfile -d '' -t a || exit 2
+[ "${#a[@]}" -gt 0 ] || exit 2
 exec bash -- "${a[@]}"

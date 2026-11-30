@@ -75,7 +75,6 @@ if sys.version_info < FLOOR:
     sys.exit(_too_old(sys.argv[1:]))
 
 import re  # noqa: E402
-import subprocess  # noqa: E402
 
 # This folder, with forward slashes: bash gets the scripts' paths from it.
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
@@ -130,6 +129,7 @@ def spawn(argv: list[str], stdin: bytes | None = None) -> int:
     """Run argv with this process's stdout and stderr; stdin is `stdin`, or
     this process's own when None. MSYS2_ARG_CONV_EXCL is dropped from its
     environment. The exit code; a signal is 128 + its number."""
+    import subprocess  # not on the guard's path
     env = dict(os.environ)
     env.pop("MSYS2_ARG_CONV_EXCL", None)
     sys.stdout.flush()
@@ -197,8 +197,11 @@ def _canary(args: list[str]) -> int:
 
 def _hook(args: list[str]) -> int:
     if args == ["guard"]:
+        # Fail closed: a guard that can't be imported, or that fails in a
+        # way its own run() doesn't catch, exits 2 (the call is blocked).
         try:
             import guard
+            guard.run()
         except SystemExit:
             raise
         except BaseException as e:  # noqa: BLE001 - any failure blocks
@@ -207,7 +210,6 @@ def _hook(args: list[str]) -> int:
                                  % type(e).__name__)
             finally:
                 os._exit(2)
-        guard.run()
     return _usage("usage: wiki.py hook guard")
 
 
