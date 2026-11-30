@@ -53,12 +53,15 @@ Shell tools (Bash, PowerShell, Monitor's command):
   (options such as -R owner/repo may stand before the subcommand), never as
   text; a plain call of an allowed script (a wrapper around gh) passes.
 - a nested claude session: "claude" as a command word, never as text.
-- then a protected path (the plugin folder, .claude/sources, settings,
-  plugins, skills and agents, .git/hooks, .git/config, .mcp.json; skills
-  only the wiki's own, not the user's ~/.claude/skills; the plugins
-  folder CLAUDE_CODE_PLUGIN_CACHE_DIR or CLAUDE_CONFIG_DIR moves, when the
-  plugin is installed in it, see Context._plugins_root), a guard
-  word or a filesystem root. Exceptions (Bash and Monitor, since the
+- then a protected path (the plugin folder, also as its realpath,
+  .claude/sources, settings, plugins, skills and agents, .git/hooks,
+  .git/config, .mcp.json; skills only the wiki's own, not the user's
+  ~/.claude/skills; the plugins folder CLAUDE_CODE_PLUGIN_CACHE_DIR or
+  CLAUDE_CONFIG_DIR moves, when the plugin is installed in it, see
+  Context._plugins_root; Copilot CLI's .github/copilot, hooks, skills,
+  agents and mcp.json, and its plugins, settings, hooks and MCP
+  configuration under ~/.copilot and $COPILOT_HOME), a guard word or a
+  filesystem root. Exceptions (Bash and Monitor, since the
   scripts run in Git Bash): a plain call of one of the plugin's core
   scripts, or of a script a contract lists, with no ; & | < > ` $ and no
   "..". Wrappers outside the plugin don't count: the wikis' settings allow
@@ -74,11 +77,12 @@ Shell tools (Bash, PowerShell, Monitor's command):
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
 Edit): for every path the call names, a patch's every target: no protected
 path, nothing in the plugin folder, nothing inside a filesystem root (the
-path resolved first); no guard word in non-Markdown content (a helper
+path resolved first: "..", and through realpath symlinks and 8.3 names,
+both forms checked); no guard word in non-Markdown content (a helper
 script around a CLI).
 agent_only types (e.g. codebase): their roots are for subagents only. In
 the main session (hook input without agent_id) Read, Grep and Glob on them
-are blocked, and their wrappers run only the contract's main_ops, named as
+are blocked (the path resolved as for writes), and their wrappers run only the contract's main_ops, named as
 plain words. A main-session shell command naming such a root gets the
 agent_only message.
 
@@ -165,7 +169,17 @@ _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 # shell character or the end, not by another name character, so
 # ~/.claude/plugins is protected and .claude/plugins-notes is not.
 _NAME_END = "(?![a-z0-9_.-])"
-_SEGMENTS = re.compile(r"\.claude/plugins" + _NAME_END, re.ASCII)
+# Copilot CLI's files that run code later or hold its settings: in any
+# repository its .github/copilot, hooks, skills, agents and mcp.json; under
+# ~/.copilot (matched anywhere, as .claude/plugins is: a superset of "under
+# home") and under $COPILOT_HOME (Context._copilot_home) its plugins,
+# plugin data, settings, hooks and MCP configuration; also written through
+# the variable, $X, ${X} or $env:X, bare or in double quotes.
+_COPILOT_ENTRIES = r"(?:installed-plugins|plugin-data|config\.json|settings\.json|hooks|mcp-config\.json)"
+_SEGMENTS = re.compile(
+    r"(?:\.claude/plugins|\.github/(?:copilot|hooks|skills|agents|mcp\.json)|\.copilot/" + _COPILOT_ENTRIES
+    + r'|(?:\$copilot_home|\$\{copilot_home\}|\$env:copilot_home|\$\{env:copilot_home\})"?/'
+    + _COPILOT_ENTRIES + ")" + _NAME_END, re.ASCII)
 # A plugin in a plugins folder (Context._plugins_root), the path after the
 # folder: [cache/]<marketplace>/<plugin>/<version>, each a plain name. And
 # the folders never taken for one: a filesystem or drive root (normalised;
@@ -269,6 +283,40 @@ def native(p: str) -> str:
     return p
 
 
+def forms3(p: str) -> list[str]:
+    """p (normalised) and its drive and slash forms, those that exist."""
+    return [f for f in (p, drive_form(p), slash_form(p)) if f]
+
+
+def real_path(raw: str) -> str:
+    """os.path.realpath of raw, a path as given (not lowercased: on Linux a
+    lowercased path misses a case-sensitive symlink), non-strict, so a
+    tail that doesn't exist passes through; slashes for backslashes, no
+    trailing slash, no Windows \\?\\ prefix. Symlinks and, on Windows,
+    8.3 short names come out resolved (and /home/u/x gains the current
+    drive, as Windows opens it). "" if it fails (a NUL, an OS error)."""
+    if not raw:
+        return ""
+    try:
+        r = os.path.realpath(native(raw))
+    except (OSError, ValueError):
+        return ""
+    r = r.replace("\\", "/")
+    if r.startswith("//?/unc/") or r.startswith("//?/UNC/"):
+        r = "//" + r[len("//?/unc/"):]
+    elif r.startswith("//?/"):
+        r = r[len("//?/"):]
+    if len(r) > 1 and r.endswith("/"):
+        r = r[:-1]
+    return r
+
+
+def win_strip(p: str) -> str:
+    """p with each name's trailing dots and spaces dropped, as Win32 opens
+    it (plugins./x opens plugins/x); a name of only dots and spaces kept."""
+    return "/".join(n.rstrip(" .") or n for n in p.split("/"))
+
+
 def listable(d: str) -> bool:
     """False if d is a folder that can't be listed; a missing one is fine."""
     try:
@@ -322,19 +370,41 @@ def first_line(path: str) -> str:
 class Context:
     """What the checks share for one call: the plugin folder in every
     spelling, the wiki root and what the source files say. Each part is
-    loaded once, when a check first needs it."""
+    loaded once, when a check first needs it; the realpath forms
+    (_resolve, roots) only when a write check, a shell check or
+    agent_only_read needs them, so harmless, MCP and git push calls touch
+    no path."""
 
-    __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes",
-                 "plugins_root", "_wiki_root", "_sources", "_scripts")
+    __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
+                 "_given_homes", "_above",
+                 "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
+                 "_wiki_root", "_sources", "_scripts")
 
     call: HookCall
     plugin: str
+    # The plugin folder as given (C.PLUGIN) in every spelling: what
+    # allowed_script matches, never its realpath forms (a loosening there).
     plugin_forms: list[str]
     protected_paths: list[str]
     home_prefixes: list[str]
-    # The moved plugins folder in every spelling (_plugins_root), matched
-    # up to the end of a name, as .claude/plugins is; None if there is none.
-    plugins_root: re.Pattern[str] | None
+    # Home in its spellings (normalised): home, drive and slash forms.
+    _homes: list[str]
+    # Home as given, in its spellings (_homes gains the realpath forms
+    # with above); above: home and the wiki root, given and realpath.
+    _given_homes: list[str]
+    _above: list[str] | None
+    # Filled once by _resolve: plugin_forms plus the plugin's realpath
+    # forms; the moved plugins folder (_plugins_root) and COPILOT_HOME's
+    # folder in every spelling, each matched up to the end of a name, as
+    # .claude/plugins is; None if there is none. _resolve also adds the
+    # realpath forms of the plugin and its clone to protected_paths.
+    _resolved: bool
+    _guard_forms: list[str]
+    _plugins_root_re: re.Pattern[str] | None
+    _copilot_home: re.Pattern[str] | None
+    # The filesystem roots and the agent_only ones among them, with their
+    # realpath forms (roots).
+    _roots: tuple[list[str], list[str]] | None
     _wiki_root: str | None
     _sources: Sources | None
     # allowed_script's answers, by command.
@@ -345,7 +415,7 @@ class Context:
         self._wiki_root = None
         self.plugin = C.PLUGIN
         p = norm(self.plugin)
-        forms = [p, drive_form(p) or "", slash_form(p) or ""]
+        forms = forms3(p)
         # A plugin that runs from plugins/wiki of a git clone (the cloud
         # setup script's, a local checkout): the clone is protected as the
         # plugin is, so a session can't check out another commit or edit
@@ -354,38 +424,132 @@ class Context:
         clone: list[str] = []
         if p.endswith("/plugins/wiki") and top and os.path.exists(
                 native(self.plugin[: len(top)]) + "/.git"):
-            clone = [top, drive_form(top) or "", slash_form(top) or ""]
+            clone = forms3(top)
         home = norm(C._home())
-        homes: list[str] = []
-        if home:
-            homes = [home, drive_form(home) or "", slash_form(home) or ""]
-            for fs in (forms, clone):
-                tilde: list[str] = []
-                for f in fs:
-                    for hf in homes:
-                        if f and hf and f.startswith(hf + "/"):
-                            tilde.append("~/" + f[len(hf) + 1:])
-                fs += tilde
+        self._homes = forms3(home) if home else []
+        self._given_homes = list(self._homes)
+        self._above = None
+        forms += self.tilde_forms(forms)
+        clone += self.tilde_forms(clone)
         self.plugin_forms = forms
-        self.home_prefixes = [h + "/" for h in homes if h] + [
+        self.home_prefixes = [h + "/" for h in self._homes] + [
             "~/", "$home/", "${home}/", "$env:userprofile/", "${env:userprofile}/"]
         self.protected_paths = []
         for f in forms:
-            if f:
-                self.protected_paths += [f + "/scripts", f + "/hooks", f + "/sources"]
+            self.protected_paths += [f + "/scripts", f + "/hooks", f + "/sources"]
         self.protected_paths += ["plugins/wiki/scripts", "plugins/wiki/hooks", "plugins/wiki/sources",
                                  ".claude/sources", ".claude/settings",
                                  # Files that run code later: git hooks and config, MCP
                                  # servers, skills and agents (their frontmatter hooks).
                                  # .claude/skills: the wiki's own only, see wiki_skills.
+                                 # Copilot CLI's: _SEGMENTS.
                                  ".git/hooks", ".git/config", ".mcp.json", ".claude/agents"]
-        self.protected_paths += [f for f in clone if f]
-        roots = self._plugins_root(forms, homes)
-        self.plugins_root = re.compile(
-            "(?:" + "|".join(re.escape(f) for f in sorted(set(roots), key=len, reverse=True)) + ")"
-            + _NAME_END) if roots else None
+        self.protected_paths += clone
+        self._resolved = False
+        self._guard_forms = forms
+        self._plugins_root_re = None
+        self._copilot_home = None
+        self._roots = None
         self._sources = None
         self._scripts = {}
+
+    def tilde_forms(self, fs: list[str]) -> list[str]:
+        """Each of fs under home written with ~/ instead."""
+        return ["~/" + f[len(hf) + 1:] for f in fs for hf in self._homes if f.startswith(hf + "/")]
+
+    def _resolve(self) -> None:
+        """Once, for the checks that match paths (protected_hit,
+        guard_forms): the plugin's realpath, so an 8.3 CLAUDE_PLUGIN_ROOT
+        and the long path, or a symlink and its target, are one folder; the
+        clone above that realpath when it has .git; the moved plugins
+        folder and COPILOT_HOME's folder. Forms are added, never replaced:
+        nothing refused before passes."""
+        if self._resolved:
+            return
+        self._resolved = True
+        self.above()  # home's realpath forms into _homes and home_prefixes
+        rp = real_path(self.plugin)
+        real = [f for f in forms3(norm(rp)) if f not in self.plugin_forms] if rp else []
+        real += [f for f in self.tilde_forms(real) if f not in self.plugin_forms]
+        self._guard_forms = self.plugin_forms + real
+        for f in real:
+            self.protected_paths += [f + "/scripts", f + "/hooks", f + "/sources"]
+        if norm(rp).endswith("/plugins/wiki") and os.path.exists(rp[: -len("/plugins/wiki")] + "/.git"):
+            top = forms3(norm(rp[: -len("/plugins/wiki")]))
+            self.protected_paths += [f for f in top + self.tilde_forms(top) if f not in self.protected_paths]
+        roots = self._plugins_root(self._guard_forms, self._given_homes)
+        self._plugins_root_re = self.name_pattern(roots, "")
+        self._copilot_home = self.name_pattern(self._copilot_home_forms(), "/" + _COPILOT_ENTRIES)
+
+    @staticmethod
+    def name_pattern(forms: list[str], tail: str) -> re.Pattern[str] | None:
+        """Any of forms (longest first), then tail, up to the end of a name;
+        None for no forms."""
+        if not forms:
+            return None
+        return re.compile("(?:" + "|".join(re.escape(f) for f in sorted(set(forms), key=len, reverse=True))
+                          + ")" + tail + _NAME_END)
+
+    @property
+    def guard_forms(self) -> list[str]:
+        """The plugin folder in every spelling, its realpath forms too:
+        what a write path or a command may not name."""
+        self._resolve()
+        return self._guard_forms
+
+    def safe_folder(self, x: str) -> bool:
+        """False for a folder too wide to match as text: not absolute,
+        with dots, a drive or filesystem root, home or a folder above it,
+        the wiki root or a folder above it ("above" by name, as in
+        _plugins_root), home and the wiki each also as its realpath. For
+        realpath forms, which are dropped when unsafe, and COPILOT_HOME."""
+        if not x or not C.is_abs(x) or C.has_dots(x) or _FS_ROOT.fullmatch(x):
+            return False
+        return not any(re.match(re.escape(x) + _NAME_END, a) for a in self.above())
+
+    def above(self) -> list[str]:
+        """Home and the wiki root in every spelling, each also as its
+        realpath (a junction, symlink or 8.3 name resolved): the folders no
+        folder matched as text may be or be above. Once; it also adds
+        home's realpath forms to _homes and home_prefixes, so ~/ and the
+        user's ~/.claude/skills are known through them too."""
+        if self._above is None:
+            home = C._home()
+            real = [f for f in forms3(norm(real_path(home))) if f not in self._homes] if home else []
+            self._homes = self._homes + real
+            self.home_prefixes = self.home_prefixes + [h + "/" for h in real]
+            wiki = self.wiki_root
+            ws = forms3(norm(wiki)) if wiki else []
+            ws += [f for f in forms3(norm(real_path(wiki))) if f not in ws] if wiki else []
+            self._above = self._homes + ws
+        return self._above
+
+    def home_spellings(self, xs: list[str]) -> list[str]:
+        """Each of xs under home written with ~ and the home variables
+        (_HOME_VARS), each variable bare or in double quotes."""
+        out: list[str] = []
+        for x in xs:
+            for hf in self._homes:
+                if x.startswith(hf + "/"):
+                    rest = x[len(hf):]
+                    out.append("~" + rest)
+                    out += [h + rest for n in _HOME_VARS for h in (n, '"' + n + '"')]
+        return out
+
+    def _copilot_home_forms(self) -> list[str]:
+        """COPILOT_HOME's folder in every spelling, realpath forms too, or
+        [] when unset or when it fails safe_folder: relative, with dots, a
+        filesystem root, home, the wiki or a folder above either (its
+        realpath forms likewise, each dropped alone). The variable's own
+        spellings are in _SEGMENTS, set or not; ~/.copilot is protected
+        either way."""
+        v = os.environ.get("COPILOT_HOME", "")
+        r = norm(C.expand(v)) if v else ""
+        if not r or not all(self.safe_folder(x) for x in forms3(r)):
+            return []
+        xs = forms3(r)
+        xs += [x for x in forms3(norm(real_path(C.expand(v)))) if x not in xs and self.safe_folder(x)]
+        return xs + self.home_spellings(xs)
 
     def _plugins_root(self, forms: list[str], homes: list[str]) -> list[str]:
         """The plugins folder that CLAUDE_CODE_PLUGIN_CACHE_DIR, or
@@ -399,11 +563,13 @@ class Context:
         filesystem root: protecting one would refuse nearly every call.
         "Above" goes by name, as the root is matched: /srv/cc is above
         "/srv/cc wikis" (a space ends the name), not above /srv/cc-wikis.
-        Its spellings: as written; under home with ~/ and the home
-        variables (_HOME_VARS); through the variable that named it
-        ($claude_config_dir/plugins, $env:claude_code_plugin_cache_dir,
-        braced too); each variable bare or in double quotes. All
-        normalised, as the text they are matched against is."""
+        Its spellings: as written; its realpath (an 8.3 or symlinked
+        folder), each realpath form held to the same rules and dropped
+        alone; under home with ~/ and the home variables (_HOME_VARS);
+        through the variable that named it ($claude_config_dir/plugins,
+        $env:claude_code_plugin_cache_dir, braced too); each variable bare
+        or in double quotes. All normalised, as the text they are matched
+        against is."""
         config = os.environ.get("CLAUDE_CONFIG_DIR", "")
         values = [(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR", ""), "claude_code_plugin_cache_dir", "")]
         if config:
@@ -413,21 +579,17 @@ class Context:
             r = norm(C.expand(v)) if v else ""
             if not r or not C.is_abs(r) or C.has_dots(r) or _FS_ROOT.fullmatch(r):
                 continue
-            rs = [r, drive_form(r) or "", slash_form(r) or ""]
-            if not any(_CACHE_LAYOUT.fullmatch(f[len(x) + 1:]) for f in forms for x in rs
-                       if f and x and f.startswith(x + "/")):
+            rs = forms3(r)
+            real = [x for x in forms3(norm(real_path(C.expand(v)))) if x not in rs]
+            if not any(_CACHE_LAYOUT.fullmatch(f[len(x) + 1:]) for f in forms for x in rs + real
+                       if f.startswith(x + "/")):
                 continue
             wiki = norm(self.wiki_root)
-            above = homes + ([wiki, drive_form(wiki) or "", slash_form(wiki) or ""] if wiki else [])
-            if any(re.match(re.escape(x) + _NAME_END, a) for a in above for x in rs if a and x):
+            above = homes + (forms3(wiki) if wiki else [])
+            if any(re.match(re.escape(x) + _NAME_END, a) for a in above for x in rs):
                 continue
-            out += [x for x in rs if x]
-            for x in rs:
-                for hf in homes:
-                    if x and hf and x.startswith(hf + "/"):
-                        rest = x[len(hf):]
-                        out.append("~" + rest)
-                        out += [h + rest for n in _HOME_VARS for h in (n, '"' + n + '"')]
+            rs += [x for x in real if self.safe_folder(x)]
+            out += rs + self.home_spellings(rs)
             out += [h + tail for n in ("$" + var, "${" + var + "}", "$env:" + var, "${env:" + var + "}")
                     for h in (n, '"' + n + '"')]
         return out
@@ -487,6 +649,48 @@ class Context:
                     out.append(f)
         return out
 
+    def real_root_forms(self, values: Iterable[str]) -> list[str]:
+        """The realpath forms of roots as a contract gives them (a symlinked
+        or 8.3 root resolved), each that passes safe_folder."""
+        out: list[str] = []
+        for r in values:
+            if r and C.is_abs(norm(C.expand(r))):
+                out += [x for x in forms3(norm(real_path(C.expand(r)))) if x not in out and self.safe_folder(x)]
+        return out
+
+    def roots(self) -> tuple[list[str], list[str]]:
+        """The filesystem roots (Sources.roots) and the agent_only ones
+        among them (Sources.agent_roots), each followed by the realpath
+        forms of all; computed once, for the shell and write checks."""
+        if self._roots is None:
+            s = self.sources
+            rs, ag = list(s.roots), list(s.agent_roots)
+            rs += self.real_root_forms(r for r, _ in s.raw_roots)
+            ag += self.real_root_forms(r for r, agent in s.raw_roots if agent)
+            self._roots = (rs, ag)
+        return self._roots
+
+    def path_forms(self, v: str) -> list[str]:
+        """abs_path(v), then the realpath forms of the same path (made
+        absolute against the call's cwd, not lowercased): a symlink or an
+        8.3 name resolved, so a link into a protected folder or a root is
+        caught. Also with each name's trailing dots and spaces dropped
+        (win_strip), as Win32 opens it: .github/mcp.json. is
+        .github/mcp.json (on every system, so the decision doesn't depend
+        on it; on Linux a stricter one). Added, never in place of
+        abs_path."""
+        a = self.abs_path(v)
+        if not a:
+            return [a]
+        x = C.expand(v)
+        if not C.is_abs(norm(x)):
+            x = C.expand(self.call.cwd + "/" + x)
+        out = [a]
+        out += [f for f in (win_strip(a),) if f not in out]
+        if os.name == "nt":
+            x = win_strip(x)
+        return out + [f for f in forms3(norm(real_path(x))) if f not in out]
+
     def abs_path(self, v: str) -> str:
         p = norm(C.expand(v))
         if not p:
@@ -521,24 +725,29 @@ class Context:
             return []
         type_re = re.compile(r"type:\s*(" + "|".join(types) + r")\s*")
         roots: list[str] = []
+        raws: list[str] = []
         for f in glob_files(C.instance_dir(self.wiki_root)):
             if any(type_re.fullmatch(ln) for ln in C._lines(f)):
                 roots += self.root_forms(f)
+                raws += C.values(f, "roots")
+        # Their realpath forms after all given ones, only when there is a root.
+        if any(r.strip(" \t\n\v\f\r") for r in roots):
+            roots += self.real_root_forms(raws)
         return roots
 
     def protected_hit(self, text: str) -> str:
         """The first protected path text (normalised) names, or "": a
-        protected path anywhere in it, or a protected segment
-        (.claude/plugins)."""
+        protected path anywhere in it, the moved plugins folder,
+        COPILOT_HOME's protected entries, or a protected segment
+        (.claude/plugins, Copilot's: _SEGMENTS)."""
+        self._resolve()
         hit = contains_any(text, self.protected_paths)
         if hit:
             return hit
-        m = self.plugins_root.search(text) if self.plugins_root else None
-        if m:
-            return m.group()
-        m = _SEGMENTS.search(text)
-        if m:
-            return m.group()
+        for pat in (self._plugins_root_re, self._copilot_home, _SEGMENTS):
+            m = pat.search(text) if pat else None
+            if m:
+                return m.group()
         return _SKILLS if self.wiki_skills(text) else ""
 
     def wiki_skills(self, text: str) -> bool:
@@ -565,7 +774,7 @@ class Context:
         return False
 
     def under_root(self, path: str) -> str:
-        for r in self.sources.roots:
+        for r in self.roots()[0]:
             if r and (path == r or path.startswith(r + "/")):
                 return r
         return ""
@@ -721,17 +930,20 @@ class Context:
 class Sources:
     """Every source file, read once per call: the contracts' guard words,
     the roots of filesystem instances (and of agent_only ones among them),
-    the reader bindings (limits: {tool: {(field, value): [keys]}}, free:
+    raw_roots the roots as the instances give them, each with True for an
+    agent_only one (for their realpath forms, Context.roots), the reader
+    bindings (limits: {tool: {(field, value): [keys]}}, free:
     tools bound without a limit, named: every MCP tool a reader list names,
     even in an item that doesn't parse), and broken, the
     message for the first file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "limits", "free", "named")
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named")
 
     broken: str
     guard_words: list[str]
     roots: list[str]
     agent_roots: list[str]
+    raw_roots: list[tuple[str, bool]]
     limits: dict[str, dict[tuple[str, str], list[str]]]
     free: set[str]
     named: set[str]
@@ -741,6 +953,7 @@ class Sources:
         self.guard_words = []
         self.roots = []
         self.agent_roots = []
+        self.raw_roots = []
         self.limits = {}
         self.free = set()
         self.named = set()
@@ -787,8 +1000,10 @@ class Sources:
                 self.set_broken(f, "a filesystem instance (type %s) with no roots" % t)
                 continue
             self.roots += ctx.root_forms(f)
-            if C.field(c, "agent_only") == "yes":
+            agent = C.field(c, "agent_only") == "yes"
+            if agent:
                 self.agent_roots += ctx.root_forms(f)
+            self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
 
     def add_reader(self, f: str, k: str) -> None:
         """An access: tools instance's reader list (reader_deny becomes deny
@@ -933,11 +1148,11 @@ def agent_only_read(call: HookCall, ctx: Context) -> str | None:
     if not any(r.strip(" \t\n\v\f\r") for r in roots):
         return None
     for v in call.paths:
-        a = ctx.abs_path(v)
-        for r in roots:
-            if r and (a == r or a.startswith(r + "/")):
-                return ("'%s' is in '%s', a source only subagents may read (agent_only). "
-                        "Dispatch an agent, as /wiki:research does." % (v, r))
+        for a in ctx.path_forms(v):
+            for r in roots:
+                if r and (a == r or a.startswith(r + "/")):
+                    return ("'%s' is in '%s', a source only subagents may read (agent_only). "
+                            "Dispatch an agent, as /wiki:research does." % (v, r))
     hit = contains_any(norm(call.pattern), roots)
     if hit:
         return ("the pattern names '%s', a source only subagents may read (agent_only). "
@@ -1105,7 +1320,7 @@ def protected_shell(call: HookCall, ctx: Context) -> str | None:
     cmd = norm(call.command)
     if ctx.shell_exempt(cmd):
         return None
-    hit = ctx.protected_hit(cmd) or contains_any(cmd, ctx.plugin_forms)
+    hit = ctx.protected_hit(cmd) or contains_any(cmd, ctx.guard_forms)
     word = "" if hit else contains_any(cmd, ctx.sources.guard_words)
     if not (hit or word):
         return None
@@ -1136,10 +1351,11 @@ def roots_shell(call: HookCall, ctx: Context) -> str | None:
     cmd = norm(call.command)
     if ctx.shell_exempt(cmd):
         return None
-    hit = contains_any(cmd, ctx.sources.roots)
+    roots, agent_roots = ctx.roots()
+    hit = contains_any(cmd, roots)
     if not hit:
         return None
-    if not call.subagent and hit in ctx.sources.agent_roots:
+    if not call.subagent and hit in agent_roots:
         return ("command mentions '%s', a source only subagents may read (agent_only). "
                 "Dispatch an agent, as /wiki:research does." % hit)
     return ("command mentions the read-only source folder '%s'. Use the source's wrapper "
@@ -1153,10 +1369,10 @@ def protected_write(call: HookCall, ctx: Context) -> str | None:
     if call.kind != "write":
         return None
     for v in call.paths:
-        path = ctx.abs_path(v)
-        hit = ctx.protected_hit(path) or contains_any(path, ctx.plugin_forms)
-        if hit:
-            return "'%s' is protected ('%s'). The user edits it themselves." % (v, hit)
+        for path in ctx.path_forms(v):
+            hit = ctx.protected_hit(path) or contains_any(path, ctx.guard_forms)
+            if hit:
+                return "'%s' is protected ('%s'). The user edits it themselves." % (v, hit)
     return None
 
 
@@ -1167,9 +1383,10 @@ def roots_write(call: HookCall, ctx: Context) -> str | None:
     if call.kind != "write":
         return None
     for v in call.paths:
-        hit = ctx.under_root(ctx.abs_path(v))
-        if hit:
-            return "'%s' is inside the read-only source folder '%s'." % (v, hit)
+        for path in ctx.path_forms(v):
+            hit = ctx.under_root(path)
+            if hit:
+                return "'%s' is inside the read-only source folder '%s'." % (v, hit)
     return None
 
 
