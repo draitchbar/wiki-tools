@@ -197,4 +197,4 @@ Interactive: not yet run.
 
 So the agent shell is PowerShell 7 when it is installed, whatever started Copilot, and a child's UTF-8 arrives intact. Hooks through the `powershell` field took about 220-600 ms per hook through Git Bash.
 
-**Not checked:** L1 on Linux (no container run; phase 3); a machine with only Windows PowerShell 5.1 (whether Copilot's agent shell falls back to it, and its decoding there); which PowerShell runs a hook's `powershell` field; explicit Copilot models.
+**Not checked:** L1 on Linux (no container run; phase 3); a machine with only Windows PowerShell 5.1 (out of scope: PowerShell 7.x is required, owner's decision 2026-11-30); which PowerShell runs a hook's `powershell` field; explicit Copilot models.
