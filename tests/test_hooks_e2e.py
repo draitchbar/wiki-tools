@@ -245,14 +245,26 @@ def _session_lines(part):
 
 @pytest.mark.parametrize("kind,name,exe", shells("session-start"))
 def test_session_start_hook(kind, name, exe, run, wiki, hook_python):
-    """Each schema part through its SessionStart line: the same bytes as
-    in-process (non-ASCII included, no CR), exit 0, nothing on stderr."""
+    """Each schema part through its SessionStart line: the same JSON bytes
+    as in-process (ASCII, non-ASCII text escaped; no CR), exit 0, nothing
+    on stderr. The status line with the client's input: nothing for a
+    resumed session, the JSON for a new one (stdin reaches the hook)."""
     for part in session_start.SCHEMA_PARTS:
         want = call_main(session_start.main, [part])
-        assert want.rc == 0 and any(b > 0x7F for b in want.out)
+        assert want.rc == 0 and b"\\u" in want.out and b"\r" not in want.out
         r = _hook(run, kind, exe, _session_lines(part)[kind], _env(hook_python, wiki))
         assert (r.rc, r.err) == (0, b""), r
         assert _plugin_free(r.out) == _plugin_free(want.out)
+    line = _session_lines("status")[kind]
+    write(wiki / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
+    resume = (TESTS / "fixtures" / "clients" / "copilot-session-start-resume.json").read_bytes()
+    r = _hook(run, kind, exe, line, _env(hook_python, wiki), resume)
+    assert (r.rc, r.out, r.err) == (0, b"", b""), r
+    r = _hook(run, kind, exe, line, _env(hook_python, wiki), resume.replace(b'"resume"', b'"new"'))
+    assert r.rc == 0, r
+    ctx = json.loads(r.out)
+    assert ctx["additionalContext"] == ctx["hookSpecificOutput"]["additionalContext"]
+    assert "- notes: never checked" in ctx["additionalContext"]
 
 
 @pytest.mark.checks("hooks-e2e/real-python")
