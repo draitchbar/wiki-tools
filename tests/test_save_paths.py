@@ -2,6 +2,7 @@
 
 The setup is in save_wiki.py."""
 
+import os
 import shlex
 import subprocess
 
@@ -10,7 +11,8 @@ import hookjson
 import pytest
 import save
 
-from conftest import git, posix, write
+from conftest import PLUGIN_P, git, guard_verdict, posix, write
+from test_guard import gbash, gw  # noqa: F401
 import save_wiki
 from save_wiki import CALL, Wiki, call_in, file_url, out, refused, se, so
 
@@ -29,7 +31,7 @@ def test_permission_refused(wk):
     assert se(r) == (
         "save: refused: these changes need your permission: .gitattributes CLAUDE.md\n"
         "look: git diff %s %s -- .gitattributes CLAUDE.md\n"
-        "run: %s --allow .gitattributes CLAUDE.md\n" % (wk.short(before), wk.short(), CALL))
+        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), CALL))
     assert wk.remote() == before
     refused(wk.save("--check"), "these changes need your permission: .gitattributes CLAUDE.md")
 
@@ -58,7 +60,7 @@ def test_allow_wrong_set(allow, wk):
         "save: refused: the --allow list isn't the set of paths that need permission\n"
         "need permission: .gitattributes CLAUDE.md\n"
         "look: git diff %s %s -- .gitattributes CLAUDE.md\n"
-        "run: %s --allow .gitattributes CLAUDE.md\n" % (wk.short(before), wk.short(), CALL))
+        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), CALL))
     assert wk.remote() == before
 
 
@@ -123,25 +125,63 @@ def test_unallowable_chars(name):
     """The other characters, in the line both refusals print (save.call,
     as test_unallowable_path shows end to end)."""
     perm = sorted([name, "CLAUDE.md"], key=save._key)
-    assert save.call("/opt/plugins/wiki/scripts/save.sh", perm) == _unallowable(name)
+    assert save.call("/opt/plugins/wiki", perm) == _unallowable(name)
+
+
+@pytest.fixture
+def linux(monkeypatch):
+    """os.name as on Linux for save.call (it reads only the name)."""
+    monkeypatch.setattr(os, "name", "posix")
+
+
+@pytest.fixture
+def windows(monkeypatch):
+    """os.name as on Windows for save.call (it reads only the name)."""
+    monkeypatch.setattr(os, "name", "nt")
+
+
+def _run(root, *paths, py="python3"):
+    return "run: %s -I -S -X utf8 '%s/scripts/wiki.py' save%s" % (
+        py, root, " --allow" + "".join(" '%s'" % p for p in paths) if paths else "")
 
 
 @pytest.mark.parametrize("plugin,want", [
-    pytest.param("/opt/plug ins/wiki", 'run: bash "/opt/plug ins/wiki/scripts/save.sh" --allow CLAUDE.md\n',
-                 id="save/call-path-double-quoted"),
-    pytest.param("/opt/plugins/wiki", "run: bash /opt/plugins/wiki/scripts/save.sh --allow CLAUDE.md\n",
-                 id="save/call-path-plain"),
-    pytest.param("/opt/$x/wiki", "the plugin's path /opt/$x/wiki/scripts/save.sh holds a character the call "
-                 "can't carry", id="save/call-path-unusable"),
+    pytest.param("/opt/plug ins/wiki", _run("/opt/plug ins/wiki", "CLAUDE.md"), id="save/call-path-space"),
+    pytest.param("/opt/plugins/wiki", _run("/opt/plugins/wiki", "CLAUDE.md"), id="save/call-path-plain"),
+    # In '...' $ and ` are plain characters, in bash and PowerShell alike.
+    pytest.param("/opt/$x/wiki", _run("/opt/$x/wiki", "CLAUDE.md"), id="save/call-path-dollar"),
+    pytest.param("/opt/it's/wiki", "the plugin's path /opt/it's/wiki holds a ' or a control character, so "
+                 "no call can name it; run save from a plugin path without that", id="save/call-path-unusable"),
 ])
-def test_call_script_path(plugin, want):
-    """The line save.call prints for the script save.main passes it
-    (<plugin>/scripts/save.sh; end to end in test_permission_refused,
-    test_allow_wrong_set and test_launcher)."""
-    line = save.call(plugin + "/scripts/save.sh", ["CLAUDE.md"]) + "\n"
-    assert want in line
-    if "$" in plugin:
-        assert "run:" not in line
+def test_call_script_path(plugin, want, linux):
+    """The line save.call prints for the plugin save.main passes it, in the
+    call form (end to end in test_permission_refused, test_allow_wrong_set
+    and test_launcher)."""
+    assert save.call(plugin, ["CLAUDE.md"]) == want
+
+
+@pytest.mark.checks("save/call-windows")
+@pytest.mark.parametrize("plugin,want", [
+    pytest.param("/c/Users/u/wiki-tools/plugins/wiki", _run("C:/Users/u/wiki-tools/plugins/wiki", "CLAUDE.md",
+                                                            py="py -3"), id="save/call-windows-git-bash"),
+    pytest.param("C:\\Users\\u\\plugins\\wiki", _run("C:/Users/u/plugins/wiki", "CLAUDE.md", py="py -3"),
+                 id="save/call-windows-native"),
+    pytest.param("C:/PROGRA~1/plugins/wiki", _run("C:/PROGRA~1/plugins/wiki", "CLAUDE.md", py="py -3"),
+                 id="save/call-windows-short-name"),
+    pytest.param("//server/share/wiki", "the plugin's path //server/share/wiki is not on a drive",
+                 id="save/call-windows-unc"),
+    pytest.param("//?/C:/plugins/wiki", "the plugin's path //?/C:/plugins/wiki is not on a drive",
+                 id="save/call-windows-long-path"),
+])
+def test_call_windows(plugin, want, windows):
+    """On Windows: py -3, the root as a drive path (Git Bash's /c/... as
+    C:/..., an 8.3 name kept); a network or \\\\?\\ root has no call form
+    (the session context's header says so too)."""
+    line = save.call(plugin, ["CLAUDE.md"])
+    assert line.startswith(want), line
+    assert line.startswith("run: ") == want.startswith("run: ")
+    assert save.call_root(plugin)[1] == ("" if want.startswith("run: ") else "is not on a drive (a network or "
+                                                                            "\\\\?\\ path)")
 
 
 @pytest.mark.checks("save/allow-limits-as-guard")
@@ -168,13 +208,13 @@ def _long_paths(total):
     pytest.param(_long_paths(2000), True, id="save/allow-2000-chars"),
     pytest.param(_long_paths(2001), False, id="save/allow-2001-chars"),
 ])
-def test_allow_limits(paths, ok):
+def test_allow_limits(paths, ok, linux):
     """A run: line only where the guard lets the call through; past its
     limits, the way out instead of a call it would refuse."""
-    line = save.call("/opt/plugins/wiki/scripts/save.sh", paths)
+    line = save.call("/opt/plugins/wiki", paths)
     assert (guard.allow_problem(["--allow"] + paths) == "") == ok
     if ok:
-        assert line == "run: bash /opt/plugins/wiki/scripts/save.sh --allow " + " ".join(paths)
+        assert line == _run("/opt/plugins/wiki", *paths)
     else:
         assert line == ("can't be allowed by --allow: %d paths, more than one call carries (at most 50 "
                         "paths and 2000 characters). Save with --unattended (a holding branch for you "
@@ -198,30 +238,77 @@ def test_too_many_to_allow(wk):
     pytest.param("/opt/plugins/wiki", ["CLAUDE.md", "git/a.md", "templates/push.md"],
                  "can't be allowed by --allow: templates/push.md (the guard", id="save/unallowable-git-in-path"),
     pytest.param("/opt/push/wiki", ["CLAUDE.md", "templates/git/a.md"],
-                 "run: bash /opt/push/wiki/scripts/save.sh --allow CLAUDE.md templates/git/a.md",
-                 id="save/allow-git-after-push"),
+                 _run("/opt/push/wiki", "CLAUDE.md", "templates/git/a.md"), id="save/allow-git-after-push"),
     pytest.param("/opt/git/push/wiki", ["CLAUDE.md"],
-                 "the plugin's path /opt/git/push/wiki/scripts/save.sh holds the words git and push",
+                 "the plugin's path /opt/git/push/wiki holds the words git and push",
                  id="save/call-path-push-word"),
     pytest.param("/opt/plugins/wiki", ["CLAUDE.md", "templates/push-plan.md"],
-                 "run: bash /opt/plugins/wiki/scripts/save.sh --allow CLAUDE.md templates/push-plan.md",
+                 _run("/opt/plugins/wiki", "CLAUDE.md", "templates/push-plan.md"),
                  id="save/allow-push-word-without-git"),
     pytest.param("/opt/git/wiki", ["CLAUDE.md", "templates/pushes.md"],
-                 "run: bash /opt/git/wiki/scripts/save.sh --allow CLAUDE.md templates/pushes.md",
-                 id="save/allow-push-in-longer-word"),
+                 _run("/opt/git/wiki", "CLAUDE.md", "templates/pushes.md"), id="save/allow-push-in-longer-word"),
 ])
-def test_push_word(plugin, paths, want):
+def test_push_word(plugin, paths, want, linux):
     """The guard's no_push refuses a command holding the words git and push:
     such an --allow call is a dead end, so save prints the way out instead
     (the line save.call gives the refusal, paths in save's order)."""
     perm = sorted(paths, key=save._key)
-    line = save.call(plugin + "/scripts/save.sh", perm)
+    line = save.call(plugin, perm)
     assert want in line
     # Agreement with the guard's own match on the call save would print.
-    cmd = "bash %s/scripts/save.sh --allow %s" % (plugin, " ".join(perm))
+    cmd = _run(plugin, *perm)[len("run: "):]
     refused_by_guard = bool(guard._PUSH.search(guard._STASH_PUSH.sub("git stash", hookjson.norm(cmd))))
     assert refused_by_guard == (not want.startswith("run: "))
     assert line.startswith("run: ") == want.startswith("run: ")
+
+
+@pytest.mark.checks("save/call-form-constants-as-guard")
+def test_call_form_constants_match_guard():
+    """save.py can't import the guard's call-form grammar (a hook module):
+    its copies are equal by test."""
+    assert save._CF_TEXT_ASCII == guard._CF_TEXT_ASCII
+    for name in ("_CF_INVISIBLE", "_CF_DRIVE", "_CF_DOTDOT"):
+        assert getattr(save, name).pattern == getattr(guard, name).pattern, name
+
+
+# Paths a save may need permission for that the call form or --allow
+# can't carry, and some it can (non-ASCII letters, , + % @ : inside).
+AWKWARD = ["_x/y.md", "a=b/c", "a=b.md", "@x.md", "a:b/c.md", "-x.md", "wiki/€.md", "wiki/a​b.md",
+           "~x/y.md", "x/_y.md", "#x.md", "wiki/Æble.md", "wiki/a,b+c%d@e.test", ".hidden/x.md", "a:b.md",
+           "x.md:y", "wiki/a..b.md", "1/2.md", "wiki/ünï cödé.md"]
+
+
+@pytest.mark.checks("save/call-form-paths-as-guard")
+@pytest.mark.parametrize("path", AWKWARD)
+def test_call_arg_matches_guard(path):
+    """save.call_arg_ok agrees with the guard's grammar for '<path>'."""
+    assert save.call_arg_ok(path) == (guard._cf_arg_problem(path, True) == "")
+
+
+@pytest.mark.checks("save/printed-line-passes-guard")
+@pytest.mark.parametrize("path", [pytest.param(p, id="save/printed-line-" + str(i)) for i, p in enumerate(AWKWARD)])
+def test_printed_line_guard(path, gw, guard_run):  # noqa: F811
+    """The line save prints for CLAUDE.md and an awkward path, with this
+    plugin's root: either a call the guard asks the user about (the
+    permission prompt), or the way out, and then the guard would refuse
+    the call written that way (so the way out is never needless)."""
+    perm = sorted(["CLAUDE.md", path], key=save._key)
+    line = save.call(PLUGIN_P, perm)
+    if not (gw / ".git").exists():
+        git(gw, "init", "-q")
+    wiki = posix(gw)
+
+    def verdict(cmd):
+        data = gbash(cmd).replace("/home/u/wikis/mywiki", wiki)
+        return guard_verdict(guard_run(data, wiki))[0]
+    if line.startswith("run: "):
+        assert save.allow_path_ok(path) and save.call_arg_ok(path)
+        assert verdict(line[len("run: "):]) == "ask", line
+    else:
+        assert line.startswith("can't be allowed by --allow: %s. Rename it" % shlex.quote(path)), line
+        root, _ = save.call_root(PLUGIN_P)
+        cmd = save.wiki_call(root) + " save --allow" + "".join(" '%s'" % p for p in perm)
+        assert verdict(cmd) == "deny", cmd
 
 
 def _index_entry(wk, mode, sha, path):

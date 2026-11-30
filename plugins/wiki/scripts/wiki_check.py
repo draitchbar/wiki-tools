@@ -20,7 +20,16 @@ of the test suite on both), except:
   the folder's settings enable the plugin;
 - the save config, the `save` section of .claude/settings.wiki.json
   (save.py's own validation), and the .gitignore and .gitattributes
-  lines saving needs.
+  lines saving needs;
+- for Copilot CLI and the start commands (phase 1c): INFO when CLAUDE.md
+  lacks the `## Wiki guard` section of /wiki:init's template, when the
+  settings lack `extraKnownMarketplaces.wiki-tools` (the template's),
+  and for allow rules no source uses any more (stale_rules: an old
+  launcher rule for a wrapper now run in the call form); last, the plugin
+  root with its commit, the WIKI_PLUGIN_ROOT value and the start
+  commands, or a FAIL when the root has no call form (a ' in it, or on
+  Windows not a drive path: the session context's header says the
+  same).
 
   wiki_check.py --plugin DIR
 
@@ -51,6 +60,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract  # noqa: E402
 import lint  # noqa: E402
 import save  # noqa: E402
+import session_start  # noqa: E402
 import sourcelib  # noqa: E402
 from sourcelib import git, read_text  # noqa: E402
 
@@ -68,6 +78,12 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _SPACE = re.compile(r"[ \t\n\v\f\r]")
 _AWK_FS = re.compile(r"[ \t\n]+")
 _ENABLED = '"wiki@wiki-tools":true'
+# The settings template's marketplace entry: where a client that hasn't
+# added the marketplace finds the plugin (a test checks the template).
+MARKETPLACE = {"wiki-tools": {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}}
+# The guard section of /wiki:init's CLAUDE.md template.
+_GUARD_HEADING = "## Wiki guard"
+_GUARD_MARKER = "Wiki guard: active"
 # Where a wiki's Markdown lives (schema/wiki-layout.md), and the root files
 # that aren't pages.
 _LAYOUT_DIRS = ("raw", "wiki", "outputs", "templates", "work")
@@ -119,7 +135,10 @@ class Check:
 
     def __init__(self, plugin_shown: str) -> None:
         self.plugin_shown = plugin_shown
-        self.plugin = sourcelib.native(plugin_shown)
+        # A //server/share or //?/ root is already native on Windows (no
+        # Git Bash form): the root check below fails it.
+        self.plugin = plugin_shown if os.name == "nt" and plugin_shown.startswith("//") \
+            else sourcelib.native(plugin_shown)
         self.here = plugin_shown + "/scripts"           # as bash spells it
         top = sourcelib.toplevel(".")
         if not top:
@@ -188,11 +207,59 @@ class Check:
             tail = ("; " + sourcelib.CLOUD_NOTE
                     if any(sourcelib.is_cloud(r, pairs) for _, r in miss_l) else "")
             self.fail("source permission rules missing from .claude/settings.json:%s" % miss,
-                      "add them as `sources.sh settings` prints (allow: read and bookkeeping tools, "
+                      "add them as `{wiki} sources settings` prints (allow: read and bookkeeping tools, "
                       "deny: forbidden tools)" + tail)
         if blocked:
             self.fail("source permission rules blocked by a deny rule in .claude/settings.json:%s"
                       % blocked, "remove or narrow those deny rules (deny wins over allow)")
+
+    def marketplace(self, text: str) -> None:
+        """INFO when the settings lack the template's marketplace entry: a
+        client that hasn't added the marketplace (Copilot CLI, a fresh
+        machine) can't find the plugin from the wiki."""
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return  # reported as invalid JSON
+        mk = data.get("extraKnownMarketplaces") if isinstance(data, dict) else None
+        if isinstance(mk, dict) and "wiki-tools" in mk:
+            return
+        self.info("`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so a client that hasn't "
+                  "added the marketplace (Copilot CLI, or Claude Code on a fresh machine) can't find the plugin "
+                  "from the wiki; add `\"extraKnownMarketplaces\": %s` at its top level, as the settings "
+                  "template has it, and commit it (you, not Claude)" % json.dumps(MARKETPLACE))
+
+    def stale(self, root: str, text: str) -> None:
+        """INFO for allow rules that no source uses any more (stale_rules),
+        such as a launcher rule a call-form wrapper no longer needs."""
+        have, e = sourcelib.settings_rules(text)
+        if e is not None:
+            return
+        try:
+            need = sourcelib.needed_rules(root, self.plugin)
+        except (sourcelib.ConnectorsError, sourcelib.BindingMixError):
+            return  # reported by the source rules' check
+        old = sourcelib.stale_rules(need, have)
+        if old:
+            self.info("allow rules in .claude/settings.json no longer needed (no source uses them; a "
+                      "script run as `{wiki} ...` needs no rule):%s; remove any that nothing else needs"
+                      % "".join(' "%s"' % r for r in old))
+
+    def plugin_root(self) -> None:
+        """The plugin root the session context names, with its commit, and
+        the start commands' WIKI_PLUGIN_ROOT; a FAIL when no call can name
+        the root (save.call_root, as the context's header decides)."""
+        root, why = save.call_root(self.plugin_shown)
+        if why:
+            self.fail("the plugin root %s %s, so no session can run the wiki's scripts (the session "
+                      "context says no call is possible)" % (self.plugin_shown, why),
+                      "install the plugin's marketplace in a folder without a ' (on Windows, on a local "
+                      "drive), then re-run wiki-check")
+            return
+        self.info("plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, "
+                  "\"Start commands\") set WIKI_PLUGIN_ROOT to `%s` (again after every plugin update), "
+                  "then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki "
+                  "claude|copilot` (PowerShell)" % (root, session_start.commit(self.plugin), root))
 
     def tracked(self, f: str) -> bool:
         rc, _ = git(self.root, "ls-files", "--error-unmatch", "--", f)
@@ -301,6 +368,12 @@ class Check:
             else:
                 self.fail("CLAUDE.md still imports the schema by path: %s" % " ".join(old),
                           "remove these lines; the wiki plugin loads the schema at session start")
+            lines = [ln.rstrip("\r") for ln in _grep_lines(cm)]
+            if _GUARD_HEADING not in lines or not any(_GUARD_MARKER in ln for ln in lines):
+                self.info("CLAUDE.md lacks the `%s` section (the first one in /wiki:init's CLAUDE.md "
+                          "template): without it a session the wiki plugin didn't load doesn't stop, and "
+                          "none checks the guard with `{wiki} guard-canary`; add it as that template "
+                          "words it, right after the title" % _GUARD_HEADING)
 
         # 3. Sync log: every last_checked line is a date or "never".
         log = root + "/raw/sync-log.md"
@@ -358,7 +431,10 @@ class Check:
                 self.ok("plugin `wiki@wiki-tools` is enabled")
             else:
                 self.fail("plugin `wiki@wiki-tools` is not enabled", "run `claude plugin install "
-                          "wiki@wiki-tools --scope project` in the wiki")
+                          "wiki@wiki-tools --scope project` in the wiki (Claude Code), or set "
+                          "`\"enabledPlugins\": {\"wiki@wiki-tools\": true}` in `.claude/settings.json` "
+                          "by hand (Copilot CLI reads the same line), then commit it")
+            self.marketplace(text)
             tshown = os.environ.get("WIKI_CHECK_TEMPLATE") or \
                 self.here + "/../templates/project-settings.json"
             tpath = sourcelib.native(tshown)
@@ -376,7 +452,7 @@ class Check:
             _, e = sourcelib.settings_rules(text)
             if e is not None:
                 self.fail("`.claude/settings.json` is not valid JSON: %s" % e,
-                          "fix it by hand (`sources.sh check-settings` shows where)")
+                          "fix it by hand (`{wiki} sources check-settings` shows where)")
             if instances:
                 # A broader Read/Edit rule (e.g. the contract's own form)
                 # covers a per-instance cache rule too.
@@ -389,6 +465,7 @@ class Check:
                     self.fail(str(e), "bind the instance again locally with /wiki:bind-reader %s" % e.key)
                 else:
                     self.source_rules(root, miss_l, blocked_l)
+            self.stale(root, text)
             f = ".claude/settings.json"
             if self.tracked(f) and self.changed(f):
                 self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- "
@@ -476,7 +553,7 @@ class Check:
                 self.ok("lint finds no structural errors")
             elif n is None:
                 self.fail("lint.sh didn't run (%s)" % " ".join(why.split()),
-                          "run `bash %s/lint.sh` and read its error" % self.here)
+                          "run `{wiki} lint` and read its error")
             else:
                 self.fail("lint finds %d structural error(s)" % n, "run /wiki:lint")
             if n is not None and hist:
@@ -517,8 +594,15 @@ class Check:
                 % (v[0], v[1], v[2], sys.executable.replace("\\", "/")))
         self.hooks_python()
 
+        # 11. The plugin root, for the start commands: printed as the call
+        # form names it (C:/..., never as bash spells it), so past
+        # sourcelib.out's show().
+        shown = len(self.out)
+        self.plugin_root()
+
         sourcelib.out("## Wiki check: %s\n\nFailures: %d.\n\n%s"
-                      % (root.rstrip("/").rsplit("/", 1)[-1], self.fails, "\n".join(self.out)))
+                      % (root.rstrip("/").rsplit("/", 1)[-1], self.fails, "\n".join(self.out[:shown])))
+        sys.stdout.buffer.write("".join(ln + "\n" for ln in self.out[shown:]).encode("utf-8", "surrogateescape"))
         return 0 if self.fails == 0 else 1
 
 

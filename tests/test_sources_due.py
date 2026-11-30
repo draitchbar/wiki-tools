@@ -53,7 +53,7 @@ def expected(due_rows, quiet_rows, skipped_rows):
 
 
 SKIPPED = [
-    "- all: invalid (sources.sh show all)",
+    "- all: invalid ({wiki} sources show all)",
     "- books: not available on %s (only %s)" % (HOST, OTHER),
     '- code: research (/wiki:research code "<question>")',
     "- proton: Check needed (/wiki:ingest proton)",

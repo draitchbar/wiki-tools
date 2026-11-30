@@ -472,7 +472,7 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: dict[str, str]) -> 
                 continue
             who = "instance %s names" % k2 if k1 == k2 else "instances %s, %s name" % (k1, k2)
             return ("%s one connector under both its local name (mcp__%s__…) and its cloud name "
-                    "(mcp__%s__…); bind every instance with the local names: sources.sh settings adds "
+                    "(mcp__%s__…); bind every instance with the local names: {wiki} sources settings adds "
                     "the cloud names (the plugin's sources/connectors.md)" % (who, lo, cl), k2)
     return None
 
@@ -740,7 +740,7 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
         seen.add(r)
     if pairs:
         res.extend("reader and reader_deny name one connector under both its local name (mcp__%s__…) and "
-                   "its cloud name (mcp__%s__…); bind the local names only: sources.sh settings adds the "
+                   "its cloud name (mcp__%s__…); bind the local names only: {wiki} sources settings adds the "
                    "cloud names (the plugin's sources/connectors.md)" % lc
                    for lc in _both_forms(binding_rules(f, unquote=True), pairs))
     return res
