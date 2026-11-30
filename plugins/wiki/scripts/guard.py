@@ -136,11 +136,13 @@ Shell tools (Bash, PowerShell, Monitor's command):
   for it. It is exempt from the protected path, guard word, root and gh
   checks as a plain script call is (also from PowerShell and Monitor).
   Any other command with a token ending in /scripts/wiki.py is refused:
-  guard-canary always (its message shows the guard runs), hook,
-  install-source-file, preflight and unknown commands by name, a
-  lookalike wiki.py, a grammar failure with the reason. save in the call
-  form is save.sh's (save_form, save_ask, quoted paths allowed, no
-  space in a path).
+  guard-canary always (its message shows the guard runs; the one side
+  effect of a check: a call in the form with a nonce appends the nonce
+  to canary.log in the plugin data folder, for the start command's probe,
+  record_canary), hook, install-source-file, preflight and unknown
+  commands by name, a lookalike wiki.py, a grammar failure with the
+  reason. save in the call form is save.sh's (save_form, save_ask,
+  quoted paths allowed, no space in a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
 Edit): for every path the call names, a patch's every target: no protected
 path, nothing in the plugin folder, nothing inside a filesystem root (the
@@ -414,6 +416,9 @@ _CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\u
                            "\U000e0100-\U000e01ef]")
 CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
           "is active in this session.")
+# wiki.py's _NONCE: a canary nonce the guard records (record_canary).
+_CANARY_NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
+CANARY_LOG = "canary.log"
 _NOT_CALLABLE = {
     "hook": "the hooks run it, never a tool call",
     "install-source-file": "the user installs source files, in a terminal outside the session",
@@ -434,6 +439,26 @@ _SAVE_PATH_INVISIBLE = re.compile(
     r"\u3000\ufeff]")
 SAVE_MAX_PATHS = 50
 SAVE_MAX_CHARS = 2000
+
+
+def record_canary(args: list[str]) -> None:
+    """For a refused guard-canary call in the call form whose one
+    argument is a nonce (as wiki.py takes it; the grammar has no --):
+    append `<nonce>\\n` to canary.log in $CLAUDE_PLUGIN_DATA, else
+    $COPILOT_PLUGIN_DATA, the plugin data folder the client gives its
+    hooks. The start command's probe (preflight.py) reads it back. Never
+    fails and never changes the decision: errors are ignored."""
+    if len(args) != 1 or not _CANARY_NONCE.fullmatch(args[0]):
+        return
+    d = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("COPILOT_PLUGIN_DATA")
+    if not d:
+        return
+    try:
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, CANARY_LOG), "a", encoding="utf-8", newline="\n") as f:
+            f.write(args[0] + "\n")
+    except (OSError, ValueError):
+        pass
 
 
 def block(msg: str) -> NoReturn:
@@ -1298,8 +1323,9 @@ class Context:
         /scripts/wiki.py: (argv, None) when it is a call this guard
         allows, else (None, the reason to refuse it). (None, None) for any
         other call. Once per call (the command doesn't change). In order:
-        guard-canary; a command no tool call may run (hook,
-        install-source-file, preflight, any other not in MODEL_CALLABLE);
+        guard-canary (its nonce recorded, record_canary); a command no
+        tool call may run (hook, install-source-file, preflight, any other
+        not in MODEL_CALLABLE);
         a wiki.py that isn't this plugin's; the grammar; a call run outside
         the wiki; run's type and wrapper."""
         if self._wiki_check is None:
@@ -1325,6 +1351,9 @@ class Context:
             argv, why = None, "a tab, which a shell keeps inside '...' and the guard sees as a space"
         command = argv[1] if argv is not None else _loose_command(cmd, m.end())
         if command == "guard-canary":
+            # Ahead of own_wiki_py: a stale plugin root still records.
+            if argv is not None:
+                record_canary(argv[2:])
             return None, CANARY
         if command in _NOT_CALLABLE or (argv is not None and command not in MODEL_CALLABLE):
             return None, ("wiki.py %s can't be run from a tool call: %s. A session runs only: %s." % (
@@ -1677,9 +1706,9 @@ class Sources:
             return
         self.broken = (
             "source file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
-            "are refused (fail closed), except git status/log/diff/show and sources.sh "
+            "are refused (fail closed), except git status/log/diff/show and {wiki} sources "
             "list/show/contract; Read still works on the file. The user fixes it with "
-            "install-source-file.sh or an editor, outside Claude." % (f, reason))
+            "{wiki} install-source-file in a terminal, or an editor, outside the session." % (f, reason))
 
 
 def git_top(d: str) -> str:
@@ -2353,26 +2382,25 @@ def save_form(call: HookCall, ctx: Context) -> str | None:
     if call.kind != "shell":
         return None
     if any("wiki_save_test_" in norm(t) for t in texts(call)):
-        return ("WIKI_SAVE_TEST_* are save.sh's test settings, not for wiki sessions. Run save.sh "
-                "plainly: bash <plugin>/scripts/save.sh with its arguments only.")
+        return ("WIKI_SAVE_TEST_* are save's test settings, not for wiki sessions. Run {wiki} save "
+                "plainly, with its arguments only.")
     words = save_words(call, ctx)
     if words is None:
         if not any(_SAVE_WORD.search(norm(t)) for t in texts(call)):
             return None
-        return ("save.sh runs only as a plain call of the plugin's copy, one per Bash call: "
-                "bash <plugin>/scripts/save.sh with --check, --update, --unattended or --allow "
-                "<paths> (no ; & | < > $ or backtick, no variable). Any other command naming "
-                "save.sh is refused, a commit message too: leave the name out.")
+        return ("save runs only as {wiki} save, one per Bash call, with --check, --update, "
+                "--unattended or --allow <paths> (no ; & | < > $ or backtick, no variable). Any other "
+                "command naming save.sh is refused, a commit message too: leave the name out.")
     if not save_permission(words):
         return None
     if call.tool != "Bash":
-        return ("save.sh with an argument other than --check, --update or --unattended (--allow "
+        return ("{wiki} save with an argument other than --check, --update or --unattended (--allow "
                 "<paths>) runs only from the Bash tool, which asks the user. Run it as a Bash call.")
     problem = allow_problem(words)
     if problem:
-        return ("save.sh's arguments are --check, --update, --unattended or --allow followed by "
+        return ("{wiki} save's arguments are --check, --update, --unattended or --allow followed by "
                 "plain paths (no quotes, * ? [ ] { } ( ) ~ # \\ = !, no '..', at most %d paths); "
-                "here %s. Run the call exactly as save.sh printed it." % (SAVE_MAX_PATHS, problem))
+                "here %s. Run the call exactly as save printed it." % (SAVE_MAX_PATHS, problem))
     return None
 
 

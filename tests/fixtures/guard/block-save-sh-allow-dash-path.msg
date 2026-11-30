@@ -1,1 +1,1 @@
-wiki guard: save.sh's arguments are --check, --update, --unattended or --allow followed by plain paths (no quotes, * ? [ ] { } ( ) ~ # \ = !, no '..', at most 50 paths); here path '-x' starts with '-'. Run the call exactly as save.sh printed it.
+wiki guard: {wiki} save's arguments are --check, --update, --unattended or --allow followed by plain paths (no quotes, * ? [ ] { } ( ) ~ # \ = !, no '..', at most 50 paths); here path '-x' starts with '-'. Run the call exactly as save printed it.
