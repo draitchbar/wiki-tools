@@ -90,7 +90,7 @@ GMAIL_READER = ("reader:\n" + "".join("  - %s: %s%s\n" % (o, GMAIL_T, t) for o, 
 
 def pytest_addoption(parser):
     parser.addoption("--e2e", action="store_true",
-                     help="run the in-process tests through the .sh launchers instead")
+                     help="also cross the process boundary: save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/development.md, \"Tests\")")
     parser.addoption("--record", action="store_true",
                      help="rewrite recorded outputs (tests/fixtures/*/*.out) instead of comparing")
     parser.addoption("--check-names", action="store_true",
@@ -106,7 +106,12 @@ def pytest_configure(config):
 
 
 # The full process matrix is CI's e2e job's (docs/adr.md, 6): without --e2e
-# the cases marked e2e_only are deselected, so the summary counts them.
+# the cases marked e2e_only are deselected. pytest's own count doesn't reach
+# the summary under xdist (the workers collect), so each worker reports its
+# count and the controller prints it (pytest_terminal_summary).
+_E2E_DROPPED = [0]
+
+
 def pytest_collection_modifyitems(config, items):
     if config.getoption("--e2e"):
         return
@@ -116,6 +121,16 @@ def pytest_collection_modifyitems(config, items):
     if drop:
         config.hook.pytest_deselected(items=drop)
         items[:] = keep
+    _E2E_DROPPED[0] = len(drop)
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["e2e_dropped"] = len(drop)
+
+
+def pytest_testnodedown(node, error):
+    """xdist, controller: a worker's e2e_only count (every worker collects
+    every module, so the largest is the run's)."""
+    out = getattr(node, "workeroutput", None) or {}
+    _E2E_DROPPED[0] = max(_E2E_DROPPED[0], out.get("e2e_dropped", 0))
 
 
 @pytest.fixture(scope="session")
@@ -180,6 +195,9 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_terminal_summary(terminalreporter, config):
+    if _E2E_DROPPED[0] and not hasattr(config, "workeroutput"):
+        terminalreporter.write_line("%d e2e_only cases deselected; run with --e2e for the full process "
+                                    "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
     terminalreporter.write_sep("=", "time per module (its tests' setup, call and teardown)")
