@@ -527,10 +527,12 @@ def guard_run(run, pydata):
 
 def guard_verdict(r):
     """(decision, reason) of a guard Result, strict: ("allow", None) for exit
-    0 with no output; ("deny", reason) or ("ask", reason) for exit 0, nothing
-    on stderr, and on stdout exactly the PreToolUse reply (hookjson.deny,
-    hookjson.ask); anything else ("exit <rc>", None), so a deny with stray
-    stderr, or any failure (py-launch.sh's exit 2), is neither."""
+    0 with no output; ("deny", reason), ("ask", reason) or ("allow", reason)
+    for exit 0, nothing on stderr, and on stdout exactly the PreToolUse
+    reply (hookjson.deny, hookjson.ask, hookjson.allow: a wiki.py call in
+    the call form); anything else ("exit <rc>", None), so a deny with stray
+    stderr, or any failure (py-launch.sh's exit 2), is neither. A plain
+    pass is ("allow", None): reason None tells it from the JSON allow."""
     if r.rc == 0 and r.err == b"":
         if r.out == b"":
             return "allow", None
@@ -542,7 +544,7 @@ def guard_verdict(r):
             spec = reply["hookSpecificOutput"]
             if (isinstance(spec, dict)
                     and sorted(spec) == ["hookEventName", "permissionDecision", "permissionDecisionReason"]
-                    and spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] in ("deny", "ask")
+                    and spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] in ("deny", "ask", "allow")
                     and isinstance(spec["permissionDecisionReason"], str)):
                 return spec["permissionDecision"], spec["permissionDecisionReason"]
     return "exit %d" % r.rc, None

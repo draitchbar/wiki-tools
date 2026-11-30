@@ -1,7 +1,8 @@
 """hookjson.py: read PreToolUse hook input, Claude Code's or Copilot CLI's,
-and write the guard's replies besides allow (exit 0, no output): deny(reason)
-and ask(reason), the PreToolUse "deny" and "ask" replies, JSON on stdout
-with exit 0.
+and write the guard's replies: deny(reason), ask(reason) and allow(reason),
+the PreToolUse "deny", "ask" and "allow" replies, JSON on stdout with exit
+0. A call the guard lets through without a reply is exit 0, no output;
+the JSON allow is only for a wiki.py call in the call form (guard.py).
 
 parse(raw) takes the hook JSON as bytes and returns a HookCall, or None when
 the input can't be used: not valid JSON, not an object, no tool_name, a
@@ -64,6 +65,9 @@ A HookCall says what the call does, whatever the tool:
   pattern   Grep's/Glob's pattern and glob, joined by a space;
   subagent  the hook input's agent_id ("" in the main session);
   cwd       the hook input's cwd;
+  tab       True when the command held a tab before cleaning (below): the
+            guard sees a space there, which a shell would not, so the
+            wiki.py call form refuses it;
   inputs    an mcp call's top-level tool_input fields that are strings
             (others left out), unchanged; {} for every other kind.
 
@@ -129,7 +133,7 @@ class HookCall:
     # A plain class, not a dataclass: dataclasses would add import time to
     # every tool call.
     __slots__ = ("kind", "shell", "command", "paths", "contents", "pattern", "subagent", "cwd", "tool",
-                 "inputs")
+                 "inputs", "tab")
     # Declared for mypy only: no values, so __slots__ still works.
     tool: str
     kind: str
@@ -141,6 +145,7 @@ class HookCall:
     subagent: str
     cwd: str
     inputs: dict[str, str]
+    tab: bool
 
 
 def _clean(s: str) -> str:
@@ -260,6 +265,7 @@ def parse(raw: bytes) -> HookCall | None:
     h.subagent = top["agent_id"]
     h.cwd = top["cwd"]
     h.inputs = {}
+    h.tab = False
     if h.kind == "mcp":
         h.inputs = {k: v for k, v in ti.items() if isinstance(k, str) and isinstance(v, str)}
     if h.kind not in _CHECKED:
@@ -305,6 +311,7 @@ def parse(raw: bytes) -> HookCall | None:
             return None
 
     h.command = vals["command"]
+    h.tab = "	" in str(ti.get("command") or "")
     if tool == "Monitor" and not h.command and ti.get("ws") is not None:
         # A WebSocket watch runs no command.
         h.kind, h.shell = "harmless", ""
@@ -340,6 +347,12 @@ def ask(reason: str) -> bytes:
 def deny(reason: str) -> bytes:
     """The reply that refuses the call, reason shown to the model."""
     return _reply("deny", reason)
+
+
+def allow(reason: str) -> bytes:
+    """The reply that lets the call run without the client's permission
+    prompt (the guard gives it only to a wiki.py call in the call form)."""
+    return _reply("allow", reason)
 
 
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")

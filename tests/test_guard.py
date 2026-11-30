@@ -2,10 +2,14 @@
 guard failing closed on broken source files (formerly the guard-fixtures and
 guard-broken sections of run-tests.sh).
 
-Fixtures live in tests/fixtures/<group>/<pass|block|ask>-<case>.json (group
-push or guard). Every decision is exit 0 with nothing on stderr: "pass"
-expects no output, "block" the "deny" reply on stdout (hookjson.deny), "ask"
-the "ask" reply (hookjson.ask); conftest's guard_verdict reads them. A
+Fixtures live in tests/fixtures/<group>/<pass|allow|block|ask>-<case>.json
+(group push or guard). Every decision is exit 0 with nothing on stderr:
+"pass" expects no output, "allow" the "allow" reply on stdout
+(hookjson.allow, only for a wiki.py call in the call form), "block" the
+"deny" reply (hookjson.deny), "ask" the "ask" reply (hookjson.ask);
+conftest's guard_verdict reads them. A fixture whose case starts with
+"wiki-" (the wiki.py call form) runs with cwd @WIKI@ in a guard wiki that
+is a git repository: the guard allows a wiki.py call only in the wiki. A
 <case>.msg beside it holds the exact message, the reply's reason (@PLUGIN@
 the plugin folder as bash prints it,
 @PLUGIN_DRIVE@ as Claude Code substitutes it on Windows, C:/...; @WIKI@ the
@@ -28,7 +32,7 @@ import hookjson
 import pytest
 
 from conftest import (BASH, IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
-                      copytree, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, write)
+                      copytree, git, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, write)
 
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"
@@ -44,14 +48,15 @@ def gw(tmp_path):
     return copytree(GUARD_WIKI, tmp_path / "gw")
 
 
-DECISION = {"pass": "allow", "block": "deny", "ask": "ask"}
+DECISION = {"pass": "allow", "allow": "allow", "block": "deny", "ask": "ask"}
+PREFIXES = tuple(k + "-" for k in DECISION)
 
 
 def _fixture_params():
     out = []
     for f in sorted(FIXTURES.glob("*/*.json")):
         case = f.stem
-        if case.startswith(("pass-", "block-", "ask-")):
+        if case.startswith(PREFIXES):
             out.append(pytest.param(f, id="%s/%s" % (f.parent.name, case)))
     return out
 
@@ -66,14 +71,30 @@ def test_fixture(fixture, gw, guard_run):
     _check_fixture(fixture, gw, guard_run)
 
 
+def wiki_fixture(fixture, gw):
+    """For a wiki- fixture (the call form): the guard wiki made a git
+    repository, and a bare-root fixture skipped where the plugin's path
+    can't be written bare."""
+    if not fixture.stem.split("-", 1)[1].startswith("wiki-"):
+        return
+    if "-bare-root" in fixture.stem and not guard._CF_ROOT_BARE.fullmatch(PLUGIN_P):
+        pytest.skip("the plugin's path has a character a bare root can't hold")
+    if not (gw / ".git").exists():
+        git(gw, "init", "-q")
+
+
 def _check_fixture(fixture, gw, guard_run, launcher=False):
     wiki = str(gw).replace("\\", "/")
+    wiki_fixture(fixture, gw)
     data = subst(fixture.read_bytes().decode("utf-8"), wiki)
     r = guard_run(data, wiki, launcher=launcher)
-    # The decision from the name: a pass prints nothing, a block only the
-    # deny reply, an ask only the ask reply; exit 0, nothing on stderr.
+    # The decision from the name: a pass prints nothing, an allow only the
+    # allow reply, a block only the deny reply, an ask only the ask reply;
+    # exit 0, nothing on stderr.
     decision, reason = guard_verdict(r)
-    assert decision == DECISION[fixture.stem.split("-", 1)[0]], r
+    kind = fixture.stem.split("-", 1)[0]
+    assert decision == DECISION[kind], r
+    assert (reason is None) == (kind == "pass"), r
     # The message, when a <case>.msg is beside it: same guard run.
     msg = fixture.with_suffix(".msg")
     if msg.is_file():
@@ -117,8 +138,8 @@ def test_boundary(fixture, gw, guard_run):
 @pytest.mark.parametrize("msg", [pytest.param(m, id="fixtures/%s has a fixture" % m.name)
                                  for m in sorted(FIXTURES.glob("*/*.msg"))])
 def test_message_has_fixture(msg):
-    """Every message is checked (test_fixture): a pass-, block- or ask- fixture beside it."""
-    assert msg.with_suffix(".json").is_file() and msg.stem.startswith(("pass-", "block-", "ask-"))
+    """Every message is checked (test_fixture): a pass-, allow-, block- or ask- fixture beside it."""
+    assert msg.with_suffix(".json").is_file() and msg.stem.startswith(PREFIXES)
 
 
 # --- the checks: an ordered list, each one tested -------------------------
@@ -127,6 +148,16 @@ def test_message_has_fixture(msg):
 def test_no_push_first():
     """git push is checked before anything else can decide."""
     assert guard.CHECKS[0] is guard.no_push
+
+
+@pytest.mark.checks("guard/model-callable")
+def test_model_callable():
+    """The wiki.py commands a tool call may run: the core scripts by name
+    (as CORE_SCRIPTS lists them) and run; never install-source-file,
+    preflight, hook or guard-canary."""
+    assert guard.MODEL_CALLABLE == {"ocr", "sync-status", "lint", "wiki-check", "sources",
+                                    "decode-download", "file-snapshot", "save", "run"}
+    assert {"scripts/%s.sh" % c for c in guard.MODEL_CALLABLE - {"run"}} == set(guard.CORE_SCRIPTS)
 
 
 # Saving on (.claude/settings.wiki.json in the working tree, "save":
@@ -247,7 +278,15 @@ def _parsed(path):
         id="hookjson/parse-mcp"),
 ])
 def test_parse(path, want):
-    assert _parsed(path) == want
+    # None of these commands holds a tab (test_parse_tab).
+    assert _parsed(path) == dict(want, tab=False)
+
+
+@pytest.mark.checks("hookjson/parse-tab")
+def test_parse_tab():
+    """A tab in the command becomes a space, and tab says it was there."""
+    call = hookjson.parse(_bash_input("Bash", {"command": "echo 'a\tb'"}).encode())
+    assert (call.command, call.tab) == ("echo 'a b'", True)
 
 
 @pytest.mark.checks("hookjson/parse-multiedit")

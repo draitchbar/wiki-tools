@@ -1,0 +1,493 @@
+"""The wiki.py call form (guard.parse_call_form, guard.Context.wiki_check;
+docs/plans/copilot-wiki-support.md, section 2, "The call form the guard
+recognises").
+
+In-process: the grammar's units, accepted and refused; whose wiki.py a
+root names (as given, its realpath, an 8.3 name; never Git Bash's /c/...
+form on Windows, never another case on Linux); the cwd rule; a broken
+source file. The guard's decisions on whole payloads are the allow-wiki-,
+block-wiki- and ask-wiki- fixtures (test_guard).
+
+End to end, the process boundary the grammar is about: every accepted
+command (each allow-wiki- fixture's, the units below, M1's generated
+cases, the bare words PowerShell might read as numbers) with its root
+replaced by a temp echo plugin (<tmp>/echo plug/scripts/wiki.py prints
+sys.argv[1:] as JSON), all written to one script per shell and run by
+the real shell with the real Python (`py -3` on Windows, `python3`
+elsewhere; no PATH shim): bash (Linux), Git Bash (Windows), pwsh
+(Windows; Linux when on PATH). Each shell's argv must equal the parser's.
+Each counterexample carries the shells it diverges on: run through the
+same shells (each with eval / Invoke-Expression, so a parse error stays
+in its case), its argv differs from its literal reading on the tagged
+shells present; the grammar refuses all of them.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+import guard
+from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
+from test_guard import _link, _long_short, _place, gw  # noqa: F401
+
+FIXTURES = TESTS / "fixtures" / "guard"
+ROOT = "'/p/scripts/wiki.py'"
+PY = "py -3 -I -S -X utf8 "
+
+
+def cf(args, py=PY, root=ROOT):
+    return py + root + " " + args
+
+
+# --- the grammar, in-process ---------------------------------------------
+
+# (id, arguments after the root, wiki.py's argv after the script path)
+ACCEPTED = [
+    ("plain", "lint", ["lint"]),
+    ("words", "sources show gmail", ["sources", "show", "gmail"]),
+    ("text-space", "ocr 'raw/scan 1.pdf'", ["ocr", "raw/scan 1.pdf"]),
+    ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
+                                                             "--x=1:2"]),
+    ("pattern-file", "run codebase git.sh code grep ref '@run/p.txt'",
+     ["run", "codebase", "git.sh", "code", "grep", "ref", "@run/p.txt"]),
+    ("pattern-file-dot", "lint '@./p.txt'", ["lint", "@./p.txt"]),
+    ("drive", "ocr 'C:/scans/a.pdf'", ["ocr", "C:/scans/a.pdf"]),
+    ("numbers", "lint 1kb 0x10 1e5 1d 07 1.50 .5 +5 1..3", ["lint", "1kb", "0x10", "1e5", "1d", "07", "1.50",
+                                                           ".5", "+5", "1..3"]),
+    ("dot-punct-slash", "lint '.+/x' '._/x'", ["lint", ".+/x", "._/x"]),
+    ("letter-punct-slash", "lint 'a+/x' 'x,/y' 'a=b/c' '#a/x'", ["lint", "a+/x", "x,/y", "a=b/c", "#a/x"]),
+    ("allow-list", "lint 'a_b.c,d:e+f@g%h=i/j-k*l?m[n]o#p q'", ["lint", "a_b.c,d:e+f@g%h=i/j-k*l?m[n]o#p q"]),
+    ("non-ascii", "lint '\u00e6\u00f8\u00e5' '\u65e5\u672c\u8a9e' '\u0661\u0662\u0663' 'e\u0301' '\u00bd'",
+     ["lint", "\u00e6\u00f8\u00e5", "\u65e5\u672c\u8a9e", "\u0661\u0662\u0663", "e\u0301", "\u00bd"]),
+    ("spaces", " lint   x  ", ["lint", "x"]),
+    ("dots-in-word", "lint a..b x.", ["lint", "a..b", "x."]),
+]
+
+
+@pytest.mark.parametrize("args,want", [pytest.param(a, w, id="call-form/accept-" + n) for n, a, w in ACCEPTED])
+def test_accepted(args, want):
+    assert guard.parse_call_form(cf(args)) == (["/p/scripts/wiki.py"] + want, None)
+
+
+@pytest.mark.parametrize("command,root", [
+    pytest.param("python3 -I -S -X utf8 '/p/scripts/wiki.py' lint", "/p/scripts/wiki.py",
+                 id="call-form/accept-python3"),
+    pytest.param("py -3 -I -S -X utf8 /p/scripts/wiki.py lint", "/p/scripts/wiki.py", id="call-form/accept-bare-root"),
+    pytest.param("py -3 -I -S -X utf8 'C:\\a b\\scripts\\wiki.py' lint", "C:\\a b\\scripts\\wiki.py",
+                 id="call-form/accept-quoted-backslash-root"),
+    pytest.param("py -3 -I -S -X utf8 C:/a+b%c/scripts/wiki.py lint", "C:/a+b%c/scripts/wiki.py",
+                 id="call-form/accept-bare-drive-root"),
+])
+def test_accepted_root(command, root):
+    assert guard.parse_call_form(command) == ([root, "lint"], None)
+
+
+# (id, command, a part of the reason)
+REFUSED = [
+    ("no-py", "'/p/scripts/wiki.py' lint", "py -3 or python3"),
+    ("python", "python -I -S -X utf8 '/p/scripts/wiki.py' lint", "py -3 or python3"),
+    ("py-exe", "py.exe -3 -I -S -X utf8 '/p/scripts/wiki.py' lint", "py -3 or python3"),
+    ("py-quoted", "'py' -3 -I -S -X utf8 '/p/scripts/wiki.py' lint", "py -3 or python3"),
+    ("flags-order", "py -3 -I -X utf8 -S '/p/scripts/wiki.py' lint", "-I -S -X utf8"),
+    ("flags-missing", "python3 '/p/scripts/wiki.py' lint", "-I -S -X utf8"),
+    ("flags-extra", "py -3 -I -S -X utf8 -E '/p/scripts/wiki.py' lint", "no <plugin>/scripts/wiki.py"),
+    ("no-root", "py -3 -I -S -X utf8", "no <plugin>/scripts/wiki.py"),
+    ("root-other-file", "py -3 -I -S -X utf8 '/p/scripts/wiki.pyc' lint", "no <plugin>/scripts/wiki.py"),
+    ("root-tilde", "py -3 -I -S -X utf8 '~/p/scripts/wiki.py' lint", "no <plugin>/scripts/wiki.py"),
+    ("root-dollar", "py -3 -I -S -X utf8 '$HOME/p/scripts/wiki.py' lint", "no <plugin>/scripts/wiki.py"),
+    ("root-double-quoted", 'py -3 -I -S -X utf8 "/p/scripts/wiki.py" lint', "no <plugin>/scripts/wiki.py"),
+    ("root-bare-backslash", "py -3 -I -S -X utf8 C:\\p\\scripts\\wiki.py lint", "no <plugin>/scripts/wiki.py"),
+    ("root-bare-space", "py -3 -I -S -X utf8 /a b/scripts/wiki.py lint", "no <plugin>/scripts/wiki.py"),
+    ("no-command", cf(""), "no command"),
+    ("command-quoted", cf("'lint'"), "is not a command"),
+    ("command-upper", cf("Lint"), "is not a command"),
+    ("command-chained", cf("lint;"), "is not a command"),
+    ("unclosed", cf("lint 'a"), "an unclosed quote"),
+    ("joined", cf("lint 'a'b"), "joined to other text"),
+    ("quote-in-word", cf("lint a'b c'"), "a quote inside"),
+    ("empty", cf("lint ''"), "an empty argument"),
+    ("dash-text", cf("lint '-x'"), "starts with '-'"),
+    ("dash-word", cf("lint -"), "is not an option"),
+    ("double-dash", cf("lint --"), "is not an option"),
+    ("option-upper", cf("lint --Fix"), "is not an option"),
+    ("option-empty-value", cf("lint --x="), "is not an option"),
+    ("option-dash-value", cf("lint --x=-y"), "starts with '-'"),
+    ("option-dash-dot", cf("lint -a.b"), "is not an option"),
+    ("option-dash-comma", cf("lint -ab,c"), "is not an option"),
+    ("stop-parsing", cf("lint --%"), "is not an option"),
+    ("word-slash", cf("lint a/b"), "is not a plain word"),
+    ("word-at", cf("lint @x"), "is not a plain word"),
+    ("word-tilde", cf("lint ~/x"), "is not a plain word"),
+    ("word-dollar", cf("lint $HOME"), "is not a plain word"),
+    ("word-glob", cf("lint *"), "is not a plain word"),
+    ("word-comma", cf("lint a,b"), "is not a plain word"),
+    ("word-non-ascii", cf("lint \u00e6"), "is not a plain word"),
+    ("text-slash", cf("lint '/api/v1'"), "starts with '/'"),
+    ("text-at-absolute", cf("lint '@/tmp/p.txt'"), "starts with '/'"),
+    ("text-at-drive", cf("lint '@C:/p.txt'"), "needs a relative path"),
+    ("text-at-alone", cf("lint '@'"), "needs a relative path"),
+    ("text-at-at", cf("lint '@@p.txt'"), "starts with '@'"),
+    ("text-equals-slash", cf("lint 'k=/v'"), "holds '=/'"),
+    ("text-colon-slash", cf("lint 'a,b:/c'"), "holds ':/'"),
+    ("text-drive-twice", cf("lint 'C:/x:/y'"), "holds ':/'"),
+    ("text-dotdot", cf("lint 'a/../b'"), "'..' segment"),
+    ("text-dotdot-end", cf("lint 'a/..'"), "'..' segment"),
+    ("option-dotdot", cf("lint --x=.."), "'..' segment"),
+    ("text-backslash", cf("lint 'a\\b'"), "'\\'"),
+    ("text-dollar", cf("lint 'a$b'"), "'$'"),
+    ("text-tilde", cf("lint 'a~b'"), "'~'"),
+    ("text-double-quote", cf("lint 'a\"b'"), "'\"'"),
+    ("text-backtick", cf("lint 'a`b'"), "'`'"),
+    ("text-semicolon", cf("lint 'a;b'"), "';'"),
+    ("text-bang", cf("lint 'a!b'"), "'!'"),
+    ("text-typographic", cf("lint 'a\u2019b'"), "U+2019"),
+    ("text-guillemet", cf("lint 'a\u00abb'"), "U+00AB"),
+    ("text-nbsp", cf("lint 'a\u00a0b'"), "U+00A0"),
+    ("text-en-dash", cf("lint 'a\u2013b'"), "U+2013"),
+    ("text-zero-width", cf("lint 'a\u200bb'"), "U+200B"),
+    ("text-hangul-filler", cf("lint 'a\u3164b'"), "U+3164"),
+    ("text-variation-selector", cf("lint 'a\ufe0fb'"), "U+FE0F"),
+    ("text-vertical-tab", cf("lint 'a\x0bb'"), "U+000B"),
+    ("m1-hash", cf("lint '#/x'"), "only punctuation"),
+    ("m1-plus-plus", cf("lint '++/x'"), "only punctuation"),
+    ("m1-equals-plus", cf("lint '=+/x'"), "only punctuation"),
+    ("m1-at-path", cf("lint '@+/x'"), "only punctuation"),
+]
+
+
+@pytest.mark.parametrize("command,part", [pytest.param(c, p, id="call-form/refuse-" + n) for n, c, p in REFUSED])
+def test_refused(command, part):
+    argv, why = guard.parse_call_form(command)
+    assert argv is None and part in why, why
+
+
+# --- whose wiki.py, the working folder, in-process --------------------------
+
+def _guard(gw, command, cwd=None, plugin=None, env=None, monkeypatch=None, tool="Bash"):  # noqa: F811
+    """The guard in-process on a Bash call of command, in the guard wiki gw
+    (a git repository), HOME /home/u; plugin: contract.PLUGIN for this run."""
+    import contract
+    if plugin is not None:
+        monkeypatch.setattr(contract, "PLUGIN", posix(plugin))
+    if not (gw / ".git").exists():
+        git(gw, "init", "-q")
+    data = json.dumps({"session_id": "t", "cwd": posix(cwd or gw), "hook_event_name": "PreToolUse",
+                       "tool_name": tool, "tool_input": {"command": command}})
+    e = {"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)}
+    e.update(env or {})
+    return guard_verdict(call_main(guard.main, None, env=e, input=data.encode("utf-8")))
+
+
+def _cf_root(root, args="lint", py=PY):
+    return py + "'%s/scripts/wiki.py' %s" % (root, args)
+
+
+@pytest.mark.checks("call-form/root-own")
+def test_root_own(gw):  # noqa: F811
+    assert _guard(gw, _cf_root(PLUGIN_P))[0] == "allow"
+
+
+@pytest.mark.checks("call-form/root-slash-form-windows")
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash's /c/... form is Windows only")
+def test_root_slash_form_windows(gw):  # noqa: F811
+    """Git Bash's /c/... spelling of the plugin is refused: PowerShell would
+    open \\c\\... on the current drive, another file."""
+    from conftest import msys
+    d, why = _guard(gw, _cf_root(msys(PLUGIN_P)))
+    assert d == "deny" and "is not this plugin's wiki.py" in why
+
+
+@pytest.mark.checks("call-form/root-case-linux")
+@pytest.mark.skipif(IS_WIN, reason="case matters off Windows only")
+def test_root_case_linux(gw):  # noqa: F811
+    d, why = _guard(gw, _cf_root(PLUGIN_P.swapcase()))
+    assert d == "deny" and "is not this plugin's wiki.py" in why
+
+
+@pytest.mark.checks("call-form/root-case-windows")
+@pytest.mark.skipif(not IS_WIN, reason="Windows paths ignore case")
+def test_root_case_windows(gw):  # noqa: F811
+    assert _guard(gw, _cf_root(PLUGIN_P.swapcase()))[0] == "allow"
+
+
+@pytest.mark.checks("call-form/root-dotdot")
+def test_root_dotdot(gw):  # noqa: F811
+    """A root through .. names the folder but isn't one of its spellings."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P + "/../wiki"))
+    assert d == "deny" and "is not this plugin's wiki.py" in why
+
+
+@pytest.mark.checks("call-form/root-realpath-link")
+def test_root_realpath_link(tmp_path, gw, monkeypatch):  # noqa: F811
+    """The plugin run through a link (symlink, or a junction on Windows):
+    its realpath is its folder too; a sibling of either is not."""
+    real = _place(tmp_path / "pl-real" / "wiki")
+    _link(real, tmp_path / "pl-link")
+    link = posix(tmp_path / "pl-link")
+    for root, want in ((link, "allow"), (posix(real), "allow"), (posix(tmp_path / "pl-other"), "deny")):
+        assert _guard(gw, _cf_root(root), plugin=link, monkeypatch=monkeypatch)[0] == want, root
+
+
+@pytest.mark.checks("call-form/root-realpath-8dot3")
+@pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
+def test_root_realpath_short(tmp_path, gw, monkeypatch):  # noqa: F811
+    """The plugin run as an 8.3 folder (CLAUDE_PLUGIN_ROOT as Copilot gives
+    it): that form and its realpath, the long one, are both this plugin's.
+    Run as the long form, the 8.3 one is not: the guard resolves the
+    plugin's path, never the call's (a link the session made)."""
+    lp, sp = _long_short(_place(tmp_path / "plugin folder long" / "wiki"))
+    for plugin, root, want in ((sp, sp, "allow"), (sp, lp, "allow"), (lp, lp, "allow"), (lp, sp, "deny")):
+        assert _guard(gw, _cf_root(root), plugin=plugin, monkeypatch=monkeypatch)[0] == want, (plugin, root)
+
+
+@pytest.mark.checks("call-form/cwd-subfolder")
+def test_cwd_subfolder(gw):  # noqa: F811
+    """A call from a folder inside the wiki: its git top level is the wiki."""
+    (gw / "wiki").mkdir(exist_ok=True)
+    assert _guard(gw, _cf_root(PLUGIN_P), cwd=gw / "wiki")[0] == "allow"
+
+
+@pytest.mark.checks("call-form/cwd-other-repo")
+def test_cwd_other_repo(tmp_path, gw):  # noqa: F811
+    """A call from another git repository: wiki.py would read that one's
+    sources, not the wiki's the guard checked."""
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    d, why = _guard(gw, _cf_root(PLUGIN_P), cwd=other)
+    assert d == "deny" and "which is not in this wiki" in why
+
+
+@pytest.mark.checks("call-form/cwd-no-project-dir")
+def test_cwd_no_project_dir(gw):  # noqa: F811
+    """Without CLAUDE_PROJECT_DIR (Copilot) the wiki is the cwd's git top level."""
+    assert _guard(gw, _cf_root(PLUGIN_P), env={"CLAUDE_PROJECT_DIR": None})[0] == "allow"
+
+
+@pytest.mark.checks("call-form/broken-sources-diagnostic")
+def test_broken_sources(gw):  # noqa: F811
+    """While a source file can't be used: sources list/show/contract in the
+    call form still runs (diagnostic_ok); any other call is refused with
+    the broken file's message."""
+    write(gw / ".claude/sources/instances/bad.md", "no frontmatter\n")
+    for args, want in (("sources list", "allow"), ("sources show gmail", "allow"),
+                       ("sources contract codebase", "allow"), ("sources due", "deny"), ("lint", "deny")):
+        d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+        assert d == want, (args, why)
+        if want == "deny":
+            assert "can't be used" in why
+
+
+@pytest.mark.checks("call-form/run-py-wrapper")
+def test_run_py_wrapper(gw):  # noqa: F811
+    """run of a local type's .py wrapper its contract lists is allowed (the
+    guard checks scripts: as wiki.py does; sourcelib accepts only .sh until
+    phase 2); a .py it doesn't list is refused."""
+    write(gw / ".claude/sources/types/pytype/SOURCE.md",
+          "---\ntype: pytype\naccess: script\nscripts:\n  - read.py\n---\n")
+    assert _guard(gw, _cf_root(PLUGIN_P, "run pytype read.py x"))[0] == "allow"
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run pytype other.py x"))
+    assert d == "deny" and "is not a script of type 'pytype'" in why
+
+
+@pytest.mark.checks("call-form/run-local-shadows-standard")
+def test_run_local_shadows(gw):  # noqa: F811
+    write(gw / ".claude/sources/types/codebase/SOURCE.md",
+          "---\ntype: codebase\naccess: script\nscripts:\n  - git.sh\n---\n")
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.sh code status"))
+    assert d == "deny" and "shadows the standard type" in why
+
+
+@pytest.mark.checks("call-form/no-allow-for-old-form")
+def test_no_allow_for_old_form(gw):  # noqa: F811
+    """The old .sh call still passes silently: no JSON allow for it."""
+    assert _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P) == ("allow", None)
+
+
+@pytest.mark.checks("call-form/not-triggered")
+def test_not_triggered(gw):  # noqa: F811
+    """A command naming wiki.py without /scripts/ before it isn't judged as a
+    call (an ordinary command; no allow)."""
+    assert _guard(gw, "python3 wiki.py lint") == ("allow", None)
+
+
+# --- end to end: the shells ------------------------------------------------
+
+ECHO = 'import json, sys\nsys.stdout.buffer.write(json.dumps(sys.argv[1:]).encode("ascii") + b"\\n")\n'
+INTERP = "py -3" if IS_WIN else "python3"
+# The allow-list's ASCII characters, each before /x (M1): the accepted ones
+# must arrive unchanged.
+M1_CHARS = sorted(guard._CF_TEXT_ASCII)
+
+# Counterexamples: (id, arguments after the root, the literal argv after the
+# script path, the shells whose argv differs from it). The grammar refuses
+# each; e2e checks the divergence on the tagged shells present.
+COUNTER = [
+    ("typographic-double-quotes", 'lint "x\u201c; Write-Output INJECTED; \u201cy"',
+     ["lint", "x\u201c; Write-Output INJECTED; \u201cy"], {"pwsh"}),
+    ("typographic-single-quotes", "lint 'x\u2019; Write-Output INJECTED; \u2018y'",
+     ["lint", "x\u2019; Write-Output INJECTED; \u2018y"], {"pwsh"}),
+    # pwsh 7.7 on Windows expands ~ too; older ones don't, so it isn't tagged.
+    ("tilde", "lint ~/x", ["lint", "~/x"], {"bash", "gitbash"}),
+    ("dash-dot", "lint -a.b", ["lint", "-a.b"], {"pwsh"}),
+    ("dash-comma", "lint -ab,c", ["lint", "-ab,c"], {"pwsh"}),
+    ("backslash-in-double-quotes", 'lint "a\\\\b"', ["lint", "a\\\\b"], {"bash", "gitbash"}),
+    ("backslash-in-quotes", "lint 'a\\b'", ["lint", "a\\b"], set()),
+    ("api-path", "lint '/api/v1'", ["lint", "/api/v1"], {"gitbash"}),
+    ("key-slash", "lint 'k=/v'", ["lint", "k=/v"], {"gitbash"}),
+    ("option-slash", "lint --opt=/x", ["lint", "--opt=/x"], {"gitbash"}),
+    ("bare-at", "lint @x", ["lint", "@x"], {"pwsh"}),
+    ("dotdot", "lint '../x.md'", ["lint", "../x.md"], set()),
+    ("empty-quotes", "lint ''", ["lint", ""], set()),
+    ("dollar", "lint $HOME", ["lint", "$HOME"], {"bash", "gitbash", "pwsh"}),
+    ("semicolon", "lint x;echo INJECTED", ["lint", "x;echo", "INJECTED"], {"bash", "gitbash", "pwsh"}),
+    ("tab", "lint 'a\tb'", ["lint", "a b"], {"bash", "gitbash", "pwsh"}),
+    ("m1-hash", "lint '#/x'", ["lint", "#/x"], {"gitbash"}),
+    ("m1-plus", "lint '+/x'", ["lint", "+/x"], {"gitbash"}),
+    ("m1-underscore", "lint '_/x'", ["lint", "_/x"], {"gitbash"}),
+    ("m1-comma", "lint ',/x'", ["lint", ",/x"], {"gitbash"}),
+    ("m1-percent", "lint '%/x'", ["lint", "%/x"], {"gitbash"}),
+    ("m1-equals", "lint '=/x'", ["lint", "=/x"], {"gitbash"}),
+    ("m1-at", "lint '@/x'", ["lint", "@/x"], {"gitbash"}),
+    ("m1-equals-plus", "lint '=+/x'", ["lint", "=+/x"], {"gitbash"}),
+    ("m1-colon", "lint ':/x'", ["lint", ":/x"], set()),
+    ("m1-star", "lint '*/x'", ["lint", "*/x"], set()),
+]
+
+
+@pytest.mark.parametrize("args,literal", [pytest.param(a, lit, id="call-form/counterexample-" + n)
+                                          for n, a, lit, _ in COUNTER])
+def test_counterexample_refused(args, literal):
+    """The grammar refuses every counterexample (the guard's tab check:
+    hookjson turns the tab into a space first, so the parser sees literal)."""
+    command = cf(args)
+    if "\t" in command:
+        command = command.replace("\t", " ")
+        assert guard.parse_call_form(command)[0] == ["/p/scripts/wiki.py"] + literal
+        return
+    assert guard.parse_call_form(command)[0] is None
+
+
+def _fixture_commands():
+    """Each allow-wiki- fixture's command (once)."""
+    out = []
+    for f in sorted(FIXTURES.glob("allow-wiki-*.json")):
+        c = json.loads(f.read_text(encoding="utf-8"))["tool_input"]["command"]
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def _with_echo(command, echo):
+    """command with the echo plugin's wiki.py as its root and this system's
+    Python as its interpreter."""
+    for root in ("'@PLUGIN_DRIVE@/scripts/wiki.py'", "@PLUGIN_DRIVE@/scripts/wiki.py", ROOT):
+        command = command.replace(root, "'%s'" % echo)
+    for py in ("py -3 ", "python3 "):
+        if command.startswith(py):
+            command = INTERP + " " + command[len(py):]
+    return command
+
+
+def _accepted_commands(echo):
+    """(id, command, parser argv after the script path) for every accepted
+    command; M1's generated ones that the grammar refuses are left out."""
+    cases = [("fixture-%d" % i, c) for i, c in enumerate(_fixture_commands())]
+    cases += [("unit-" + n, cf(a)) for n, a, _ in ACCEPTED]
+    cases += [("m1-%02x" % ord(c), cf("lint '%s/x'" % c)) for c in M1_CHARS]
+    out = []
+    for n, c in cases:
+        c = _with_echo(c, echo)
+        argv, why = guard.parse_call_form(c)
+        if argv is None:
+            assert n.startswith("m1-"), (n, c, why)
+            continue
+        out.append((n, c, argv[1:]))
+    return out
+
+
+def _shells():
+    """(name, argv to run a script file) for each shell present: bash
+    (Linux) or Git Bash (Windows), and pwsh (required on Windows)."""
+    out = [("gitbash" if IS_WIN else "bash", lambda f: [BASH, posix(f)])]
+    pwsh = shutil.which("pwsh")
+    if pwsh is None and IS_WIN:
+        pytest.fail("pwsh (PowerShell 7) not on PATH")
+    if pwsh is not None:
+        out.append(("pwsh", lambda f: [pwsh, "-NoProfile", "-NonInteractive", "-File", posix(f)]))
+    return out
+
+
+def _quote(shell, s):
+    """s as one single-quoted word for eval (bash) or Invoke-Expression (pwsh)."""
+    if shell == "pwsh":
+        return "'" + s.replace("'", "''") + "'"
+    return "'" + s.replace("'", "'\\''") + "'"
+
+
+def _run_script(shell, argv_of, lines, path):
+    """Run the cases [(id, line)] as one script, written to path (.ps1 added
+    for pwsh, .sh else); {id: output lines}."""
+    body = "".join("echo '@@ %s'\n%s\n" % (n, line) for n, line in lines) + "echo '@@ end'\n"
+    f = write(str(path) + (".ps1" if shell == "pwsh" else ".sh"), body)
+    # The real Python, PATH as the environment has it (no shim, M6).
+    r = subprocess.run(argv_of(f), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       env=dict(os.environ), timeout=600)
+    out, cur = {}, None
+    for ln in r.stdout.decode("utf-8", errors="replace").replace("\r", "").split("\n"):
+        if ln.startswith("@@ "):
+            cur = ln[3:]
+            out[cur] = []
+        elif cur is not None and ln:
+            out[cur].append(ln)
+    assert "end" in out, (shell, r)
+    return out
+
+
+@pytest.fixture(scope="module")
+def shell_runs(tmp_path_factory):
+    """One script per shell present, every case in it: each accepted
+    command as written (a-<id>), each counterexample through eval or
+    Invoke-Expression (c-<id>). (accepted cases, counterexample cases,
+    {shell: {case id: output lines}})."""
+    if shutil.which("py" if IS_WIN else "python3") is None:
+        pytest.fail("%s not on PATH: the hooks and the call form need it" % INTERP)
+    t = tmp_path_factory.mktemp("cf")
+    echo = posix(write(t / "echo plug" / "scripts" / "wiki.py", ECHO))
+    accepted = _accepted_commands(echo)
+    counter = [(n, _with_echo(cf(a), echo), lit, tags) for n, a, lit, tags in COUNTER]
+    runs = {}
+    for shell, argv_of in _shells():
+        lines = [("a-" + n, c) for n, c, _ in accepted]
+        if shell == "pwsh":
+            lines += [("c-" + n, "try { Invoke-Expression %s } catch { echo 'error' }" % _quote(shell, c))
+                      for n, c, _, _ in counter]
+        else:
+            lines += [("c-" + n, "eval %s" % _quote(shell, c)) for n, c, _, _ in counter]
+        runs[shell] = _run_script(shell, argv_of, lines, t / shell)
+    return accepted, counter, runs
+
+
+@pytest.mark.checks("call-form/e2e-accepted")
+def test_e2e_accepted(shell_runs):
+    """Every accepted command gives wiki.py the parser's argv in each shell."""
+    accepted, _, runs = shell_runs
+    assert any(n.startswith("fixture-") for n, _, _ in accepted)
+    for shell, got in runs.items():
+        bad = [(n, c, want, got.get("a-" + n)) for n, c, want in accepted
+               if got.get("a-" + n) != [json.dumps(want)]]
+        assert not bad, (shell, bad)
+
+
+@pytest.mark.checks("call-form/e2e-counterexamples")
+def test_e2e_counterexamples(shell_runs):
+    """Each counterexample's argv differs from its literal reading on the
+    shells it is tagged with (those present)."""
+    _, counter, runs = shell_runs
+    for shell, got in runs.items():
+        same = [(n, got.get("c-" + n)) for n, _, lit, tags in counter
+                if shell in tags and got.get("c-" + n) == [json.dumps(lit)]]
+        assert not same, (shell, same)

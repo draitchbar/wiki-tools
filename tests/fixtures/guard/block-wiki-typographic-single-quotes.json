@@ -1,0 +1,1 @@
+{"session_id":"t","transcript_path":"/tmp/t.jsonl","cwd":"@WIKI@","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"python3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' lint 'x’; Write-Output INJECTED; ‘y'","description":"x"},"tool_use_id":"x"}

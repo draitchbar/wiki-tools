@@ -1,9 +1,9 @@
 """PreToolUse guard (every tool, matcher "*"): keep the sources read-only,
 keep Claude away from the guard machinery, and block git push. Exit 0 is a
-decision: allow (no output), or a refusal or question (hookjson's JSON deny
-or ask on stdout). Any other exit is a failure, which py-launch.sh, the
-launcher, turns into exit 2, a block. Replaced guard.sh and block-push.sh
-(speed plan, step 2b).
+decision: allow (no output; hookjson's JSON allow for a wiki.py call in the
+call form, below), or a refusal or question (hookjson's JSON deny or ask on
+stdout). Any other exit is a failure, which the hook's launcher turns into
+exit 2, a block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
 of call: shell, write, read, harmless, mcp or unknown; its command, paths
@@ -74,6 +74,25 @@ Shell tools (Bash, PowerShell, Monitor's command):
   lets it through, not a plain pass: the guard answers "ask"
   (hookjson.ask), so the user gets Claude Code's permission prompt. Any
   other command naming save.sh is refused.
+- wiki.py, the plugin's entry point, in the call form (wiki_form; the
+  grammar at parse_call_form), from any shell tool:
+    <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
+  <py> is `py -3` or `python3`; <root> this plugin's folder (as given or
+  its realpath; a drive path on Windows, an absolute one elsewhere), in
+  '...' or bare; <command> one of MODEL_CALLABLE (run: a wrapper the
+  type's contract lists; an agent_only type's only main_ops in the main
+  session); every argument a plain word, an option or '<text>' that
+  bash, Git Bash and PowerShell 7 all pass unchanged; the call run in
+  the wiki (its working folder's git top level is the wiki root). Such a
+  call, when no check refuses it, gets the JSON allow: no client prompts
+  for it. It is exempt from the protected path, guard word, root and gh
+  checks as a plain script call is (also from PowerShell and Monitor).
+  Any other command with a token ending in /scripts/wiki.py is refused:
+  guard-canary always (its message shows the guard runs), hook,
+  install-source-file, preflight and unknown commands by name, a
+  lookalike wiki.py, a grammar failure with the reason. save in the call
+  form is save.sh's (save_form, save_ask, quoted paths allowed, no
+  space in a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
 Edit): for every path the call names, a patch's every target: no protected
 path, nothing in the plugin folder, nothing inside a filesystem root (the
@@ -162,6 +181,8 @@ _OP_PREFIX = re.compile(WS + "*bash" + WS + "+")
 _OP_QUOTED = re.compile(r'"[^"]+"')
 _OP_BARE = re.compile("[^ \t\n\v\f\r]+")
 _SCRIPT_NAME = re.compile(r"[a-z0-9_-]+\.sh", re.ASCII)
+# A wrapper wiki.py run starts (wiki.py's _WRAPPER).
+_WRAPPER = re.compile(r"[a-z0-9_-]+\.(?:sh|py)", re.ASCII)
 # Contract lines may hold any Unicode whitespace (see contract.py).
 _AGENT_ONLY = re.compile(r"agent_only:\s*yes\s*")
 _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
@@ -236,6 +257,39 @@ CORE_SCRIPTS = ("scripts/ocr.sh", "scripts/sync-status.sh", "scripts/lint.sh",
                 "scripts/wiki-check.sh", "scripts/sources.sh", "scripts/decode-download.sh",
                 "scripts/file-snapshot.sh", "scripts/save.sh")
 LOOKALIKE_ENDS = tuple("/" + s for s in CORE_SCRIPTS)
+
+# wiki.py's commands a tool call may run: the core scripts by name, and run
+# (a contract's wrapper). install-source-file (the user's), preflight (the
+# start command's), hook (the hooks') and guard-canary (always refused) are
+# not among them.
+MODEL_CALLABLE = frozenset(s[8:-3] for s in CORE_SCRIPTS) | {"run"}
+WIKI_PY = "/scripts/wiki.py"
+# A token ending in /scripts/wiki.py (normalised: \scripts\wiki.py too):
+# the command is judged as a wiki.py call (wiki_form).
+_WIKI_PY_TOKEN = re.compile(r"/scripts/wiki\.py(?=[ \t\n\v\f\r;&|<>()`'\"]|\Z)", re.ASCII)
+# The call form's parts (parse_call_form).
+_CF_ROOT_BARE = re.compile(r"[A-Za-z0-9_.:+%/-]+", re.ASCII)
+_CF_COMMAND = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
+_CF_WORD = re.compile(r"[A-Za-z0-9_.:+%-]+", re.ASCII)
+_CF_OPTION = re.compile(r"-[A-Za-z]|--[a-z0-9-]+(?:=([A-Za-z0-9_.:+%-]+))?", re.ASCII)
+_CF_DRIVE = re.compile(r"[A-Za-z]:/", re.ASCII)
+_CF_DOTDOT = re.compile(r"(?:\A|[/=:,@ ])\.\.(?=\Z|[/=:,@ ])")
+_CF_PY = ((("py", False), ("-3", False)), (("python3", False),))
+_CF_FLAGS = [("-I", False), ("-S", False), ("-X", False), ("utf8", False)]
+# Inside '...': ASCII letters, digits, space and these; any other
+# character only as a letter, mark or digit (Unicode L, M, N) that isn't
+# invisible (Hangul fillers, variation selectors and the like).
+_CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
+_CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0"
+                           "\U000e0100-\U000e01ef]")
+_ASCII_PUNCT = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
+          "is active in this session.")
+_NOT_CALLABLE = {
+    "hook": "the hooks run it, never a tool call",
+    "install-source-file": "the user installs source files, in a terminal outside the session",
+    "preflight": "the start command runs it, before the session",
+}
 
 # save.sh: the arguments that save only free paths; any other argument is
 # the permission case. save.sh named in a command (normalised text), not
@@ -396,6 +450,158 @@ def first_line(path: str) -> str:
     return 'its first line is "%s"' % line.decode("utf-8", errors="surrogateescape")
 
 
+# The wiki.py call form (docs/plans/copilot-wiki-support.md, section 2),
+# an allow-list under which bash, Git Bash and PowerShell 7 give wiki.py
+# the same argv:
+#   <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
+#   <py>      py -3 | python3
+#   <root>    '...' (anything but ') or bare [A-Za-z0-9_.:+%/-]; not
+#             starting with ~ or $ (whose folder it is: Context.own_wiki_py)
+#   <command> [a-z][a-z0-9-]*
+#   <arg>     <word> [A-Za-z0-9_.:+%-]+ | <option> -[A-Za-z] or
+#             --[a-z0-9-]+ (=<word>)? | '<text>': not empty, only
+#             _CF_TEXT_ASCII and visible Unicode letters, marks, digits
+#   every word, option value and text: not starting with - (but an
+#   option), @, ~ or /; no =/, =~ or :/ (but a leading drive X:/); no ..
+#   segment; its first / not after only ASCII punctuation other than "."
+#   (Git Bash drops a leading run of _ + % # , = @ and rewrites the path
+#   behind it: '#/x' arrives as #X:/). One exception: '@<path>', a
+#   pattern file, with a relative path that meets the rules.
+# Tokens are separated by ASCII spaces, nothing else; the command as
+# hookjson hands it (a newline is ";" by then, refused).
+
+def _cf_tokens(raw: str) -> list[tuple[str, bool]] | str:
+    """The command's tokens, (text, quoted), or the reason it can't be
+    split: an unclosed quote, a quote inside a word, a quoted token joined
+    to other text."""
+    out: list[tuple[str, bool]] = []
+    i, n = 0, len(raw)
+    while True:
+        while i < n and raw[i] == " ":
+            i += 1
+        if i >= n:
+            return out
+        if raw[i] == "'":
+            j = raw.find("'", i + 1)
+            if j < 0:
+                return "an unclosed quote"
+            out.append((raw[i + 1:j], True))
+            i = j + 1
+            if i < n and raw[i] != " ":
+                return "a quoted argument joined to other text"
+        else:
+            j = raw.find(" ", i)
+            j = n if j < 0 else j
+            if "'" in raw[i:j]:
+                return "a quote inside '%s'" % raw[i:j]
+            out.append((raw[i:j], False))
+            i = j
+
+
+def _cf_text_char(c: str) -> bool:
+    if c in _CF_TEXT_ASCII:
+        return True
+    if c < "\x80" or _CF_INVISIBLE.match(c):
+        return False
+    import unicodedata
+    return unicodedata.category(c)[0] in "LMN"
+
+
+def _cf_value_problem(a: str, v: str) -> str:
+    """What keeps v (a word, an option's value, a text or a pattern file's
+    path; a the argument as written) out of the call form, or ""."""
+    if v[:1] in ("-", "@", "~", "/"):
+        return "'%s' starts with '%s'" % (a, v[0])
+    s = v[3:] if _CF_DRIVE.match(v) else v
+    for bad in ("=/", "=~", ":/"):
+        if bad in s:
+            return "'%s' holds '%s'" % (a, bad)
+    if _CF_DOTDOT.search(v):
+        return "'%s' has a '..' segment" % a
+    for x in (a, v):
+        k = x.find("/")
+        if k > 0 and all(c in _ASCII_PUNCT and c != "." for c in x[:k]):
+            return "'%s' has only punctuation before its first '/' (Git Bash rewrites that as a path)" % a
+    return ""
+
+
+def _cf_arg_problem(a: str, quoted: bool) -> str:
+    """What keeps the argument a (quoted: written as '<a>') out of the
+    call form, or ""."""
+    if quoted:
+        if not a:
+            return "an empty argument ''"
+        for c in a:
+            if not _cf_text_char(c):
+                return "'%s' holds %s, which '<text>' may not" % (
+                    a, "U+%04X" % ord(c) if c < "!" or c > "~" else "'%s'" % c)
+        if a.startswith("@"):
+            p = a[1:]
+            if not p or _CF_DRIVE.match(p):
+                return "the pattern file '%s' needs a relative path" % a
+            return _cf_value_problem(a, p)
+        return _cf_value_problem(a, a)
+    if a.startswith("-"):
+        m = _CF_OPTION.fullmatch(a)
+        if not m:
+            return "'%s' is not an option (-x, --name or --name=<word>)" % a
+        return _cf_value_problem(a, m.group(1)) if m.group(1) else ""
+    if not _CF_WORD.fullmatch(a):
+        return "'%s' is not a plain word (letters, digits, _ . : + %% -); text goes in '...'" % a
+    return _cf_value_problem(a, a)
+
+
+def parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:
+    """(argv, None) for a command in the wiki.py call form, argv as
+    wiki.py's sys.argv: the script path (the root's token, unquoted), the
+    command, the arguments, quotes removed; (None, reason) for anything
+    else. Grammar only: whose wiki.py it is, and what the command may do,
+    is Context.wiki_check's."""
+    toks = _cf_tokens(raw)
+    if isinstance(toks, str):
+        return None, toks
+    i = next((len(p) for p in _CF_PY if toks[:len(p)] == list(p)), 0)
+    if not i:
+        return None, "it doesn't start with py -3 or python3"
+    if toks[i:i + 4] != _CF_FLAGS:
+        return None, "the interpreter's options are not exactly -I -S -X utf8"
+    i += 4
+    root, quoted = toks[i] if i < len(toks) else ("", False)
+    if not norm(root).endswith(WIKI_PY) or root[:1] in ("~", "$") or not (
+            quoted or _CF_ROOT_BARE.fullmatch(root)):
+        return None, "no <plugin>/scripts/wiki.py after the interpreter's options"
+    i += 1
+    if i >= len(toks):
+        return None, "no command after wiki.py"
+    if toks[i][1] or not _CF_COMMAND.fullmatch(toks[i][0]):
+        return None, "'%s' after wiki.py is not a command (a plain lowercase word)" % toks[i][0]
+    argv = [root, toks[i][0]]
+    for a, quoted in toks[i + 1:]:
+        problem = _cf_arg_problem(a, quoted)
+        if problem:
+            return None, problem
+        argv.append(a)
+    return argv, None
+
+
+def _loose_root(raw: str, end: int) -> str | None:
+    """The token ending at end (the end of /scripts/wiki.py) in raw, its
+    quotes removed, for a command the grammar refused: whose wiki.py it
+    names. None if a quote before it is missing."""
+    if end < len(raw) and raw[end] in "'\"":
+        start = raw.rfind(raw[end], 0, end)
+        return raw[start + 1:end] if start >= 0 else None
+    start = max(raw.rfind(c, 0, end) for c in " \t;&|<>()`'\"") + 1
+    return raw[start:end]
+
+
+def _loose_command(cmd: str, end: int) -> str:
+    """The word after the wiki.py token ending at end (cmd normalised),
+    quotes removed: the command of a call the grammar refused."""
+    m = re.match(r"['\"]?[ \t]*['\"]?([a-z0-9-]*)", cmd[end:])
+    return m.group(1) if m else ""
+
+
 class Context:
     """What the checks share for one call: the plugin folder in every
     spelling, the wiki root and what the source files say. Each part is
@@ -407,7 +613,7 @@ class Context:
     __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
                  "_given_homes", "_above",
                  "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
-                 "_wiki_root", "_sources", "_scripts")
+                 "_wiki_root", "_sources", "_scripts", "_cwd_top", "_wiki_check")
 
     call: HookCall
     plugin: str
@@ -438,6 +644,10 @@ class Context:
     _sources: Sources | None
     # allowed_script's answers, by command.
     _scripts: dict[str, tuple[str, str] | None]
+    # The call's working folder's git top level ("" if none), and
+    # wiki_check's answer, once each.
+    _cwd_top: str | None
+    _wiki_check: tuple[list[str] | None, str | None] | None
 
     def __init__(self, call: HookCall) -> None:
         self.call = call
@@ -481,6 +691,8 @@ class Context:
         self._roots = None
         self._sources = None
         self._scripts = {}
+        self._cwd_top = None
+        self._wiki_check = None
 
     def tilde_forms(self, fs: list[str]) -> list[str]:
         """Each of fs under home written with ~/ instead."""
@@ -633,19 +845,24 @@ class Context:
         d = os.environ.get("CLAUDE_PROJECT_DIR", "")
         if d and os.path.isdir(native(d)):
             return native(d)
-        cwd = self.call.cwd
-        if cwd and os.path.isdir(native(cwd)):
-            import subprocess
-            try:
-                r = subprocess.run(["git", "-C", native(cwd), "rev-parse", "--show-toplevel"],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, check=False)
-            except OSError:
-                return ""
-            if r.returncode != 0:
-                return ""
-            return r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n")
-        return ""
+        return self.cwd_top()
+
+    def cwd_top(self) -> str:
+        """The git top level of the call's working folder, "" if none."""
+        if self._cwd_top is None:
+            self._cwd_top = ""
+            cwd = self.call.cwd
+            if cwd and os.path.isdir(native(cwd)):
+                import subprocess
+                try:
+                    r = subprocess.run(["git", "-C", native(cwd), "rev-parse", "--show-toplevel"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, check=False)
+                except OSError:
+                    return ""
+                if r.returncode == 0:
+                    self._cwd_top = r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n")
+        return self._cwd_top
 
     @property
     def sources(self) -> Sources:
@@ -882,11 +1099,102 @@ class Context:
             return None
         return self.allowed_script(cmd)
 
+    # wiki.py calls.
+
+    def own_wiki_py(self, path: str) -> bool:
+        """True if path, a call form's script token unquoted, is this
+        plugin's wiki.py: <root>/scripts/wiki.py, root the plugin folder
+        as given (C.PLUGIN) or its realpath. On Windows a drive path (the
+        normalised forms; Git Bash's /c/... is not one: PowerShell would
+        open \\c\\... on the current drive), elsewhere an absolute path,
+        exactly (case matters there). Never ~ or a variable."""
+        if path[:1] in ("~", "$") or not norm(path).endswith(WIKI_PY):
+            return False
+        root = path[: -len(WIKI_PY)]
+        if os.name == "nt":
+            r = norm(root)
+            return bool(_CF_DRIVE.match(r)) and r in self.guard_forms
+        return root.startswith("/") and root in (self.plugin, real_path(self.plugin))
+
+    def wiki_call(self) -> list[str] | None:
+        """The call's argv (parse_call_form's) when it is a valid wiki.py
+        call: wiki_check found nothing to refuse. None otherwise."""
+        argv, why = self.wiki_check()
+        return argv if why is None else None
+
+    def wiki_check(self) -> tuple[list[str] | None, str | None]:
+        """For a shell command naming a token that ends in
+        /scripts/wiki.py: (argv, None) when it is a call this guard
+        allows, else (None, the reason to refuse it). (None, None) for any
+        other call. Once per call (the command doesn't change). In order:
+        guard-canary; a command no tool call may run (hook,
+        install-source-file, preflight, any other not in MODEL_CALLABLE);
+        a wiki.py that isn't this plugin's; the grammar; a call run outside
+        the wiki; run's type and wrapper."""
+        if self._wiki_check is None:
+            self._wiki_check = self._check_wiki_call()
+        return self._wiki_check
+
+    def _check_wiki_call(self) -> tuple[list[str] | None, str | None]:
+        call = self.call
+        if call.kind != "shell":
+            return None, None
+        cmd = norm(call.command)
+        m = _WIKI_PY_TOKEN.search(cmd)
+        if not m:
+            return None, None
+        argv, why = parse_call_form(call.command)
+        if argv is not None and call.tab:
+            argv, why = None, "a tab, which a shell keeps inside '...' and the guard sees as a space"
+        command = argv[1] if argv is not None else _loose_command(cmd, m.end())
+        if command == "guard-canary":
+            return None, CANARY
+        if command in _NOT_CALLABLE or (argv is not None and command not in MODEL_CALLABLE):
+            return None, ("wiki.py %s can't be run from a tool call: %s. A session runs only: %s." % (
+                command, _NOT_CALLABLE.get(command, "it is not one of the plugin's commands for a "
+                                                    "session"), " ".join(sorted(MODEL_CALLABLE))))
+        root = argv[0] if argv is not None else _loose_root(call.command, m.end())
+        if root is not None and not self.own_wiki_py(root):
+            return None, ("'%s' is not this plugin's wiki.py. Run the wiki's scripts from the plugin "
+                          "folder the session names." % root)
+        if argv is None:
+            return None, ("the wiki.py call is not in the call form: %s. Write it as <py> -I -S -X "
+                          "utf8 '<plugin>/scripts/wiki.py' <command> <arguments> (<py>: py -3 or "
+                          "python3), one call per tool call, each argument a plain word, an option "
+                          "or '<text>'; anything else goes in a file passed as '@<path>'." % why)
+        if not self.wiki_root or not same_folder(self.cwd_top(), self.wiki_root):
+            return None, ("the wiki.py call runs in '%s', which is not in this wiki ('%s'). Run it "
+                          "from the wiki's folder." % (call.cwd, self.wiki_root))
+        if command == "run":
+            why = self.run_problem(argv[2:])
+            if why:
+                return None, why
+        return argv, None
+
+    def run_problem(self, args: list[str]) -> str:
+        """What keeps `wiki.py run <args>` from running a wrapper the
+        type's contract lists in scripts: (standard or local type, as
+        wiki.py finds it, .sh or .py), or ""."""
+        if len(args) < 2:
+            return "wiki.py run needs <type> <wrapper> [<arg>...]."
+        t, wrapper = args[0], args[1]
+        try:
+            c = C.contract(self.wiki_root, t, self.plugin)
+        except C.ContractError as e:
+            return "wiki.py run: %s." % e
+        if not _WRAPPER.fullmatch(wrapper) or wrapper not in C.list_(c, "scripts"):
+            return ("wiki.py run: '%s' is not a script of type '%s' (its contract's scripts: list)."
+                    % (wrapper, t))
+        return ""
+
     def diagnostic_ok(self, cmd: str) -> bool:
         if "--output" in cmd:
             return False
         if _DIAG_GIT.fullmatch(cmd):
             return True
+        argv = self.wiki_call()
+        if argv is not None:
+            return len(argv) > 2 and argv[1] == "sources" and argv[2] in ("list", "show", "contract")
         if self.allowed_script(cmd) is None:
             return False
         if not (self.script_path(cmd) or "").endswith("/scripts/sources.sh"):
@@ -896,8 +1204,9 @@ class Context:
     def shell_exempt(self, cmd: str) -> bool:
         """True for a shell command the checks after agent_only_ops let
         through: a read-only diagnostic while a source file is broken
-        (broken_sources let it pass), or a plain call of an allowed script."""
-        return bool(self.broken) or self.bash_script(cmd) is not None
+        (broken_sources let it pass), a plain call of an allowed script,
+        or a valid wiki.py call (any shell tool)."""
+        return bool(self.broken) or self.bash_script(cmd) is not None or self.wiki_call() is not None
 
     @staticmethod
     def main_session_op(cmd: str) -> str:
@@ -911,10 +1220,14 @@ class Context:
             ends = [x.end() for x in (_OP_QUOTED.match(cmd, i), _OP_BARE.match(cmd, i)) if x]
             if ends:
                 rest = cmd[max(ends):]
-        fields = re.split("[ \t\n]+", rest.strip(" \t\n"))
-        # The key and the operation must be plain words, so quotes or a
-        # backslash (a slash after norm) can't make the guard read a
-        # different operation than the script gets.
+        return Context.op_of(re.split("[ \t\n]+", rest.strip(" \t\n")))
+
+    @staticmethod
+    def op_of(fields: list[str]) -> str:
+        """fields[1], the operation of a wrapper's <key> <op> ..., or ""
+        unless the key and the operation are plain words, so quotes or a
+        backslash (a slash after norm) can't make the guard read a
+        different operation than the script gets."""
         if len(fields) < 2 or not C.NAME_RE.fullmatch(fields[0]) or not _OP.fullmatch(fields[1]):
             return ""
         return fields[1]
@@ -1066,6 +1379,15 @@ class Sources:
             "install-source-file.sh or an editor, outside Claude." % (f, reason))
 
 
+def same_folder(a: str, b: str) -> bool:
+    """True if a and b are one existing folder (a symlink, junction or 8.3
+    name and its target too); False for "" or on any error."""
+    try:
+        return bool(a and b) and os.path.samefile(native(a), native(b))
+    except (OSError, ValueError):
+        return False
+
+
 def source_script(s: str) -> bool:
     """case */sources/*/*.sh (a shell * also matches "/")."""
     i = s.find("/sources/")
@@ -1129,11 +1451,12 @@ def no_gh_write(call: HookCall, ctx: Context) -> str | None:
     """A shell command running gh with a subcommand that can write to
     GitHub past git (api, pr, repo, release, workflow, secret, variable,
     gist): the same protection as no_push, so right after it. A plain call
-    of an allowed script (a source's wrapper around gh) passes."""
+    of an allowed script (a source's wrapper around gh) or a valid wiki.py
+    call (wiki.py run <type> gh.sh ...) passes."""
     if call.kind != "shell":
         return None
     cmd = norm(call.command)
-    if not _GH_CMD.search(cmd) or ctx.bash_script(cmd) is not None:
+    if not _GH_CMD.search(cmd) or ctx.bash_script(cmd) is not None or ctx.wiki_call() is not None:
         return None
     return ("gh api, pr, repo, release, workflow, secret, variable and gist are not allowed "
             "in wiki sessions: they can write to GitHub past git. Commit locally; the user "
@@ -1170,6 +1493,35 @@ def nested_claude(call: HookCall, ctx: Context) -> str | None:
         return ("starting a nested Claude session (claude) is not allowed in wiki sessions. "
                 "The user runs claude in a terminal.")
     return None
+
+
+def wiki_form(call: HookCall, ctx: Context) -> str | None:
+    """A shell command naming a token that ends in /scripts/wiki.py and
+    isn't a call this guard allows (Context.wiki_check says why: the
+    canary, a command no tool call may run, a lookalike, the grammar, the
+    working folder, run's type or wrapper); and in the main session, run
+    of an agent_only type's wrapper with an operation not in its
+    main_ops (as agent_only_ops for the plain bash call)."""
+    if call.kind != "shell":
+        return None
+    argv, why = ctx.wiki_check()
+    if why is not None:
+        return why
+    if argv is None or argv[1] != "run" or call.subagent or ctx.broken:
+        return None
+    try:
+        c = C.contract(ctx.wiki_root, argv[2], ctx.plugin)
+    except C.ContractError as e:  # wiki_check found the contract: not reached
+        return str(e)
+    if C.field(c, "agent_only") != "yes":
+        return None
+    wop = Context.op_of(argv[4:6])
+    ops = C.list_(c, "main_ops")
+    if wop in [lower(o) for o in ops]:
+        return None
+    return ("'%s' of %s reads the source itself; only subagents may (the main "
+            "session may call: %s). Dispatch an agent, as /wiki:research does."
+            % (wop or "?", argv[3], " ".join(ops)))
 
 
 def agent_only_read(call: HookCall, ctx: Context) -> str | None:
@@ -1261,9 +1613,13 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
 
 def save_words(call: HookCall, ctx: Context) -> list[str] | None:
     """The argument words of a plain call of the plugin's save.sh (any
-    shell tool), as the command writes them, not lowercased; None for any
-    other command. norm keeps every character's position, so the words are
-    cut from the command as Claude wrote it."""
+    shell tool), as the command writes them, not lowercased, or of a valid
+    wiki.py save call (its parsed arguments, quoted ones unquoted); None
+    for any other command. norm keeps every character's position, so the
+    words are cut from the command as Claude wrote it."""
+    argv = ctx.wiki_call()
+    if argv is not None:
+        return argv[2:] if argv[1] == "save" else None
     cmd = norm(call.command)
     if ctx.allowed_script(cmd) != ("", "save.sh"):
         return None
@@ -1294,7 +1650,9 @@ def allow_problem(words: list[str]) -> str:
     if len(" ".join(words)) > SAVE_MAX_CHARS:
         return "longer than %d characters" % SAVE_MAX_CHARS
     for p in paths:
-        if _SAVE_PATH_INVISIBLE.search(p):
+        # A space only in the call form's '...' (save.sh's words are split
+        # on whitespace).
+        if _SAVE_PATH_INVISIBLE.search(p) or " " in p:
             return "a path holds a control, invisible or space character"
         bad = contains_any(p, _SAVE_PATH_BAD)
         if bad:
@@ -1442,6 +1800,7 @@ CHECKS: list[Check] = [
     write_has_path,
     known_tool,
     nested_claude,
+    wiki_form,
     agent_only_read,
     broken_sources,
     agent_only_ops,
@@ -1493,8 +1852,15 @@ def main() -> NoReturn:
     if reason is not None:
         block(reason)
     question = save_ask(call, ctx)
+    argv = ctx.wiki_call()
     if question is not None:
         sys.stdout.buffer.write(hookjson.ask("wiki guard: " + question))
+        sys.stdout.flush()
+    elif argv is not None:
+        # The one allow the guard gives: a valid wiki.py call no check
+        # refused; no client prompts for it.
+        sys.stdout.buffer.write(hookjson.allow("wiki guard: the wiki plugin's %s, in the call form."
+                                               % argv[1]))
         sys.stdout.flush()
     sys.exit(0)
 
