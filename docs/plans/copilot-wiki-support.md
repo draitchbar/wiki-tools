@@ -1,6 +1,6 @@
 # Plan: Copilot CLI in wikis, on par with Claude Code
 
-Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review); spike run 2026-11-29 on Windows: L1 (under `-p --autopilot --allow-all`, and interactive on 2026-11-30), L2, L3 and L11 passed; the design holds, with Copilot's MCP name form recorded for phase 3. Next: phase 1a. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
+Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review); spike run 2026-11-29 on Windows: L1 (under `-p --autopilot --allow-all`, and interactive on 2026-11-30), L2, L3 and L11 passed; the design holds, with Copilot's MCP name form recorded for phase 3. Phase 1a done 2026-11-30 (guard input). Next: phase 1b. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
 
 ## Goal and requirements
 
