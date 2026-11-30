@@ -68,6 +68,13 @@ def test_only_save_and_ingest_run_save():
     users = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md")
                    if _save_tools(p))
     assert users == ["ingest", "save"]
+    # The old name appears only in the save skill's hard rule on what the guard matches.
+    for p in SKILLS.rglob("*.md"):
+        lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if "save.sh" in ln]
+        if p.parent.name == "save" and p.name == "SKILL.md":
+            assert all(ln.startswith("- The guard matches command text") or ln.startswith("description:") for ln in lines), (p, lines)
+        else:
+            assert lines == [], p
 
 
 @pytest.mark.checks("save-skill/conflict-rules-once")
@@ -128,7 +135,8 @@ def test_allowed_forms_pass_guard(skill, gw, guard_run):  # noqa: F811
     assert forms
     for cmd in forms:
         r = _guard(gw, guard_run, cmd)
-        assert guard_verdict(r)[0] == "allow", (cmd, r)
+        verdict = guard_verdict(r)
+        assert verdict[0] == "allow" and verdict[1] is not None, (cmd, r)    # the call form's JSON allow, not a silent pass
 
 
 @pytest.mark.checks("save-skill/allow-asks")
