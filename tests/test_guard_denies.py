@@ -1,0 +1,392 @@
+"""The guard's source denies (guard.source_denies, Sources) in a wiki
+built for them, and the rules about git's configuration (git_config).
+
+The deny wiki is a copy of tests/guard-wiki plus the instances and the
+local type in tests/fixtures/guard-denies/: notes, an access: tools
+instance with a made-up CLI reader whose reader_deny has Bash(...),
+PowerShell(...) and MCP items; tasks, of the local type tasker, whose
+contract's forbidden_tools has a PowerShell(...), a Bash(...) and an MCP
+item. guard-wiki itself (its codebase, proton-files and MCP instances) is
+the JSON fixtures' (tests/fixtures/guard/*-deny-*): the cases here need
+another wiki. Every case runs in-process (docs/adr.md, 6).
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import guard
+import hookjson
+import pytest
+
+from conftest import TESTS, call_main, copytree, guard_verdict, write
+
+GUARD_WIKI = TESTS / "guard-wiki"
+DENIES = TESTS / "fixtures" / "guard-denies"
+INST = Path(".claude/sources/instances")
+
+
+@pytest.fixture
+def dw(tmp_path):
+    """The deny wiki."""
+    w = copytree(GUARD_WIKI, tmp_path / "dw")
+    for f in sorted((DENIES / "instances").glob("*.md")):
+        shutil.copy(f, w / INST / f.name)
+    copytree(DENIES / "types" / "tasker", w / ".claude/sources/types/tasker")
+    return w
+
+
+def claude(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
+    d = {"session_id": "t", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": tool,
+         "tool_input": ti, "tool_use_id": "x"}
+    if agent:
+        d["agent_id"] = agent
+    return json.dumps(d, ensure_ascii=False)
+
+
+def copilot(tool, ti, cwd="/home/u/wikis/mywiki"):
+    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "00000000-0000-4000-8000-000000000001",
+                       "timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
+                       "tool_use_id": "toolu_0000000000000000000001", "tool_name": tool, "tool_input": ti},
+                      ensure_ascii=False)
+
+
+# The three shapes a shell call comes in: Claude's Bash, Claude's
+# PowerShell, Copilot's Bash tool (its shell on every platform) carrying
+# PowerShell text.
+SHAPES = {
+    "claude-bash": lambda c: claude("Bash", {"command": c, "description": "x"}),
+    "claude-powershell": lambda c: claude("PowerShell", {"command": c, "description": "x"}),
+    "copilot-bash": lambda c: copilot("Bash", {"command": c, "description": "<description>"}),
+}
+
+
+def bash(c, **kw):
+    return claude("Bash", {"command": c, "description": "x"}, **kw)
+
+
+def mcp(tool, **ti):
+    return claude(tool, ti)
+
+
+def decide(data, wiki):
+    """(the deciding check's name or "", its reason) for hook input data,
+    in-process, with HOME=/home/u as the fixtures."""
+    got = []
+
+    def run():
+        call = hookjson.parse(data.encode("utf-8"))
+        assert call is not None
+        check, reason = guard.decide(call)
+        got.append((check.__name__ if check else "", reason))
+    call_main(run, None, env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": wiki})
+    return got[0]
+
+
+def verdict(guard_run, data, wiki):
+    return guard_verdict(guard_run(data, str(wiki)))[0]
+
+
+def check_case(guard_run, data, wiki, want):
+    """The guard's whole decision (main), and for a refusal the check that
+    gives it: want is "allow" (no output), or the deciding check's name."""
+    got = verdict(guard_run, data, wiki)
+    check, reason = decide(data, str(wiki))
+    if want == "allow":
+        assert (got, check) == ("allow", ""), reason
+    else:
+        assert (got, check) == ("deny", want), reason
+
+
+# --- shell items, per shape ----------------------------------------------
+
+# Each shape: a Bash(...) deny and a PowerShell(...) deny each refuse the
+# reader's write command, and a read from the same reader passes. Native
+# commands are written alike in bash and PowerShell.
+@pytest.mark.parametrize("shape", list(SHAPES))
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param("notes-cli delete page-1", "source_denies", id="bash-deny-write"),
+    pytest.param("Remove-NotesPage -Id page-1", "source_denies", id="powershell-deny-write"),
+    pytest.param("notes-cli read page-1", "allow", id="bash-reader-read"),
+    pytest.param("Get-NotesPage -Section Plans", "allow", id="powershell-reader-read"),
+])
+def test_shell_shapes(shape, cmd, want, dw, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+
+
+# Matched by prefix, never by first word, at a boundary on each side.
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param("x=1; notes-cli   delete page-1", "source_denies", id="after-chain-and-spaces"),
+    pytest.param("notes-cli\tdelete page-1", "source_denies", id="tab"),
+    pytest.param("true\nnotes-cli delete page-1", "source_denies", id="newline"),
+    pytest.param("/opt/notes/bin/notes-cli delete page-1", "source_denies", id="path"),
+    pytest.param('bash -c "notes-cli delete page-1"', "source_denies", id="quoted"),
+    pytest.param("NOTES-CLI DELETE page-1", "source_denies", id="case"),
+    pytest.param("& 'notes-cli' delete x; Remove-NotesPage", "source_denies", id="prefix-at-end"),
+    pytest.param("notes-cli move page-1 Archive", "source_denies", id="colon-star-rule"),
+    pytest.param("echo notes-cli delete is refused", "source_denies", id="text-false-positive"),
+    pytest.param("notes-cli deleted-pages", "allow", id="right-boundary"),
+    pytest.param("my-notes-cli delete page-1", "allow", id="left-boundary"),
+    pytest.param("notes-cli mover", "allow", id="colon-star-boundary"),
+    pytest.param("notes-cli sections Plans", "allow", id="other-read"),
+])
+def test_shell_prefix(cmd, want, dw, guard_run):
+    check_case(guard_run, bash(cmd), dw, want)
+
+
+@pytest.mark.parametrize("data,want", [
+    # A local type's forbidden_tools: PowerShell(...) and Bash(...) items,
+    # in every shell.
+    pytest.param(SHAPES["claude-powershell"]("Set-TaskState -Id 7 -State Done"), "source_denies",
+                 id="forbidden-powershell-item"),
+    pytest.param(SHAPES["copilot-bash"]("Set-TaskState -Id 7 -State Done"), "source_denies",
+                 id="forbidden-powershell-item-copilot"),
+    pytest.param(bash("tasker close 7"), "source_denies", id="forbidden-bash-item"),
+    pytest.param(bash("tasker list"), "allow", id="forbidden-other-command"),
+    # A plain call of an allowed script is not exempt.
+    pytest.param(bash("bash .claude/sources/types/tasker/fetch.sh tasks list"), "allow", id="script-call"),
+    pytest.param(bash('bash .claude/sources/types/tasker/fetch.sh tasks "tasker close 7"'), "source_denies",
+                 id="script-call-not-exempt"),
+    # Non-Markdown content: forbidden_tools prefixes at a boundary (not
+    # reader_deny's); Markdown passes.
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/close.txt", "content": "tasker close 7\n"}),
+                 "guard_words_write", id="forbidden-in-txt"),
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/close.ps1",
+                                  "content": "Set-TaskState -Id 7\n"}), "guard_words_write", id="forbidden-in-ps1"),
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/close.md", "content": "tasker close 7\n"}),
+                 "allow", id="forbidden-in-md"),
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/n.txt", "content": "The tasker closed it.\n"}),
+                 "allow", id="forbidden-boundary-in-txt"),
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/n.txt", "content": "notes-cli delete x\n"}),
+                 "allow", id="reader-deny-not-in-content"),
+])
+def test_forbidden_tools(data, want, dw, guard_run):
+    check_case(guard_run, data, dw, want)
+
+
+# --- MCP items, every name -------------------------------------------------
+
+@pytest.mark.parametrize("tool,want", [
+    # reader_deny: Claude's local name, Copilot's <server>-<tool>.
+    pytest.param("mcp__notes_server__delete_page", "source_denies", id="reader-deny-local"),
+    pytest.param("notes_server-delete_page", "source_denies", id="reader-deny-copilot"),
+    # A rule naming a server alone: its every tool, in both names.
+    pytest.param("mcp__notes_admin__purge", "source_denies", id="server-rule-local"),
+    pytest.param("notes_admin-purge", "source_denies", id="server-rule-copilot"),
+    # The cloud name of a paired connector (sources/connectors.md):
+    # guard-wiki's teams instance denies a Microsoft 365 tool.
+    pytest.param("mcp__Microsoft_365__teams_send_chat_message", "source_denies", id="reader-deny-cloud"),
+    pytest.param("mcp__claude_ai_Microsoft_365__teams_send_chat_message", "source_denies",
+                 id="reader-deny-local-paired"),
+    pytest.param("claude_ai_Microsoft_365-teams_send_chat_message", "source_denies", id="reader-deny-copilot-paired"),
+    # A contract's forbidden_tools MCP item.
+    pytest.param("mcp__tasker__close_task", "source_denies", id="forbidden-local"),
+    pytest.param("tasker-close_task", "source_denies", id="forbidden-copilot"),
+    # The reader's bound tool passes; its Copilot name stays unknown
+    # (phase 3), refused by known_tool.
+    pytest.param("mcp__notes_server__scope", "allow", id="bound-tool"),
+    pytest.param("notes_server-scope", "known_tool", id="bound-tool-copilot-unknown"),
+    pytest.param("mcp__notes_server__delete_pages", "allow", id="exact-tool-name"),
+    pytest.param("mcp__notes_administer__x", "allow", id="server-rule-exact-server"),
+])
+def test_mcp_names(tool, want, dw, guard_run):
+    check_case(guard_run, mcp(tool, id="x"), dw, want)
+
+
+# --- fail closed -----------------------------------------------------------
+
+@pytest.mark.parametrize("name,text", [
+    pytest.param("x.md", "---\nkey: x\ntype: nosuch\nreader_deny:\n  - mcp__wipe_server__wipe\n---\n",
+                 id="unknown-type"),
+    pytest.param("X_Y.md", "---\nkey: X_Y\ntype: onenote\nreader_deny:\n  - mcp__wipe_server__wipe\n---\n",
+                 id="not-kebab-case"),
+    pytest.param("x.md", "---\nkey: x\ntype: onenote\nreader:\n  - read mcp__wipe_server__read\n"
+                 "reader_deny:\n  - mcp__wipe_server__wipe\n---\n", id="reader-item-broken"),
+])
+def test_broken_instance_denies(name, text, dw, guard_run):
+    """A broken instance's reader_deny MCP tools are denied before
+    anything can skip the file; the wiki is broken too."""
+    write(dw / INST / name, text)
+    check_case(guard_run, mcp("mcp__wipe_server__wipe"), dw, "source_denies")
+    check_case(guard_run, mcp("wipe_server-wipe"), dw, "source_denies")
+    assert decide(bash("ls"), str(dw))[0] == "broken_sources"
+
+
+def test_quoted_item_denied(dw, guard_run):
+    """A quoted reader_deny item (which the settings skip and validation
+    reports) is denied: fail closed."""
+    write(dw / INST / "q.md", '---\nkey: q\ntype: onenote\nreader_deny:\n  - "Bash(notes-cli purge *)"\n'
+                              "  - 'mcp__q_server__wipe'\n---\n")
+    check_case(guard_run, bash("notes-cli purge all"), dw, "source_denies")
+    check_case(guard_run, mcp("mcp__q_server__wipe"), dw, "source_denies")
+
+
+def test_empty_prefix_refuses_every_shell_call(dw, guard_run):
+    """Bash(*) refuses every shell call, whatever its tool; other calls
+    and non-Markdown content are not affected."""
+    write(dw / INST / "all.md", "---\nkey: all\ntype: onenote\nreader_deny:\n  - Bash(*)\n---\n")
+    for shape in SHAPES.values():
+        check_case(guard_run, shape("ls"), dw, "source_denies")
+    check_case(guard_run, bash("git status"), dw, "source_denies")
+    check_case(guard_run, mcp("mcp__notes_server__scope"), dw, "allow")
+    check_case(guard_run, claude("Write", {"file_path": "/home/u/wikis/mywiki/n.txt", "content": "ls\n"}), dw, "allow")
+
+
+def test_message(dw):
+    check, reason = decide(bash("notes-cli delete page-1"), str(dw))
+    assert reason == (
+        "command matches 'notes-cli delete', denied by 'Bash(notes-cli delete *)' in the reader_deny of "
+        "instance notes. The guard matches the command's text whatever the shell, so a commit message "
+        "naming it is refused too: leave it out. Sources are read only as their SOURCE.md says (a "
+        "wrapper script, MCP tools or a reader); other commands the user runs in a terminal.")
+    check, reason = decide(mcp("notes_admin-purge"), str(dw))
+    assert reason == (
+        "notes_admin-purge is denied by 'mcp__notes_admin' in the reader_deny of instance notes, under "
+        "each of its names. Sources are read only as their SOURCE.md says; a source's write tools are "
+        "never called.")
+
+
+def _sources():
+    s = object.__new__(guard.Sources)
+    s.broken = ""
+    s.deny_tools, s.deny_servers = {}, {}
+    return s
+
+
+@pytest.mark.parametrize("text,pairs,broken", [
+    pytest.param(None, {}, True, id="missing"),
+    pytest.param("# no frontmatter\n", {}, True, id="no-frontmatter"),
+    pytest.param("---\nservers:\n---\n", {}, True, id="empty"),
+    pytest.param("---\nservers:\n  - local=a_b cloud=B\n  - a=b\n---\n", {}, True, id="bad-item"),
+    pytest.param("---\nservers:\n  - local=a_b cloud=B\n---\n", {"a_b": "B"}, False, id="ok"),
+])
+def test_connector_pairs(text, pairs, broken, tmp_path):
+    """The guard reads sources/connectors.md as sourcelib does; a table it
+    can't read makes the wiki broken, and the local and Copilot names of
+    a denied tool still hold."""
+    if text is not None:
+        write(tmp_path / "sources" / "connectors.md", text)
+    s = _sources()
+    plugin = str(tmp_path).replace("\\", "/")
+    assert s.connector_pairs(plugin) == pairs
+    assert bool(s.broken) == broken
+    s = _sources()
+    s.add_tool_names(plugin, {"mcp__a_b__write": "w"})
+    want = {"mcp__a_b__write", "a_b-write"} | ({"mcp__B__write"} if pairs else set())
+    assert set(s.deny_tools) == want
+
+
+# --- only an instance's contract denies -------------------------------------
+
+@pytest.fixture
+def no_code(tmp_path):
+    """guard-wiki without its codebase instance: codebase's forbidden_tools
+    don't apply (as sources.sh settings makes no rules for them)."""
+    w = copytree(GUARD_WIKI, tmp_path / "nc")
+    (w / INST / "code.md").unlink()
+    return w
+
+
+# guard-wiki's fixtures that its codebase instance turned into refusals
+# (tests/fixtures/guard/block-deny-gh-*): without it, no_gh_write still
+# lets gh named as text pass, and gh auth is the user's settings' affair.
+@pytest.mark.parametrize("data", [
+    pytest.param(bash("gh auth status"), id="gh-auth-status"),
+    pytest.param(bash('git commit -m "Explain why gh api and gh pr are refused"'), id="gh-mention-commit"),
+    pytest.param(bash("echo gh api is refused here"), id="gh-mention-echo"),
+    pytest.param(bash('git commit -m "a = gh pr, b=gh api"'), id="gh-assignment-text-in-quotes"),
+    pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/helper.txt",
+                                  "content": "token=$(gh auth token)\n"}), id="gh-auth-txt-write"),
+])
+def test_no_instance_no_deny(data, no_code, guard_run):
+    check_case(guard_run, data, no_code, "allow")
+
+
+def test_gh_wrapper_text_without_instance(no_code):
+    """The codebase wrapper call naming gh api as text: not refused by
+    no_gh_write or source_denies without a codebase instance."""
+    data = bash('bash %s/sources/codebase/gh.sh code pr-search "is:open (gh api call)"' % guard.C.PLUGIN)
+    assert decide(data, str(no_code))[0] not in ("no_gh_write", "source_denies")
+
+
+# --- git's configuration ----------------------------------------------------
+
+@pytest.mark.parametrize("args,want", [
+    pytest.param(["--get", "user.name"], True, id="get"),
+    pytest.param(["--get-all", "remote.origin.fetch"], True, id="get-all"),
+    pytest.param(["--get-regexp", "^user"], True, id="get-regexp"),
+    pytest.param(["--get-urlmatch", "http", "https://example.com"], True, id="get-urlmatch"),
+    pytest.param(["-l"], True, id="l"),
+    pytest.param(["--list", "--show-scope", "-z"], True, id="list-scope"),
+    pytest.param(["--file", "x.cfg", "--list"], True, id="file-value"),
+    pytest.param(["-f", "--unset", "--list"], True, id="file-value-not-a-flag"),
+    pytest.param(["--blob=HEAD:x", "--get", "a.b"], True, id="blob"),
+    pytest.param(["--type=bool", "--get", "core.bare"], True, id="type"),
+    pytest.param(["get", "user.name"], True, id="get-subcommand"),
+    pytest.param(["list", "--name-only"], True, id="list-subcommand"),
+    pytest.param(["user.name"], True, id="key-alone"),
+    pytest.param(["--global", "user.email"], True, id="key-alone-scope"),
+    pytest.param([], False, id="nothing"),
+    pytest.param(["user.name", "A"], False, id="set-implicit"),
+    pytest.param(["--get", "user.name", "--unset"], False, id="read-and-write-flag"),
+    pytest.param(["--get", "--list"], False, id="two-actions"),
+    pytest.param(["--type", "bool", "--get", "x"], False, id="type-without-equals"),
+    pytest.param(["--replace-all", "a.b", "c"], False, id="replace-all"),
+    pytest.param(["--rename-section", "a", "b"], False, id="rename-section"),
+    pytest.param(["set"], False, id="set-word"),
+    pytest.param(["get", "set"], False, id="write-word-after-read"),
+    pytest.param(["user.na$me"], False, id="key-chars"),
+    pytest.param(["--default=x", "--get", "a.b"], False, id="unknown-option"),
+])
+def test_git_config_read(args, want):
+    assert guard.git_config_read(args) is want
+
+
+@pytest.mark.parametrize("text,want", [
+    pytest.param(" -c a=b log", ["-c", "a=b", "log"], id="plain"),
+    pytest.param(' "-c" a=b', ["-c", "a=b"], id="double-quotes"),
+    pytest.param(" '-c' a=b", ["-c", "a=b"], id="single-quotes"),
+    pytest.param(" -\\c a=b", ["-c", "a=b"], id="backslash"),
+    pytest.param(" config user.name 2>/dev/null", ["config", "user.name"], id="redirect-joined"),
+    pytest.param(" config user.name > out x", ["config", "user.name", "x"], id="redirect-word"),
+    pytest.param(" config user.name *>$null", ["config", "user.name"], id="powershell-redirect"),
+])
+def test_git_words(text, want):
+    assert guard.git_words(text) == want
+
+
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param('git -"c" core.pager=less log', "git_config", id="quoted-c"),
+    pytest.param("git -C . -c core.pager=less log", "git_config", id="after-dir"),
+    pytest.param("git --git-dir .git --work-tree . -c x=y status", "git_config", id="after-value-options"),
+    pytest.param("git --config-env core.pager=PAGER log", "git_config", id="config-env-word"),
+    pytest.param("sudo git config --system core.pager less", "git_config", id="sudo"),
+    pytest.param("$r = git config core.pager less", "git_config", id="powershell-assignment"),
+    pytest.param('& "C:/Program Files/Git/cmd/git.exe" -c core.pager=less log', "git_config",
+                 id="quoted-path-with-space"),
+    pytest.param("git -C config status", "allow", id="dir-named-config"),
+    pytest.param("git --no-pager config --get user.name", "allow", id="no-pager-read"),
+    pytest.param("git log -c -1", "allow", id="log-option-c"),
+    pytest.param("echo git -c x=y", "allow", id="text"),
+    pytest.param("git config --list --show-origin", "allow", id="list"),
+])
+def test_git_config_cases(cmd, want, dw, guard_run):
+    check_case(guard_run, bash(cmd), dw, want)
+
+
+@pytest.mark.parametrize("cmd", ["git config user.name", "git config user.email"])
+def test_init_identity_check(cmd, dw, guard_run):
+    """/wiki:init's identity check (step 6) still runs, in the main
+    session and in a subagent, and in each shell shape."""
+    for data in [bash(cmd), bash(cmd, agent="a1")] + [s(cmd) for s in SHAPES.values()]:
+        check_case(guard_run, data, dw, "allow")
+
+
+def test_checks_order():
+    """source_denies right after no_gh_write, before known_tool (so a
+    denied tool's Copilot name gets the deny); git_config next to
+    nested_claude."""
+    names = [c.__name__ for c in guard.CHECKS]
+    assert names.index("source_denies") == names.index("no_gh_write") + 1
+    assert names.index("source_denies") < names.index("known_tool")
+    assert names.index("git_config") == names.index("nested_claude") + 1

@@ -1,0 +1,1 @@
+wiki guard: command matches 'gh auth', denied by 'Bash(gh auth *)' in the forbidden_tools of type codebase. The guard matches the command's text whatever the shell, so a commit message naming it is refused too: leave it out. Sources are read only as their SOURCE.md says (a wrapper script, MCP tools or a reader); other commands the user runs in a terminal.

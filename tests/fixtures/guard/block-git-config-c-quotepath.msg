@@ -1,0 +1,1 @@
+wiki guard: git -c and git --config-env are not allowed in wiki sessions: a setting given on git's command line can run a program (core.pager, core.sshCommand, alias.*). Run git without it, even a harmless one such as core.quotepath=off; the user runs such a command in a terminal.
