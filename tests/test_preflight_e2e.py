@@ -20,7 +20,7 @@ import sys
 
 import pytest
 
-from conftest import IS_WIN, PLUGIN_P, TESTS, posix, write
+from conftest import IS_WIN, PLUGIN, PLUGIN_P, TESTS, copytree, posix, write
 from test_preflight import FAKES, Homes
 
 SETUP_MD = TESTS.parent / "docs" / "setup.md"
@@ -221,3 +221,22 @@ def test_pwsh_no_python(st):
     r = subprocess.run([pwsh(), "-NoProfile", "-NonInteractive", "-File", posix(ps1)], cwd=h.wiki, env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert r.returncode != 0 and calls(log) == [], r
+
+
+def test_handover_bash(run, st, tmp_path):
+    """wikistart with WIKI_PLUGIN_ROOT at one copy while Claude loads
+    another for this wiki: preflight hands over to that copy, which runs
+    the checks and the probe; then the client starts with the user's
+    arguments."""
+    h, _, log = st
+    copy = copytree(PLUGIN, tmp_path / "cache" / "wiki-tools" / "wiki" / "0123456789ab")
+    h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
+        {"scope": "project", "projectPath": posix(h.wiki), "installPath": posix(copy)}]}})
+    r = via_bash(run, st, "claude", "-p", "/wiki:lint")
+    rc, err = rc_err(r)
+    assert rc == 0, (rc, err)
+    assert "wiki preflight: handing over to the copy claude loads: %s" % posix(copy) in err, err
+    assert err.count("wiki preflight: passed") == 1, err
+    got = calls(log)
+    assert len(got) == 2 and got[-1] == ("claude", ["-p", "/wiki:lint"]), got
+    assert "'%s/scripts/wiki.py' guard-canary" % posix(copy) in got[0][1][got[0][1].index("-p") + 1]

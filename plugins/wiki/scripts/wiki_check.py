@@ -257,8 +257,8 @@ class Check:
                       "drive), then re-run wiki-check")
             return
         self.info("plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, "
-                  "\"Start commands\") set WIKI_PLUGIN_ROOT to `%s` (again after every plugin update), "
-                  "then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki "
+                  "\"Start commands\") set WIKI_PLUGIN_ROOT to `%s` (once: any working copy will do, "
+                  "the start commands hand over to the copy each client loads), then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki "
                   "claude|copilot` (PowerShell)" % (root, session_start.commit(self.plugin), root))
 
     def tracked(self, f: str) -> bool:
