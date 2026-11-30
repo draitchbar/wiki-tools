@@ -61,7 +61,7 @@ LIST_ETC = [
     # jira (access: tools): no tool rules; the reader is settled per wiki.
     ("catalog-jira", "- jira (standard, tools): Jira", ["catalog"]),
     ("settings-jira-note", "jira (access: tools) names no tools", ["settings", "jira"]),
-    ("settings-jira-note-key", "(sources.sh settings jira --key <key>)", ["settings", "jira"]),
+    ("settings-jira-note-key", "({wiki} sources settings jira --key <key>)", ["settings", "jira"]),
     # tracker's reader binding: its tools allowed, its write tools denied,
     # a dispatcher once whatever its limits.
     ("settings-reader-allow", '"mcp__claude_ai_Atlassian_MCP__getJiraIssue",', ["settings"]),

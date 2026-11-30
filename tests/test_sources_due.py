@@ -53,7 +53,7 @@ def expected(due_rows, quiet_rows, skipped_rows):
 
 
 SKIPPED = [
-    "- all: invalid (sources.sh show all)",
+    "- all: invalid ({wiki} sources show all)",
     "- books: not available on %s (only %s)" % (HOST, OTHER),
     '- code: research (/wiki:research code "<question>")',
     "- proton: Check needed (/wiki:ingest proton)",
@@ -159,4 +159,4 @@ def test_due_nothing(cli, tmp_path):
 def test_due_usage(cli, wiki):
     rc, out = due(cli, wiki, "extra")
     assert rc == 1
-    assert out == "sources: usage: sources.sh due\n"
+    assert out == "sources: usage: {wiki} sources due\n"

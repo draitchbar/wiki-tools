@@ -195,7 +195,7 @@ def test_both_forms_refused(reader, deny, tmp_path):
                     + ("reader_deny:\n" + "".join("  - %s\n" % r for r in deny) if deny else "") + "---\n"))
     got = sourcelib.reader_errors(f, GMAIL, pairs())
     assert got == ["reader and reader_deny %s (mcp__claude_ai_Gmail__…) and its cloud name (mcp__Gmail__…); "
-                   "bind the local names only: sources.sh settings adds the cloud names "
+                   "bind the local names only: {wiki} sources settings adds the cloud names "
                    "(the plugin's sources/connectors.md)" % BOTH], got
     assert sourcelib.reader_errors(f, GMAIL) == []  # without the table: not checked
 
@@ -214,7 +214,7 @@ def test_install_refuses_both_forms(tmp_path, run):
 
 def _mix_msg(who):
     return ("%s one connector under both its local name (mcp__claude_ai_Atlassian_MCP__…) and its cloud name "
-            "(mcp__Atlassian_MCP__…); bind every instance with the local names: sources.sh settings adds the cloud "
+            "(mcp__Atlassian_MCP__…); bind every instance with the local names: {wiki} sources settings adds the cloud "
             "names (the plugin's sources/connectors.md)" % who)
 
 
@@ -312,12 +312,12 @@ def test_broken_table(tmp_path, broken):
         r = prun("sources", *args, cwd=w, env=env)
         assert r.rc == 3 and "sources: internal error: ConnectorsError: " + bad in o(r), (args, o(r))
     r = prun("sources", "list", cwd=w, env=env)
-    assert r.rc == 0 and "- gmail: type gmail (standard), INVALID (run: sources.sh show gmail)" in o(r), o(r)
+    assert r.rc == 0 and "- gmail: type gmail (standard), INVALID (run: {wiki} sources show gmail)" in o(r), o(r)
     assert "- scans: type local-folder (standard), valid" in o(r), o(r)
     r = prun("sources", "show", "gmail", cwd=w, env=env)
     assert r.rc == 1 and "gmail.md: can't check its connector names: " + bad in o(r), o(r)
     r = prun("sources", "due", cwd=w, env=env)
-    assert r.rc == 0 and "- gmail: invalid (sources.sh show gmail)" in o(r), o(r)
+    assert r.rc == 0 and "- gmail: invalid ({wiki} sources show gmail)" in o(r), o(r)
     r = prun("wiki-check", cwd=w, env=env)
     assert ("- FAIL source permission rules can't be checked: %s" % bad) in o(r), o(r)
     assert "Fix: update or reinstall the wiki plugin (its sources/connectors.md)" in o(r), o(r)
@@ -442,9 +442,9 @@ def test_cloud_rules_missing(case, gated, cli):
         rules = ' "%ssearch_threads" "%sget_thread"' % (GC, GC)
     show, due = _show_due(cli, w)
     assert MISSING + rules in show, show
-    assert ("; run sources.sh settings in a local session, paste the lines and commit .claude/settings.json; this "
+    assert ("; run {wiki} sources settings in a local session, paste the lines and commit .claude/settings.json; this "
             "source can't run in a cloud session until then.\n") in show, show
-    assert ("- gmail: Check needed: cloud rules missing from .claude/settings.json (sources.sh show gmail)\n"
+    assert ("- gmail: Check needed: cloud rules missing from .claude/settings.json ({wiki} sources show gmail)\n"
             in due), due
     show, due = _show_due(cli, w, remote=False)
     assert "cloud rules missing" not in show + due and "- gmail: last checked 2026-10-01\n" in due, due

@@ -5,6 +5,7 @@ both modes; the tests marked boundary also run, and test_python_missing
 always runs, through wiki-check.sh in both modes (docs/adr.md, 6)."""
 
 import datetime
+import json
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ import sys
 
 import lint
 import pytest
+import session_start
 import wiki_check
 
 from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, copytree, git, home_env, posix, write
@@ -186,7 +188,7 @@ def _code_rules(w, cli=None):
 
 SETTINGS = ".claude/settings.json"
 CLOUD_MISSING = ('FAIL source permission rules missing from .claude/settings.json: "mcp__Gmail__send_message". '
-                 "Fix: add them as `sources.sh settings` prints (allow: read and bookkeeping tools, deny: "
+                 "Fix: add them as `{wiki} sources settings` prints (allow: read and bookkeeping tools, deny: "
                  "forbidden tools); Cloud names (the plugin's sources/connectors.md) go in this wiki's "
                  ".claude/settings.json even when the local names are in ~/.claude/settings.json: a cloud session "
                  "reads no other settings file.\n")
@@ -350,7 +352,7 @@ def test_lint_failure_is_named(mk, monkeypatch):
     monkeypatch.chdir(mk("f25"))
     c = wiki_check.Check(posix(PLUGIN))
     c.run()
-    assert any(ln.startswith("- FAIL lint.sh didn't run (internal error: RuntimeError: no luck). Fix: ")
+    assert any(ln.startswith("- FAIL lint didn't run (internal error: RuntimeError: no luck). Fix: ")
                for ln in c.out), c.out
 
 
@@ -494,3 +496,148 @@ def test_save_uncommitted(mk, cli):
     git(w, "commit", "-qm", "save")
     write(w / SAVE, SAVE_GOOD.replace("main", "trunk"))
     assert "- FAIL `.claude/settings.wiki.json` has uncommitted changes" in text(wc(cli, w))
+
+
+# --- phase 1c: the guard section, the marketplace, stale rules, the root --------
+
+def _empty_home(tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True, exist_ok=True)
+    return dict(home_env(posix(home)), HOME=posix(home))
+
+
+@pytest.mark.checks("wiki-check/marketplace-template")
+def test_marketplace_template():
+    """The settings template carries the marketplace entry wiki-check asks for."""
+    tpl = json.loads((PLUGIN / "templates/project-settings.json").read_text(encoding="utf-8"))
+    assert tpl["extraKnownMarketplaces"] == wiki_check.MARKETPLACE
+    assert tpl["enabledPlugins"] == {"wiki@wiki-tools": True}
+
+
+@pytest.mark.checks("wiki-check/marketplace-present", "wiki-check/marketplace-missing")
+def test_marketplace(good, mk, cli):
+    """A wiki made from the template has the entry; without it, an INFO with
+    the lines to add, not a failure."""
+    assert "extraKnownMarketplaces" not in text(wc(cli, good[1]))
+    w = mk("m1")
+    s = json.loads((w / SETTINGS).read_text())
+    del s["extraKnownMarketplaces"]
+    write(w / SETTINGS, json.dumps(s, indent=2) + "\n")
+    git(w, "commit", "-qam", "no marketplace")
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0, out
+    assert ("- INFO `.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so a client that hasn't "
+            "added the marketplace (Copilot CLI, or Claude Code on a fresh machine) can't find the plugin from the "
+            "wiki; add `\"extraKnownMarketplaces\": {\"wiki-tools\": {\"source\": {\"source\": \"github\", \"repo\": "
+            "\"draitchbar/wiki-tools\"}}}` at its top level, as the settings template has it, and commit it "
+            "(you, not Claude)\n") in out, out
+
+
+@pytest.mark.checks("wiki-check/stale-launcher-rule", "wiki-check/stale-not-failure")
+def test_stale_read_sh(mk, cli, tmp_path):
+    """local-folder's old read.sh allow rule (its contract's read_tools are
+    empty now: the call form needs no rule) is reported as no longer
+    needed, as INFO; the wiki still passes."""
+    env = _empty_home(tmp_path)
+    assert "no longer needed" not in text(wc(cli, mk("st0"), env))
+    w = mk("st1")
+    s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["Bash(bash */sources/local-folder/read.sh *)", ', 1)
+    write(w / SETTINGS, s)
+    git(w, "commit", "-qam", "old rule")
+    r = wc(cli, w, env)
+    out = text(r)
+    assert r.rc == 0, out
+    assert ('- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run '
+            'as `{wiki} ...` needs no rule): "Bash(bash */sources/local-folder/read.sh *)"; remove any that '
+            "nothing else needs\n") in out, out
+
+
+GUARD_SECTION = ("## Wiki guard\n\nIf your context lacks the line `Wiki guard: active`, the wiki plugin didn't load: "
+                 "do no wiki work, say so, and stop.\n\n")
+
+
+@pytest.mark.checks("wiki-check/guard-section-missing", "wiki-check/guard-section-present")
+def test_guard_section(mk, cli):
+    """CLAUDE.md without init's `## Wiki guard` section (its heading and the
+    marker line it names): INFO; with it, nothing."""
+    w = mk("g1")
+    out = text(wc(cli, w))
+    assert ("- INFO CLAUDE.md lacks the `## Wiki guard` section (the first one in /wiki:init's CLAUDE.md "
+            "template): without it a session the wiki plugin didn't load doesn't stop") in out, out
+    assert "Failures: 0." in out
+    cm = w / "CLAUDE.md"
+    write(cm, cm.read_text().replace("## Purpose", GUARD_SECTION + "## Purpose"))
+    git(w, "commit", "-qam", "guard section")
+    assert "Wiki guard" not in text(wc(cli, w))
+    # The heading without the marker line isn't the section.
+    write(cm, cm.read_text().replace("`Wiki guard: active`", "the marker"))
+    git(w, "commit", "-qam", "no marker")
+    assert "INFO CLAUDE.md lacks the `## Wiki guard` section" in text(wc(cli, w))
+
+
+def _root_line(root, commit):
+    return ("- INFO plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, \"Start "
+            "commands\") set WIKI_PLUGIN_ROOT to `%s` (again after every plugin update), then start the wiki with "
+            "`wikistart claude|copilot` (bash) or `Start-Wiki claude|copilot` (PowerShell)" % (root, commit, root))
+
+
+@pytest.mark.checks("wiki-check/plugin-root", "wiki-check/start-commands")
+def test_plugin_root(good, cli):
+    """The last line: the plugin root as the call form names it (C:/... on
+    Windows, as WIKI_PLUGIN_ROOT wants it), its commit, the start
+    commands; not a failure."""
+    out = text(wc(cli, good[1]))
+    assert out.rstrip("\n").split("\n")[-1] == _root_line(posix(PLUGIN), session_start.commit(posix(PLUGIN))), out
+    assert "Failures: 0." in out
+
+
+@pytest.mark.checks("wiki-check/plugin-root-launcher")
+def test_plugin_root_launcher(good, run):
+    """Through wiki-check.sh (the plugin as bash spells it, /c/... in Git
+    Bash) the root is still printed as the call form names it."""
+    r = run(["bash", posix(SCRIPTS / "wiki-check.sh")], cwd=good[1])
+    assert "- INFO plugin root `%s`, commit `" % posix(PLUGIN) in r.out.decode("utf-8"), r
+
+
+@pytest.mark.checks("wiki-check/plugin-root-quote")
+def test_plugin_root_quote(good, tmp_path, monkeypatch):
+    """A plugin root holding a ' has no call form: a FAIL (the session
+    context says no call is possible)."""
+    plug = posix(copytree(PLUGIN, tmp_path / "it's" / "wiki"))
+    monkeypatch.chdir(good[1])
+    c = wiki_check.Check(plug)
+    assert c.run() == 1
+    assert c.out[-1] == ("- FAIL the plugin root %s holds a ' or a control character, so no session can run the "
+                         "wiki's scripts (the session context says no call is possible). Fix: install the "
+                         "plugin's marketplace in a folder without a ' (on Windows, on a local drive), then "
+                         "re-run wiki-check" % plug), c.out
+
+
+@pytest.mark.checks("wiki-check/plugin-root-not-drive")
+@pytest.mark.parametrize("root", ["//server/share/plugins/wiki", "//?/C:/plugins/wiki"])
+def test_plugin_root_not_drive(root, good, monkeypatch):
+    """On Windows a network or \\\\?\\ root has no call form (the guard takes
+    only a drive path): a FAIL, as the context's header says."""
+    monkeypatch.chdir(good[1])
+    c = wiki_check.Check(posix(PLUGIN))
+    c.plugin_shown = root
+    with monkeypatch.context() as m:
+        m.setattr(os, "name", "nt")
+        c.plugin_root()
+    assert c.out == ["- FAIL the plugin root %s is not on a drive (a network or \\\\?\\ path), so no session can "
+                     "run the wiki's scripts (the session context says no call is possible). Fix: install the "
+                     "plugin's marketplace in a folder without a ' (on Windows, on a local drive), then re-run "
+                     "wiki-check" % root]
+    assert c.fails == 1
+
+
+@pytest.mark.checks("wiki-check/not-enabled-both-clients")
+def test_not_enabled_fix(mk, cli):
+    """The fix for a disabled plugin names both clients."""
+    w = mk("e1")
+    FAULTS[[n for n, *_ in FAULTS].index("plugin-disabled")][1](w)
+    out = text(wc(cli, w))
+    assert ("- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
+            "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
+            "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it") in out, out
