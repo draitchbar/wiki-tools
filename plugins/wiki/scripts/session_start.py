@@ -22,10 +22,12 @@ opens with the context header:
 <py> is `py -3` on Windows, `python3` elsewhere; <root> this plugin's
 folder as this file was started from it (forward slashes; on Windows an
 8.3 spelling kept), always quoted '...'. A root holding a ' can't be
-quoted: the {wiki} line then says no call is possible. <commit>: `git
-rev-parse --short=12 HEAD` of the clone above the plugin when the plugin
-is its plugins/wiki and the clone has .git (as the guard's protected
-clone); else the plugin folder's name when it is 7-40 hex digits (an
+quoted, and the guard takes only a drive path on Windows (not
+//server/share or //?/C:/): the {wiki} line then says no call is
+possible. <commit>: `git --git-dir=<clone>/.git rev-parse --short=12
+HEAD` when the plugin is a clone's plugins/wiki and the clone has .git
+(as the guard's protected clone; that .git only, never a repository
+further up); else the plugin folder's name when it is 7-40 hex digits (an
 install folder); else `unknown`. Never fails.
 
 The hooks run on every start, resume, /clear and compaction, so a wiki
@@ -64,6 +66,8 @@ ARGUMENTS = ("Arguments: plain words or '<text>' (letters, digits, space, _ . , 
              "passed as '@<path>'.")
 _HEX = re.compile(r"[0-9a-fA-F]{7,40}")
 _CLONE_TAIL = "/plugins/wiki"
+# The guard takes a call form's root on Windows only as a drive path.
+_DRIVE = re.compile(r"[A-Za-z]:/")
 
 
 def commit(plugin: str) -> str:
@@ -72,7 +76,10 @@ def commit(plugin: str) -> str:
         rp = os.path.realpath(plugin).replace("\\", "/")
         if rp.endswith(_CLONE_TAIL) and os.path.exists(rp[: -len(_CLONE_TAIL)] + "/.git"):
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-            r = subprocess.run(["git", "-C", rp[: -len(_CLONE_TAIL)], "rev-parse", "--short=12", "HEAD"],
+            # --git-dir: that .git only (a dir or a worktree's file), never
+            # a repository further up.
+            git_dir = rp[: -len(_CLONE_TAIL)] + "/.git"
+            r = subprocess.run(["git", "--git-dir=" + git_dir, "rev-parse", "--short=12", "HEAD"],
                                stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=env)
             sha = r.stdout.decode("ascii", "replace").strip()
             if r.returncode == 0 and _HEX.fullmatch(sha):
@@ -91,6 +98,10 @@ def header(plugin: str) -> str:
         lines += ["Plugin root: %s   (written {plugin} in skills)" % plugin,
                   "Run the wiki's scripts as: no call is possible, the plugin root holds a ' (written {wiki} "
                   "in skills). Do no wiki work; tell the user to install the plugin in a folder without one."]
+    elif os.name == "nt" and not _DRIVE.match(plugin):
+        lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
+                  "Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "
+                  "{wiki} in skills). Do no wiki work; tell the user to install the plugin on a local drive."]
     else:
         lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
                   "Run the wiki's scripts as: %s -I -S -X utf8 '%s/scripts/wiki.py' <command> <args>   "

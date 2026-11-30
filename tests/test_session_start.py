@@ -96,13 +96,14 @@ def test_header(osname, py, monkeypatch):
         "(written {wiki} in skills)\n%s\n\n" % (root, py, root, ARGS_LINE))
 
 
-@pytest.mark.parametrize("root", [
-    pytest.param("C:/PROGRA~1/AppData/Local/my plugins/wiki", id="session-start/header-root-8.3-space"),
-    pytest.param("/home/u/wiki tools/pl\u00fcgin/wiki", id="session-start/header-root-space-unicode"),
+@pytest.mark.parametrize("root,osname", [
+    pytest.param("C:/PROGRA~1/AppData/Local/my plugins/wiki", "nt", id="session-start/header-root-8.3-space"),
+    pytest.param("/home/u/wiki tools/pl\u00fcgin/wiki", "posix", id="session-start/header-root-space-unicode"),
 ])
-def test_header_root_quoted(root, monkeypatch):
+def test_header_root_quoted(root, osname, monkeypatch):
     """The root as received, 8.3 `~` and spaces kept, always in '...'."""
     monkeypatch.setattr(session_start, "commit", lambda plugin: "unknown")
+    monkeypatch.setattr(os, "name", osname)
     lines = session_start.header(root).split("\n")
     assert lines[1].startswith("Plugin root: '%s'   " % root)
     assert (" -I -S -X utf8 '%s/scripts/wiki.py' <command> <args>   " % root) in lines[2]
@@ -119,6 +120,32 @@ def test_header_root_quote(monkeypatch):
     assert lines[1] == "Plugin root: /home/u/o'brien/plugins/wiki   (written {plugin} in skills)"
     assert lines[2].startswith("Run the wiki's scripts as: no call is possible, the plugin root holds a '")
     assert "wiki.py" not in h and "Arguments:" not in h
+
+
+@pytest.mark.parametrize("root", [
+    pytest.param("//server/share/plugins/wiki", id="session-start/header-root-unc"),
+    pytest.param("//?/C:/Users/user/plugins/wiki", id="session-start/header-root-extended"),
+    pytest.param("/c/Users/a.b/plugins/wiki", id="session-start/header-root-msys"),
+])
+def test_header_root_not_drive(root, monkeypatch):
+    """On Windows the guard takes only a drive path as the call form's
+    root: any other root gets no {wiki} line, but a line saying no call is
+    possible (as a root holding ')."""
+    monkeypatch.setattr(session_start, "commit", lambda plugin: "unknown")
+    monkeypatch.setattr(os, "name", "nt")
+    lines = session_start.header(root).split("\n")
+    assert lines[:2] == ["Wiki guard: active (unknown)", "Plugin root: '%s'   (written {plugin} in skills)" % root]
+    assert lines[2] == ("Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "
+                        "{wiki} in skills). Do no wiki work; tell the user to install the plugin on a local drive.")
+    assert lines[3:] == ["", ""]
+
+
+@pytest.mark.checks("session-start/header-root-posix-double-slash")
+def test_header_root_posix_double_slash(monkeypatch):
+    """Elsewhere an absolute root is a call form's root as it is."""
+    monkeypatch.setattr(session_start, "commit", lambda plugin: "unknown")
+    monkeypatch.setattr(os, "name", "posix")
+    assert "python3 -I -S -X utf8 '//srv/plugins/wiki/scripts/wiki.py'" in session_start.header("//srv/plugins/wiki")
 
 
 @pytest.mark.checks("session-start/marker-first")
@@ -172,16 +199,35 @@ def test_commit_no_git_dir(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("how", [pytest.param("no-git", id="session-start/commit-git-missing"),
+                                 pytest.param("timeout", id="session-start/commit-git-timeout"),
                                  pytest.param("no-head", id="session-start/commit-git-no-head")])
 def test_commit_git_fails(how, tmp_path, monkeypatch):
-    """git missing, or a clone with no commit: unknown, never an error."""
+    """git missing, hanging past its timeout, or a clone with no commit:
+    unknown, never an error."""
     (tmp_path / "plugins" / "wiki").mkdir(parents=True)
     git(tmp_path, "init", "-q")
-    if how == "no-git":
-        def boom(*a, **k):
+    if how != "no-head":
+        def boom(cmd, **k):
+            assert k["timeout"] == 10
+            if how == "timeout":
+                raise subprocess.TimeoutExpired(cmd, k["timeout"])
             raise FileNotFoundError("git")
         monkeypatch.setattr(subprocess, "run", boom)
     assert session_start.commit(posix(tmp_path / "plugins" / "wiki")) == "unknown"
+
+
+@pytest.mark.checks("session-start/commit-not-enclosing-repo")
+def test_commit_not_enclosing_repo(tmp_path):
+    """The clone's .git an empty folder inside another repository: never
+    that repository's HEAD."""
+    outer = tmp_path / "outer"
+    write(outer / "f", "x\n")
+    git(outer, "init", "-q")
+    git(outer, "add", "-A")
+    git(outer, "commit", "-q", "-m", "x")
+    (outer / "inner" / ".git").mkdir(parents=True)
+    (outer / "inner" / "plugins" / "wiki").mkdir(parents=True)
+    assert session_start.commit(posix(outer / "inner" / "plugins" / "wiki")) == "unknown"
 
 
 # --- the real schema ---------------------------------------------------------
