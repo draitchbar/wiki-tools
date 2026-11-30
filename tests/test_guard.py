@@ -898,7 +898,9 @@ def test_fail_closed(name, gw, guard_run):
 @pytest.mark.checks("guard/fail-closed-first-of-two (message)")
 def test_fail_closed_first_of_two_message(gw, guard_run):
     BROKEN["first-of-two"](gw)
-    assert "/instances/a-x.md" in _message(guard_run(ORDINARY, str(gw)), str(gw))
+    r = guard_run(ORDINARY, str(gw))
+    assert guard_verdict(r)[0] == "deny"
+    assert "/instances/a-x.md" in _message(r, str(gw))
 
 
 # While broken: read-only diagnostics pass, everything else is refused.

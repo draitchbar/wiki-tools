@@ -8,7 +8,8 @@
 #   else exec bash "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" <name>; fi
 #
 # runs <this folder>/<name>.py on the hook's stdin and exits with its code.
-# Any exit other than 0 (allow) or 2 (block) becomes a block: Python exits
+# Exit 0 is the script's decision (the guard's allow, or its JSON deny or
+# ask on stdout), 2 a block; any other exit becomes a block: Python exits
 # 1 on an error before the script's own handler runs, and bash 126/127 when
 # it can't start the program.
 #
