@@ -10,11 +10,11 @@
 #
 # Environment (for tests): WIKI_LINT_TODAY=YYYY-MM-DD overrides today's date.
 #
-# The work is in lint.py (docs/adr.md, 4); this launcher only runs
-# it. No program starts but Python.
+# The work is in lint.py (docs/adr.md, 4); this shim only runs
+# it, as `wiki.py lint` through py-run.sh. No program starts but Python.
 
 d=${BASH_SOURCE[0]%/*}
 [ "$d" != "${BASH_SOURCE[0]}" ] || d=.
 . "$d/py-run.sh"
-_pr_call lint "$@"
+_pr_label=lint _pr_call wiki lint "$@"
 exit $?

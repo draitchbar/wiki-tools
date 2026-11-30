@@ -26,14 +26,14 @@
 #
 # Run it from inside a wiki (any directory of its git repo). Writes nothing.
 #
-# The work is in sources.py (docs/adr.md, 4); this launcher only
-# runs it. The plugin folder goes over as bash spells it (/c/... in Git
-# Bash), so messages and filled-in contracts read as before; Python opens
-# files through its native form. No program starts but Python (the plugin
-# folder costs one subshell).
+# The work is in sources.py (docs/adr.md, 4); this shim only runs it,
+# as `wiki.py sources` through py-run.sh. The plugin folder goes over as
+# bash spells it (/c/... in Git Bash), so messages and filled-in contracts
+# read as before; Python opens files through its native form. No program
+# starts but Python (the plugin folder costs one subshell).
 
 d=${BASH_SOURCE[0]%/*}
 [ "$d" != "${BASH_SOURCE[0]}" ] || d=.
 . "$d/py-run.sh"
-_pr_call sources --plugin "$(cd "$d/.." && pwd)" "$@"
+_pr_label=sources _pr_call wiki sources --plugin "$(cd "$d/.." && pwd)" "$@"
 exit $?

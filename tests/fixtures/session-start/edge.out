@@ -1,0 +1,8 @@
+# Shared wiki schema: wiki-layout (loaded by the wiki plugin)
+
+line one
+/srv/wiki tools/plügin/wiki/a /srv/wiki tools/plügin/wiki/b
+lonecr
+$CLAUDE_PLUGIN_ROOT ${CLAUDE_PLUGIN_ROOT ${claude_plugin_root} $/srv/wiki tools/plügin/wiki}
+æøå & # \n \1
+no final newline

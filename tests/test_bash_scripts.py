@@ -1,13 +1,13 @@
 """The scripts that stay bash, end to end: lib-source.sh's helpers (used by
-the wrappers and the wikis' local types), ocr.sh and schema.sh, and checks
-on the plugin's files (formerly the lib-source, ocr and plugin-schema
+the wrappers and the wikis' local types) and ocr.sh, and checks on the
+plugin's files (formerly the lib-source, ocr and plugin-schema
 sections of run-tests.sh)."""
 
 import re
 
 import pytest
 
-from conftest import HOME_U, PLUGIN, SCRIPTS_P, TESTS, copytree, git, posix, write
+from conftest import HOME_U, PLUGIN, SCRIPTS_P, TESTS, copytree, git, hooks_entries, posix, write
 
 # --- lib-source.sh's bash helpers -----------------------------------------
 
@@ -90,7 +90,7 @@ def test_ocr_refused(args, ocr):
     assert ocr(*args)[0] == 1
 
 
-# --- the plugin's files and schema.sh ---------------------------------------
+# --- the plugin's files (schema.sh's output: test_session_start.py) ----------
 
 @pytest.mark.checks("plugin/no-conflict-markers")
 def test_no_conflict_markers():
@@ -101,28 +101,10 @@ def test_no_conflict_markers():
     assert bad == []
 
 
-def schema(run, name, env=None):
-    return run(["bash", SCRIPTS_P + "/schema.sh", name], env=env)
-
-
-@pytest.mark.checks("schema/conventions", "schema/layout", "schema/root-filled", "schema/refuse-other-name")
-def test_schema(run):
-    assert "Ask for context, don't guess" in schema(run, "wiki-conventions").out.decode()
-    out = schema(run, "wiki-layout").out.decode()
-    assert "Data model" in out and "${CLAUDE_PLUGIN_ROOT}" not in out
-    assert schema(run, "../README").rc == 1
-
-
-# Each under the 10,000-character cap on hook context with room to spare,
-# even with a long install path (a Windows plugin cache).
-@pytest.mark.parametrize("name", [pytest.param(n, id="schema/%s-under-9000-bytes" % n)
-                                  for n in ("wiki-conventions", "wiki-layout")])
-def test_schema_size(name, run):
-    long = "C:/Users/firstname.lastname/.claude/plugins/cache/wiki-tools/wiki/1.0.0"
-    assert len(schema(run, name, {"WIKI_SCHEMA_ROOT": long}).out) <= 9000
-
-
 @pytest.mark.parametrize("name", [pytest.param(p.stem, id="schema/hook-" + p.stem)
                                   for p in sorted((PLUGIN / "schema").glob("*.md"))])
 def test_hook_loads_schema(name):
-    assert 'schema.sh\\" %s"' % name in (PLUGIN / "hooks/hooks.json").read_text()
+    """A SessionStart hook loads each schema file, in both of its lines."""
+    hooks = [h for event, _, h in hooks_entries() if event == "SessionStart"
+             and h["command"].endswith(" hook session-start " + name)]
+    assert len(hooks) == 1 and hooks[0]["powershell"].endswith(" hook session-start " + name)

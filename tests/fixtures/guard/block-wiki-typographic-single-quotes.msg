@@ -1,0 +1,1 @@
+wiki guard: the wiki.py call is not in the call form: 'x’; Write-Output INJECTED; ‘y' holds U+2019, which '<text>' may not. Write it as <py> -I -S -X utf8 '<plugin>/scripts/wiki.py' <command> <arguments> (<py>: py -3 or python3), one call per tool call, each argument a plain word, an option or '<text>'; anything else goes in a file passed as '@<path>'.

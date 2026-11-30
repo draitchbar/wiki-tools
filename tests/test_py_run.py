@@ -147,7 +147,7 @@ def test_no_python(run, prt, nopy):
 @pytest.mark.checks("py-run/same-candidates", "py-run/same-floor")
 def test_same_candidates():
     """The same probe as py-launch.sh: same candidates, same order, the same
-    floor (and the one the tests and wiki_check.py's cache name assume)."""
+    floor (and the one the tests and wiki_check.py's hooks check assume)."""
     pl, pr = (SCRIPTS / "py-launch.sh").read_text(), (SCRIPTS / "py-run.sh").read_text()
     a = re.search(r"^ *for _pl_c in (.*); do$", pl, re.M).group(1)
     b = re.search(r"^ *for c in (.*); do$", pr, re.M).group(1)
@@ -155,7 +155,7 @@ def test_same_candidates():
     fa = re.findall(r"^_pl_floor=(.*)$", pl, re.M)
     fb = re.findall(r"^_pr_floor=(.*)$", pr, re.M)
     assert fa == fb == [FLOOR]
-    assert '"/plugins/data/wiki-wiki-tools/%s"' % CACHE in (SCRIPTS / "wiki_check.py").read_text()
+    assert "\nFLOOR = (%s)\n" % FLOOR.replace(".", ", ") in (SCRIPTS / "wiki_check.py").read_text()
     assert "sys.version_info < (%s)" % FLOOR.replace(".", ", ") in (SCRIPTS / "guard.py").read_text()
 
 

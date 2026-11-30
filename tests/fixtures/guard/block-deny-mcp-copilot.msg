@@ -1,0 +1,1 @@
+wiki guard: claude_ai_Gmail-send_message is denied by 'mcp__claude_ai_Gmail__send_message' in the reader_deny of instance gmail, under each of its names. Sources are read only as their SOURCE.md says; a source's write tools are never called.

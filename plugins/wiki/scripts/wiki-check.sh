@@ -13,13 +13,14 @@
 # Environment (for tests): WIKI_CHECK_TEMPLATE overrides the settings
 # template path; CLAUDE_CONFIG_DIR (as in Claude Code) moves ~/.claude.
 #
-# The work is in wiki_check.py (docs/adr.md, 4); this launcher only
-# runs it. Without Python it prints the launcher's message (no Python 3.11 or
-# later found, and the fix) instead of a report, and exits 1. The plugin
-# folder goes over as bash spells it, for the messages (one subshell).
+# The work is in wiki_check.py (docs/adr.md, 4); this shim only runs it,
+# as `wiki.py wiki-check` through py-run.sh. Without Python it prints the
+# launcher's message (no Python 3.11 or later found, and the fix) instead
+# of a report, and exits 1. The plugin folder goes over as bash spells it,
+# for the messages (one subshell).
 
 d=${BASH_SOURCE[0]%/*}
 [ "$d" != "${BASH_SOURCE[0]}" ] || d=.
 . "$d/py-run.sh"
-_pr_label=wiki-check _pr_call wiki_check --plugin "$(cd "$d/.." && pwd)" "$@"
+_pr_label=wiki-check _pr_call wiki wiki-check --plugin "$(cd "$d/.." && pwd)" "$@"
 exit $?

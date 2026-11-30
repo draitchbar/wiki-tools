@@ -1,0 +1,1 @@
+{"session_id":"t","transcript_path":"/tmp/t.jsonl","cwd":"@WIKI@","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":"py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' decode-download gmail 'raw/in.b64' 'sub dir/out.txt'","description":"x"},"tool_use_id":"x"}
