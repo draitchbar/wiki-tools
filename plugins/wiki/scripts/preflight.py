@@ -14,22 +14,29 @@ failure on stderr,
 2: bad usage. Progress lines (`wiki preflight: client: <path>`, the
 verdict) go to stderr too; stdout stays empty.
 
-Static checks (every start), in the wiki (the working folder's git top
-level):
+Static checks (every start), in the wiki, which must be the working
+folder's git top level (the client starts in the working folder, the
+probe in the top level):
 - plugin: the wiki's .claude/settings.json enables wiki@wiki-tools and
   its settings.local.json doesn't turn it off;
-- hooks: no disableAllHooks in the settings the client reads (Claude:
-  user, project, local; Copilot: project, local);
+- hooks: no disableAllHooks, and no disabledHooks naming the plugin (or
+  *, or of a shape this can't read), in the settings the client reads
+  (Claude: user, project, local; Copilot: the wiki's .claude settings and
+  local settings, $COPILOT_HOME/settings.json, .github/copilot/settings
+  .json and settings.local.json); for Claude, no CLAUDE_CODE_SIMPLE or
+  CLAUDE_CODE_SAFE_MODE (--bare, --safe-mode) in the environment;
 - marketplace: Claude: wiki-tools in <config>/plugins/known_marketplaces
   .json; Copilot: extraKnownMarketplaces.wiki-tools in the wiki's
   .claude/settings.json or in $COPILOT_HOME/settings.json, or a
-  config.json installedPlugins entry of marketplace wiki-tools;
+  config.json installedPlugins entry of marketplace wiki-tools not
+  turned off (enabled: false);
 - trust (Copilot): the working folder or a parent in config.json's
   trustedFolders (real paths; case-insensitive on Windows), or
-  --trust-folder among the arguments;
+  --trust-folder among the arguments, or COPILOT_ALLOW_ALL=true;
 - plugin root: this copy (WIKI_PLUGIN_ROOT, where the start command runs
-  this from) holds no ' and, on Windows, is a drive path, as the call form
-  needs; and is the copy the client loads (Claude: installed_plugins.json's
+  this from) holds no ', typographic quote or control character (the
+  guard's bad_root_char) and, on Windows, is a drive path, as the call
+  form needs; and is the copy the client loads (Claude: installed_plugins.json's
   entry for this wiki or the user's, else the directory marketplace's
   plugins/wiki; Copilot: installedPlugins' cache_path, else the directory
   marketplace's plugins/wiki), when that can be told;
@@ -42,7 +49,7 @@ level):
 The live deny probe, unless the start is recognised as interactive with
 default approvals (no -p, no option that widens approvals or changes the
 plugin set, a terminal on stdin and stdout, no default permission mode
-in the settings): the client itself, resolved once on PATH (PATHEXT on
+in the settings other than the client's own, no COPILOT_ALLOW_ALL): the client itself, resolved once on PATH (PATHEXT on
 Windows) and printed, started in the wiki with a new argv: the user's
 carried options (approval mode and plugin set, from the table; every other
 argument, positionals and the user's prompt too, dropped), then -p and the
@@ -169,7 +176,11 @@ UNSUPPORTED = {
 # leave a start interactive with default approvals.
 DEFAULT_MODES = {"claude": frozenset(("default", "manual", "plan")),
                  "copilot": frozenset(("interactive", "plan"))}
-COPILOT_DEFAULT_SETTING = frozenset(("default",))
+# Copilot's own default is manual (cli-main.js).
+COPILOT_DEFAULT_SETTING = frozenset(("default", "manual"))
+# Claude Code's environment switches that skip plugins' hooks, as --bare
+# and --safe-mode do.
+CLAUDE_NO_HOOKS_ENV = ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE")
 PROBE_MODEL = {"claude": "haiku", "copilot": ""}
 
 
@@ -331,8 +342,8 @@ class Report:
 
 
 def settings_checks(client: str, wiki: str, r: Report) -> dict[str, dict[str, object]]:
-    """plugin and hooks; the settings read, by name (user, project, local,
-    copilot-user, copilot-config)."""
+    """plugin and hooks; the settings read, by name (user, project, local;
+    copilot-user, copilot-config, copilot-repo, copilot-repo-local)."""
     files = {"project": os.path.join(wiki, ".claude", "settings.json"),
              "local": os.path.join(wiki, ".claude", "settings.local.json")}
     if client == "claude":
@@ -340,6 +351,8 @@ def settings_checks(client: str, wiki: str, r: Report) -> dict[str, dict[str, ob
     else:
         files["copilot-user"] = os.path.join(copilot_home(), "settings.json")
         files["copilot-config"] = os.path.join(copilot_home(), "config.json")
+        files["copilot-repo"] = os.path.join(wiki, ".github", "copilot", "settings.json")
+        files["copilot-repo-local"] = os.path.join(wiki, ".github", "copilot", "settings.local.json")
     got: dict[str, dict[str, object]] = {}
     for name, path in files.items():
         try:
@@ -353,11 +366,33 @@ def settings_checks(client: str, wiki: str, r: Report) -> dict[str, dict[str, ob
     elif sub(got["local"], "enabledPlugins", PLUGIN_ID) is False:
         r.fail("plugin", ".claude/settings.local.json turns %s off" % PLUGIN_ID,
                "remove that entry from .claude/settings.local.json")
-    for name in ("user", "project", "local"):
-        if name in got and got[name].get("disableAllHooks") is True:
+    for name in ("user", "project", "local", "copilot-user", "copilot-repo", "copilot-repo-local"):
+        if name not in got:
+            continue
+        if got[name].get("disableAllHooks") is True:
             r.fail("hooks", "disableAllHooks is on in %s, so the guard can't run" % disp(files[name]),
                    "remove disableAllHooks from that file")
+        why = disabled_hooks(got[name].get("disabledHooks"))
+        if why:
+            r.fail("hooks", "disabledHooks in %s %s" % (disp(files[name]), why),
+                   "remove the plugin's hooks from disabledHooks in that file")
+    if client == "claude":
+        for var in CLAUDE_NO_HOOKS_ENV:
+            if os.environ.get(var):
+                r.fail("environment", "%s is set, which skips the plugins' hooks" % var, "unset %s" % var)
     return got
+
+
+def disabled_hooks(v: object) -> str:
+    """Why a disabledHooks value may turn the guard off, or "": a list of
+    names with * or one naming the wiki plugin, or any other non-empty
+    shape (fail closed)."""
+    if v is None or (isinstance(v, (list, dict)) and not v):
+        return ""
+    if isinstance(v, list) and all(isinstance(x, str) for x in v):
+        hit = [x for x in v if x.strip() == "*" or "wiki" in x.lower()]
+        return "names %s, so the guard may not run" % ", ".join("'%s'" % x for x in hit) if hit else ""
+    return "has a shape preflight can't read, so the guard may not run"
 
 
 def marketplace_check(client: str, got: dict[str, dict[str, object]], r: Report) -> None:
@@ -384,11 +419,12 @@ def copilot_installed(got: dict[str, dict[str, object]]) -> list[dict[str, objec
     plugins = got["copilot-config"].get("installedPlugins")
     if not isinstance(plugins, list):
         return []
-    return [p for p in plugins if isinstance(p, dict) and p.get("marketplace") == MARKETPLACE]
+    return [p for p in plugins if isinstance(p, dict) and p.get("marketplace") == MARKETPLACE
+            and p.get("enabled") is not False]
 
 
 def trust_check(cwd: str, a: Args, got: dict[str, dict[str, object]], r: Report) -> None:
-    if a.trust_folder:
+    if a.trust_folder or os.environ.get("COPILOT_ALLOW_ALL") == "true":
         return
     folders = got["copilot-config"].get("trustedFolders")
     if isinstance(folders, list) and any(isinstance(f, str) and f and under(cwd, f) for f in folders):
@@ -438,9 +474,11 @@ def root_check(client: str, wiki: str, got: dict[str, dict[str, object]], r: Rep
     """The call form's root, and this copy against the client's. False
     when there is no call form."""
     fix = "run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints"
-    if "'" in ROOT or (os.name == "nt" and not _DRIVE.match(ROOT)):
-        r.fail("plugin root", "'%s' can't be written in the call form (a ' in it, or not a local "
-               "drive path)" % ROOT, "install the plugin in a folder on a local drive without a '")
+    from guard import bad_root_char
+    if bad_root_char(ROOT) or (os.name == "nt" and not _DRIVE.match(ROOT)):
+        r.fail("plugin root", "'%s' can't be written in the call form (a ', a typographic quote or a "
+               "control character in it, or not a local drive path)" % ROOT,
+               "install the plugin in a folder on a local drive whose path has none of them")
         return False
     loaded = loaded_copy(client, wiki, got)
     if loaded and not same_path(loaded, ROOT):
@@ -690,6 +728,11 @@ def main(argv: list[str], runner: Runner | None = None) -> int:
     if not wiki:
         r.fail("wiki", "'%s' is not inside a git repository" % disp(cwd),
                "cd into the wiki first")
+    elif not same_path(cwd, wiki):
+        # The client starts in the current folder; the probe runs in the
+        # wiki's top folder, so they must be the same.
+        r.fail("wiki", "'%s' is not the wiki's top folder" % disp(cwd), "cd '%s' first" % disp(wiki))
+    if r.lines:
         sys.stderr.write("".join(x + "\n" for x in r.lines))
         return 1
     a = read_args(client, args)
@@ -703,6 +746,9 @@ def main(argv: list[str], runner: Runner | None = None) -> int:
     if mode:
         a.probe = True
         a.why.append(mode)
+    if client == "copilot" and os.environ.get("COPILOT_ALLOW_ALL"):
+        a.probe = True
+        a.why.append("COPILOT_ALLOW_ALL")
     if not tty():
         a.probe = True
         a.why.append("no terminal")

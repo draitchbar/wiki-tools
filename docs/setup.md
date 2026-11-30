@@ -109,7 +109,7 @@ Conflicts are merged, never rebased: Claude resolves them by fixed rules and log
 
 ## Start commands
 
-Start a wiki session with `wikistart claude|copilot [<arguments>]` (bash, Git Bash) or `Start-Wiki claude|copilot [<arguments>]` (PowerShell 7); the arguments are the client's own, passed to it unchanged. Each first runs `wiki.py preflight` in the wiki: static checks (the plugin enabled, its marketplace known, Copilot's folder trust, the copy the client loads, the guard's hook line, the guard refusing a `git push`, no `disableAllHooks`). A start that isn't an interactive one with default approvals (`-p`, `--allow-all`, `--autopilot`, `--dangerously-skip-permissions`, a permission mode, an option preflight doesn't know, ...) also gets the live deny probe: the client is started once with a prompt to run `{wiki} guard-canary <nonce>`, and the start goes ahead only if the guard recorded refusing it and the canary never ran. Any failure prints `wiki preflight: <check>: <reason>; fix: <fix>`, and the client isn't started. `WIKI_PLUGIN_ROOT` is the plugin root `wiki-check` prints (on Windows in the `C:/...` form); set it again after a plugin update. `WIKI_PROBE_MODEL` sets the probe's model (Claude Code: `haiku` by default; Copilot CLI: its default), `WIKI_PROBE_TIMEOUT` its time limit in seconds (180); `WIKI_PROBE_PROMPT` replaces its prompt, for tests only.
+Start a wiki session with `wikistart claude|copilot [<arguments>]` (bash, Git Bash) or `Start-Wiki claude|copilot [<arguments>]` (PowerShell 7); the arguments are the client's own, passed to it unchanged. Run it in the wiki's top folder (preflight refuses any other folder). Each first runs `wiki.py preflight` there: static checks (the plugin enabled, its marketplace known, Copilot's folder trust, the copy the client loads, the guard's hook line, the guard refusing a `git push`, no `disableAllHooks` or `disabledHooks` naming the plugin, no `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE`). A start that isn't an interactive one with default approvals (`-p`, `--allow-all`, `--autopilot`, `--dangerously-skip-permissions`, a permission mode in the options or the settings, `COPILOT_ALLOW_ALL`, no terminal, ...; an option preflight doesn't know aborts) also gets the live deny probe: the client is started once with a prompt to run `{wiki} guard-canary <nonce>`, and the start goes ahead only if the guard recorded refusing it and the canary never ran. Any failure prints `wiki preflight: <check>: <reason>; fix: <fix>`, and the client isn't started. `WIKI_PLUGIN_ROOT` is the plugin root `wiki-check` prints (on Windows in the `C:/...` form); set it again after a plugin update. `WIKI_PROBE_MODEL` sets the probe's model (Claude Code: `haiku` by default; Copilot CLI: its default), `WIKI_PROBE_TIMEOUT` its time limit in seconds (180); `WIKI_PROBE_PROMPT` replaces its prompt, for tests only.
 
 Paste the function into `~/.bashrc`:
 
@@ -122,8 +122,8 @@ wikistart() {
     echo "wikistart: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('${WIKI_PLUGIN_ROOT:-}'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints" >&2
     return 1
   fi
-  MSYS2_ARG_CONV_EXCL='*' "${py[@]}" -I -S -X utf8 "$WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight "$c" "$@" &&
-    MSYS2_ARG_CONV_EXCL='*' command "$c" "$@"
+  MSYS2_ARG_CONV_EXCL='/wiki:' "${py[@]}" -I -S -X utf8 "$WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight "$c" "$@" &&
+    MSYS2_ARG_CONV_EXCL='/wiki:' command "$c" "$@"
 }
 ```
 
@@ -132,9 +132,11 @@ Or into your PowerShell profile (`$PROFILE`):
 <!-- start-command: pwsh -->
 ```powershell
 function Start-Wiki {
-  $c = $args[0]; $rest = @($args | Select-Object -Skip 1)
+  $all = @(foreach ($a in $args) { if ($a -is [array]) { $a -join ',' } else { $a } })
+  $c = $all[0]; $rest = @($all | Select-Object -Skip 1)
   if (-not $env:WIKI_PLUGIN_ROOT -or -not (Test-Path -LiteralPath "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py")) {
     [Console]::Error.WriteLine("Start-Wiki: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('$env:WIKI_PLUGIN_ROOT'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints")
+    $global:LASTEXITCODE = 1
     return
   }
   $py = 'python3'; $pre = @()
@@ -145,7 +147,7 @@ function Start-Wiki {
 }
 ```
 
-`Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function.
+`Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function. PowerShell hands a function an unquoted `a,b` as a list, which `Start-Wiki` joins back with `,`; it swallows a bare `--`, which can't be recovered: write it quoted, `'--'`. `wikistart` keeps Git Bash from turning a `/wiki:...` prompt into a Windows path (`MSYS2_ARG_CONV_EXCL='/wiki:'`); other `/c/...` arguments are converted as usual.
 
 ## Cloud sessions
 

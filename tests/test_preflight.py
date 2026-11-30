@@ -42,7 +42,9 @@ class Homes:
                   {"extraKnownMarketplaces": {"wiki-tools": {"source": {"source": "directory", "path": REPO}}}})
         self.env = {"CLAUDE_CONFIG_DIR": posix(self.claude), "COPILOT_HOME": posix(self.copilot),
                     "HOME": posix(tmp / "home"), "USERPROFILE": posix(tmp / "home"),
-                    "PATH": FAKES + os.pathsep + os.environ.get("PATH", "")}
+                    "PATH": FAKES + os.pathsep + os.environ.get("PATH", ""),
+                    # Switches a developer's environment may carry.
+                    "COPILOT_ALLOW_ALL": None, "CLAUDE_CODE_SIMPLE": None, "CLAUDE_CODE_SAFE_MODE": None}
 
     @staticmethod
     def json(path, data):
@@ -92,9 +94,20 @@ class Runner:
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch):
+def h(tmp_path, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(preflight, "hook_python", lambda: [sys.executable])
     monkeypatch.setattr(preflight, "tty", lambda: True)
+    # Every canary folder the probe reads, writes or cleans is in the test's
+    # temp folders, never a real client's.
+    base = os.path.realpath(tmp_path_factory.getbasetemp())
+    real = preflight.canary_dirs
+
+    def in_tmp(env):
+        dirs = real(env)
+        # (WIKI_CANARY_DIR is the probe's own new folder in the system temp folder.)
+        assert all(os.path.realpath(d).startswith(base) for d in dirs if d != env.get("WIKI_CANARY_DIR")), dirs
+        return dirs
+    monkeypatch.setattr(preflight, "canary_dirs", in_tmp)
     return Homes(tmp_path)
 
 
@@ -157,6 +170,17 @@ def test_usage(argv, h):
     assert r.rc == 2 and r.err.startswith(b"wiki: usage: wiki.py preflight"), r
 
 
+def test_not_top_folder(h):
+    """The client starts in the current folder and the probe in the wiki's
+    top folder: anywhere else in the wiki aborts, with the cd."""
+    (h.wiki / "sub").mkdir()
+    run = Runner(h)
+    r = pf(h, "claude", "-p", "x", runner=run, cwd=h.wiki / "sub")
+    assert r.rc == 1 and run.calls == [], r
+    got = failed(r, "wiki")
+    assert "is not the wiki's top folder" in got[0] and "fix: cd '%s' first" % posix(h.wiki) in got[0], got
+
+
 def test_not_a_repo(h, tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
@@ -215,7 +239,45 @@ def _other_copy_copilot(h):
         {"name": "wiki", "marketplace": "wiki-tools", "enabled": True, "cache_path": posix(h.tmp / "cache" / "wiki")}]})
 
 
+def _hooks_off_copilot(where):
+    def setup(h):
+        path = {"user": h.copilot / "settings.json", "repo": h.wiki / ".github" / "copilot" / "settings.json",
+                "repo-local": h.wiki / ".github" / "copilot" / "settings.local.json"}[where]
+        data = json.loads(path.read_text()) if path.exists() else {}
+        h.json(path, dict(data, disableAllHooks=True))
+    return setup
+
+
+def _disabled_hooks(value, where="project"):
+    def setup(h):
+        path = {"project": h.wiki / ".claude" / "settings.json",
+                "copilot-repo": h.wiki / ".github" / "copilot" / "settings.json"}[where]
+        data = json.loads(path.read_text()) if path.exists() else {}
+        h.json(path, dict(data, disabledHooks=value))
+    return setup
+
+
+def _disabled_only_install(h):
+    """Copilot: the only sign of the marketplace an install turned off."""
+    h.json(h.copilot / "settings.json", {})
+    h.config({"trustedFolders": [posix(h.wiki)], "installedPlugins": [
+        {"name": "wiki", "marketplace": "wiki-tools", "enabled": False, "cache_path": PLUGIN_P}]})
+
+
+def _quote_root(h):
+    """A plugin root with a typographic quote (monkeypatched by the test)."""
+
+
 STATIC = [
+    ("copilot", _hooks_off_copilot("user"), "hooks", "disableAllHooks is on"),
+    ("copilot", _hooks_off_copilot("repo"), "hooks", "disableAllHooks is on"),
+    ("copilot", _hooks_off_copilot("repo-local"), "hooks", "disableAllHooks is on"),
+    ("claude", _disabled_hooks(["wiki@wiki-tools"]), "hooks", "names 'wiki@wiki-tools'"),
+    ("claude", _disabled_hooks(["*"]), "hooks", "names '*'"),
+    ("copilot", _disabled_hooks(["PreToolUse:wiki"], "copilot-repo"), "hooks", "names 'PreToolUse:wiki'"),
+    ("copilot", _disabled_hooks({"PreToolUse": True}), "hooks", "has a shape preflight can't read"),
+    ("claude", _disabled_hooks("all"), "hooks", "has a shape preflight can't read"),
+    ("copilot", _disabled_only_install, "marketplace", "not a marketplace Copilot CLI knows"),
     ("claude", _no_plugin, "plugin", "doesn't enable wiki@wiki-tools"),
     ("copilot", _no_plugin, "plugin", "doesn't enable wiki@wiki-tools"),
     ("claude", _local_off, "plugin", "settings.local.json turns wiki@wiki-tools off"),
@@ -310,12 +372,57 @@ def test_guard_self_test(py, reason, h, monkeypatch):
     assert r.rc == 1 and reason in failed(r, "guard")[0], r
 
 
-def test_root_without_call_form(h, monkeypatch):
-    """A plugin root holding a ': no call form, so no probe."""
-    monkeypatch.setattr(preflight, "ROOT", "/opt/it's/plugins/wiki")
+@pytest.mark.parametrize("root", ["/opt/it's/plugins/wiki", "/opt/it\u2019s/plugins/wiki",
+                                  "/opt/\u00abx\u00bb/plugins/wiki", "/opt/a\x7fb/plugins/wiki"])
+def test_root_without_call_form(root, h, monkeypatch):
+    """A plugin root holding a ', a typographic quote or guillemet, or a
+    control character (the guard's bad_root_char): no call form, so no probe."""
+    monkeypatch.setattr(preflight, "ROOT", root)
     run = Runner(h)
     r = pf(h, "claude", "-p", "x", runner=run)
     assert r.rc == 1 and run.calls == [] and "can't be written in the call form" in failed(r, "plugin root")[0]
+
+
+@pytest.mark.parametrize("value", [[], {}, ["other-plugin"]])
+def test_disabled_hooks_harmless(value, h):
+    """disabledHooks empty or naming other hooks only: no abort."""
+    _disabled_hooks(value)(h)
+    assert pf(h, "claude").rc == 0
+
+
+@pytest.mark.parametrize("var", ["CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE"])
+def test_claude_no_hooks_env(var, h):
+    """Claude Code's environment switch for --bare / --safe-mode: abort."""
+    run = Runner(h)
+    r = pf(h, "claude", runner=run, env={var: "1"})
+    assert r.rc == 1 and run.calls == [] and var in failed(r, "environment")[0], r
+
+
+def test_copilot_allow_all_env(h):
+    """COPILOT_ALLOW_ALL: an interactive start is probed; "true" also counts
+    as trusted (Copilot trusts the folder then)."""
+    _untrusted(h)
+    run = Runner(h)
+    r = pf(h, "copilot", runner=run, env={"COPILOT_ALLOW_ALL": "true"})
+    assert r.rc == 0 and len(run.calls) == 1 and "COPILOT_ALLOW_ALL" in r.err.decode(), r
+    run = Runner(h)
+    r = pf(h, "copilot", runner=run, env={"COPILOT_ALLOW_ALL": "1"})
+    assert r.rc == 1 and failed(r, "trust") and run.calls == [], r
+
+
+def test_copilot_manual_default(h):
+    """defaultPermissionMode manual (Copilot's own default): not probed."""
+    h.json(h.copilot / "settings.json", {"defaultPermissionMode": "manual", "extraKnownMarketplaces": {
+        "wiki-tools": {"source": {"source": "directory", "path": REPO}}}})
+    run = Runner(h)
+    assert pf(h, "copilot", runner=run).rc == 0 and run.calls == []
+
+
+def test_copilot_disabled_install_ignored(h):
+    """An installedPlugins entry turned off doesn't name the copy Copilot loads."""
+    h.config({"trustedFolders": [posix(h.wiki)], "installedPlugins": [
+        {"name": "wiki", "marketplace": "wiki-tools", "enabled": False, "cache_path": posix(h.tmp / "old")}]})
+    assert pf(h, "copilot").rc == 0
 
 
 @pytest.mark.parametrize("client,args,word", [

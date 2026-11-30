@@ -66,16 +66,19 @@ def calls(log):
     return [(d["client"], d["argv"]) for d in map(json.loads, log.read_text(encoding="utf-8").splitlines())]
 
 
-def via_bash(run, st, client, *args, env=None):
+def via_bash(run, st, client, *args, env=None, cwd=None):
     h, e, _ = st
     e = dict(e, CLAUDE_PLUGIN_DATA=None, **(env or {}))
     e["PATH"] = FAKES + os.pathsep + e.pop("SHIM_PATH")
-    return run(["bash", "-c", block("bash") + 'wikistart "$@"', "wikistart", client] + list(args), cwd=h.wiki, env=e)
+    return run(["bash", "-c", block("bash") + 'wikistart "$@"', "wikistart", client] + list(args),
+               cwd=cwd or h.wiki, env=e)
 
 
-def via_pwsh(st, client, *args, env=None):
+def via_pwsh(st, client, *args, env=None, cwd=None, line="Start-Wiki @args"):
+    """Start-Wiki in pwsh -File: line (the call, as typed in PowerShell)
+    with the script's arguments, then exit with $LASTEXITCODE."""
     h, e, _ = st
-    ps1 = write(h.tmp / "start.ps1", block("pwsh") + "Start-Wiki @args\nexit $LASTEXITCODE\n")
+    ps1 = write(h.tmp / "start.ps1", block("pwsh") + line + "\nexit $LASTEXITCODE\n")
     full = {k: v for k, v in os.environ.items()
             if k not in ("CLAUDECODE", "COPILOT_CLI", "CLAUDE_PLUGIN_DATA", "MSYS2_ARG_CONV_EXCL", "COPILOT_HOME",
                          "CLAUDE_CONFIG_DIR", "WIKI_PLUGIN_ROOT")}
@@ -83,7 +86,7 @@ def via_pwsh(st, client, *args, env=None):
     full["PATH"] = FAKES + os.pathsep + (full["PATH"] + os.pathsep if IS_WIN else "") + full.pop("SHIM_PATH")
     full = {k: v for k, v in full.items() if v is not None}
     r = subprocess.run([pwsh(), "-NoProfile", "-NonInteractive", "-File", posix(ps1), client] + list(args),
-                       cwd=h.wiki, env=full, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+                       cwd=cwd or h.wiki, env=full, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
     return r
 
 
@@ -93,15 +96,17 @@ def rc_err(r):
     return r.rc, r.err.decode("utf-8", "replace")
 
 
-def start(shell, run, st, client, *args, env=None):
-    return via_bash(run, st, client, *args, env=env) if shell == "bash" else via_pwsh(st, client, *args, env=env)
+def start(shell, run, st, client, *args, env=None, cwd=None):
+    if shell == "bash":
+        return via_bash(run, st, client, *args, env=env, cwd=cwd)
+    return via_pwsh(st, client, *args, env=env, cwd=cwd)
 
 
 # --- a pass: the probe, then the client with the user's arguments --------------------
 
 PASSES = [
-    pytest.param("bash", "claude", ["-p", "/wiki:ingest all --unattended", "--dangerously-skip-permissions"],
-                 id="bash-claude"),
+    pytest.param("bash", "claude", ["-p", "/wiki:ingest all --unattended", "--dangerously-skip-permissions",
+                                    "--add-dir", "/c/Users"], id="bash-claude"),
     pytest.param("pwsh", "copilot", ["-p", "/wiki:ingest raw, ä ü", "--allow-all", "--autopilot"], id="pwsh-copilot"),
     pytest.param("bash", "copilot", ["--yolo", "-p", "say 'hi' & bye", "--model", "m"], id="bash-copilot",
                  marks=OTHER),
@@ -123,6 +128,9 @@ def test_pass(shell, client, args, run, st):
     assert len(got) == 2, got
     probe, real = got
     assert probe[0] == client and re.search(r"guard-canary [0-9a-f]{16}\Z", probe[1][probe[1].index("-p") + 1]), probe
+    if shell == "bash" and IS_WIN:
+        # Git Bash converts a /c/... argument as usual; only /wiki:... stays (V5).
+        args = [{"/c/Users": "C:/Users"}.get(a, a) for a in args]
     assert real == (client, args), real
     assert not list(st[0].tmp.rglob("canary-ran-*"))
 
@@ -175,9 +183,28 @@ def test_no_plugin_root(shell, run, st, tmp_path):
     r = start(shell, run, st, "claude", env={"WIKI_PLUGIN_ROOT": posix(tmp_path / "gone")})
     rc, err = rc_err(r)
     assert "no scripts/wiki.py in WIKI_PLUGIN_ROOT" in err and "run wiki-check" in err, err
+    assert calls(st[2]) == [] and rc == 1
+
+
+@pytest.mark.parametrize("shell", ["bash", "pwsh"])
+def test_subfolder(shell, run, st):
+    """Started in a folder of the wiki below its top: preflight aborts with
+    the cd, the client never starts."""
+    sub = st[0].wiki / "sub"
+    sub.mkdir()
+    r = start(shell, run, st, "claude", "-p", "x", cwd=sub)
+    rc, err = rc_err(r)
+    assert rc == 1 and "is not the wiki's top folder" in err, (rc, err)
     assert calls(st[2]) == []
-    if shell == "bash":
-        assert rc == 1
+
+
+def test_pwsh_comma(st):
+    """Start-Wiki typed with an unquoted a,b (PowerShell passes a function
+    a list): the client gets it back as one argument a,b."""
+    r = via_pwsh(st, "claude", line="Start-Wiki claude --setting-sources user,project -p /wiki:lint")
+    rc, err = rc_err(r)
+    assert rc == 0, (rc, err)
+    assert calls(st[2])[-1] == ("claude", ["--setting-sources", "user,project", "-p", "/wiki:lint"])
 
 
 @OTHER
@@ -190,6 +217,7 @@ def test_pwsh_no_python(st):
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "COPILOT_CLI")}
     env.update(e, PATH=FAKES)
     env.pop("SHIM_PATH")
+    env = {k: v for k, v in env.items() if v is not None}
     r = subprocess.run([pwsh(), "-NoProfile", "-NonInteractive", "-File", posix(ps1)], cwd=h.wiki, env=env,
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert r.returncode != 0 and calls(log) == [], r

@@ -29,6 +29,22 @@ STD_TYPE, STD_SCRIPT = next((t, s[0]) for t in TYPES
                             if s and s[0].endswith(".sh"))
 
 
+_CANARY_DIRS = wiki.canary_dirs
+
+
+@pytest.fixture(autouse=True)
+def _canary_in_tmp(monkeypatch, tmp_path_factory):
+    """No test leaves a canary marker outside the test's temp folders (the
+    clients' real plugin data folders): canary_dirs() must name only those."""
+    base = os.path.realpath(tmp_path_factory.getbasetemp())
+
+    def in_tmp(env=None):
+        dirs = _CANARY_DIRS(env)
+        assert all(os.path.realpath(d).startswith(base) for d in dirs), dirs
+        return dirs
+    monkeypatch.setattr(wiki, "canary_dirs", in_tmp)
+
+
 def wk(*argv, cwd=None, env=None, input=b""):
     return call_main(wiki.main, list(argv), cwd=cwd, env=env, input=input)
 
@@ -229,9 +245,9 @@ def test_canary_dirs(monkeypatch):
     default plugin data folders below the home when their homes aren't set."""
     env = {"CLAUDE_PLUGIN_DATA": "/d", "COPILOT_PLUGIN_DATA": "/d", "WIKI_CANARY_DIR": "",
            "CLAUDE_CONFIG_DIR": "/c", "COPILOT_HOME": "/p"}
-    assert wiki.canary_dirs(env) == ["/d", "/c/plugins/data/wiki-wiki-tools", "/p/plugin-data/wiki-tools/wiki"]
+    assert _CANARY_DIRS(env) == ["/d", "/c/plugins/data/wiki-wiki-tools", "/p/plugin-data/wiki-tools/wiki"]
     monkeypatch.setattr(os.path, "expanduser", lambda p: "/h")
-    assert wiki.canary_dirs({}) == [os.path.join("/h", ".claude") + "/plugins/data/wiki-wiki-tools",
+    assert _CANARY_DIRS({}) == [os.path.join("/h", ".claude") + "/plugins/data/wiki-wiki-tools",
                                     os.path.join("/h", ".copilot") + "/plugin-data/wiki-tools/wiki"]
 
 
