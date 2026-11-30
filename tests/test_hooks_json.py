@@ -28,6 +28,12 @@ GUARD_TAILS = {
     "powershell": "; if (-not $? -or $LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('%s'); exit 2 }"
                   % NO_PYTHON,
 }
+# The powershell guard line's head: a trap, so a terminating error (a
+# missing py under $ErrorActionPreference = 'Stop', or a failing py under
+# $PSNativeCommandUseErrorActionPreference) also exits 2 with the message,
+# instead of skipping the tail and exiting 1.
+GUARD_HEADS = {"command": "",
+               "powershell": "trap { [Console]::Error.WriteLine('%s'); exit 2 } " % NO_PYTHON}
 # What each hook runs: (event, matcher, wiki.py's arguments), in order.
 HOOKS = [
     ("PreToolUse", "*", "hook guard"),
@@ -39,14 +45,18 @@ HOOKS = [
 _ARGS = re.compile(r"[a-z-]+( [a-z-]+)*")
 
 
-def split(field, line):
-    """(wiki.py's arguments, tail) of one field's line."""
-    start = COMMAND_START if field == "command" else POWERSHELL_START
+def split(field, line, head=""):
+    """(wiki.py's arguments, tail) of one field's line, after head."""
+    start = head + (COMMAND_START if field == "command" else POWERSHELL_START)
     assert line.startswith(start), line
     rest = line[len(start):]
     m = _ARGS.match(rest)
     assert m, line
     return m.group(0), rest[m.end():]
+
+
+def _head(event, field):
+    return GUARD_HEADS[field] if event == "PreToolUse" else ""
 
 
 @pytest.mark.checks("hooks-json/both-fields", "hooks-json/same-args", "hooks-json/hooks")
@@ -58,7 +68,7 @@ def test_every_hook_both_fields():
         assert h["type"] == "command" and h["shell"] == "bash", h
         assert sorted(k for k in h if k in ("command", "powershell")) == ["command", "powershell"], h
         assert "\n" not in h["command"] + h["powershell"], h
-        args = {f: split(f, h[f])[0] for f in ("command", "powershell")}
+        args = {f: split(f, h[f], _head(event, f))[0] for f in ("command", "powershell")}
         assert args["command"] == args["powershell"], h
         got.append((event, matcher, args["command"]))
     assert got == HOOKS
@@ -67,10 +77,11 @@ def test_every_hook_both_fields():
 @pytest.mark.checks("hooks-json/guard-tails", "hooks-json/guard-timeout")
 def test_guard_tails():
     """The guard: each field's tail exits 2 with the message on any failure
-    (`$?` too, for PowerShell); onFailure block, an explicit timeout."""
+    (`$?` too, for PowerShell, and its trap for a terminating error);
+    onFailure block, an explicit timeout."""
     (h,) = [h for e, _, h in hooks_entries() if e == "PreToolUse"]
     for field, tail in GUARD_TAILS.items():
-        assert split(field, h[field])[1] == tail
+        assert split(field, h[field], GUARD_HEADS[field])[1] == tail
     assert h["onFailure"] == "block"
     assert h["timeout"] == 30
 
@@ -83,7 +94,7 @@ def test_session_start_no_tail():
     for h in hooks:
         for field in ("command", "powershell"):
             assert split(field, h[field])[1] == "", h
-            assert "exit 2" not in h[field]
+            assert "exit 2" not in h[field] and "trap" not in h[field]
         assert "onFailure" not in h
 
 

@@ -10,7 +10,7 @@
             "onFailure": "block",
             "timeout": 30,
             "command": "case \"$OS\" in Windows_NT) set -- py -3;; *) set -- python3;; esac; \"$@\" -I -S -X utf8 \"${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py\" hook guard || { echo \"wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).\" >&2; exit 2; }",
-            "powershell": "py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook guard; if (-not $? -or $LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).'); exit 2 }"
+            "powershell": "trap { [Console]::Error.WriteLine('wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).'); exit 2 } py -3 -I -S -X utf8 \"$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py\" hook guard; if (-not $? -or $LASTEXITCODE -ne 0) { [Console]::Error.WriteLine('wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, or the guard failed; refusing (fail closed).'); exit 2 }"
           }
         ]
       }

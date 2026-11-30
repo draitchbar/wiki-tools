@@ -20,7 +20,7 @@ import pytest
 
 from conftest import (OLD_HOOK_LINES, PLUGIN_BASH, PLUGIN_P, TESTS, copytree, git, guard_verdict, hooks_entries,
                       posix, write)
-from test_hooks_e2e import _plugin_free
+from test_hooks_e2e import _command_shells, _plugin_free
 
 PUSH = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": "/tmp"}).encode()
 LS = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/tmp"}).encode()
@@ -36,10 +36,10 @@ def old(run, pydata, tmp_path):
     """old(name, cwd=None, env=None, input=b"") -> Result: an old line in bash."""
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
 
-    def _old(name, cwd=None, env=None, input=b""):
+    def _old(name, cwd=None, env=None, input=b"", shell="bash"):
         e = dict(CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PLUGIN_DATA=pydata, CLAUDE_PROJECT_DIR=posix(gw))
         e.update(env or {})
-        return run(["bash", "-c", OLD_HOOK_LINES[name]], cwd=cwd, env=e, input=input)
+        return run([shell, "-c", OLD_HOOK_LINES[name]], cwd=cwd, env=e, input=input)
     return _old
 
 
@@ -53,12 +53,14 @@ def new(run, hook_python):
     return _new
 
 
-@pytest.mark.checks("hooks-skew/old-guard-deny", "hooks-skew/old-guard-pass")
-def test_old_guard_line(old):
-    """The old guard line: py-launch.sh starts guard.py, which still decides."""
-    decision, reason = guard_verdict(old("guard", input=PUSH))
+@pytest.mark.parametrize("shell", [pytest.param(e, id="hooks-skew/old-guard-" + n) for n, e in _command_shells()])
+def test_old_guard_line(shell, old):
+    """The old guard line, under each shell a hook may run it in (sh, bash,
+    dash: its `exec bash` branch where `.` takes no arguments): py-launch.sh
+    starts guard.py, which still denies and passes."""
+    decision, reason = guard_verdict(old("guard", input=PUSH, shell=shell))
     assert decision == "deny" and reason.startswith("wiki guard: git push is not allowed"), reason
-    r = old("guard", input=LS)
+    r = old("guard", input=LS, shell=shell)
     assert guard_verdict(r) == ("allow", None), r
 
 

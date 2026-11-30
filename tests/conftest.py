@@ -452,19 +452,23 @@ _BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
 
 
 @pytest.fixture(scope="session")
-def cli(request, run, pydata):
+def cli(request, run, pydata, hook_python):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
     the script `name` (lint, wiki-check, ...) in-process through wiki.main
     (sourcelib: its own main), in both modes; launcher=True through bash
     <plugin>/scripts/<name>.sh, in both modes, as in a boundary marker's
     launcher run; launcher="e2e" through it only with --e2e (save's and
-    sources' chosen cases)."""
+    sources' chosen cases). wiki-check probes the hooks' Python on PATH
+    (check 10): it gets hook_python's PATH unless env sets PATH, so its
+    report doesn't depend on the machine's `py -3` / `python3`."""
     e2e = request.config.getoption("--e2e")
 
     def _cli(name, *args, cwd, env=None, input=b"", both=False, launcher=False):
         """both: separate streams and the real merged order (the launcher
         runs a second time for it, when both streams have output; with one
         empty the merged order is the other stream)."""
+        if name == "wiki-check" and "PATH" not in (env or {}):
+            env = dict(env or {}, **hook_python.env())
         if launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e):
             if name == "sourcelib":
                 argv = ["bash", "-c", _BRIDGE, "_", SCRIPTS_P, PLUGIN_BASH] + list(args)

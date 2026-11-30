@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 import session_start
 
-from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
+from conftest import (BASH, IS_WIN, PLUGIN_BASH, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
                       hooks_guard_command, hooks_powershell_command, posix, write)
 
 # The tails' message (M3), as hooks.json prints it on a failure.
@@ -37,7 +37,9 @@ INTERP = "py -3" if IS_WIN else "python3"
 def _command_shells():
     """(id, exe) of each shell present that runs the `command` line."""
     if IS_WIN:
-        found = [(n, Path(BASH).parent / (n + ".exe")) for n in ("sh", "bash")]
+        git = Path(BASH).parent.parent
+        found = [("sh", git / "bin" / "sh.exe"), ("bash", git / "bin" / "bash.exe"),
+                 ("dash", git / "usr" / "bin" / "dash.exe")]
         return [("gitbash-" + n, str(p)) for n, p in found if p.is_file()]
     return [(n, shutil.which(n)) for n in ("sh", "bash", "dash") if shutil.which(n)]
 
@@ -118,6 +120,11 @@ def test_guard_hook(kind, name, exe, run, wiki, hook_python):
     call = "%s -I -S -X utf8 '%s/scripts/wiki.py' sources list" % (INTERP, PLUGIN_P)
     r = _hook(run, kind, exe, line, env, _input(call, wiki))
     assert guard_verdict(r)[0] == "allow" and r.out, r
+    # Non-ASCII through stdin and back in the reply (UTF-8 both ways).
+    path = "templates/Æble-€-中文-😀.md"
+    r = _hook(run, kind, exe, line, env, _input("bash %s/scripts/save.sh --allow %s" % (PLUGIN_BASH, path), wiki))
+    decision, reason = guard_verdict(r)
+    assert decision == "ask" and "push changes to: %s." % path in reason, r
 
 
 @pytest.mark.parametrize("kind,name,exe", shells("old-python"))
@@ -143,16 +150,53 @@ def test_guard_hook_no_python(kind, name, exe, run, wiki, tmp_path):
     assert NO_PYTHON in r.err, r
 
 
-@pytest.mark.parametrize("kind,name,exe", shells("python-fails"))
-def test_guard_hook_python_fails(kind, name, exe, run, wiki, tmp_path):
-    """A Python that fails (exit 1, as a broken install might): exit 2,
-    never a pass, with the tail's message."""
-    d = tmp_path / "failpy"
+ALLOW_JSON = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
+
+
+def _failing_python(d, allow):
+    """PATH (env) with a `py`/`python3` that exits 1, first printing the
+    JSON allow when allow (a reply beside a failure must still block)."""
     for n in ("python3", "py"):
-        write(d / n, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    write(d / "py.cmd", "@exit /b 1\r\n")
-    env = dict(_env(None, wiki, None), PATH=str(d) + os.pathsep + os.environ.get("PATH", ""))
+        write(d / n, "#!/bin/sh\n%sexit 1\n" % ("printf %%s '%s'\n" % ALLOW_JSON if allow else "")).chmod(0o755)
+    write(d / "py.cmd", "%s@exit /b 1\r\n" % ("@echo %s\r\n" % ALLOW_JSON if allow else ""))
+    return {"PATH": str(d) + os.pathsep + os.environ.get("PATH", "")}
+
+
+@pytest.mark.parametrize("allow", [False, True], ids=["silent", "allow-json"])
+@pytest.mark.parametrize("kind,name,exe", shells("python-fails"))
+def test_guard_hook_python_fails(kind, name, exe, allow, run, wiki, tmp_path):
+    """A Python that fails (exit 1, as a broken install might), silent or
+    after printing the JSON allow: exit 2, a block, with the tail's message."""
+    env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy", allow))
     r = _hook(run, kind, exe, _guard_line(kind), env, _input("ls", wiki))
+    assert r.rc == 2, r
+    assert NO_PYTHON in r.err, r
+
+
+# A host or profile that makes errors terminating: the tail never runs, the
+# trap at the line's head exits 2 (pwsh 7 and Windows PowerShell 5.1; the
+# native-command preference is pwsh's, a plain variable in 5.1).
+STOP = "$ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; "
+
+
+@pytest.mark.parametrize("case", ["no-python", "allow-json-exit-1", "ls"])
+@pytest.mark.parametrize("name,exe", [pytest.param(n, e, id="hooks-e2e/stop-" + n) for n, e in _powershells()])
+def test_guard_hook_stop(name, exe, case, run, wiki, tmp_path, hook_python):
+    """With errors made terminating: a missing or failing Python still
+    exits 2 with the message; a pass still passes."""
+    line = hooks_powershell_command()
+    if case == "no-python":
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        r = _hook(run, "powershell", exe, line, _env(None, wiki, None), _input("ls", wiki),
+                  prefix=STOP + _no_path("powershell", empty))
+    elif case == "allow-json-exit-1":
+        env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy", True))
+        r = _hook(run, "powershell", exe, line, env, _input("ls", wiki), prefix=STOP)
+    else:
+        r = _hook(run, "powershell", exe, line, _env(hook_python, wiki), _input("ls", wiki), prefix=STOP)
+        assert guard_verdict(r) == ("allow", None), r
+        return
     assert r.rc == 2, r
     assert NO_PYTHON in r.err, r
 

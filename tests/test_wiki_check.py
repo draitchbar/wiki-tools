@@ -108,6 +108,15 @@ def _git_only(d):
     return str(d)
 
 
+@pytest.mark.checks("wiki-check/hooks-python-real")
+def test_hooks_python_real(good, cli):
+    """The one case with the machine's own `py -3` / `python3` (every other
+    wiki-check runs with hook_python's): found, 3.11 or later, as the hooks
+    need it."""
+    out = text(wc(cli, good[1], {"PATH": os.environ.get("PATH", "")}))
+    assert re.search(r"^- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ ", out, re.M), out
+
+
 @pytest.mark.checks("wiki-check/hooks-python-found", "wiki-check/hooks-python-old",
                     "wiki-check/hooks-python-fails", "wiki-check/hooks-python-missing")
 def test_hooks_python(good, cli, tmp_path, hook_python):
