@@ -1219,7 +1219,7 @@ class Context:
         return self._scripts[cmd]
 
     def _allowed_script(self, cmd: str) -> tuple[str, str] | None:
-        if ps_paren(cmd):
+        if ps_active(cmd):
             return None
         s = self.script_path(cmd)
         if s is None:
@@ -1313,6 +1313,12 @@ class Context:
         cmd = norm(call.command)
         m = _WIKI_PY_TOKEN.search(cmd)
         if not m:
+            if any(_WIKI_PY_TOKEN.search(norm(r)) for r in call.readings):
+                # A wiki.py only another reading shows (a line continued,
+                # a typographic quote or Unicode space): never the form.
+                return None, ("the wiki.py call is not in the call form: it is continued over lines "
+                              "or holds a typographic quote or a Unicode space. Write it on one line "
+                              "with ASCII quotes and spaces.")
             return None, None
         argv, why = parse_call_form(call.command)
         if argv is not None and call.tab:
@@ -1729,7 +1735,7 @@ def texts(call: HookCall) -> tuple[str, ...]:
 def args_are_data(call: HookCall, ctx: Context) -> bool:
     """True for a valid wiki.py call, or a plain call of an allowed script
     from the Bash or Monitor tool (bash_script; no ( or ) PowerShell would
-    run, ps_paren): their arguments are data (a search pattern, a file
+    run, ps_active): their arguments are data (a search pattern, a file
     name), so the checks that look for a command in the text (no_gh_write,
     source_denies, nested_claude, git_config) skip them."""
     return ctx.wiki_call() is not None or ctx.bash_script(norm(call.command)) is not None
@@ -1953,24 +1959,36 @@ def shell_words(s: str, i: int, ps: bool, stop: str = "") -> list[tuple[str, int
     return _shell_words(s, i, ps, stop)[0]
 
 
+_PS_ACTIVE_RE = re.compile("[(){}\u0085\u2028\u2029]")
 _PS_SINGLE = "'\u2018\u2019\u201a\u201b"
 _PS_DOUBLE = '"\u201c\u201d\u201e'
 
 
-def ps_paren(cmd: str) -> bool:
-    """True if cmd, read with PowerShell's quoting ('...', "...", their
-    typographic forms U+2018-U+201E, the backtick escape), has ( or )
-    outside quotes: PowerShell runs what is in them, even as an argument
-    of a command it then can't find (Copilot's shell tool may carry
-    PowerShell text). A plain script call never does (allowed_script)."""
-    if "(" not in cmd and ")" not in cmd:
+# What PowerShell runs or evaluates in an argument, outside quotes: a
+# subexpression ( ), a script block or hashtable { } (@{k = <statement>}
+# runs the statement; @( ) and @{ } begin with these), and the line
+# breaks it may take U+0085, U+2028 and U+2029 for.
+_PS_ACTIVE = "(){}\u0085\u2028\u2029"
+
+
+def ps_active(cmd: str) -> bool:
+    """True if cmd, read with PowerShell's quoting, has ( ) { } or a
+    Unicode line break outside quotes: PowerShell runs what is in them,
+    even as an argument of a command it then can't find (Copilot's shell
+    tool may carry PowerShell text). Quotes: '...' and "..." with their
+    typographic forms (U+2018-U+201B single, U+201C-U+201E double), any of
+    a kind ending a string any other opened (so "x \u201d @{...} \u201c"
+    has its hashtable outside), the backtick escape. A plain script call
+    never has one (allowed_script). A bare @ (a splat, an e-mail address)
+    runs nothing; @( and @{ are caught by their bracket."""
+    if not any(c in cmd for c in _PS_ACTIVE):
         return False
     q = ""
     i, n = 0, len(cmd)
     while i < n:
         c = cmd[i]
         if q:
-            if c == "`" and q in _PS_DOUBLE:
+            if c == "`" and q is _PS_DOUBLE:
                 i += 1
             elif c in q:
                 q = ""
@@ -1980,7 +1998,7 @@ def ps_paren(cmd: str) -> bool:
             q = _PS_SINGLE
         elif c in _PS_DOUBLE:
             q = _PS_DOUBLE
-        elif c in "()":
+        elif c in _PS_ACTIVE:
             return True
         i += 1
     return False
@@ -2258,9 +2276,10 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
     if ctx.shell_exempt(cmd):
         return None
     s = ctx.script_path(cmd)
-    if s is not None and ps_paren(cmd) and ctx.allowed_script(cmd.replace("(", "").replace(")", "")):
-        return ("the call of %s holds ( or ) outside quotes, which PowerShell runs as a command. "
-                "Put such an argument in quotes; a script call must be plain." % s.rsplit("/", 1)[-1])
+    if s is not None and ps_active(cmd) and ctx.allowed_script(_PS_ACTIVE_RE.sub("", cmd)):
+        return ("the call of %s holds ( ) { } or a Unicode line break outside quotes, which "
+                "PowerShell runs as a command. Put such an argument in quotes; a script call must "
+                "be plain." % s.rsplit("/", 1)[-1])
     if s is not None and (s.endswith(LOOKALIKE_ENDS) or source_script(s)):
         return ("'%s' is not this plugin's copy or not a script its contract lists. "
                 "Run the wiki's scripts from the plugin folder the skills name." % s)
@@ -2310,7 +2329,7 @@ def allow_problem(words: list[str]) -> str:
         # on whitespace).
         if _SAVE_PATH_INVISIBLE.search(p) or " " in p:
             return "a path holds a control, invisible or space character"
-        bad = contains_any(p, _SAVE_PATH_BAD)
+        bad = contains_any(p, _SAVE_PATH_BAD + _PS_SINGLE + _PS_DOUBLE)
         if bad:
             return "path '%s' contains '%s'" % (p, bad)
         if p.startswith("-"):

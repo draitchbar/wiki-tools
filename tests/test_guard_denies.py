@@ -710,9 +710,17 @@ def test_integration_cases(shape, cmd, want, dw, guard_run):
     ("x (y)", True), ("x '(y)'", False), ('x "(y)"', False), ("x `(y`)", False),
     ("x ‘(y)’", False), ("x “(y)”", False), ("x 'it''s (y)'", False),
     ('x "a`"(y)"', False), ("x a)", True), ("x", False),
+    # Hashtables and script blocks run their statements; a bare @ doesn't.
+    ("x @{a= y}", True), ("x x,@{a= y}", True), ("x -x:@{a= y}", True), ("x 'a'@{a= y}", True),
+    ("x { y }", True), ("x '@{a= y}'", False), ("x a@example.com", False), ("x @args", False),
+    # A typographic quote ends a string any quote of its kind opened.
+    ('x "a \u201d @{a= y} \u201c"', True), ("x 'a \u2019 @{a= y} \u2018'", True),
+    ('x "a \u201c b"', False),
+    # Unicode line breaks outside quotes.
+    ("x a\u2028b", True), ("x a\u0085b", True), ('x "a\u2028b"', False), ("x a\u202fb", False),
 ])
-def test_ps_paren(cmd, want):
-    assert guard.ps_paren(cmd) is want
+def test_ps_active(cmd, want):
+    assert guard.ps_active(cmd) is want
 
 
 def test_wiki_call_project_dir_in_wiki(dw, guard_run):
