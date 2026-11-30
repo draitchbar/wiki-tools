@@ -22,7 +22,7 @@ plugins/wiki/
   cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
   skills/ingest/reading-files.md  core rules for reading fetched files (pdftotext, LibreOffice, OCR)
   hooks/hooks.json                PreToolUse guard + SessionStart cloud update (first; startup and resume), schema and status; every hook has a bash `command` and a `powershell` line, both starting wiki.py
-  git-hooks-off/                  an empty hooks folder (a README only): save.sh and cloud_update.py run git with core.hooksPath set to it
+  git-hooks-off/                  an empty hooks folder (a README only): save.py and cloud_update.py run git with core.hooksPath set to it
   sources/                        standard source types
     gmail/SOURCE.md               Gmail threads by label, sender and recipient through whatever Gmail reader the machine supplies (tool-neutral, read-only; seen working: the claude.ai connector)
     google-drive/SOURCE.md        Google Drive folders through whatever Drive reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
@@ -31,7 +31,7 @@ plugins/wiki/
     connectors.md                 local and cloud names of the claude.ai connectors (read by sourcelib.py; not a type)
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
-    local-folder/{SOURCE.md,read.sh}  folders outside the wiki, read-only
+    local-folder/{SOURCE.md,read.py,read.sh}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers), `read.sh` the old form, kept until phase 2
     codebase/{SOURCE.md,git.sh,gh.sh}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
@@ -46,12 +46,13 @@ plugins/wiki/
     sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh
     sources.sh                    read-only view of a wiki's sources (list, show, due, catalog, contract, settings, check-settings); a shim for `wiki.py sources`
     sources.py                    the work of sources.sh
-    install-source-file.sh        the user (never Claude) checks and installs one file into .claude/sources/; keeps the terminal (paste, diff, prompt)
-    install_source.py             its checks and the writing
+    install-source-file.sh        the old bash installer, kept in full until phase 5 (it keeps the terminal itself: paste, diff, prompt, and calls install_source.py for the rest)
+    install_source.py             the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing
+    preflight.py                  the start commands' checks and live deny probe (`wiki.py preflight claude|copilot`; `docs/setup.md`, "Start commands"); refused from any tool call
     decode-download.sh            base64 download (e.g. Google Drive) into the source cache; checks and paths, decoding in decode_download.py
     decode_download.py            finds the base64 (plain, or a saved tool result's "content") and decodes it
     file-snapshot.sh              folder-walk snapshot for readers without modified times (any access: tools type); work in file_snapshot.py
-    session_start.py              the SessionStart context hooks (wiki.py hook session-start): one schema file with ${CLAUDE_PLUGIN_ROOT} filled in, or the status (every start, resume, /clear, compaction)
+    session_start.py              the SessionStart context hooks (wiki.py hook session-start): one schema file or the status (every start, resume, /clear, compaction), each as one JSON object with the same text under Copilot's key and Claude's; the first part opens with the context header: the guard marker, the plugin root and the `{wiki}` call line (`{wiki}` and `{plugin}` in skills and the schema)
     cloud_update.py               SessionStart (startup, resume): in a cloud session, fast-forwards the setup script's wiki-tools clone the plugin runs from, when it is on a branch (wiki.py hook cloud-update; cloud/SETUP.md, "Keeping the plugin current")
     schema.sh, cloud-update.sh    shims for an older hooks.json line (a cloud snapshot's): they run the two hooks above through py-run.sh; removed in phase 5
     sync-status.sh                staleness report from raw/sync-log.md, and the open questions' count; a shim for sync_status.py (the SessionStart status hook runs it through wiki.py)
