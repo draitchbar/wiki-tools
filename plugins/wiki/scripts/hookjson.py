@@ -65,6 +65,11 @@ A HookCall says what the call does, whatever the tool:
   pattern   Grep's/Glob's pattern and glob, joined by a space;
   subagent  the hook input's agent_id ("" in the main session);
   cwd       the hook input's cwd;
+  readings  other readings of the command, for the checks that match
+            text (_readings): the lines joined where they continue, and
+            Unicode whitespace, quotes and dashes as PowerShell reads them;
+            () for most commands. Never a plain call's: a command with a
+            line break holds a ;, so it is no plain call anyway;
   tab       True when the command held a tab before cleaning (below): the
             guard sees a space there, which a shell would not, so the
             wiki.py call form refuses it;
@@ -74,10 +79,9 @@ A HookCall says what the call does, whatever the tool:
 - \\uXXXX escapes are decoded, and every MultiEdit new_string is read;
 - newlines and carriage returns in a value become ";" so a multi-line
   command looks chained; a tab becomes a space; a command that continues
-  a line (bash's backslash-newline, PowerShell's backtick-newline) also
-  gets each shell's joined reading after it, ";"-separated
-  (_readings); so does one with Unicode whitespace or typographic
-  quotes;
+  a line (bash's backslash-newline, PowerShell's backtick-newline) gets
+  each shell's joined reading in readings (_readings); so does one with
+  Unicode whitespace, typographic quotes or dashes;
 - "description" is never read, so prose can't trigger the guard.
 
 norm() lowercases ASCII letters only, so the guard's matching doesn't depend
@@ -137,7 +141,7 @@ class HookCall:
     # A plain class, not a dataclass: dataclasses would add import time to
     # every tool call.
     __slots__ = ("kind", "shell", "command", "paths", "contents", "pattern", "subagent", "cwd", "tool",
-                 "inputs", "tab")
+                 "inputs", "tab", "readings")
     # Declared for mypy only: no values, so __slots__ still works.
     tool: str
     kind: str
@@ -150,6 +154,7 @@ class HookCall:
     cwd: str
     inputs: dict[str, str]
     tab: bool
+    readings: tuple[str, ...]
 
 
 def _clean(s: str) -> str:
@@ -182,18 +187,17 @@ def _joined(lines: list[str], ch: str, rep: str, strict: bool) -> str:
     return _clean(";".join(parts))
 
 
-def _readings(raw: str, cleaned: str) -> str:
-    """The command as the guard reads it: cleaned (every line break a ;)
-    and after it, ;-separated, each other reading that differs, all
-    checked as text, none ever a plain call (fail closed: one holds a ;).
-    For a command with a line break: bash's and PowerShell's joined
+def _readings(raw: str, cleaned: str) -> tuple[str, ...]:
+    """The other readings of the command cleaned (every line break a ;),
+    each that differs from it, for the guard's text checks. For a command
+    with a line break: bash's and PowerShell's joined
     readings (backslash-newline dropped, backtick-newline a space), each
     once joining every continuation and once only the real ones (_joined
     strict: `# x \\<newline>git \\<newline>-c` is a comment, then git -c).
     For a command with Unicode whitespace (U+0085, U+2028, NBSP, ...),
     typographic quotes or dashes: the reading with them as a space, ',
     " and -, as PowerShell reads them."""
-    out = [cleaned]
+    out: list[str] = []
     if "\n" in raw or "\r" in raw:
         lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         out += [_joined(lines, ch, rep, strict) for ch, rep in (("\\", ""), ("`", " "))
@@ -201,7 +205,7 @@ def _readings(raw: str, cleaned: str) -> str:
     if any(ord(c) > 127 and (c.isspace() or ord(c) in _UNI_QUOTES) for c in raw):
         out.append(_clean("".join(" " if ord(c) > 127 and c.isspace() else _UNI_QUOTES.get(ord(c), c)
                                   for c in raw)))
-    return ";".join(dict.fromkeys(out))
+    return tuple(r for r in dict.fromkeys(out) if r != cleaned)
 
 
 def _opt(v: object) -> object:
@@ -318,6 +322,7 @@ def parse(raw: bytes) -> HookCall | None:
     h.cwd = top["cwd"]
     h.inputs = {}
     h.tab = False
+    h.readings = ()
     if h.kind == "mcp":
         h.inputs = {k: v for k, v in ti.items() if isinstance(k, str) and isinstance(v, str)}
     if h.kind not in _CHECKED:
@@ -363,7 +368,8 @@ def parse(raw: bytes) -> HookCall | None:
             return None
 
     raw_cmd = str(ti.get("command") or "")
-    h.command = _readings(raw_cmd, vals["command"])
+    h.command = vals["command"]
+    h.readings = _readings(raw_cmd, h.command)
     h.tab = "	" in raw_cmd
     if tool == "Monitor" and not h.command and ti.get("ws") is not None:
         # A WebSocket watch runs no command.

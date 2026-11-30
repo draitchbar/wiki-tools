@@ -280,7 +280,7 @@ def _parsed(path):
 ])
 def test_parse(path, want):
     # None of these commands holds a tab (test_parse_tab).
-    assert _parsed(path) == dict(want, tab=False)
+    assert _parsed(path) == dict(want, tab=False, readings=())
 
 
 @pytest.mark.checks("hookjson/parse-tab")
