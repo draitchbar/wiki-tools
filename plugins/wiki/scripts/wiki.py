@@ -22,6 +22,10 @@
                       guard refuses every call of it, so the command runs
                       only where no guard did
   hook guard          the PreToolUse hook (guard.run(), fail closed)
+  hook session-start wiki-conventions|wiki-layout|status
+                      a SessionStart context hook (session_start.main)
+  hook cloud-update   the cloud session's update hook (cloud_update.main;
+                      exit 0 on every path)
 
 Bad usage: `wiki: usage ...` on stderr, exit 2. Otherwise the exit code is
 the module's or the program's (a signal: 128 + its number).
@@ -88,7 +92,8 @@ MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "sa
 BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
 USAGE = ("usage: wiki.py <command> [<arg>...]; commands: %s, install-source-file <target>, "
-         "run <type> <wrapper> [<arg>...], guard-canary [<nonce>], hook guard"
+         "run <type> <wrapper> [<arg>...], guard-canary [<nonce>], "
+         "hook guard|session-start <part>|cloud-update"
          % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
 
 _TARGET = re.compile(r"instances/[a-z0-9][a-z0-9-]*\.md|types/[a-z0-9][a-z0-9-]*/[A-Za-z0-9_.-]+",
@@ -210,7 +215,20 @@ def _hook(args: list[str]) -> int:
                                  % type(e).__name__)
             finally:
                 os._exit(2)
-    return _usage("usage: wiki.py hook guard")
+    if args[:1] == ["session-start"]:
+        import session_start
+        return session_start.main(args[1:])
+    if args[:1] == ["cloud-update"]:
+        # Exit 0 on every path, bad usage too: a SessionStart hook that
+        # must never fail (docs/adr.md, 19).
+        if args[1:]:
+            return 0
+        try:
+            import cloud_update
+        except Exception:  # noqa: BLE001 - fails open (docs/adr.md, 19)
+            return 0
+        return cloud_update.main([])
+    return _usage("usage: wiki.py hook guard|session-start <part>|cloud-update")
 
 
 def main(argv: list[str]) -> int:
