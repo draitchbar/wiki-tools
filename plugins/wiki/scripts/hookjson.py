@@ -73,7 +73,10 @@ A HookCall says what the call does, whatever the tool:
 
 - \\uXXXX escapes are decoded, and every MultiEdit new_string is read;
 - newlines and carriage returns in a value become ";" so a multi-line
-  command looks chained; a tab becomes a space;
+  command looks chained; a tab becomes a space; a command that continues
+  a line (bash's backslash-newline, PowerShell's backtick-newline) also
+  gets each shell's joined reading after it, ";"-separated
+  (_with_continuations);
 - "description" is never read, so prose can't trigger the guard.
 
 norm() lowercases ASCII letters only, so the guard's matching doesn't depend
@@ -150,6 +153,22 @@ class HookCall:
 
 def _clean(s: str) -> str:
     return s.replace("\r", ";").replace("\n", ";").replace("\t", " ")
+
+
+def _with_continuations(raw: str, cleaned: str) -> str:
+    """The command as the guard reads it: cleaned (every line break a ;),
+    and, when the command continues a line, after it, each joined
+    reading, ;-separated: bash's (backslash-newline dropped, so
+    `git \\<newline> -c` is `git  -c`) and PowerShell's (backtick-newline
+    a space). Each reading is checked as text; one with a ; is never a
+    plain call (fail closed: a shell that doesn't join the lines runs
+    them as two commands)."""
+    if "\n" not in raw and "\r" not in raw:
+        return cleaned
+    bash = _clean(raw.replace("\\\r\n", "").replace("\\\n", ""))
+    ps = _clean(raw.replace("`\r\n", " ").replace("`\n", " "))
+    extra = [v for v in dict.fromkeys((bash, ps)) if v != cleaned]
+    return ";".join([cleaned] + extra)
 
 
 def _opt(v: object) -> object:
@@ -310,8 +329,9 @@ def parse(raw: bytes) -> HookCall | None:
         if vals["path"] and paths:
             return None
 
-    h.command = vals["command"]
-    h.tab = "	" in str(ti.get("command") or "")
+    raw_cmd = str(ti.get("command") or "")
+    h.command = _with_continuations(raw_cmd, vals["command"])
+    h.tab = "	" in raw_cmd
     if tool == "Monitor" and not h.command and ti.get("ws") is not None:
         # A WebSocket watch runs no command.
         h.kind, h.shell = "harmless", ""

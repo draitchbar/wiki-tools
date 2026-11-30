@@ -143,10 +143,21 @@ def test_shell_prefix(cmd, want, dw, guard_run):
                  id="forbidden-powershell-item-copilot"),
     pytest.param(bash("tasker close 7"), "source_denies", id="forbidden-bash-item"),
     pytest.param(bash("tasker list"), "allow", id="forbidden-other-command"),
-    # A plain call of an allowed script is not exempt.
+    # The arguments of a plain call of an allowed script are data: exempt
+    # from the text match; not when chained, continued, nor when
+    # PowerShell would run or expand something in them (Copilot's shell
+    # tool).
     pytest.param(bash("bash .claude/sources/types/tasker/fetch.sh tasks list"), "allow", id="script-call"),
-    pytest.param(bash('bash .claude/sources/types/tasker/fetch.sh tasks "tasker close 7"'), "source_denies",
-                 id="script-call-not-exempt"),
+    pytest.param(bash('bash .claude/sources/types/tasker/fetch.sh tasks "tasker close 7"'), "allow",
+                 id="script-call-args-exempt"),
+    pytest.param(bash("bash .claude/sources/types/tasker/fetch.sh tasks x; tasker close 7"), "source_denies",
+                 id="script-call-chained"),
+    pytest.param(SHAPES["copilot-bash"]("bash .claude/sources/types/tasker/fetch.sh tasks (tasker close 7)"),
+                 "source_denies", id="script-call-powershell-subexpression"),
+    pytest.param(SHAPES["copilot-bash"]('bash .claude/sources/types/tasker/fetch.sh tasks "(tasker close 7)"'),
+                 "allow", id="script-call-powershell-quoted"),
+    pytest.param(bash("bash .claude/sources/types/tasker/fetch.sh tasks x \\\ntasker close 7"), "source_denies",
+                 id="script-call-continued"),
     # Non-Markdown content: forbidden_tools prefixes at a boundary (not
     # reader_deny's); Markdown passes.
     pytest.param(claude("Write", {"file_path": "/home/u/wikis/mywiki/close.txt", "content": "tasker close 7\n"}),
@@ -237,8 +248,9 @@ def test_message(dw):
     assert reason == (
         "command matches 'notes-cli delete', denied by 'Bash(notes-cli delete *)' in the reader_deny of "
         "instance notes. The guard matches the command's text whatever the shell, so a commit message "
-        "naming it is refused too: leave it out. Sources are read only as their SOURCE.md says (a "
-        "wrapper script, MCP tools or a reader); other commands the user runs in a terminal.")
+        "naming it is refused too: leave it out (to search for it, write the pattern without it, e.g. "
+        "'notes-cli.delete'). Sources are read only as their SOURCE.md says (a wrapper script, MCP tools "
+        "or a reader); other commands the user runs in a terminal.")
     check, reason = decide(mcp("notes_admin-purge"), str(dw))
     assert reason == (
         "notes_admin-purge is denied by 'mcp__notes_admin' in the reader_deny of instance notes, under "
@@ -342,17 +354,35 @@ def test_git_config_read(args, want):
     assert guard.git_config_read(args) is want
 
 
-@pytest.mark.parametrize("text,want", [
-    pytest.param(" -c a=b log", ["-c", "a=b", "log"], id="plain"),
-    pytest.param(' "-c" a=b', ["-c", "a=b"], id="double-quotes"),
-    pytest.param(" '-c' a=b", ["-c", "a=b"], id="single-quotes"),
-    pytest.param(" -\\c a=b", ["-c", "a=b"], id="backslash"),
-    pytest.param(" config user.name 2>/dev/null", ["config", "user.name"], id="redirect-joined"),
-    pytest.param(" config user.name > out x", ["config", "user.name", "x"], id="redirect-word"),
-    pytest.param(" config user.name *>$null", ["config", "user.name"], id="powershell-redirect"),
+@pytest.mark.parametrize("text,ps,want", [
+    pytest.param(" -c a=b log", False, [("-c", 0), ("a=b", 0), ("log", 0)], id="plain"),
+    pytest.param(' "-c" a=b', False, [("-c", 0), ("a=b", 0)], id="double-quotes"),
+    pytest.param(" -C 'my dir' x", False, [("-C", 0), ("my dir", 0), ("x", 0)], id="quoted-space"),
+    pytest.param(" -C my\\ dir x", False, [("-C", 0), ("my dir", 0), ("x", 0)], id="bash-escaped-space"),
+    pytest.param(" -C my\\ dir x", True, [("-C", 0), ("my\\", 0), ("dir", 0), ("x", 0)],
+                 id="powershell-backslash"),
+    pytest.param(" `-c a=b", True, [("-c", 0), ("a=b", 0)], id="powershell-backtick"),
+    pytest.param(" 'it''s' x", True, [("it's", 0), ("x", 0)], id="powershell-doubled-quote"),
+    pytest.param(" a ';h' '' \"\"", False, [("a", 0), (";h", 0), ("", 0), ("", 0)],
+                 id="quoted-separators-and-empty"),
+    pytest.param(' "$x" y', False, [("$x", 1), ("y", 0)], id="quoted-variable"),
+    pytest.param(" $x y", False, [("$x", 2), ("y", 0)], id="variable"),
+    pytest.param(" `echo h` y", False, [("", 2), ("y", 0)], id="bash-backticks"),
+    pytest.param(" a.b* y", False, [("a.b*", 2), ("y", 0)], id="glob"),
+    pytest.param(" @a y", True, [("@a", 2), ("y", 0)], id="powershell-splat"),
+    pytest.param(" a,b", True, [("a,b", 2)], id="powershell-comma"),
+    pytest.param(" 'open", False, [("", 2)], id="open-quote"),
+    pytest.param(" config user.name 2>/dev/null", False, [("config", 0), ("user.name", 0)], id="redirect-joined"),
+    pytest.param(" config user.name > out x", False, [("config", 0), ("user.name", 0), ("x", 0)],
+                 id="redirect-word"),
+    pytest.param(" config user.name 2>&1", False, [("config", 0), ("user.name", 0)], id="redirect-fd"),
+    pytest.param(" config user.name *>$null", True, [("config", 0), ("user.name", 0)], id="powershell-redirect"),
+    pytest.param(" a <(x)", False, [("a", 0), ("", 2)], id="process-substitution"),
+    pytest.param(" a # b c", False, [("a", 0)], id="comment"),
+    pytest.param(" a; b", False, [("a", 0)], id="segment-end"),
 ])
-def test_git_words(text, want):
-    assert guard.git_words(text) == want
+def test_shell_words(text, ps, want):
+    assert guard.shell_words(text, 0, ps) == want
 
 
 @pytest.mark.parametrize("cmd,want", [
@@ -390,3 +420,136 @@ def test_checks_order():
     assert names.index("source_denies") == names.index("no_gh_write") + 1
     assert names.index("source_denies") < names.index("known_tool")
     assert names.index("git_config") == names.index("nested_claude") + 1
+
+
+
+# --- spellings: quotes, escapes, continuations, wrappers ----------------------
+
+B, PS_, CP = "claude-bash", "claude-powershell", "copilot-bash"
+NL, BT = "\n", "`"
+
+
+@pytest.mark.parametrize("shape,cmd,want", [
+    # Quoted and escaped words split as each shell splits them.
+    (B, 'git -C "my dir" -c a=b log', "git_config"),
+    (B, "git -C 'my dir' config a.b c", "git_config"),
+    (B, 'git --git-dir "a b/.git" config a.b c', "git_config"),
+    (B, "git -C x\\ y config a.b c", "git_config"),
+    (PS_, 'git -C "C:\\my wiki" config a.b c', "git_config"),
+    (CP, 'git -C "C:\\my wiki" config a.b c', "git_config"),
+    (B, 'git -C "my dir" log', "allow"),
+    (B, 'git -C "$WIKI" status', "allow"),
+    (PS_, 'git -C "C:\\my wiki" config --get user.name', "allow"),
+    # Separators, empty words and substitutions inside git config's words.
+    (B, "git config core.hooksPath ';h'", "git_config"),
+    (B, "git config core.hooksPath ')h'", "git_config"),
+    (B, "git config core.hooksPath '|h'", "git_config"),
+    (B, "git config core.hooksPath '&h'", "git_config"),
+    (B, "git config core.hooksPath ''", "git_config"),
+    (B, 'git config core.hooksPath ""', "git_config"),
+    (B, "git config core.hooksPath `echo h`", "git_config"),
+    (B, "git config alias.x ';' '!evil'", "git_config"),
+    (B, "git config a.b $v", "git_config"),
+    (B, "git config a.b*", "git_config"),
+    (B, 'git config "$KEY"', "git_config"),
+    (B, "git config 'user.name'", "allow"),
+    # PowerShell's backtick escape.
+    (PS_, "git `-c a=b log", "git_config"),
+    (PS_, "git -C x `-c a=b log", "git_config"),
+    (PS_, "git config core.hooksPath `evil", "git_config"),
+    (CP, "git `-c a=b log", "git_config"),
+    (B, "git `-c a=b log`", "git_config"),
+    # Line continuations: bash's backslash-newline, PowerShell's backtick.
+    (B, "git \\" + NL + " -c a=b log", "git_config"),
+    (B, "git -C x \\" + NL + "-c a=b log", "git_config"),
+    (B, "notes-cli \\" + NL + " delete p", "source_denies"),
+    (B, "copilot\\" + NL + " -p x", "nested_claude"),
+    (PS_, "git " + BT + NL + " -c a=b log", "git_config"),
+    (PS_, "notes-cli " + BT + NL + " delete p", "source_denies"),
+    (CP, "Remove-NotesPage " + BT + NL + "-Id 1", "source_denies"),
+    # A continuation never makes a plain call: PowerShell runs the next
+    # line as a command of its own.
+    (CP, "bash " + guard.C.PLUGIN + "/scripts/lint.sh \\" + NL + "rm .claude/settings.json", "protected_shell"),
+    # Denies: quotes, escapes, .exe, options between the words.
+    (B, "gh.exe auth token", "source_denies"),
+    (B, "'gh' auth token", "source_denies"),
+    (B, '"gh" auth token', "source_denies"),
+    (PS_, "& 'gh' auth token", "source_denies"),
+    (B, "gh au''th token", "source_denies"),
+    (B, "gh issue 'create' -t x", "source_denies"),
+    (B, "notes-cli 'delete' p", "source_denies"),
+    (B, "'notes-cli' delete p", "source_denies"),
+    (PS_, "notes-cli d`elete p", "source_denies"),
+    (B, "notes-cli.exe delete p", "source_denies"),
+    (PS_, "C:\\tools\\notes-cli.exe delete p", "source_denies"),
+    (B, "gh -R o/r auth token", "source_denies"),
+    (B, "gh issue -R o/r create", "source_denies"),
+    (B, "notes-cli --verbose delete p", "source_denies"),
+    (B, "notes-cli -q delete p", "source_denies"),
+    (B, "notes-cli read --delete-after 0 p", "allow"),
+    # Keywords and wrappers before a command word.
+    (B, "if git -c a=b log; then :; fi", "git_config"),
+    (B, "while git config a.b c; do :; done", "git_config"),
+    (B, "if copilot -p x; then :; fi", "nested_claude"),
+    (PS_, "iex 'git -c a=b log'", "git_config"),
+    (PS_, 'Invoke-Expression "git config a.b c"', "git_config"),
+    (PS_, "cmd /c git -c a=b log", "git_config"),
+    (PS_, 'cmd.exe /c "git config a.b c"', "git_config"),
+    (PS_, "iex 'copilot -p x'", "nested_claude"),
+    (PS_, "cmd /c copilot -p x", "nested_claude"),
+    (PS_, "Start-Process copilot", "nested_claude"),
+    (B, "sudo copilot", "nested_claude"),
+    (B, "env -u X copilot", "nested_claude"),
+    (B, "npx copilot", "nested_claude"),
+    (B, "npx @anthropic-ai/claude-code -p x", "nested_claude"),
+    (PS_, "pwsh -Command \"copilot -p x\"", "nested_claude"),
+    (PS_, "iex 'notes-cli delete p'", "source_denies"),
+    (B, "c\\opilot -p x", "nested_claude"),
+    # .cmd and .ps1 launchers.
+    (B, "copilot.cmd -p x", "nested_claude"),
+    (B, "copilot.ps1", "nested_claude"),
+    (B, "claude.cmd -p x", "nested_claude"),
+    (PS_, "claude.ps1 -p x", "nested_claude"),
+    (PS_, "& 'copilot.cmd' -p x", "nested_claude"),
+    (B, "node copilot.js", "allow"),
+    # GIT_CONFIG_* set in the command.
+    (B, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=x git log", "git_config"),
+    (B, "GIT_CONFIG_PARAMETERS=\"'core.pager=x'\" git log", "git_config"),
+    (B, "export GIT_CONFIG_GLOBAL=/tmp/x", "git_config"),
+    (B, "env GIT_CONFIG_SYSTEM=/tmp/x git log", "git_config"),
+    (PS_, "$env:GIT_CONFIG_COUNT=1; git log", "git_config"),
+    (PS_, "$env:GIT_CONFIG_PARAMETERS = \"'core.pager=x'\"", "git_config"),
+    (B, "GIT_CONFIG_NOSYSTEM=1 git log", "allow"),
+    # git clone's own config options.
+    (B, "git clone -c core.fsmonitor=x https://example.com/r.git", "git_config"),
+    (B, "git clone --config core.fsmonitor=x https://example.com/r.git", "git_config"),
+    (B, "git clone --config=core.fsmonitor=x https://example.com/r.git", "git_config"),
+    (B, "git clone https://example.com/r.git", "allow"),
+    # A key alone may hold a /.
+    (B, "git config branch.feature/x.remote", "allow"),
+    (B, "git config --get branch.feature/x.remote", "allow"),
+    (B, "git${IFS}-c a=b log", "git_config"),
+])
+def test_spellings(shape, cmd, want, dw, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+
+
+@pytest.mark.parametrize("args", [
+    ["--get", "--default", "x", "user.name"], ["--bool", "core.bare"], ["--get", "--bool", "core.bare"],
+    ["--type", "bool", "--get", "core.bare"], ["--get-color", "color.diff.new"],
+    ["--get-colorbool", "color.ui"], ["get", "--all", "a.b"], ["--no-includes", "--list"],
+])
+def test_git_config_other_reads_refused(args):
+    """Reads outside the list stay refused (fail closed)."""
+    assert guard.git_config_read(args) is False
+
+
+def test_continuation_readings():
+    """hookjson keeps every line break a ; and adds, after it, the joined
+    readings: bash's and PowerShell's."""
+    def cmd(c):
+        return hookjson.parse(claude("Bash", {"command": c}).encode()).command
+    assert cmd("a \\\nb") == "a \\;b;a b"
+    assert cmd("a `\nb") == "a `;b;a  b"
+    assert cmd("a\nb") == "a;b"
+    assert cmd("a \\ b") == "a \\ b"
