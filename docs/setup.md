@@ -27,12 +27,41 @@ In skills, messages and the session context, `{wiki}` stands for the call of the
 Live checks are pending for this route (phase 1c of `docs/plans/copilot-wiki-support.md`); no client versions are claimed yet.
 
 1. Install git, Python 3.11 or later (Windows: from python.org or the Python install manager, either provides `py`), PowerShell 7.x on Windows (5.1 is not supported) and Copilot CLI.
-2. `copilot plugin marketplace add draitchbar/wiki-tools`. Reader plugins are added as directory marketplaces from their clones.
-3. New wiki: `git init`, then copy the settings template to `.claude/settings.json`: `mkdir -p .claude && cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json` (bash), or `New-Item -ItemType Directory -Force .claude; Copy-Item <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json` (PowerShell). The template enables `wiki@wiki-tools` and has `extraKnownMarketplaces` for it, so a fresh machine can load the plugin from the wiki's settings alone.
-4. Start `copilot` in the folder and trust it with "remember" (preflight reads the trusted folders; an untrusted folder aborts a start), then `/wiki:init <purpose>`, `/wiki:add-source`, `/wiki:bind-reader`. Claude can't start these skills (they are manual-only); you type them.
-5. Install the files `/wiki:add-source` drafts in a terminal outside the session, with the file as an argument: `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>` (PowerShell; `python3 ...` on Linux). On Windows, a pipe or a redirect without a file argument is refused (no terminal to answer the prompt on): pass the file.
-6. Run `{wiki} wiki-check` in a session (or ask Copilot to): it prints the plugin root. Set `WIKI_PLUGIN_ROOT` to it and paste the start function into your profile (Start commands, below).
-7. Daily: `Start-Wiki copilot`, or unattended `Start-Wiki copilot -p "/wiki:ingest all --unattended" --autopilot --allow-all` in a folder saved as trusted. The unattended form runs the live probe first and aborts when the guard isn't proven.
+2. `copilot plugin marketplace add draitchbar/wiki-tools`. If the wiki's settings (step 3) don't load the plugin on a machine (live check L8, pending), also run `copilot plugin install wiki@wiki-tools`. Reader plugins are added as directory marketplaces from their clones.
+3. New wiki: `git init`, then save this (the plugin's `templates/project-settings.json`) as `.claude/settings.json` in the wiki; if you have a clone of wiki-tools, copy it instead (`cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json`, or `Copy-Item` in PowerShell). It enables `wiki@wiki-tools` and has `extraKnownMarketplaces` for it, so a fresh machine can load the plugin from the wiki's settings alone.
+   ```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(pdftotext *)",
+      "Read(~/.cache/wiki-sources/**)"
+    ],
+    "deny": [
+      "Bash(git push *)"
+    ]
+  },
+  "enabledPlugins": {
+    "wiki@wiki-tools": true
+  },
+  "extraKnownMarketplaces": {
+    "wiki-tools": {
+      "source": {
+        "source": "github",
+        "repo": "draitchbar/wiki-tools"
+      }
+    }
+  }
+}
+   ```
+4. Start `copilot` in the folder and trust it with "remember" (preflight reads the trusted folders; an untrusted folder aborts a start), then `/wiki:init <purpose>`, `/wiki:add-source`, then `/wiki:bind-reader` for a tool-neutral source. The model can't start `init` and `add-source` (they are manual-only); you type them.
+5. Install the files `/wiki:add-source` drafts in a terminal outside the session, run from inside the wiki folder, with the file as an argument: `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>` (PowerShell; `python3 ...` on Linux). On Windows, a pipe or a redirect without a file argument is refused (no terminal to answer the prompt on): pass the file.
+6. In a session, ask Copilot to run `wiki-check` (or start `/wiki:init` in check mode): it prints the plugin root. Set `WIKI_PLUGIN_ROOT` to it persistently (`$env:WIKI_PLUGIN_ROOT = '<root>'` in `$PROFILE`, `export WIKI_PLUGIN_ROOT='<root>'` in `~/.bashrc`) and paste the start function into the same profile (Start commands, below).
+7. Daily: `Start-Wiki copilot` (PowerShell) or `wikistart copilot` (bash, Linux too), or unattended `Start-Wiki copilot -p "/wiki:ingest all --unattended" --autopilot --allow-all` in a folder saved as trusted. The unattended form runs the live probe first and aborts when the guard isn't proven.
 
 Both clients can use the same wiki: register the marketplace in each; a source is bound once per client only when the clients use different readers.
 

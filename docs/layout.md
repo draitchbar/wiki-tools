@@ -22,7 +22,7 @@ plugins/wiki/
   cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
   skills/ingest/reading-files.md  core rules for reading fetched files (pdftotext, LibreOffice, OCR)
   hooks/hooks.json                PreToolUse guard + SessionStart cloud update (first; startup and resume), schema and status; every hook has a bash `command` and a `powershell` line, both starting wiki.py
-  git-hooks-off/                  an empty hooks folder (a README only): save.sh and cloud_update.py run git with core.hooksPath set to it
+  git-hooks-off/                  an empty hooks folder (a README only): save.py and cloud_update.py run git with core.hooksPath set to it
   sources/                        standard source types
     gmail/SOURCE.md               Gmail threads by label, sender and recipient through whatever Gmail reader the machine supplies (tool-neutral, read-only; seen working: the claude.ai connector)
     google-drive/SOURCE.md        Google Drive folders through whatever Drive reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
