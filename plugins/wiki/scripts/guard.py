@@ -71,10 +71,11 @@ Shell tools (Bash, PowerShell, Monitor's command):
   lets it through, not a plain pass: the guard answers "ask"
   (hookjson.ask), so the user gets Claude Code's permission prompt. Any
   other command naming save.sh is refused.
-Write tools (Write, Edit, MultiEdit, NotebookEdit): no protected path,
-nothing in the plugin folder, nothing inside a filesystem root (the path
-resolved first), no guard word in non-Markdown content (a helper script
-around a CLI).
+Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
+Edit): for every path the call names, a patch's every target: no protected
+path, nothing in the plugin folder, nothing inside a filesystem root (the
+path resolved first); no guard word in non-Markdown content (a helper
+script around a CLI).
 agent_only types (e.g. codebase): their roots are for subagents only. In
 the main session (hook input without agent_id) Read, Grep and Glob on them
 are blocked, and their wrappers run only the contract's main_ops, named as
@@ -1151,29 +1152,32 @@ def protected_write(call: HookCall, ctx: Context) -> str | None:
     wiki session is told."""
     if call.kind != "write":
         return None
-    path = ctx.abs_path(call.paths[0])
-    hit = ctx.protected_hit(path) or contains_any(path, ctx.plugin_forms)
-    if hit:
-        return "'%s' is protected ('%s'). The user edits it themselves." % (call.paths[0], hit)
+    for v in call.paths:
+        path = ctx.abs_path(v)
+        hit = ctx.protected_hit(path) or contains_any(path, ctx.plugin_forms)
+        if hit:
+            return "'%s' is protected ('%s'). The user edits it themselves." % (v, hit)
     return None
 
 
 def roots_write(call: HookCall, ctx: Context) -> str | None:
     """A write call inside a filesystem instance's root. The path is made
     absolute and its ".." resolved first, as for agent_only reads, so
-    <wiki>/../Scans/x can't get past."""
+    <wiki>/../Scans/x can't get past. Every path the call names."""
     if call.kind != "write":
         return None
-    hit = ctx.under_root(ctx.abs_path(call.paths[0]))
-    if hit:
-        return "'%s' is inside the read-only source folder '%s'." % (call.paths[0], hit)
+    for v in call.paths:
+        hit = ctx.under_root(ctx.abs_path(v))
+        if hit:
+            return "'%s' is inside the read-only source folder '%s'." % (v, hit)
     return None
 
 
 def guard_words_write(call: HookCall, ctx: Context) -> str | None:
     """Non-Markdown content naming a guard word: a helper script around a
-    source's CLI, which no shell check would see when it runs."""
-    if call.kind != "write" or norm(call.paths[0]).endswith(".md"):
+    source's CLI, which no shell check would see when it runs. Checked
+    unless every path the call names is Markdown."""
+    if call.kind != "write" or all(norm(v).endswith(".md") for v in call.paths):
         return None
     hit = contains_any(norm(" ".join(call.contents)), ctx.sources.guard_words)
     if hit:
