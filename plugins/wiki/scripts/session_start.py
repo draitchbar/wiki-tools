@@ -55,6 +55,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 
 # The plugin folder, forward slashes.
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
@@ -68,6 +69,15 @@ _HEX = re.compile(r"[0-9a-fA-F]{7,40}")
 _CLONE_TAIL = "/plugins/wiki"
 # The guard takes a call form's root on Windows only as a drive path.
 _DRIVE = re.compile(r"[A-Za-z]:/")
+# Quote marks PowerShell reads as quotes besides ' (the call form's own
+# list: U+2018-U+201F, U+00AB, U+00BB); a root holding one can't be quoted.
+TYPO_QUOTES = frozenset("‘’‚‛“”„‟«»")
+
+
+def unquotable(root: str) -> bool:
+    """True when no call can name root in '...': it holds a ', a typographic
+    quote mark or a control character (Unicode Cc)."""
+    return any(c == "'" or c in TYPO_QUOTES or unicodedata.category(c) == "Cc" for c in root)
 
 
 def commit(plugin: str) -> str:
@@ -94,10 +104,12 @@ def header(plugin: str) -> str:
     """The context header that opens wiki-conventions."""
     py = "py -3" if os.name == "nt" else "python3"
     lines = ["Wiki guard: active (%s)" % commit(plugin)]
-    if "'" in plugin:
-        lines += ["Plugin root: %s   (written {plugin} in skills)" % plugin,
-                  "Run the wiki's scripts as: no call is possible, the plugin root holds a ' (written {wiki} "
-                  "in skills). Do no wiki work; tell the user to install the plugin in a folder without one."]
+    if unquotable(plugin):
+        shown = "".join(c if unicodedata.category(c) != "Cc" else "?" for c in plugin)
+        lines += ["Plugin root: %s   (written {plugin} in skills)" % shown,
+                  "Run the wiki's scripts as: no call is possible, the plugin root %s (written {wiki} "
+                  "in skills). Do no wiki work; tell the user to install the plugin in a folder without one."
+                  % "holds a quote mark (' or a typographic one) or a control character"]
     elif os.name == "nt" and not _DRIVE.match(plugin):
         lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
                   "Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "

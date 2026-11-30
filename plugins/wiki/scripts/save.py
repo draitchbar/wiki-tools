@@ -712,15 +712,17 @@ def call_root(plugin: str) -> tuple[str, str]:
     """(the plugin folder as the call form names it, "") or ("", why no
     call can name it), as the session context's header decides: forward
     slashes, on Windows a Git Bash /c/... as C:/...; never a root holding
-    a ' (it can't be quoted) or a control character (Unicode Cc), and on
+    a quote mark (', or a typographic one PowerShell reads as a quote:
+    session_start.unquotable) or a control character (Unicode Cc), and on
     Windows only a drive path (the guard takes no //server/share or //?/
     root). Other characters (U+00A0, U+3000 and the like) go in '...'."""
     root = plugin.replace("\\", "/")
     m = _GIT_BASH_DRIVE.match(root) if os.name == "nt" else None
     if m:
         root = m.group(1).upper() + ":" + root[2:]
-    if "'" in root or any(unicodedata.category(c) == "Cc" for c in root):
-        return "", "holds a ' or a control character"
+    import session_start
+    if session_start.unquotable(root):
+        return "", "holds a quote mark (' or a typographic one) or a control character"
     if os.name == "nt" and not _CF_DRIVE.match(root):
         return "", "is not on a drive (a network or \\\\?\\ path)"
     return root, ""

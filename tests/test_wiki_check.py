@@ -608,7 +608,7 @@ def test_plugin_root_quote(good, tmp_path, monkeypatch):
     monkeypatch.chdir(good[1])
     c = wiki_check.Check(plug)
     assert c.run() == 1
-    assert c.out[-1] == ("- FAIL the plugin root %s holds a ' or a control character, so no session can run the "
+    assert c.out[-1] == ("- FAIL the plugin root %s holds a quote mark (' or a typographic one) or a control character, so no session can run the "
                          "wiki's scripts (the session context says no call is possible). Fix: install the "
                          "plugin's marketplace in a folder without a ' (on Windows, on a local drive), then "
                          "re-run wiki-check" % plug), c.out

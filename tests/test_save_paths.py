@@ -151,7 +151,7 @@ def _run(root, *paths, py="python3"):
     pytest.param("/opt/plugins/wiki", _run("/opt/plugins/wiki", "CLAUDE.md"), id="save/call-path-plain"),
     # In '...' $ and ` are plain characters, in bash and PowerShell alike.
     pytest.param("/opt/$x/wiki", _run("/opt/$x/wiki", "CLAUDE.md"), id="save/call-path-dollar"),
-    pytest.param("/opt/it's/wiki", "the plugin's path /opt/it's/wiki holds a ' or a control character, so "
+    pytest.param("/opt/it's/wiki", "the plugin's path /opt/it's/wiki holds a quote mark (' or a typographic one) or a control character, so "
                  "no call can name it; run save from a plugin path without that", id="save/call-path-unusable"),
 ])
 def test_call_script_path(plugin, want, linux):
@@ -267,15 +267,17 @@ def test_push_word(plugin, paths, want, linux):
 @pytest.mark.parametrize("ch", ["\u00a0", "\u200b", "\u3000"])
 def test_call_root_unicode_space(ch, linux):
     """A root with a Unicode space or an invisible character has a call
-    form (inside '...'), as the session context's header says; only a '
-    and control characters (Cc) have none."""
+    form (inside '...'), as the session context's header says; only a quote mark
+    (' or a typographic one) and control characters (Cc) have none."""
     import session_start
     root = "/opt/a%sb/wiki" % ch
     assert save.call_root(root) == (root, "")
     assert save.call(root, ["CLAUDE.md"]) == _run(root, "CLAUDE.md")
     assert "Run the wiki's scripts as: python3 -I -S -X utf8 '%s/scripts/wiki.py'" % root in session_start.header(root)
-    for bad in ("\x01", "\n", "\x85", "'"):
-        assert save.call_root("/opt/a%sb/wiki" % bad) == ("", "holds a ' or a control character")
+    for bad in ("\x01", "\n", "\x85", "'", "‘", "’", "“", "‟", "«", "»"):
+        bad_root = "/opt/a%sb/wiki" % bad
+        assert save.call_root(bad_root) == ("", "holds a quote mark (' or a typographic one) or a control character")
+        assert "no call is possible, the plugin root holds a quote mark" in session_start.header(bad_root), bad
 
 
 @pytest.mark.checks("save/call-root-git-bash-anchored")

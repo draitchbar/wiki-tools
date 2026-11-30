@@ -118,7 +118,7 @@ def test_header_root_quote(monkeypatch):
     lines = h.split("\n")
     assert lines[0] == "Wiki guard: active (unknown)"
     assert lines[1] == "Plugin root: /home/u/o'brien/plugins/wiki   (written {plugin} in skills)"
-    assert lines[2].startswith("Run the wiki's scripts as: no call is possible, the plugin root holds a '")
+    assert lines[2].startswith("Run the wiki's scripts as: no call is possible, the plugin root holds a quote mark")
     assert "wiki.py" not in h and "Arguments:" not in h
 
 
