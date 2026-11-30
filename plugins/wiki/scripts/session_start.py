@@ -2,56 +2,174 @@
 
   wiki.py hook session-start wiki-conventions|wiki-layout|status
 
+Each part prints one JSON object on stdout, the same text under both
+clients' keys: {"additionalContext": X, "hookSpecificOutput":
+{"hookEventName": "SessionStart", "additionalContext": X}} (Copilot CLI
+reads the first, Claude Code the second). The JSON is ASCII (\\u escapes),
+so no console code page can garble it; X has no CR. Empty text prints
+nothing.
+
 wiki-conventions, wiki-layout: one file of the shared wiki schema,
-schema/<part>.md of this plugin, with ${CLAUDE_PLUGIN_ROOT} filled in (the
-plugin folder, forward slashes), after a header line and a blank line. It
-runs on every start, resume, /clear and compaction (stdout becomes session
-context), so a wiki needs no CLAUDE.md import and no fixed clone path.
-Claude Code caps each hook's context at 10,000 characters; the tests keep
-each part under 9,000 bytes, with a long plugin path filled in. Every CR
-in the file is dropped; the output is bytes, so no CRLF on Windows.
+schema/<part>.md of this plugin, verbatim (`{wiki}` and `{plugin}` in it
+stay as written), after a heading line and a blank line. wiki-conventions
+opens with the context header:
 
-status: sync_status.main([]), how long ago each source was checked.
+  Wiki guard: active (<commit>)
+  Plugin root: '<root>'   (written {plugin} in skills)
+  Run the wiki's scripts as: <py> -I -S -X utf8 '<root>/scripts/wiki.py' <command> <args>   (written {wiki} in skills)
+  Arguments: ...
 
-The same output as schema.sh and sync-status.sh before them, but for the
-plugin path on Windows: Python's C:/... where bash's pwd gave /c/....
-schema.sh is now a shim that runs this (docs/adr.md, 19: an old hooks.json
-line keeps working). Read-only.
+<py> is `py -3` on Windows, `python3` elsewhere; <root> this plugin's
+folder as this file was started from it (forward slashes; on Windows an
+8.3 spelling kept), always quoted '...'. A root holding a ' can't be
+quoted, and the guard takes only a drive path on Windows (not
+//server/share or //?/C:/): the {wiki} line then says no call is
+possible. <commit>: `git --git-dir=<clone>/.git rev-parse --short=12
+HEAD` when the plugin is a clone's plugins/wiki and the clone has .git
+(as the guard's protected clone; that .git only, never a repository
+further up); else the plugin folder's name when it is 7-40 hex digits (an
+install folder); else `unknown`. Never fails.
 
-Environment (for tests only): WIKI_SCHEMA_ROOT replaces the plugin path
-that is filled in.
+The hooks run on every start, resume, /clear and compaction, so a wiki
+needs no CLAUDE.md import and no fixed clone path. Claude Code caps each
+hook's context at 10,000 characters; the tests keep each part's text
+under 9,000 bytes with a 120-character root.
+
+status: sync_status.main([]), how long ago each source was checked, as
+the text. Only for a new session: the hook's input (stdin, JSON, read
+when stdin is not a terminal) with `source` resume or compact prints
+nothing; any other source, none, or no readable input prints it (Copilot
+runs startup hooks on resume too; Claude's matcher already limits it).
+
+schema.sh is a shim that runs this (docs/adr.md, 19: an old hooks.json
+line keeps working), so it prints the JSON too. Read-only.
+
+Tests set PLUGIN (the root in the header) and SCHEMA (the folder read).
 """
 
 from __future__ import annotations
 
+import io
+import json
 import os
+import re
+import subprocess
 import sys
 
 # The plugin folder, forward slashes.
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
+SCHEMA = PLUGIN + "/schema"
 SCHEMA_PARTS = ("wiki-conventions", "wiki-layout")
 USAGE = "wiki: usage: wiki.py hook session-start %s|status\n" % "|".join(SCHEMA_PARTS)
+ARGUMENTS = ("Arguments: plain words or '<text>' (letters, digits, space, _ . , : + @ % = / - * ? [ ] #), "
+             "paths relative to the wiki (never starting with / or ~); anything else goes in a file "
+             "passed as '@<path>'.")
+_HEX = re.compile(r"[0-9a-fA-F]{7,40}")
+_CLONE_TAIL = "/plugins/wiki"
+# The guard takes a call form's root on Windows only as a drive path.
+_DRIVE = re.compile(r"[A-Za-z]:/")
 
 
-def schema(part: str, root: str) -> bytes:
-    """schema/<part>.md of the plugin, as the hook prints it with root
-    filled in."""
-    with open(PLUGIN + "/schema/%s.md" % part, "rb") as f:
-        body = f.read()
+def commit(plugin: str) -> str:
+    """The plugin's commit for the marker line; never fails."""
+    try:
+        rp = os.path.realpath(plugin).replace("\\", "/")
+        if rp.endswith(_CLONE_TAIL) and os.path.exists(rp[: -len(_CLONE_TAIL)] + "/.git"):
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            # --git-dir: that .git only (a dir or a worktree's file), never
+            # a repository further up.
+            git_dir = rp[: -len(_CLONE_TAIL)] + "/.git"
+            r = subprocess.run(["git", "--git-dir=" + git_dir, "rev-parse", "--short=12", "HEAD"],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=env)
+            sha = r.stdout.decode("ascii", "replace").strip()
+            if r.returncode == 0 and _HEX.fullmatch(sha):
+                return sha
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    name = plugin.rstrip("/").rsplit("/", 1)[-1]
+    return name if _HEX.fullmatch(name) else "unknown"
+
+
+def header(plugin: str) -> str:
+    """The context header that opens wiki-conventions."""
+    py = "py -3" if os.name == "nt" else "python3"
+    lines = ["Wiki guard: active (%s)" % commit(plugin)]
+    if "'" in plugin:
+        lines += ["Plugin root: %s   (written {plugin} in skills)" % plugin,
+                  "Run the wiki's scripts as: no call is possible, the plugin root holds a ' (written {wiki} "
+                  "in skills). Do no wiki work; tell the user to install the plugin in a folder without one."]
+    elif os.name == "nt" and not _DRIVE.match(plugin):
+        lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
+                  "Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "
+                  "{wiki} in skills). Do no wiki work; tell the user to install the plugin on a local drive."]
+    else:
+        lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
+                  "Run the wiki's scripts as: %s -I -S -X utf8 '%s/scripts/wiki.py' <command> <args>   "
+                  "(written {wiki} in skills)" % (py, plugin),
+                  ARGUMENTS]
+    return "\n".join(lines) + "\n\n"
+
+
+def schema(part: str) -> str:
+    """The text of part: schema/<part>.md after its heading, the header
+    first for wiki-conventions."""
+    with open(SCHEMA + "/%s.md" % part, "rb") as f:
+        body = f.read().decode("utf-8", "replace")
     head = "# Shared wiki schema: %s (loaded by the wiki plugin)\n\n" % part
-    return head.encode() + body.replace(b"\r", b"").replace(
-        b"${CLAUDE_PLUGIN_ROOT}", root.encode("utf-8", "surrogateescape"))
+    return (header(PLUGIN) if part == "wiki-conventions" else "") + head + body
+
+
+def emit(text: str) -> None:
+    """text as the hook's one JSON object (both keys); nothing if empty."""
+    text = text.replace("\r", "")
+    if not text:
+        return
+    obj = {"additionalContext": text,
+           "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    sys.stdout.flush()
+    sys.stdout.buffer.write(json.dumps(obj).encode("ascii") + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def new_session() -> bool:
+    """False when the hook's input names a resumed or compacted session."""
+    stdin = sys.stdin
+    if stdin is None:
+        return True
+    isatty = getattr(stdin, "isatty", None)
+    try:
+        if isatty is not None and isatty():
+            return True
+        data = json.loads(stdin.buffer.read() or b"null")
+    except (AttributeError, OSError, ValueError):
+        return True
+    return not (isinstance(data, dict) and data.get("source") in ("resume", "compact"))
+
+
+def status() -> tuple[int, str]:
+    """sync_status.main([])'s exit code and output."""
+    import sync_status
+    buf = io.BytesIO()
+    saved, sys.stdout = sys.stdout, io.TextIOWrapper(buf, encoding="utf-8", newline="\n", write_through=True)
+    try:
+        rc = sync_status.main([])
+        sys.stdout.flush()
+        data = buf.getvalue()
+    finally:
+        sys.stdout.detach()
+        sys.stdout = saved
+    return rc, data.decode("utf-8", "replace")
 
 
 def main(argv: list[str]) -> int:
     if argv == ["status"]:
-        import sync_status
-        return sync_status.main([])
+        if not new_session():
+            return 0
+        rc, text = status()
+        emit(text)
+        return rc
     if len(argv) != 1 or argv[0] not in SCHEMA_PARTS:
         sys.stderr.write(USAGE)
         return 2
-    data = schema(argv[0], os.environ.get("WIKI_SCHEMA_ROOT") or PLUGIN)
-    sys.stdout.flush()
-    sys.stdout.buffer.write(data)
-    sys.stdout.buffer.flush()
+    emit(schema(argv[0]))
     return 0

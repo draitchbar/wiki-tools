@@ -13,11 +13,21 @@ For wikis that follow the raw/wiki pattern. Each wiki's CLAUDE.md names its fold
 - `outputs/`: reports: `lint-YYYY-MM-DD[-N].md`, `audit-<slug>-YYYY-MM-DD.md`, `init-research-YYYY-MM-DD.md`.
 - `work/` (optional): work in progress that is neither a source nor a page (decks being edited, diagram generators, handoff notes). Never cited as a source, not linted; CLAUDE.md says what goes there and which parts are gitignored.
 - `templates/`: one `<type>.md` per page type that has a template; new pages start from it.
-- `.claude/sources/`: the wiki's sources (guard-protected; the user installs each file with `${CLAUDE_PLUGIN_ROOT}/scripts/install-source-file.sh` and commits them):
+- `.claude/sources/`: the wiki's sources (guard-protected; the user installs each file, **Installing source files** below, and commits them):
   - `instances/<key>.md`: one per source instance: its type, parameters and agreed state fields. The key is the `/wiki:ingest <key>` argument and names its state lines in `raw/sync-log.md`; `raw` and `all` are reserved.
-  - `types/<type>/SOURCE.md`: wiki-local source types (contract plus optional wrapper scripts). Standard types live in `${CLAUDE_PLUGIN_ROOT}/sources/`.
+  - `types/<type>/SOURCE.md`: wiki-local source types (contract plus optional wrapper scripts). Standard types live in `{plugin}/sources/`.
 - `.claude/skills/<name>/SKILL.md` (optional): wiki-local skills, versioned with the wiki. They run later with the session's rights, so they are guard-protected: the user installs and commits each one, as wiki-conventions **Protected files** says.
 - Fetched source files are cached outside the repo in `~/.cache/wiki-sources/<wiki>/<key>/`. Don't copy them into the repo.
+
+## Script calls
+`{wiki}` and `{plugin}` stand for the lines at the top of this context: scripts run as `{wiki} <command> <arguments>`, a source's wrapper as its contract says (`{wiki} run <type> <script> ...`); `{plugin}/<file>` is a plugin file. One call per command: no `;`, `&&`, pipes, `echo` around it or redirection. Arguments as the **Arguments** line says; other text goes into a file below the wiki, passed as `'@<path>'`.
+
+## Installing source files
+The user installs each file under `.claude/sources/`, one at a time:
+- Write the draft into your scratchpad (or the system temp folder) and show its full content in a fenced block. Above it give the command the user runs from the wiki in a terminal outside the session (bash or PowerShell, not the client's `!` prefix; the script refuses to run in a session), with `{wiki}` spelled out and the draft's full path quoted:
+  `{wiki} install-source-file instances/<key>.md '<draft>'` (or `types/<type>/<file>`).
+- The scratchpad changes when the session restarts: after a restart, write the draft again and give the new path. Only for a short file may the user leave out the path and paste the content instead.
+- The script checks the file, shows the diff, writes it when the user answers `y`, and prints any settings rules still missing. Show the next file only after the user says it's installed. If it refuses, fix the draft from its message and show the whole file again.
 
 ## Page frontmatter
 Every wiki page starts with YAML frontmatter:
@@ -42,7 +52,7 @@ Page types that hold decisions or statuses carry `status_as_of`, so a superseded
 An analysis or research page written at a point in time (e.g. before a contract was signed) can carry `as_of:` instead of being rewritten when events overtake it. It then opens with a banner, `> Written YYYY-MM-DD, before <event>. Since then: <one line, with a [[link]] to the current page>.` Lint treats such pages as historical: no stale or superseded findings.
 
 ## Ingest workflow
-Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest all` for every source last checked before today (`sources.sh due` lists them). Add sources with `/wiki:add-source <type>`. Ingest:
+Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest all` for every source last checked before today (`{wiki} sources due` lists them). Add sources with `/wiki:add-source <type>`. Ingest:
 1. reads the instance and its type's contract, and `raw/sync-log.md` for its state;
 2. lists and fetches what's new as the contract says;
 3. creates or updates pages (templates as CLAUDE.md names them, verbatim-figures rule);
