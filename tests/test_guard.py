@@ -1118,3 +1118,281 @@ def test_unreadable_instances(tmp_path, guard_run):
         assert guard_verdict(guard_run(gbash("cat /home/u/Scans/x"), str(w)))[0] == "deny"
     finally:
         os.chmod(d, 0o755)
+
+
+# --- Copilot CLI's protected paths: ~/.copilot and COPILOT_HOME -----------
+# The default folder is protected whatever COPILOT_HOME says, so setting the
+# variable can't unprotect it; a COPILOT_HOME that is relative, has dots or
+# is a filesystem root is ignored. The variable's own spellings are
+# protected, set or not. The wiki's .github/ paths are pinned by the
+# fixtures (*-copilot-github-*).
+
+# (id, COPILOT_HOME, its folder as the calls name it, protected?)
+COPILOT_HOMES = [
+    ("unset", None, "/srv/ch", False),
+    ("srv", "/srv/ch", "/srv/ch", True),
+    ("backslash", "C:\\ch", "C:/ch", True),
+    ("tilde", "~/ch", "~/ch", True),
+    ("relative", "ch", "ch", False),
+    ("dots", "/srv/x/../ch", "/srv/ch", False),
+    ("root", "/", "", False),
+]
+# (id, tool, input with @CH@ the folder, @CH_WIN@ with backslashes,
+# @CH_BASH@ in Git Bash's spelling; kind): "value" is protected when the
+# value is, "always" and "never" whatever it is, "tilde" only for ~/ch.
+COPILOT_CALLS = [
+    ("value-config-write", "Write", {"file_path": "@CH@/config.json", "content": "{}"}, "value"),
+    ("value-mcp-edit", "Edit", {"file_path": "@CH@/mcp-config.json", "old_string": "a", "new_string": "b"}, "value"),
+    ("value-hooks-bash", "Bash", {"command": "cat @CH@/hooks/x"}, "value"),
+    ("value-gitbash-form", "Bash", {"command": "cat @CH_BASH@/settings.json"}, "value"),
+    ("value-plugins-ps", "PowerShell", {"command": "Remove-Item @CH_WIN@\\installed-plugins"}, "value"),
+    ("value-session-state", "Write", {"file_path": "@CH@/session-state/x.json", "content": "{}"}, "never"),
+    ("value-hooks-notes", "Write", {"file_path": "@CH@/hooks-notes/a.md", "content": "x"}, "never"),
+    ("default-config-write", "Write", {"file_path": "/home/u/.copilot/config.json", "content": "{}"}, "always"),
+    ("default-plugin-data-bash", "Bash", {"command": "rm -rf ~/.copilot/plugin-data/x"}, "always"),
+    ("var-hooks", "Bash", {"command": "cat $COPILOT_HOME/hooks/x"}, "always"),
+    ("var-braced-quoted", "Bash", {"command": 'cat "${COPILOT_HOME}"/mcp-config.json'}, "always"),
+    ("var-env", "PowerShell", {"command": "Get-Content $env:COPILOT_HOME\\config.json"}, "always"),
+    ("var-env-braced-quoted", "PowerShell", {"command": 'Get-Content "${env:COPILOT_HOME}"\\plugin-data\\x'},
+     "always"),
+    ("var-session-state", "Bash", {"command": "cat $COPILOT_HOME/session-state/x"}, "never"),
+    ("home-var", "Bash", {"command": "cat $HOME/ch/settings.json"}, "tilde"),
+]
+
+
+def _copilot_params():
+    out = []
+    for hid, value, ch, protected in COPILOT_HOMES:
+        for cid, tool, ti, kind in COPILOT_CALLS:
+            want = {"value": protected, "always": True, "never": False, "tilde": hid == "tilde"}[kind]
+            s = json.dumps(ti).replace("@CH_WIN@", json.dumps(ch.replace("/", "\\"))[1:-1])
+            ti = json.loads(s.replace("@CH_BASH@", msys(ch)).replace("@CH@", ch))
+            out.append(pytest.param(value, tool, ti, "deny" if want else "allow",
+                                    id="guard/copilot-home-%s-%s" % (hid, cid)))
+    return out
+
+
+@pytest.mark.parametrize("value,tool,ti,want", _copilot_params())
+def test_copilot_home(value, tool, ti, want, gw):
+    data = _bash_input(tool, ti, cwd=posix(gw))
+    r = call_main(guard.main, None, input=data.encode("utf-8"),
+                  env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw),
+                       "COPILOT_HOME": value})
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if want == "deny":
+        assert "protected" in reason
+
+
+# --- realpath: symlinks and 8.3 names --------------------------------------
+# Every path a write or a main-session read names is also checked as its
+# realpath, and the plugin folder, its clone, the filesystem and agent_only
+# roots and the moved plugins folder are matched in their realpath forms
+# too: stricter only. Each case passed before. On Windows without the
+# privilege for symlinks a junction stands in.
+
+def _link(target, link):
+    """A directory link at link to the folder target (made): a symlink, or
+    on Windows a junction; skip when neither can be made."""
+    target, link = Path(target), Path(link)
+    target.mkdir(parents=True, exist_ok=True)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(target, link, target_is_directory=True)
+        return
+    except (OSError, NotImplementedError):
+        pass
+    if IS_WIN:
+        import _winapi
+        try:
+            _winapi.CreateJunction(str(target), str(link))
+            return
+        except OSError:
+            pass
+    pytest.skip("no directory links here")
+
+
+def _real_plugin(t):
+    """A placed plugin (its contracts) and a link to it: (real, link)."""
+    real = _place(t / "pl-real" / "wiki")
+    _link(real, t / "pl-link")
+    return posix(real), posix(t / "pl-link")
+
+
+def _link_cases():
+    """(id, setup, want, reason part); setup(t, gw) -> (plugin or None, tool, input, agent)."""
+    def git_hooks(t, gw):
+        _link(gw / ".git" / "hooks", gw / "wiki" / "link")
+        return None, "Write", {"file_path": posix(gw) + "/wiki/link/pre-commit", "content": "x"}, ""
+
+    def fs_root(t, gw):
+        inst(gw, "real-scans", "local-folder", "roots:", "  - " + posix(t / "scans"))
+        _link(t / "scans", gw / "wiki" / "scans")
+        return None, "Write", {"file_path": posix(gw) + "/wiki/scans/a.txt", "content": "x"}, ""
+
+    def root_is_link(t, gw):
+        _link(t / "scans-real", t / "scans-link")
+        inst(gw, "linked-scans", "local-folder", "roots:", "  - " + posix(t / "scans-link"))
+        return None, "Write", {"file_path": posix(t / "scans-real") + "/a.txt", "content": "x"}, ""
+
+    def agent_only(agent):
+        def setup(t, gw):
+            inst(gw, "code2", "codebase", "roots:", "  - " + posix(t / "code"))
+            _link(t / "code", gw / "wiki" / "code")
+            return None, "Read", {"file_path": posix(gw) + "/wiki/code/A.java"}, agent
+        return setup
+
+    def plugin_write(t, gw):
+        real, link = _real_plugin(t)
+        return link, "Write", {"file_path": real + "/skills/x/SKILL.md", "content": "x"}, ""
+
+    def plugin_bash(t, gw):
+        real, link = _real_plugin(t)
+        return link, "Bash", {"command": "cat %s/skills/x/SKILL.md" % real}, ""
+
+    def clone(t, gw):
+        top = t / "clone"
+        _place(top / "plugins" / "wiki")
+        (top / ".git").mkdir()
+        _link(top / "plugins" / "wiki", t / "wiki-link")
+        return posix(t / "wiki-link"), "Write", {"file_path": posix(top) + "/README.md", "content": "x"}, ""
+
+    # Allowed scripts match the plugin folder as given, never its realpath
+    # forms (that would loosen lookalike_script): today's verdicts.
+    def script_real(t, gw):
+        real, link = _real_plugin(t)
+        return link, "Bash", {"command": "bash %s/scripts/lint.sh" % real}, ""
+
+    def script_given(t, gw):
+        real, link = _real_plugin(t)
+        return link, "Bash", {"command": "bash %s/scripts/lint.sh" % link}, ""
+
+    return [
+        ("wiki-link-git-hooks", git_hooks, "deny", "protected ('.git/hooks')"),
+        ("wiki-link-root", fs_root, "deny", "read-only source folder"),
+        ("root-is-link", root_is_link, "deny", "read-only source folder"),
+        ("wiki-link-agent-only-main", agent_only(""), "deny", "agent_only"),
+        ("wiki-link-agent-only-child", agent_only("a1"), "allow", None),
+        ("plugin-link-write", plugin_write, "deny", "protected"),
+        ("plugin-link-bash", plugin_bash, "deny", "protected"),
+        ("clone-link", clone, "deny", "protected"),
+        ("script-realpath-form", script_real, "deny", "is not this plugin's copy"),
+        ("script-given-form", script_given, "allow", None),
+    ]
+
+
+@pytest.mark.parametrize("setup,want,part", [
+    pytest.param(*c[1:], id="guard/realpath-" + c[0]) for c in _link_cases()])
+def test_realpath_links(setup, want, part, tmp_path, gw, monkeypatch):
+    plug, tool, ti, agent = setup(tmp_path, gw)
+    if plug is None:
+        data = _bash_input(tool, ti, cwd=posix(gw), extra={"agent_id": agent} if agent else None)
+        r = call_main(guard.main, None, input=data.encode("utf-8"),
+                      env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)})
+    else:
+        r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti)
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if part:
+        assert part in reason
+
+
+def _long_short(p):
+    """(long, short) spellings of the existing folder p, forward slashes:
+    the long from realpath (tmp_path may already be partly short), the
+    short from GetShortPathNameW; skip when they are the same (8.3 names
+    off on this volume)."""
+    import ctypes
+    long_ = os.path.realpath(p)
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(long_, buf, 1024)
+    short = buf.value if 0 < n < 1024 else ""
+    if not short or os.path.normcase(short) == os.path.normcase(long_):
+        pytest.skip("no 8.3 names here")
+    return posix(long_), posix(short)
+
+
+def _short_cases():
+    """(id, setup, want, reason part); setup(t) -> (plugin, tool, input, env)."""
+    sib = "/plugins/cache/wiki-tools/teams-reader/1.0.0/a.md"
+
+    def plugin(t):
+        return _long_short(_place(t / "plugin folder long" / "wiki"))
+
+    def plugin_short_write_long(t):
+        lp, sp = plugin(t)
+        return sp, "Write", {"file_path": lp + "/skills/x/SKILL.md", "content": "x"}, {}
+
+    def plugin_short_bash_long(t):
+        lp, sp = plugin(t)
+        return sp, "Bash", {"command": "cat '%s/skills/x/SKILL.md'" % lp}, {}
+
+    def plugin_long_write_short(t):
+        lp, sp = plugin(t)
+        return lp, "Write", {"file_path": sp + "/skills/x/SKILL.md", "content": "x"}, {}
+
+    def cache(t):
+        x = t / "config folder long"
+        plug = _place(x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0")
+        return _long_short(x), _long_short(plug)
+
+    def config_long_plugin_short(t):
+        (xl, _), (_, ps) = cache(t)
+        return ps, "Write", {"file_path": xl + sib, "content": "x"}, {"CLAUDE_CONFIG_DIR": xl}
+
+    def config_short_plugin_long(t):
+        (xl, xs), (pl, _) = cache(t)
+        return pl, "Write", {"file_path": xl + sib, "content": "x"}, {"CLAUDE_CONFIG_DIR": xs}
+
+    def script_long(t):
+        lp, sp = plugin(t)
+        return sp, "Bash", {"command": 'bash "%s/scripts/lint.sh"' % lp}, {}
+
+    def script_short(t):
+        lp, sp = plugin(t)
+        return sp, "Bash", {"command": "bash %s/scripts/lint.sh" % sp}, {}
+
+    return [
+        ("plugin-short-write-long", plugin_short_write_long, "deny", "protected"),
+        ("plugin-short-bash-long", plugin_short_bash_long, "deny", "protected"),
+        ("plugin-long-write-short", plugin_long_write_short, "deny", "protected"),
+        ("config-long-plugin-short", config_long_plugin_short, "deny", "protected"),
+        ("config-short-plugin-long", config_short_plugin_long, "deny", "protected"),
+        ("script-long-form", script_long, "deny", "is not this plugin's copy"),
+        ("script-short-form", script_short, "allow", None),
+    ]
+
+
+@pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
+@pytest.mark.parametrize("setup,want,part", [
+    pytest.param(*c[1:], id="guard/realpath-8dot3-" + c[0]) for c in _short_cases()])
+def test_realpath_short_names(setup, want, part, tmp_path, gw, monkeypatch):
+    """An 8.3 CLAUDE_PLUGIN_ROOT and the long path are one folder, and so
+    are CLAUDE_CONFIG_DIR's plugins folder and the plugin in it, whichever
+    is short."""
+    plug, tool, ti, env = setup(tmp_path)
+    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env)
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if part:
+        assert part in reason
+
+
+# Hook cost: harmless, MCP and git push calls resolve no path; a write does.
+@pytest.mark.parametrize("tool,ti,resolves", [
+    pytest.param("TodoWrite", {"todos": []}, False, id="guard/realpath-none-harmless"),
+    pytest.param("mcp__claude_ai_Gmail__search_threads", {"query": "x"}, False, id="guard/realpath-none-mcp"),
+    pytest.param("Bash", {"command": "git push"}, False, id="guard/realpath-none-git-push"),
+    pytest.param("Write", {"file_path": "wiki/a.md", "content": "x"}, True, id="guard/realpath-write"),
+])
+def test_realpath_lazy(tool, ti, resolves, gw, guard_run, monkeypatch):
+    seen = []
+    real = os.path.realpath
+
+    def counting(*a, **k):
+        seen.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(os.path, "realpath", counting)
+    guard_run(_bash_input(tool, ti, cwd=posix(gw)), str(gw))
+    assert bool(seen) == resolves, seen
