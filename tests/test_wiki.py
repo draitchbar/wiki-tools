@@ -86,6 +86,84 @@ def test_usage(argv, monkeypatch):
     assert r.err.startswith(b"wiki: usage: wiki.py ")
 
 
+# --- POSIX utility conventions (XBD 12.2, XCU 1.4) ----------------------------
+
+@pytest.mark.parametrize("argv,option", [
+    pytest.param(["-x"], "-x", id="wiki/posix-option-unknown"),
+    pytest.param(["-hx"], "-hx", id="wiki/posix-option-group"),
+    pytest.param(["--plugin", "/p", "lint"], "--plugin", id="wiki/posix-option-before-command"),
+    pytest.param(["--", "--", "lint"], None, id="wiki/posix-double-dash-twice"),
+    pytest.param(["--", "-x"], None, id="wiki/posix-dash-operand-after-end"),
+    pytest.param(["-"], None, id="wiki/posix-dash-alone-operand"),
+    pytest.param(["--"], None, id="wiki/posix-double-dash-only"),
+    pytest.param(["run", "-x", "tl", "echo.sh"], "run: unknown option '-x'", id="wiki/posix-run-option"),
+    pytest.param(["run", "--", "tl"], None, id="wiki/posix-run-end-no-wrapper"),
+    pytest.param(["install-source-file", "-f", "instances/a.md"], "install-source-file: unknown option",
+                 id="wiki/posix-install-option"),
+    pytest.param(["install-source-file", "--", "-x"], None, id="wiki/posix-install-end-dash-target"),
+    pytest.param(["guard-canary", "-x"], "guard-canary: unknown option '-x'", id="wiki/posix-canary-option"),
+    pytest.param(["guard-canary", "--", "a", "b"], None, id="wiki/posix-canary-end-two"),
+    pytest.param(["hook", "-x", "guard"], "hook: unknown option '-x'", id="wiki/posix-hook-option"),
+])
+def test_posix_usage(argv, option, monkeypatch):
+    """An option where wiki.py or its own command takes none: the problem,
+    then the usage, on stderr, exit 2 (after --, a - argument is an
+    operand: only the usage)."""
+    monkeypatch.setattr(wiki, "spawn", lambda *a, **k: pytest.fail("spawned"))
+    r = wk(*argv)
+    assert r.rc == 2 and r.out == b"", r
+    lines = r.err.decode().splitlines()
+    if option is None:
+        assert len(lines) == 1 and lines[0].startswith("wiki: usage: wiki.py "), r
+    else:
+        assert len(lines) == 2 and option in lines[0] and "unknown option" in lines[0], r
+        assert lines[0].startswith("wiki: ") and lines[1].startswith("wiki: usage: wiki.py "), r
+
+
+@pytest.mark.parametrize("flag", [pytest.param("-h", id="wiki/posix-help-h"),
+                                  pytest.param("--help", id="wiki/posix-help-long")])
+def test_posix_help(flag):
+    """-h: the usage on stdout, exit 0, nothing on stderr."""
+    r = wk(flag)
+    assert (r.rc, r.err) == (0, b"") and r.out == (wiki.USAGE + "\n").encode(), r
+
+
+@pytest.mark.checks("wiki/posix-end-of-options-module")
+def test_posix_end_of_options_module(monkeypatch):
+    """-- before the command is discarded; a module's arguments are its
+    own, -- among them passed on unchanged."""
+    import lint
+    seen = []
+    monkeypatch.setattr(lint, "main", lambda argv: seen.append(argv) or 0)
+    assert wk("--", "lint", "--", "x").rc == 0
+    assert seen == [["--", "x"]]
+
+
+@pytest.mark.parametrize("args", [pytest.param(["--"], id="wiki/posix-canary-end"),
+                                  pytest.param(["--", "-a"], id="wiki/posix-canary-end-dash-nonce")])
+def test_posix_canary(args):
+    for argv in (["guard-canary"] + args, ["--", "guard-canary"] + args):
+        r = wk(*argv)
+        assert (r.rc, r.out, r.err) == (1, b"no guard ran in this session\n", b""), (argv, r)
+
+
+@pytest.mark.checks("wiki/posix-install-end")
+def test_posix_install_end(fake_spawn):
+    assert wk("install-source-file", "--", "instances/my-key.md").rc == 5
+    assert fake_spawn == [(["/fake/bash", HERE + "/install-source-file.sh", "instances/my-key.md"], None)]
+
+
+@pytest.mark.checks("wiki/posix-hook-end")
+def test_posix_hook_end(monkeypatch):
+    """hook -- <hook> and -- hook <hook> run the hook as without --."""
+    import session_start
+    seen = []
+    monkeypatch.setattr(session_start, "main", lambda argv: seen.append(argv) or 0)
+    assert wk("hook", "--", "session-start", "status").rc == 0
+    assert wk("--", "hook", "session-start", "status").rc == 0
+    assert seen == [["status"], ["status"]]
+
+
 @pytest.mark.parametrize("args", [pytest.param([], id="wiki/canary-bare"),
                                   pytest.param(["Ab-12"], id="wiki/canary-nonce"),
                                   pytest.param(["x" * 64], id="wiki/canary-nonce-64")])
@@ -290,6 +368,15 @@ def test_run_local_sh(rw, fake_spawn):
     assert os.path.samefile(items[0].decode(), w + "/.claude/sources/types/tl/echo.sh")
 
 
+@pytest.mark.checks("wiki/posix-run-end")
+def test_posix_run_end(rw, fake_spawn):
+    """run -- <type> <wrapper>: -- discarded; the wrapper's arguments
+    (options and -- included) reach it unchanged."""
+    assert wk("run", "--", "tl", "echo.sh", "-x", "--", "-", cwd=rw[1]).rc == 5
+    (argv, data), = fake_spawn
+    assert data.split(b"\0")[1:] == [b"-x", b"--", b"-", b""]
+
+
 @pytest.mark.checks("wiki/run-standard-sh")
 def test_run_standard_sh(tmp_path, fake_spawn):
     """A standard type's listed script, from the plugin's sources folder."""
@@ -332,6 +419,14 @@ def test_old_python_guard(monkeypatch):
     assert reason.startswith("wiki guard: Python 3.11 or later is needed, ") and " is 3.9." in reason
     assert reason.endswith("; refusing (fail closed).")
     assert ("py launcher" in reason) == IS_WIN
+
+
+@pytest.mark.checks("wiki/old-python-guard-end-of-options")
+def test_old_python_guard_end(monkeypatch):
+    """-- hook guard on an old Python: the same JSON deny."""
+    r = _old_python(["--", "hook", "guard"], monkeypatch)
+    assert r.rc == 0 and r.err == b"", r
+    assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 @pytest.mark.checks("wiki/old-python-session-start")

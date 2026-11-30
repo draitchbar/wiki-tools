@@ -117,6 +117,12 @@ REFUSED = [
     ("dash-text", cf("lint '-x'"), "starts with '-'"),
     ("dash-word", cf("lint -"), "is not an option"),
     ("double-dash", cf("lint --"), "is not an option"),
+    # POSIX end of options and grouped options: never needed in the call form
+    # (no operand may start with -), so not accepted.
+    ("end-of-options-command", cf("-- lint"), "is not a command"),
+    ("end-of-options-run", cf("run -- tl echo.sh"), "is not an option"),
+    ("option-group", cf("lint -ab"), "is not an option"),
+    ("help", cf("-h"), "is not a command"),
     ("option-upper", cf("lint --Fix"), "is not an option"),
     ("option-empty-value", cf("lint --x="), "is not an option"),
     ("option-dash-value", cf("lint --x=-y"), "starts with '-'"),

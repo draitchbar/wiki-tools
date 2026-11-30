@@ -1,6 +1,7 @@
 """wiki.py: the wiki plugin's one entry point (docs/adr.md, 4).
 
-  <py> -I -S -X utf8 <plugin>/scripts/wiki.py <command> [<arg>...]
+  <py> -I -S -X utf8 <plugin>/scripts/wiki.py [--] <command> [<arg>...]
+  <py> -I -S -X utf8 <plugin>/scripts/wiki.py -h
 
 <py> is `py -3` on Windows, `python3` elsewhere. Commands:
 
@@ -27,8 +28,19 @@
   hook cloud-update   the cloud session's update hook (cloud_update.main;
                       exit 0 on every path)
 
-Bad usage: `wiki: usage ...` on stderr, exit 2. Otherwise the exit code is
-the module's or the program's (a signal: 128 + its number).
+Arguments follow POSIX's utility conventions (XBD 12.2; XCU 1.4):
+wiki.py and its own commands (run, install-source-file, guard-canary,
+hook) take no options, only operands, so each discards one `--` as its
+first argument, and a first argument starting with `-` (but `-` alone)
+is an unknown option; from the first operand on, every argument is an
+operand (run's after <wrapper> go to the wrapper as given). `-h` or
+`--help` as wiki.py's first argument prints the usage on stdout, exit 0.
+A module or script command's arguments are its own interface, passed on
+unchanged (`wiki.py sources -- list` hands sources `--`).
+
+Bad usage: `wiki: usage ...` on stderr (after `wiki: <command>: unknown
+option '-x'` for an option), exit 2. Otherwise the exit code is the
+module's or the program's (a signal: 128 + its number).
 
 Bash, for the .sh scripts: `bash` on PATH on Linux; on Windows Git Bash,
 <git install>/bin/bash.exe found from `git` on PATH (never PATH's `bash`,
@@ -60,6 +72,8 @@ def _too_old(argv: "list[str]") -> int:
     if os.name == "nt":
         msg += (". The hooks start Python as `py -3`: a Python installed without the py launcher "
                 "(conda, scoop, uv) needs the launcher installed too")
+    if argv[:1] == ["--"]:
+        argv = argv[1:]
     if argv[:2] == ["hook", "guard"]:
         import json
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
@@ -91,9 +105,9 @@ MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "sa
 # Command -> the bash script behind it, run through run-wrapper.sh.
 BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
-USAGE = ("usage: wiki.py <command> [<arg>...]; commands: %s, install-source-file <target>, "
-         "run <type> <wrapper> [<arg>...], guard-canary [<nonce>], "
-         "hook guard|session-start <part>|cloud-update"
+USAGE = ("usage: wiki.py [--] <command> [<arg>...] | wiki.py -h; commands: %s, "
+         "install-source-file <target>, run <type> <wrapper> [<arg>...], "
+         "guard-canary [<nonce>], hook guard|session-start <part>|cloud-update"
          % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
 
 _TARGET = re.compile(r"instances/[a-z0-9][a-z0-9-]*\.md|types/[a-z0-9][a-z0-9-]*/[A-Za-z0-9_.-]+",
@@ -102,9 +116,22 @@ _WRAPPER = re.compile(r"[a-z0-9_-]+\.(sh|py)", re.ASCII)
 _NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
 
 
-def _usage(detail: str = "") -> int:
-    sys.stderr.write("wiki: %s\n" % (detail or USAGE))
+def _usage(detail: str = "", problem: str = "") -> int:
+    """Bad usage: the problem (if any) and the usage on stderr, exit 2."""
+    sys.stderr.write(("wiki: %s\n" % problem if problem else "") + "wiki: %s\n" % (detail or USAGE))
     return 2
+
+
+def _operands(args: list[str]) -> tuple[list[str], str]:
+    """For a command that takes no options, only operands: (its operands,
+    "") with one leading `--` discarded (XCU 1.4); or (args, the problem)
+    when the first argument is an option (XBD 12.2, guideline 14; `-`
+    alone is an operand)."""
+    if args[:1] == ["--"]:
+        return args[1:], ""
+    if args and args[0].startswith("-") and args[0] != "-":
+        return args, "unknown option '%s'" % args[0]
+    return args, ""
 
 
 def _fail(cmd: str, msg: str) -> int:
@@ -158,9 +185,11 @@ def run_bash(cmd: str, script: str, args: list[str]) -> int:
 
 
 def _run(args: list[str]) -> int:
-    """run <type> <wrapper> [<arg>...]: a wrapper the type's contract lists."""
-    if len(args) < 2:
-        return _usage("usage: wiki.py run <type> <wrapper> [<arg>...]")
+    """run [--] <type> <wrapper> [<arg>...]: a wrapper the type's contract
+    lists; the arguments after <wrapper> are the wrapper's, as given."""
+    args, bad = _operands(args)
+    if bad or len(args) < 2:
+        return _usage("usage: wiki.py run [--] <type> <wrapper> [<arg>...]", bad and "run: " + bad)
     t, wrapper, rest = args[0], args[1], args[2:]
     import contract as C
     import sourcelib
@@ -185,8 +214,10 @@ def _run(args: list[str]) -> int:
 
 
 def _install(args: list[str]) -> int:
-    if len(args) != 1 or not _TARGET.fullmatch(args[0]):
-        return _usage("usage: wiki.py install-source-file instances/<key>.md | types/<type>/<file>")
+    args, bad = _operands(args)
+    if bad or len(args) != 1 or not _TARGET.fullmatch(args[0]):
+        return _usage("usage: wiki.py install-source-file [--] instances/<key>.md | "
+                      "types/<type>/<file>", bad and "install-source-file: " + bad)
     bash = find_bash()
     if bash is None:
         return _fail("install-source-file", "no bash found (Windows: install Git for Windows)")
@@ -194,13 +225,18 @@ def _install(args: list[str]) -> int:
 
 
 def _canary(args: list[str]) -> int:
-    if len(args) > 1 or (args and not _NONCE.fullmatch(args[0])):
-        return _usage("usage: wiki.py guard-canary [<nonce>]")
+    args, bad = _operands(args)
+    if bad or len(args) > 1 or (args and not _NONCE.fullmatch(args[0])):
+        return _usage("usage: wiki.py guard-canary [--] [<nonce>]", bad and "guard-canary: " + bad)
     sys.stdout.write("no guard ran in this session\n")
     return 1
 
 
 def _hook(args: list[str]) -> int:
+    args, bad = _operands(args)
+    if bad:
+        return _usage("usage: wiki.py hook [--] guard|session-start <part>|cloud-update",
+                      "hook: " + bad)
     if args == ["guard"]:
         # Fail closed: a guard that can't be imported, or that fails in a
         # way its own run() doesn't catch, exits 2 (the call is blocked).
@@ -228,12 +264,16 @@ def _hook(args: list[str]) -> int:
         except Exception:  # noqa: BLE001 - fails open (docs/adr.md, 19)
             return 0
         return cloud_update.main([])
-    return _usage("usage: wiki.py hook guard|session-start <part>|cloud-update")
+    return _usage("usage: wiki.py hook [--] guard|session-start <part>|cloud-update")
 
 
 def main(argv: list[str]) -> int:
-    if not argv:
-        return _usage()
+    if argv[:1] in (["-h"], ["--help"]):
+        sys.stdout.write(USAGE + "\n")
+        return 0
+    argv, bad = _operands(argv)
+    if bad or not argv:
+        return _usage("", bad)
     cmd, args = argv[0], argv[1:]
     if cmd in MODULES:
         mod = __import__(MODULES[cmd])
