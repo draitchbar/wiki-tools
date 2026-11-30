@@ -545,10 +545,11 @@ def test_git_config_other_reads_refused(args):
 
 
 def test_continuation_readings():
-    """hookjson keeps every line break a ; and adds, after it, the joined
-    readings: bash's and PowerShell's."""
+    """hookjson keeps every line break a ; in command and puts the joined
+    readings, bash's and PowerShell's, in readings (shown here after it)."""
     def cmd(c):
-        return hookjson.parse(claude("Bash", {"command": c}).encode()).command
+        h = hookjson.parse(claude("Bash", {"command": c}).encode())
+        return ";".join((h.command,) + h.readings)
     assert cmd("a \\\nb") == "a \\;b;a b"
     assert cmd("a `\nb") == "a `;b;a  b"
     assert cmd("a\nb") == "a;b"
@@ -654,7 +655,8 @@ def test_call_form_refuses_unicode_readings(arg, dw, guard_run):
 
 def test_readings_round2():
     def cmd(c):
-        return hookjson.parse(claude("Bash", {"command": c}).encode()).command
+        h = hookjson.parse(claude("Bash", {"command": c}).encode())
+        return ";".join((h.command,) + h.readings)
     # The strict reading joins only real continuations.
     assert cmd("# a \\\ngit \\\n-c x") == "# a \\;git \\;-c x;# a git -c x;# a \\;git -c x"
     assert cmd("echo a\\\\\nb") == "echo a\\\\;b;echo a\\b"
@@ -666,3 +668,65 @@ def test_readings_round2():
                                     ("notes-cli delete", "notes-cli.delete")])
 def test_search_hint(p, want):
     assert guard.search_hint(p) == want
+
+
+
+# --- integration review: readings apart from the command, ( ) in PowerShell ---
+
+@pytest.mark.parametrize("cmd", [
+    "bash %s/scripts/lint.sh x \\\nrm .claude/settings.json" % guard.C.PLUGIN,
+    "bash %s/scripts/lint.sh x `\nrm .claude/settings.json" % guard.C.PLUGIN,
+])
+def test_continued_command_never_plain(cmd, dw, guard_run):
+    """A command with a line break is never a plain script call, whatever
+    its joined readings say (its command holds a ;): PowerShell or bash
+    would run the next line as a command of its own."""
+    call = hookjson.parse(claude("Bash", {"command": cmd}).encode())
+    assert ";" in call.command and call.readings
+    check_case(guard_run, bash(cmd), dw, "protected_shell")
+
+
+@pytest.mark.parametrize("shape,cmd,want", [
+    # Typographic quotes are quotes to PowerShell: ( ) inside them is text.
+    (CP, "bash %s/scripts/sources.sh list ‘(a note)’" % guard.C.PLUGIN, "allow"),
+    (CP, "bash %s/scripts/sources.sh list “(a note)”" % guard.C.PLUGIN, "allow"),
+    (CP, "bash %s/scripts/sources.sh list `(a`)" % guard.C.PLUGIN, "protected_shell"),  # no backtick
+    (CP, "bash %s/scripts/sources.sh list a(b)" % guard.C.PLUGIN, "lookalike_script"),
+    (B, "bash %s/scripts/sources.sh list (x)" % guard.C.PLUGIN, "lookalike_script"),
+    # The PowerShell reading of a Unicode argument doesn't touch the call.
+    (CP, "bash %s/scripts/ocr.sh \"raw/Referat – marts.pdf\"" % guard.C.PLUGIN, "allow"),
+    # ...but is read by the text checks of any other command.
+    (CP, "notes-cli delete p", "source_denies"),
+    # A script call's arguments are data for nested_claude and git_config.
+    (B, 'bash %s/scripts/sources.sh show "x = git config a b"' % guard.C.PLUGIN, "allow"),
+    (B, 'bash %s/scripts/sources.sh show "x = copilot -p y"' % guard.C.PLUGIN, "allow"),
+    (B, 'bash %s/scripts/sources.sh show x; copilot -p y' % guard.C.PLUGIN, "nested_claude"),
+])
+def test_integration_cases(shape, cmd, want, dw, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), dw, want)
+
+
+@pytest.mark.parametrize("cmd,want", [
+    ("x (y)", True), ("x '(y)'", False), ('x "(y)"', False), ("x `(y`)", False),
+    ("x ‘(y)’", False), ("x “(y)”", False), ("x 'it''s (y)'", False),
+    ('x "a`"(y)"', False), ("x a)", True), ("x", False),
+])
+def test_ps_paren(cmd, want):
+    assert guard.ps_paren(cmd) is want
+
+
+def test_wiki_call_project_dir_in_wiki(dw, guard_run):
+    """CLAUDE_PROJECT_DIR may be a folder in the wiki: a wiki.py call run
+    from the wiki's top level is in the wiki."""
+    from conftest import PLUGIN_P, git
+    git(dw, "init", "-q")
+    top = str(dw).replace("\\", "/")
+    data = claude("Bash", {"command": "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % PLUGIN_P},
+                  cwd=top)
+    assert guard_verdict(guard_run(data, top + "/.claude"))[0] == "allow"
+    other = dw.parent / "elsewhere"
+    other.mkdir()
+    git(other, "init", "-q")
+    data = claude("Bash", {"command": "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % PLUGIN_P},
+                  cwd=str(other).replace("\\", "/"))
+    assert guard_verdict(guard_run(data, top + "/.claude"))[0] == "deny"

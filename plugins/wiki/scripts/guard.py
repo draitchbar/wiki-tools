@@ -1028,18 +1028,7 @@ class Context:
     def cwd_top(self) -> str:
         """The git top level of the call's working folder, "" if none."""
         if self._cwd_top is None:
-            self._cwd_top = ""
-            cwd = self.call.cwd
-            if cwd and os.path.isdir(native(cwd)):
-                import subprocess
-                try:
-                    r = subprocess.run(["git", "-C", native(cwd), "rev-parse", "--show-toplevel"],
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.DEVNULL, check=False)
-                except OSError:
-                    return ""
-                if r.returncode == 0:
-                    self._cwd_top = r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n")
+            self._cwd_top = git_top(self.call.cwd)
         return self._cwd_top
 
     @property
@@ -1230,6 +1219,8 @@ class Context:
         return self._scripts[cmd]
 
     def _allowed_script(self, cmd: str) -> tuple[str, str] | None:
+        if ps_paren(cmd):
+            return None
         s = self.script_path(cmd)
         if s is None:
             return None
@@ -1345,7 +1336,8 @@ class Context:
                           "utf8 '<plugin>/scripts/wiki.py' <command> <arguments> (<py>: py -3 or "
                           "python3), one call per tool call, each argument a plain word, an option "
                           "or '<text>'; anything else goes in a file passed as '@<path>'." % why)
-        if not self.wiki_root or not same_folder(self.cwd_top(), self.wiki_root):
+        # The wiki's git top level: CLAUDE_PROJECT_DIR may be a folder in it.
+        if not self.wiki_root or not same_folder(self.cwd_top(), git_top(self.wiki_root) or self.wiki_root):
             return None, ("the wiki.py call runs in '%s', which is not in this wiki ('%s'). Run it "
                           "from the wiki's folder." % (call.cwd, self.wiki_root))
         if command == "run":
@@ -1684,6 +1676,20 @@ class Sources:
             "install-source-file.sh or an editor, outside Claude." % (f, reason))
 
 
+def git_top(d: str) -> str:
+    """The git top level of folder d, "" if none (or d isn't a folder)."""
+    if not d or not os.path.isdir(native(d)):
+        return ""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", native(d), "rev-parse", "--show-toplevel"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        return ""
+    return r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n") if r.returncode == 0 else ""
+
+
 def same_folder(a: str, b: str) -> bool:
     """True if a and b are one existing folder (a symlink, junction or 8.3
     name and its target too); False for "" or on any error."""
@@ -1711,6 +1717,24 @@ def source_script(s: str) -> bool:
 # only what its checks need: git push and Read/Grep/Glob never read every
 # source file.
 
+def texts(call: HookCall) -> tuple[str, ...]:
+    """The command and its other readings (hookjson: lines joined where
+    they continue, Unicode spaces, quotes and dashes as PowerShell reads
+    them), as written: what the text checks match. Exemptions (a plain
+    script call, a wiki.py call, a diagnostic) are judged on the command
+    alone; a command with a line break holds a ; and is none of them."""
+    return (call.command,) + call.readings
+
+
+def args_are_data(call: HookCall, ctx: Context) -> bool:
+    """True for a valid wiki.py call, or a plain call of an allowed script
+    from the Bash or Monitor tool (bash_script; no ( or ) PowerShell would
+    run, ps_paren): their arguments are data (a search pattern, a file
+    name), so the checks that look for a command in the text (no_gh_write,
+    source_denies, nested_claude, git_config) skip them."""
+    return ctx.wiki_call() is not None or ctx.bash_script(norm(call.command)) is not None
+
+
 def unescaped(cmd: str) -> list[str]:
     """cmd, and cmd with quotes and escapes dropped (_UNESCAPE) when that
     differs: the second reading of no_push, nested_claude and
@@ -1733,7 +1757,7 @@ def no_push(call: HookCall, ctx: Context) -> str | None:
     if call.kind != "shell":
         return None
     if any("push" in t and _PUSH.search(_STASH_PUSH.sub("git stash", t))
-           for t in map(norm, unescaped(call.command))):
+           for r in texts(call) for t in map(norm, unescaped(r))):
         return "git push is not allowed in wiki sessions. Commit locally; the user pushes.%s" % save_hint(ctx)
     return None
 
@@ -1770,8 +1794,7 @@ def no_gh_write(call: HookCall, ctx: Context) -> str | None:
     call (wiki.py run <type> gh.sh ...) passes."""
     if call.kind != "shell":
         return None
-    cmd = norm(call.command)
-    if not _GH_CMD.search(cmd) or ctx.bash_script(cmd) is not None or ctx.wiki_call() is not None:
+    if not any(_GH_CMD.search(norm(t)) for t in texts(call)) or args_are_data(call, ctx):
         return None
     return ("gh api, pr, repo, release, workflow, secret, variable and gist are not allowed "
             "in wiki sessions: they can write to GitHub past git. Commit locally; the user "
@@ -1793,18 +1816,16 @@ def source_denies(call: HookCall, ctx: Context) -> str | None:
     this message rather than known_tool's. The arguments of a plain call
     of an allowed script or of a valid wiki.py call are data (a search
     pattern), not a command: only an empty prefix (Bash(*)) refuses such
-    a call, as no_gh_write lets it pass. A chained command is no such
-    call, nor one PowerShell would expand or run something in (ps_inert:
-    Copilot's shell tool may carry PowerShell text)."""
+    a call, as no_gh_write lets it pass (args_are_data: not a chained
+    call, nor one with a ( or ) PowerShell would run)."""
     if call.kind not in ("shell", "mcp", "unknown") or not ctx.wiki_root:
         return None
     s = ctx.sources
     if call.kind == "shell":
         prefixes = s.deny_prefixes
-        if ctx.wiki_call() is not None or (ctx.bash_script(norm(call.command)) is not None
-                                           and ps_inert(call.command)):
+        if args_are_data(call, ctx):
             prefixes = {p: w for p, w in prefixes.items() if not p}
-        got = s.shell_hit(call.command, prefixes)
+        got = next((g for g in (s.shell_hit(t, prefixes) for t in texts(call)) if g), None)
         if got is None:
             return None
         return ("command matches '%s', denied by %s. The guard matches the command's text "
@@ -1845,10 +1866,12 @@ def known_tool(call: HookCall, ctx: Context) -> str | None:
 def nested_claude(call: HookCall, ctx: Context) -> str | None:
     """A shell command that starts a nested claude or copilot session: it
     would run without this guard's settings, or change the plugins. Read
-    as written and with quotes and escapes dropped (c\\opilot)."""
-    if call.kind != "shell":
+    as written and with quotes and escapes dropped (c\\opilot), in every
+    reading (texts); not in the arguments of a plain script call or a
+    wiki.py call (args_are_data)."""
+    if call.kind != "shell" or args_are_data(call, ctx):
         return None
-    for text in map(norm, unescaped(call.command)):
+    for text in (norm(u) for r in texts(call) for u in unescaped(r)):
         m = _CLAUDE_CMD.search(text) if "claude" in text or "copilot" in text else None
         if m is None:
             continue
@@ -1930,12 +1953,37 @@ def shell_words(s: str, i: int, ps: bool, stop: str = "") -> list[tuple[str, int
     return _shell_words(s, i, ps, stop)[0]
 
 
-def ps_inert(cmd: str) -> bool:
-    """True if PowerShell reads cmd as one command whose every word is
-    plain text (_shell_words): no (...), @, {...}, variable or comma
-    that would run or expand something, nothing after a segment's end."""
-    words, end = _shell_words(cmd, 0, True)
-    return end >= len(cmd) and all(f == W_PLAIN for _, f in words)
+_PS_SINGLE = "'\u2018\u2019\u201a\u201b"
+_PS_DOUBLE = '"\u201c\u201d\u201e'
+
+
+def ps_paren(cmd: str) -> bool:
+    """True if cmd, read with PowerShell's quoting ('...', "...", their
+    typographic forms U+2018-U+201E, the backtick escape), has ( or )
+    outside quotes: PowerShell runs what is in them, even as an argument
+    of a command it then can't find (Copilot's shell tool may carry
+    PowerShell text). A plain script call never does (allowed_script)."""
+    if "(" not in cmd and ")" not in cmd:
+        return False
+    q = ""
+    i, n = 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q:
+            if c == "`" and q in _PS_DOUBLE:
+                i += 1
+            elif c in q:
+                q = ""
+        elif c == "`":
+            i += 1
+        elif c in _PS_SINGLE:
+            q = _PS_SINGLE
+        elif c in _PS_DOUBLE:
+            q = _PS_DOUBLE
+        elif c in "()":
+            return True
+        i += 1
+    return False
 
 
 def _shell_words(s: str, i: int, ps: bool, stop: str = "") -> tuple[list[tuple[str, int]], int]:
@@ -2067,10 +2115,20 @@ def git_config(call: HookCall, ctx: Context) -> str | None:
     escapes dropped (g''it, git -"c"; its words then taken as plain);
     refused if any reading is. And an assignment
     of GIT_CONFIG_COUNT and the like (_GIT_CONFIG_ENV). Under Copilot's
-    --allow-all nothing else stops them; Claude would have prompted."""
-    if call.kind != "shell":
+    --allow-all nothing else stops them; Claude would have prompted. In
+    every reading (texts); not in the arguments of a plain script call or
+    a wiki.py call (args_are_data)."""
+    if call.kind != "shell" or args_are_data(call, ctx):
         return None
-    cmd = call.command
+    for r in texts(call):
+        why = _git_config_text(r)
+        if why:
+            return why
+    return None
+
+
+def _git_config_text(cmd: str) -> str | None:
+    """git_config for one reading of the command."""
     for k, text in enumerate(unescaped(cmd)):
         if "git" not in lower(text):
             continue
@@ -2200,6 +2258,9 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
     if ctx.shell_exempt(cmd):
         return None
     s = ctx.script_path(cmd)
+    if s is not None and ps_paren(cmd) and ctx.allowed_script(cmd.replace("(", "").replace(")", "")):
+        return ("the call of %s holds ( or ) outside quotes, which PowerShell runs as a command. "
+                "Put such an argument in quotes; a script call must be plain." % s.rsplit("/", 1)[-1])
     if s is not None and (s.endswith(LOOKALIKE_ENDS) or source_script(s)):
         return ("'%s' is not this plugin's copy or not a script its contract lists. "
                 "Run the wiki's scripts from the plugin folder the skills name." % s)
@@ -2272,12 +2333,12 @@ def save_form(call: HookCall, ctx: Context) -> str | None:
     session sets them, in front of save.sh or as an export of its own."""
     if call.kind != "shell":
         return None
-    if "wiki_save_test_" in norm(call.command):
+    if any("wiki_save_test_" in norm(t) for t in texts(call)):
         return ("WIKI_SAVE_TEST_* are save.sh's test settings, not for wiki sessions. Run save.sh "
                 "plainly: bash <plugin>/scripts/save.sh with its arguments only.")
     words = save_words(call, ctx)
     if words is None:
-        if not _SAVE_WORD.search(norm(call.command)):
+        if not any(_SAVE_WORD.search(norm(t)) for t in texts(call)):
             return None
         return ("save.sh runs only as a plain call of the plugin's copy, one per Bash call: "
                 "bash <plugin>/scripts/save.sh with --check, --update, --unattended or --allow "
@@ -2305,8 +2366,12 @@ def protected_shell(call: HookCall, ctx: Context) -> str | None:
     cmd = norm(call.command)
     if ctx.shell_exempt(cmd):
         return None
-    hit = ctx.protected_hit(cmd) or contains_any(cmd, ctx.guard_forms)
-    word = "" if hit else contains_any(cmd, ctx.sources.guard_words)
+    hit = word = ""
+    for t in map(norm, texts(call)):
+        hit = ctx.protected_hit(t) or contains_any(t, ctx.guard_forms)
+        word = "" if hit else contains_any(t, ctx.sources.guard_words)
+        if hit or word:
+            break
     if not (hit or word):
         return None
     if call.shell == "bash":
@@ -2337,7 +2402,7 @@ def roots_shell(call: HookCall, ctx: Context) -> str | None:
     if ctx.shell_exempt(cmd):
         return None
     roots, agent_roots = ctx.roots()
-    hit = contains_any(cmd, roots)
+    hit = next((h for h in (contains_any(norm(t), roots) for t in texts(call)) if h), "")
     if not hit:
         return None
     if not call.subagent and hit in agent_roots:
