@@ -107,6 +107,46 @@ What a save does with each path, and how you give permission:
 
 Conflicts are merged, never rebased: Claude resolves them by fixed rules and logs each merge in `wiki/log.md` (`docs/skills.md`, "Saving"). Personal data in the pushed content is an accepted risk (the wiki is private); lint and wiki-check findings never block a save.
 
+## Start commands
+
+Start a wiki session with `wikistart claude|copilot [<arguments>]` (bash, Git Bash) or `Start-Wiki claude|copilot [<arguments>]` (PowerShell 7); the arguments are the client's own, passed to it unchanged. Each first runs `wiki.py preflight` in the wiki: static checks (the plugin enabled, its marketplace known, Copilot's folder trust, the copy the client loads, the guard's hook line, the guard refusing a `git push`, no `disableAllHooks`). A start that isn't an interactive one with default approvals (`-p`, `--allow-all`, `--autopilot`, `--dangerously-skip-permissions`, a permission mode, an option preflight doesn't know, ...) also gets the live deny probe: the client is started once with a prompt to run `{wiki} guard-canary <nonce>`, and the start goes ahead only if the guard recorded refusing it and the canary never ran. Any failure prints `wiki preflight: <check>: <reason>; fix: <fix>`, and the client isn't started. `WIKI_PLUGIN_ROOT` is the plugin root `wiki-check` prints (on Windows in the `C:/...` form); set it again after a plugin update. `WIKI_PROBE_MODEL` sets the probe's model (Claude Code: `haiku` by default; Copilot CLI: its default), `WIKI_PROBE_TIMEOUT` its time limit in seconds (180); `WIKI_PROBE_PROMPT` replaces its prompt, for tests only.
+
+Paste the function into `~/.bashrc`:
+
+<!-- start-command: bash -->
+```bash
+wikistart() {
+  local c=$1 py=(python3); shift
+  [ "${OS:-}" = Windows_NT ] && py=(py -3)
+  if [ ! -f "${WIKI_PLUGIN_ROOT:-}/scripts/wiki.py" ]; then
+    echo "wikistart: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('${WIKI_PLUGIN_ROOT:-}'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints" >&2
+    return 1
+  fi
+  MSYS2_ARG_CONV_EXCL='*' "${py[@]}" -I -S -X utf8 "$WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight "$c" "$@" &&
+    MSYS2_ARG_CONV_EXCL='*' command "$c" "$@"
+}
+```
+
+Or into your PowerShell profile (`$PROFILE`):
+
+<!-- start-command: pwsh -->
+```powershell
+function Start-Wiki {
+  $c = $args[0]; $rest = @($args | Select-Object -Skip 1)
+  if (-not $env:WIKI_PLUGIN_ROOT -or -not (Test-Path -LiteralPath "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py")) {
+    [Console]::Error.WriteLine("Start-Wiki: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('$env:WIKI_PLUGIN_ROOT'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints")
+    return
+  }
+  $py = 'python3'; $pre = @()
+  if ($IsWindows) { $py = 'py'; $pre = @('-3') }
+  $global:LASTEXITCODE = 1
+  & $py @pre -I -S -X utf8 "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight $c @rest
+  if ($? -and $LASTEXITCODE -eq 0) { & $c @rest }
+}
+```
+
+`Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function.
+
 ## Cloud sessions
 
 A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phone, or a routine on a schedule) when its environment brings the plugin: a setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads `plugins/wiki/`. The guided setup, what was checked and what is still untested: `plugins/wiki/cloud/SETUP.md`. In a wiki session, ask Claude to walk you through it; it reads the page from the plugin. A cloud session's commits last only once saved: turn on saving (Optional: saving from Claude, above). To reach a wiki on your own machine from the web or phone instead, Remote Control works unchanged.
