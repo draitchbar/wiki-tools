@@ -1619,3 +1619,28 @@ def test_windows_device_roots(tool, typ, part, tmp_path, gw):
     decision, reason = guard_verdict(_link_run(gw, tool, ti))
     assert decision == "deny"
     assert part in reason
+
+
+# realpath never resolves against the guard's own working directory: a
+# path that isn't absolute on this system (a relative one, or C:/x on
+# Linux) gets no realpath form. Run from inside the plugin folder, such a
+# form would land in a protected folder (found on Linux CI).
+@pytest.mark.parametrize("raw", [
+    pytest.param("ch/x", id="guard/real-path-relative"),
+    pytest.param("C:/ch/x", id="guard/real-path-drive-form", marks=pytest.mark.skipif(
+        IS_WIN, reason="absolute on Windows")),
+])
+def test_real_path_needs_absolute(raw, monkeypatch):
+    monkeypatch.chdir(PLUGIN)
+    assert guard.real_path(raw) == ""
+
+
+@pytest.mark.parametrize("tool,ti,env", [
+    pytest.param("Write", {"file_path": "C:/ch/session-state/x.json", "content": "{}"}, {"COPILOT_HOME": "C:\\ch"},
+                 id="guard/realpath-process-cwd-copilot-home"),
+    pytest.param("Write", {"file_path": "C:\\Users\\u\\.claude\\skills\\x\\SKILL.md", "content": "x"},
+                 {"HOME": "C:\\Users\\u"}, id="guard/realpath-process-cwd-user-skill"),
+])
+def test_realpath_not_process_cwd(tool, ti, env, gw, monkeypatch):
+    monkeypatch.chdir(PLUGIN)
+    assert guard_verdict(_link_run(gw, tool, ti, env=env))[0] == "allow"

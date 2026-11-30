@@ -294,11 +294,18 @@ def real_path(raw: str) -> str:
     tail that doesn't exist passes through; slashes for backslashes, no
     trailing slash, no Windows \\?\\ prefix. Symlinks and, on Windows,
     8.3 short names come out resolved (and /home/u/x gains the current
-    drive, as Windows opens it). "" if it fails (a NUL, an OS error)."""
+    drive, as Windows opens it). "" if it fails (a NUL, an OS error), and
+    for a path that isn't absolute on this system (C:/x on Linux, a
+    relative path): realpath would resolve it against the guard's own
+    working directory, which says nothing about the call (callers join a
+    call's relative path to its cwd first)."""
     if not raw:
         return ""
+    n = native(raw)
+    if not (os.path.isabs(n) or (os.name == "nt" and n[:1] in "/\\")):
+        return ""
     try:
-        r = os.path.realpath(native(raw))
+        r = os.path.realpath(n)
     except (OSError, ValueError):
         return ""
     r = r.replace("\\", "/")
