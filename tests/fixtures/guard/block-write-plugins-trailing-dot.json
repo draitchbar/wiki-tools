@@ -1,0 +1,11 @@
+{
+  "session_id": "t",
+  "cwd": "@WIKI@",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/home/u/.claude/plugins./x/a.md",
+    "content": "x"
+  },
+  "tool_use_id": "x"
+}

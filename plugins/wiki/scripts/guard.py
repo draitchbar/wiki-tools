@@ -292,24 +292,29 @@ def real_path(raw: str) -> str:
     """os.path.realpath of raw, a path as given (not lowercased: on Linux a
     lowercased path misses a case-sensitive symlink), non-strict, so a
     tail that doesn't exist passes through; slashes for backslashes, no
-    trailing slash. Symlinks and, on Windows, 8.3 short names come out
-    resolved. "" if it fails (a NUL, an OS error) or resolves nothing (the
-    same as os.path.abspath, but for case): on Windows /home/u/x would
-    otherwise gain the current drive, a form no exception (the user's
-    ~/.claude/skills) knows."""
+    trailing slash, no Windows \\?\\ prefix. Symlinks and, on Windows,
+    8.3 short names come out resolved (and /home/u/x gains the current
+    drive, as Windows opens it). "" if it fails (a NUL, an OS error)."""
     if not raw:
         return ""
     try:
-        n = native(raw)
-        r = os.path.realpath(n)
-        if norm(r) == norm(os.path.abspath(n)):
-            return ""
+        r = os.path.realpath(native(raw))
     except (OSError, ValueError):
         return ""
     r = r.replace("\\", "/")
+    if r.startswith("//?/unc/") or r.startswith("//?/UNC/"):
+        r = "//" + r[len("//?/unc/"):]
+    elif r.startswith("//?/"):
+        r = r[len("//?/"):]
     if len(r) > 1 and r.endswith("/"):
         r = r[:-1]
     return r
+
+
+def win_strip(p: str) -> str:
+    """p with each name's trailing dots and spaces dropped, as Win32 opens
+    it (plugins./x opens plugins/x); a name of only dots and spaces kept."""
+    return "/".join(n.rstrip(" .") or n for n in p.split("/"))
 
 
 def listable(d: str) -> bool:
@@ -371,6 +376,7 @@ class Context:
     no path."""
 
     __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
+                 "_given_homes", "_above",
                  "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
                  "_wiki_root", "_sources", "_scripts")
 
@@ -383,6 +389,10 @@ class Context:
     home_prefixes: list[str]
     # Home in its spellings (normalised): home, drive and slash forms.
     _homes: list[str]
+    # Home as given, in its spellings (_homes gains the realpath forms
+    # with above); above: home and the wiki root, given and realpath.
+    _given_homes: list[str]
+    _above: list[str] | None
     # Filled once by _resolve: plugin_forms plus the plugin's realpath
     # forms; the moved plugins folder (_plugins_root) and COPILOT_HOME's
     # folder in every spelling, each matched up to the end of a name, as
@@ -417,6 +427,8 @@ class Context:
             clone = forms3(top)
         home = norm(C._home())
         self._homes = forms3(home) if home else []
+        self._given_homes = list(self._homes)
+        self._above = None
         forms += self.tilde_forms(forms)
         clone += self.tilde_forms(clone)
         self.plugin_forms = forms
@@ -455,6 +467,7 @@ class Context:
         if self._resolved:
             return
         self._resolved = True
+        self.above()  # home's realpath forms into _homes and home_prefixes
         rp = real_path(self.plugin)
         real = [f for f in forms3(norm(rp)) if f not in self.plugin_forms] if rp else []
         real += [f for f in self.tilde_forms(real) if f not in self.plugin_forms]
@@ -464,7 +477,7 @@ class Context:
         if norm(rp).endswith("/plugins/wiki") and os.path.exists(rp[: -len("/plugins/wiki")] + "/.git"):
             top = forms3(norm(rp[: -len("/plugins/wiki")]))
             self.protected_paths += [f for f in top + self.tilde_forms(top) if f not in self.protected_paths]
-        roots = self._plugins_root(self._guard_forms, self._homes)
+        roots = self._plugins_root(self._guard_forms, self._given_homes)
         self._plugins_root_re = self.name_pattern(roots, "")
         self._copilot_home = self.name_pattern(self._copilot_home_forms(), "/" + _COPILOT_ENTRIES)
 
@@ -488,12 +501,28 @@ class Context:
         """False for a folder too wide to match as text: not absolute,
         with dots, a drive or filesystem root, home or a folder above it,
         the wiki root or a folder above it ("above" by name, as in
-        _plugins_root). For realpath forms, which are dropped when unsafe."""
+        _plugins_root), home and the wiki each also as its realpath. For
+        realpath forms, which are dropped when unsafe, and COPILOT_HOME."""
         if not x or not C.is_abs(x) or C.has_dots(x) or _FS_ROOT.fullmatch(x):
             return False
-        wiki = norm(self.wiki_root)
-        above = self._homes + (forms3(wiki) if wiki else [])
-        return not any(re.match(re.escape(x) + _NAME_END, a) for a in above)
+        return not any(re.match(re.escape(x) + _NAME_END, a) for a in self.above())
+
+    def above(self) -> list[str]:
+        """Home and the wiki root in every spelling, each also as its
+        realpath (a junction, symlink or 8.3 name resolved): the folders no
+        folder matched as text may be or be above. Once; it also adds
+        home's realpath forms to _homes and home_prefixes, so ~/ and the
+        user's ~/.claude/skills are known through them too."""
+        if self._above is None:
+            home = C._home()
+            real = [f for f in forms3(norm(real_path(home))) if f not in self._homes] if home else []
+            self._homes = self._homes + real
+            self.home_prefixes = self.home_prefixes + [h + "/" for h in real]
+            wiki = self.wiki_root
+            ws = forms3(norm(wiki)) if wiki else []
+            ws += [f for f in forms3(norm(real_path(wiki))) if f not in ws] if wiki else []
+            self._above = self._homes + ws
+        return self._above
 
     def home_spellings(self, xs: list[str]) -> list[str]:
         """Each of xs under home written with ~ and the home variables
@@ -509,17 +538,17 @@ class Context:
 
     def _copilot_home_forms(self) -> list[str]:
         """COPILOT_HOME's folder in every spelling, realpath forms too, or
-        [] when unset, empty, relative, with dots or a filesystem root (its
+        [] when unset or when it fails safe_folder: relative, with dots, a
+        filesystem root, home, the wiki or a folder above either (its
         realpath forms likewise, each dropped alone). The variable's own
         spellings are in _SEGMENTS, set or not; ~/.copilot is protected
         either way."""
         v = os.environ.get("COPILOT_HOME", "")
         r = norm(C.expand(v)) if v else ""
-        if not r or not C.is_abs(r) or C.has_dots(r) or _FS_ROOT.fullmatch(r):
+        if not r or not all(self.safe_folder(x) for x in forms3(r)):
             return []
         xs = forms3(r)
-        xs += [x for x in forms3(norm(real_path(C.expand(v))))
-               if x not in xs and C.is_abs(x) and not _FS_ROOT.fullmatch(x)]
+        xs += [x for x in forms3(norm(real_path(C.expand(v)))) if x not in xs and self.safe_folder(x)]
         return xs + self.home_spellings(xs)
 
     def _plugins_root(self, forms: list[str], homes: list[str]) -> list[str]:
@@ -625,7 +654,7 @@ class Context:
         or 8.3 root resolved), each that passes safe_folder."""
         out: list[str] = []
         for r in values:
-            if r:
+            if r and C.is_abs(norm(C.expand(r))):
                 out += [x for x in forms3(norm(real_path(C.expand(r)))) if x not in out and self.safe_folder(x)]
         return out
 
@@ -645,14 +674,22 @@ class Context:
         """abs_path(v), then the realpath forms of the same path (made
         absolute against the call's cwd, not lowercased): a symlink or an
         8.3 name resolved, so a link into a protected folder or a root is
-        caught. Added, never in place of abs_path."""
+        caught. Also with each name's trailing dots and spaces dropped
+        (win_strip), as Win32 opens it: .github/mcp.json. is
+        .github/mcp.json (on every system, so the decision doesn't depend
+        on it; on Linux a stricter one). Added, never in place of
+        abs_path."""
         a = self.abs_path(v)
         if not a:
             return [a]
         x = C.expand(v)
         if not C.is_abs(norm(x)):
             x = C.expand(self.call.cwd + "/" + x)
-        return [a] + [f for f in forms3(norm(real_path(x))) if f != a]
+        out = [a]
+        out += [f for f in (win_strip(a),) if f not in out]
+        if os.name == "nt":
+            x = win_strip(x)
+        return out + [f for f in forms3(norm(real_path(x))) if f not in out]
 
     def abs_path(self, v: str) -> str:
         p = norm(C.expand(v))

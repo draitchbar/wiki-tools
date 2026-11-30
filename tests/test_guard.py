@@ -1136,6 +1136,9 @@ COPILOT_HOMES = [
     ("relative", "ch", "ch", False),
     ("dots", "/srv/x/../ch", "/srv/ch", False),
     ("root", "/", "", False),
+    # Home or a folder above it is ignored: it would protect /home/u/config.json.
+    ("home", "/home/u", "/home/u", False),
+    ("above-home", "/home", "/home", False),
 ]
 # (id, tool, input with @CH@ the folder, @CH_WIN@ with backslashes,
 # @CH_BASH@ in Git Bash's spelling; kind): "value" is protected when the
@@ -1379,6 +1382,7 @@ def test_realpath_short_names(setup, want, part, tmp_path, gw, monkeypatch):
 
 
 # Hook cost: harmless, MCP and git push calls resolve no path; a write does.
+# ("git push" is refused by no_push, the first check, before any path check.)
 @pytest.mark.parametrize("tool,ti,resolves", [
     pytest.param("TodoWrite", {"todos": []}, False, id="guard/realpath-none-harmless"),
     pytest.param("mcp__claude_ai_Gmail__search_threads", {"query": "x"}, False, id="guard/realpath-none-mcp"),
@@ -1396,3 +1400,127 @@ def test_realpath_lazy(tool, ti, resolves, gw, guard_run, monkeypatch):
     monkeypatch.setattr(os.path, "realpath", counting)
     guard_run(_bash_input(tool, ti, cwd=posix(gw)), str(gw))
     assert bool(seen) == resolves, seen
+
+
+# The root side of realpath: the folders a path is compared with count in
+# their realpath forms, each held to the same safety rules as the given
+# ones (Context.safe_folder), home and the wiki also taken as realpaths.
+
+def _link_run(gw, tool, ti, agent="", env=None, project=None):
+    data = _bash_input(tool, ti, cwd=posix(project or gw), extra={"agent_id": agent} if agent else None)
+    return call_main(guard.main, None, input=data.encode("utf-8"),
+                     env={"HOME": "/home/u", "USERPROFILE": None, "COPILOT_HOME": None,
+                          "CLAUDE_PROJECT_DIR": posix(project or gw), **(env or {})})
+
+
+def _root_cases():
+    """(id, setup, want, reason part); setup(t, gw) -> keyword arguments of _link_run."""
+    def scans(t, gw):
+        _link(t / "scans-real", t / "scans-link")
+        inst(gw, "linked-scans", "local-folder", "roots:", "  - " + posix(t / "scans-link"))
+
+    def code(t, gw):
+        _link(t / "code-real", t / "code-link")
+        inst(gw, "linked-code", "codebase", "roots:", "  - " + posix(t / "code-link"))
+
+    def root_shell(t, gw):
+        scans(t, gw)
+        return dict(tool="Bash", ti={"command": "cat %s/a.txt" % posix(t / "scans-real")})
+
+    def agent_read(agent):
+        def setup(t, gw):
+            code(t, gw)
+            return dict(tool="Read", ti={"file_path": posix(t / "code-real") + "/A.java"}, agent=agent)
+        return setup
+
+    def agent_shell(t, gw):
+        code(t, gw)
+        return dict(tool="Bash", ti={"command": "cat %s/A.java" % posix(t / "code-real")})
+
+    # A root whose realpath is the wiki's parent would refuse every wiki
+    # write: that realpath form is dropped (the given one stays).
+    def root_above_wiki(t, gw):
+        _link(t, t.parent / (t.name + "-rootlink"))
+        inst(gw, "wide", "local-folder", "roots:", "  - " + posix(t.parent / (t.name + "-rootlink")))
+        return dict(tool="Write", ti={"file_path": posix(gw) + "/wiki/a.md", "content": "x"})
+
+    # The same with the wiki named through a link: the root's realpath is
+    # compared with the wiki's realpath.
+    def wiki_through_link(t, gw):
+        real = copytree(GUARD_WIKI, t / "real" / "gw")
+        _link(t / "real", t / "wl")
+        _link(t / "real", t / "rootlink")
+        inst(real, "wide", "local-folder", "roots:", "  - " + posix(t / "rootlink"))
+        w = posix(t / "wl" / "gw")
+        return dict(tool="Write", ti={"file_path": w + "/wiki/a.md", "content": "x"}, project=w)
+
+    # COPILOT_HOME through a link: its realpath is protected, unless that
+    # is home (then only the given form is).
+    def copilot_link(t, gw):
+        _link(t / "ch-real", t / "ch-link")
+        return dict(tool="Write", ti={"file_path": posix(t / "ch-real") + "/config.json", "content": "{}"},
+                    env={"COPILOT_HOME": posix(t / "ch-link")})
+
+    def copilot_link_home(name):
+        def setup(t, gw):
+            _link(t / "h", t / "ch-home")
+            return dict(tool="Write", ti={"file_path": posix(t / name) + "/config.json", "content": "{}"},
+                        env={"HOME": posix(t / "h"), "COPILOT_HOME": posix(t / "ch-home")})
+        return setup
+
+    def copilot_wiki(t, gw):
+        return dict(tool="Write", ti={"file_path": posix(gw) + "/hooks/a.md", "content": "x"},
+                    env={"COPILOT_HOME": posix(gw)})
+
+    # HOME through a link: the user's ~/.claude/skills stays theirs, also
+    # by its realpath; the wiki's own stays protected.
+    def home_link_skill(spelling):
+        def setup(t, gw):
+            _link(t / "hreal", t / "hlink")
+            p = {"plain": posix(t / "hlink"), "tilde": "~", "real": posix(t / "hreal")}[spelling]
+            return dict(tool="Write", ti={"file_path": p + "/.claude/skills/x/SKILL.md", "content": "x"},
+                        env={"HOME": posix(t / "hlink")})
+        return setup
+
+    def home_link_wiki_skill(t, gw):
+        _link(t / "hreal", t / "hlink")
+        return dict(tool="Write", ti={"file_path": posix(gw) + "/.claude/skills/x/SKILL.md", "content": "x"},
+                    env={"HOME": posix(t / "hlink")})
+
+    return [
+        ("root-link-shell", root_shell, "deny", "read-only source folder"),
+        ("agent-root-link-read-main", agent_read(""), "deny", "agent_only"),
+        ("agent-root-link-read-child", agent_read("a1"), "allow", None),
+        ("agent-root-link-shell-main", agent_shell, "deny", "agent_only"),
+        ("root-realpath-above-wiki", root_above_wiki, "allow", None),
+        ("root-realpath-above-linked-wiki", wiki_through_link, "allow", None),
+        ("copilot-home-link", copilot_link, "deny", "protected"),
+        ("copilot-home-link-to-home", copilot_link_home("h"), "allow", None),
+        ("copilot-home-link-to-home-given", copilot_link_home("ch-home"), "deny", "protected"),
+        ("copilot-home-wiki", copilot_wiki, "allow", None),
+        ("home-link-user-skill", home_link_skill("plain"), "allow", None),
+        ("home-link-user-skill-tilde", home_link_skill("tilde"), "allow", None),
+        ("home-link-user-skill-realpath", home_link_skill("real"), "allow", None),
+        ("home-link-wiki-skill", home_link_wiki_skill, "deny", "protected"),
+    ]
+
+
+@pytest.mark.parametrize("setup,want,part", [
+    pytest.param(*c[1:], id="guard/realpath-" + c[0]) for c in _root_cases()])
+def test_realpath_roots(setup, want, part, tmp_path, gw):
+    r = _link_run(gw, **setup(tmp_path, gw))
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if part:
+        assert part in reason
+
+
+@pytest.mark.checks("guard/realpath-plugin-tilde")
+def test_realpath_plugin_tilde(tmp_path, gw, monkeypatch):
+    """The plugin's realpath under home, written with ~ in a command (the
+    plugin named through a link, so only its realpath is under ~/pl-real)."""
+    real, link = _real_plugin(tmp_path)
+    r = _placed_run(tmp_path, gw, monkeypatch, link, "Bash", {"command": "cat ~/pl-real/wiki/skills/x/SKILL.md"})
+    decision, reason = guard_verdict(r)
+    assert decision == "deny", r
+    assert "protected" in reason
