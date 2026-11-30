@@ -282,7 +282,6 @@ _CF_FLAGS = [("-I", False), ("-S", False), ("-X", False), ("utf8", False)]
 _CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
 _CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0"
                            "\U000e0100-\U000e01ef]")
-_ASCII_PUNCT = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
           "is active in this session.")
 _NOT_CALLABLE = {
@@ -463,10 +462,12 @@ def first_line(path: str) -> str:
 #             _CF_TEXT_ASCII and visible Unicode letters, marks, digits
 #   every word, option value and text: not starting with - (but an
 #   option), @, ~ or /; no =/, =~ or :/ (but a leading drive X:/); no ..
-#   segment; its first / not after only ASCII punctuation other than "."
+#   segment; when it holds a /: starting with a letter, digit or ".", no
+#   : but a leading drive's, every = followed by a letter, digit or "."
 #   (Git Bash drops a leading run of _ + % # , = @ and rewrites the path
-#   behind it: '#/x' arrives as #X:/). One exception: '@<path>', a
-#   pattern file, with a relative path that meets the rules.
+#   behind it: '#/x' arrives as #X:/; also k=_/etc and path lists such as
+#   a/b:.md). One exception: '@<path>', a pattern file, with a relative
+#   path that meets the rules (checked without the @).
 # Tokens are separated by ASCII spaces, nothing else; the command as
 # hookjson hands it (a newline is ";" by then, refused).
 
@@ -518,10 +519,28 @@ def _cf_value_problem(a: str, v: str) -> str:
             return "'%s' holds '%s'" % (a, bad)
     if _CF_DOTDOT.search(v):
         return "'%s' has a '..' segment" % a
-    for x in (a, v):
-        k = x.find("/")
-        if k > 0 and all(c in _ASCII_PUNCT and c != "." for c in x[:k]):
-            return "'%s' has only punctuation before its first '/' (Git Bash rewrites that as a path)" % a
+    if "/" in v:
+        # Git Bash rewrites what looks like a POSIX path or path list in a
+        # native program's argument, behind a leading run of punctuation
+        # (#/x, +-L/usr), after "=" (k=_/etc) or around ":" (a/b:.md).
+        why = _cf_slash_problem(v)
+        if why:
+            return "'%s' holds a '/' and %s (Git Bash rewrites that as a path)" % (a, why)
+    return ""
+
+
+def _cf_slash_problem(v: str) -> str:
+    """For a value holding "/": what makes Git Bash treat it as a path, or
+    "". It must start with a letter, digit or "."; hold no ":" but a
+    leading drive's; and every "=" must be followed by a letter, digit or
+    "."."""
+    if not (v[0].isalnum() or v[0] == "."):
+        return "starts with '%s'" % v[0]
+    if ":" in (v[2:] if _CF_DRIVE.match(v) else v):
+        return "a ':' other than a leading drive's"
+    for i, c in enumerate(v):
+        if c == "=" and not (i + 1 < len(v) and (v[i + 1].isalnum() or v[i + 1] == ".")):
+            return "an '=' not followed by a letter, digit or '.'"
     return ""
 
 
@@ -1106,15 +1125,17 @@ class Context:
         plugin's wiki.py: <root>/scripts/wiki.py, root the plugin folder
         as given (C.PLUGIN) or its realpath. On Windows a drive path (the
         normalised forms; Git Bash's /c/... is not one: PowerShell would
-        open \\c\\... on the current drive), elsewhere an absolute path,
-        exactly (case matters there). Never ~ or a variable."""
+        open \\c\\... on the current drive); elsewhere the whole path
+        exactly, <root>/scripts/wiki.py with an absolute root (case and
+        backslashes matter there). Never ~ or a variable."""
         if path[:1] in ("~", "$") or not norm(path).endswith(WIKI_PY):
             return False
         root = path[: -len(WIKI_PY)]
         if os.name == "nt":
             r = norm(root)
             return bool(_CF_DRIVE.match(r)) and r in self.guard_forms
-        return root.startswith("/") and root in (self.plugin, real_path(self.plugin))
+        rp = real_path(self.plugin)
+        return root.startswith("/") and path in [r + WIKI_PY for r in (self.plugin, rp) if r]
 
     def wiki_call(self) -> list[str] | None:
         """The call's argv (parse_call_form's) when it is a valid wiki.py
@@ -1153,6 +1174,9 @@ class Context:
             return None, ("wiki.py %s can't be run from a tool call: %s. A session runs only: %s." % (
                 command, _NOT_CALLABLE.get(command, "it is not one of the plugin's commands for a "
                                                     "session"), " ".join(sorted(MODEL_CALLABLE))))
+        if argv is not None and any(a == "--plugin" or a.startswith("--plugin=") for a in argv[2:]):
+            return None, ("wiki.py %s with --plugin: the plugin folder is the one wiki.py runs from; "
+                          "leave --plugin out." % command)
         root = argv[0] if argv is not None else _loose_root(call.command, m.end())
         if root is not None and not self.own_wiki_py(root):
             return None, ("'%s' is not this plugin's wiki.py. Run the wiki's scripts from the plugin "

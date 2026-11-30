@@ -22,6 +22,7 @@ in its case), its argv differs from its literal reading on the tagged
 shells present; the grammar refuses all of them.
 """
 
+import itertools
 import json
 import os
 import shutil
@@ -58,8 +59,12 @@ ACCEPTED = [
     ("numbers", "lint 1kb 0x10 1e5 1d 07 1.50 .5 +5 1..3", ["lint", "1kb", "0x10", "1e5", "1d", "07", "1.50",
                                                            ".5", "+5", "1..3"]),
     ("dot-punct-slash", "lint '.+/x' '._/x'", ["lint", ".+/x", "._/x"]),
-    ("letter-punct-slash", "lint 'a+/x' 'x,/y' 'a=b/c' '#a/x'", ["lint", "a+/x", "x,/y", "a=b/c", "#a/x"]),
-    ("allow-list", "lint 'a_b.c,d:e+f@g%h=i/j-k*l?m[n]o#p q'", ["lint", "a_b.c,d:e+f@g%h=i/j-k*l?m[n]o#p q"]),
+    ("letter-punct-slash", "lint 'a+/x' 'x,/y' 'a=b/c' 'a=.b/c' 'a b=1/c'",
+     ["lint", "a+/x", "x,/y", "a=b/c", "a=.b/c", "a b=1/c"]),
+    ("non-ascii-slash", "lint '\u00e6/x' '\u00bd/x'", ["lint", "\u00e6/x", "\u00bd/x"]),
+    ("allow-list", "lint 'a_b.c,d:e+f@g%h=i-k*l?m[n]o#p q' 'a_b.c,d+f@g%h=i/j-k*l?m[n]o#p q'",
+     ["lint", "a_b.c,d:e+f@g%h=i-k*l?m[n]o#p q", "a_b.c,d+f@g%h=i/j-k*l?m[n]o#p q"]),
+    ("colon-no-slash", "lint 'a:b' 'x=_y'", ["lint", "a:b", "x=_y"]),
     ("non-ascii", "lint '\u00e6\u00f8\u00e5' '\u65e5\u672c\u8a9e' '\u0661\u0662\u0663' 'e\u0301' '\u00bd'",
      ["lint", "\u00e6\u00f8\u00e5", "\u65e5\u672c\u8a9e", "\u0661\u0662\u0663", "e\u0301", "\u00bd"]),
     ("spaces", " lint   x  ", ["lint", "x"]),
@@ -151,10 +156,23 @@ REFUSED = [
     ("text-hangul-filler", cf("lint 'a\u3164b'"), "U+3164"),
     ("text-variation-selector", cf("lint 'a\ufe0fb'"), "U+FE0F"),
     ("text-vertical-tab", cf("lint 'a\x0bb'"), "U+000B"),
-    ("m1-hash", cf("lint '#/x'"), "only punctuation"),
-    ("m1-plus-plus", cf("lint '++/x'"), "only punctuation"),
-    ("m1-equals-plus", cf("lint '=+/x'"), "only punctuation"),
-    ("m1-at-path", cf("lint '@+/x'"), "only punctuation"),
+    ("m1-hash", cf("lint '#/x'"), "starts with '#'"),
+    ("m1-plus-plus", cf("lint '++/x'"), "starts with '+'"),
+    ("m1-equals-plus", cf("lint '=+/x'"), "starts with '='"),
+    ("m1-at-path", cf("lint '@+/x'"), "starts with '+'"),
+    # Git Bash's other rewrites of a value holding "/" (review of T3).
+    ("slash-path-list", cf("lint 'a/b:.md'"), "a ':' other than a leading drive's"),
+    ("slash-path-list-number", cf("lint 'wiki/notes.md:.5'"), "a ':' other than"),
+    ("slash-path-list-pattern", cf("lint '@p/a:.b'"), "a ':' other than"),
+    ("slash-path-list-drive", cf("lint 'C:/a:.b'"), "a ':' other than"),
+    ("slash-equals-punct", cf("lint 'k=_/etc'"), "an '=' not followed"),
+    ("slash-equals-at", cf("lint 'a=@/x'"), "an '=' not followed"),
+    ("slash-equals-pattern", cf("lint '@a=_/usr'"), "an '=' not followed"),
+    ("slash-equals-end", cf("lint 'a/b='"), "an '=' not followed"),
+    ("slash-equals-space", cf("lint 'a/b= c'"), "an '=' not followed"),
+    ("slash-flag-underscore", cf("lint '_-I/usr'"), "starts with '_'"),
+    ("slash-flag-plus", cf("lint '+-L/usr/lib'"), "starts with '+'"),
+    ("slash-space-first", cf("lint ' a/b'"), "starts with ' '"),
 ]
 
 
@@ -218,6 +236,38 @@ def test_root_dotdot(gw):  # noqa: F811
     """A root through .. names the folder but isn't one of its spellings."""
     d, why = _guard(gw, _cf_root(PLUGIN_P + "/../wiki"))
     assert d == "deny" and "is not this plugin's wiki.py" in why
+
+
+@pytest.mark.parametrize("path,want", [
+    pytest.param("/opt/plug/scripts/wiki.py", True, id="call-form/root-posix-exact"),
+    pytest.param("/opt/plug/SCRIPTS/Wiki.py", False, id="call-form/root-posix-suffix-case"),
+    pytest.param("/opt/plug\\scripts\\wiki.py", False, id="call-form/root-posix-suffix-backslash"),
+    pytest.param("/opt/Plug/scripts/wiki.py", False, id="call-form/root-posix-folder-case"),
+    pytest.param("/opt/plug/./scripts/wiki.py", False, id="call-form/root-posix-dot"),
+])
+def test_root_posix(path, want, monkeypatch):
+    """Off Windows the whole path must be <plugin>/scripts/wiki.py exactly:
+    case and backslashes name another file there (the Linux branch run
+    on any system, os.name set to posix, the plugin /opt/plug)."""
+    import hookjson
+    call = hookjson.parse(json.dumps({"tool_name": "Bash", "tool_input": {"command": "x"}}).encode())
+    ctx = guard.Context(call)
+    ctx.plugin = "/opt/plug"
+    monkeypatch.setattr(guard, "real_path", lambda p: p)
+    monkeypatch.setattr(guard.os, "name", "posix")
+    assert ctx.own_wiki_py(path) is want
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param("lint --plugin plug", id="call-form/plugin-option"),
+    pytest.param("sources --plugin=x list", id="call-form/plugin-option-value"),
+    pytest.param("run codebase git.sh code status --plugin", id="call-form/plugin-option-run"),
+])
+def test_plugin_option(args, gw):  # noqa: F811
+    """--plugin, in any spelling, for any command: wiki.py's plugin is the
+    folder it runs from, never one the call names."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    assert d == "deny" and "with --plugin" in why, why
 
 
 @pytest.mark.checks("call-form/root-realpath-link")
@@ -409,6 +459,30 @@ def _accepted_commands(echo):
     return out
 
 
+# Every text of up to 4 characters holding a "/" over these (the
+# allow-list's ASCII punctuation, space, a letter, a digit) that the
+# grammar accepts, 25 to a call: Git Bash and bash must pass each
+# unchanged (pwsh passes '...' as written).
+SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/"
+
+
+def _slash_cases(echo):
+    texts = []
+    for n in range(1, 5):
+        for t in itertools.product(SLASH_ALPHABET, repeat=n):
+            a = "".join(t)
+            if "/" in a and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None:
+                texts.append(a)
+    out = []
+    for i in range(0, len(texts), 25):
+        chunk = texts[i:i + 25]
+        c = _with_echo(cf("lint " + " ".join("'%s'" % a for a in chunk)), echo)
+        argv, why = guard.parse_call_form(c)
+        assert argv is not None, why
+        out.append(("slash-%d" % i, c, argv[1:]))
+    return out
+
+
 def _shells():
     """(name, argv to run a script file) for each shell present: bash
     (Linux) or Git Bash (Windows), and pwsh (required on Windows)."""
@@ -458,23 +532,26 @@ def shell_runs(tmp_path_factory):
     t = tmp_path_factory.mktemp("cf")
     echo = posix(write(t / "echo plug" / "scripts" / "wiki.py", ECHO))
     accepted = _accepted_commands(echo)
+    slash = _slash_cases(echo)
     counter = [(n, _with_echo(cf(a), echo), lit, tags) for n, a, lit, tags in COUNTER]
     runs = {}
     for shell, argv_of in _shells():
         lines = [("a-" + n, c) for n, c, _ in accepted]
+        if shell != "pwsh":
+            lines += [("a-" + n, c) for n, c, _ in slash]
         if shell == "pwsh":
             lines += [("c-" + n, "try { Invoke-Expression %s } catch { echo 'error' }" % _quote(shell, c))
                       for n, c, _, _ in counter]
         else:
             lines += [("c-" + n, "eval %s" % _quote(shell, c)) for n, c, _, _ in counter]
         runs[shell] = _run_script(shell, argv_of, lines, t / shell)
-    return accepted, counter, runs
+    return accepted, counter, runs, slash
 
 
 @pytest.mark.checks("call-form/e2e-accepted")
 def test_e2e_accepted(shell_runs):
     """Every accepted command gives wiki.py the parser's argv in each shell."""
-    accepted, _, runs = shell_runs
+    accepted, _, runs, _ = shell_runs
     assert any(n.startswith("fixture-") for n, _, _ in accepted)
     for shell, got in runs.items():
         bad = [(n, c, want, got.get("a-" + n)) for n, c, want in accepted
@@ -482,11 +559,24 @@ def test_e2e_accepted(shell_runs):
         assert not bad, (shell, bad)
 
 
+@pytest.mark.checks("call-form/e2e-slash-texts")
+def test_e2e_slash_texts(shell_runs):
+    """Every accepted text of up to 4 characters holding a "/" (over
+    SLASH_ALPHABET) reaches wiki.py unchanged through bash or Git Bash."""
+    _, _, runs, slash = shell_runs
+    assert len(slash) > 100
+    for shell, got in runs.items():
+        if shell == "pwsh":
+            continue
+        bad = [(n, want, got.get("a-" + n)) for n, _, want in slash if got.get("a-" + n) != [json.dumps(want)]]
+        assert not bad, (shell, bad[:5])
+
+
 @pytest.mark.checks("call-form/e2e-counterexamples")
 def test_e2e_counterexamples(shell_runs):
     """Each counterexample's argv differs from its literal reading on the
     shells it is tagged with (those present)."""
-    _, counter, runs = shell_runs
+    _, counter, runs, _ = shell_runs
     for shell, got in runs.items():
         same = [(n, got.get("c-" + n)) for n, _, lit, tags in counter
                 if shell in tags and got.get("c-" + n) == [json.dumps(lit)]]
