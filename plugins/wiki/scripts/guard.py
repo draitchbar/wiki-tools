@@ -82,9 +82,9 @@ both forms checked); no guard word in non-Markdown content (a helper
 script around a CLI).
 agent_only types (e.g. codebase): their roots are for subagents only. In
 the main session (hook input without agent_id) Read, Grep and Glob on them
-are blocked (the path resolved as for writes), and their wrappers run only the contract's main_ops, named as
-plain words. A main-session shell command naming such a root gets the
-agent_only message.
+are blocked (the path resolved as for writes), and their wrappers run
+only the contract's main_ops, named as plain words. A main-session shell
+command naming such a root gets the agent_only message.
 
 Messages only (the command is refused either way): a Bash command that
 would be an allowed script call but for ; & | < > $ or a backtick is told
@@ -309,6 +309,28 @@ def real_path(raw: str) -> str:
     if len(r) > 1 and r.endswith("/"):
         r = r[:-1]
     return r
+
+
+# A Windows administrative share of the local machine: //localhost/c$/x is c:/x.
+_LOCAL_SHARE = re.compile(r"//(?:localhost|127\.0\.0\.1)/([a-z])\$(?=/|\Z)", re.ASCII | re.IGNORECASE)
+
+
+def local_path(v: str) -> str:
+    """v, backslashes as slashes, without a Windows device prefix:
+    //?/C:/x and //./C:/x are C:/x, //?/UNC/host/share is //host/share;
+    and a local administrative share, //localhost/c$/x (or 127.0.0.1), is
+    c:/x. Text only, no lookup: any other UNC path stays as it is (and
+    C.expand then folds its //, so realpath never reaches a remote host)."""
+    s = v.replace("\\", "/")
+    low = s.lower()
+    if low.startswith(("//?/unc/", "//./unc/")):
+        s = "//" + s[len("//?/unc/"):]
+    elif low.startswith(("//?/", "//./")):
+        s = s[len("//?/"):]
+    m = _LOCAL_SHARE.match(s)
+    if m:
+        s = m.group(1) + ":" + (s[m.end():] or "/")
+    return s
 
 
 def win_strip(p: str) -> str:
@@ -677,16 +699,19 @@ class Context:
         caught. Also with each name's trailing dots and spaces dropped
         (win_strip), as Win32 opens it: .github/mcp.json. is
         .github/mcp.json (on every system, so the decision doesn't depend
-        on it; on Linux a stricter one). Added, never in place of
-        abs_path."""
+        on it; on Linux a stricter one). And a Windows device or local
+        share spelling (local_path) as the plain path, resolved as it is.
+        Added, never in place of abs_path."""
         a = self.abs_path(v)
         if not a:
             return [a]
-        x = C.expand(v)
+        lv = local_path(v)
+        x = C.expand(lv)
         if not C.is_abs(norm(x)):
             x = C.expand(self.call.cwd + "/" + x)
         out = [a]
-        out += [f for f in (win_strip(a),) if f not in out]
+        out += [f for f in (self.abs_path(lv),) if f not in out]
+        out += [f for f in [win_strip(f) for f in out] if f not in out]
         if os.name == "nt":
             x = win_strip(x)
         return out + [f for f in forms3(norm(real_path(x))) if f not in out]

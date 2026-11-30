@@ -1526,3 +1526,96 @@ def test_realpath_plugin_tilde(tmp_path, gw, monkeypatch):
     decision, reason = guard_verdict(r)
     assert decision == "deny", r
     assert "protected" in reason
+
+
+# Copilot's input (T2) through a link (T3): each patch target and each
+# `paths` entry is resolved, not only the first.
+
+def _patch(*sections):
+    return "*** Begin Patch\n" + "".join(sections) + "*** End Patch\n"
+
+
+def _copilot_link_cases():
+    """(id, setup, want, reason part); setup(t, gw) -> keyword arguments of _link_run."""
+    def hooks_link(gw):
+        _link(gw / ".git" / "hooks", gw / "wiki" / "link")
+        return posix(gw)
+
+    def patch_second(t, gw):
+        w = hooks_link(gw)
+        ti = _patch("*** Add File: %s/wiki/a.md\n+alpha\n" % w,
+                    "*** Add File: %s/wiki/link/pre-commit\n+beta\n" % w,
+                    "*** Add File: %s/wiki/b.md\n+gamma\n" % w)
+        return dict(tool="Edit", ti=ti)
+
+    def patch_move(t, gw):
+        w = hooks_link(gw)
+        write(gw / "wiki" / "b.md", "x\n")
+        ti = _patch("*** Update File: %s/wiki/b.md\n*** Move to: %s/wiki/link/post-merge\n@@\n-x\n+y\n" % (w, w))
+        return dict(tool="Edit", ti=ti)
+
+    def grep_paths(agent):
+        def setup(t, gw):
+            inst(gw, "code2", "codebase", "roots:", "  - " + posix(t / "code"))
+            _link(t / "code", gw / "wiki" / "code")
+            w = posix(gw)
+            return dict(tool="Grep", ti={"pattern": "x", "paths": [w + "/wiki", w + "/wiki/code"]}, agent=agent)
+        return setup
+
+    return [
+        ("patch-link-second", patch_second, "deny", "/wiki/link/pre-commit' is protected ('.git/hooks')"),
+        ("patch-move-through-link", patch_move, "deny", "/wiki/link/post-merge' is protected ('.git/hooks')"),
+        ("grep-paths-link-second-main", grep_paths(""), "deny", "/wiki/code' is in"),
+        ("grep-paths-link-second-child", grep_paths("a1"), "allow", None),
+    ]
+
+
+@pytest.mark.parametrize("setup,want,part", [
+    pytest.param(*c[1:], id="guard/realpath-copilot-" + c[0]) for c in _copilot_link_cases()])
+def test_realpath_copilot_input(setup, want, part, tmp_path, gw):
+    r = _link_run(gw, **setup(tmp_path, gw))
+    decision, reason = guard_verdict(r)
+    assert decision == want, r
+    if part:
+        assert part in reason
+
+
+# Windows device and local-share spellings of a path: \\?\C:\..., \\?\UNC\...
+# and \\localhost\c$\... are the plain path, resolved as it is; other UNC
+# shares aren't resolved (no network lookups, docs/guard.md, Known gaps).
+@pytest.mark.skipif(not IS_WIN, reason="Windows path spellings")
+@pytest.mark.parametrize("spelling", [
+    pytest.param(s, id="guard/realpath-windows-" + s) for s in ("device", "device-unc", "localhost-share")])
+def test_realpath_windows_spellings(spelling, tmp_path, gw):
+    _link(gw / ".git" / "hooks", gw / "wiki" / "link")
+    # The link's own path, long form (realpath of the folder holding it,
+    # not of the link, which would name .git/hooks itself).
+    p = os.path.join(os.path.realpath(gw / "wiki"), "link")
+    if spelling != "device" and not p[:1].isalpha():
+        pytest.skip("not on a drive")
+    native_p = {"device": "\\\\?\\" + p,
+                "device-unc": "\\\\?\\UNC\\localhost\\%s$%s" % (p[0].lower(), p[2:]),
+                "localhost-share": "\\\\localhost\\%s$%s" % (p[0].lower(), p[2:])}[spelling]
+    r = _link_run(gw, "Write", {"file_path": native_p + "\\pre-commit", "content": "x"})
+    decision, reason = guard_verdict(r)
+    assert decision == "deny", r
+    assert "protected ('.git/hooks')" in reason
+
+
+# The same spellings against a filesystem root and an agent_only root
+# (no link): main compared them as text and let them pass.
+@pytest.mark.skipif(not IS_WIN, reason="Windows path spellings")
+@pytest.mark.parametrize("tool,typ,part", [
+    pytest.param("Write", "local-folder", "read-only source folder", id="guard/windows-device-root-write"),
+    pytest.param("Read", "codebase", "agent_only", id="guard/windows-device-agent-only-read"),
+])
+def test_windows_device_roots(tool, typ, part, tmp_path, gw):
+    root = Path(os.path.realpath(tmp_path)) / "src"
+    root.mkdir()
+    inst(gw, "dev-root", typ, "roots:", "  - " + posix(root))
+    ti = {"file_path": "\\\\?\\%s\\a.txt" % root}
+    if tool == "Write":
+        ti["content"] = "x"
+    decision, reason = guard_verdict(_link_run(gw, tool, ti))
+    assert decision == "deny"
+    assert part in reason
