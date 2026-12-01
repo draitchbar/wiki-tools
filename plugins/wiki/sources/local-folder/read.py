@@ -356,8 +356,15 @@ def _main(argv: list[str]) -> int:
             raise Refused("cannot list '%s': %s" % (shown, e.strerror)) from None
         lines = listing([(path + "/" + n, below(shown, n)) for n in names])
     elif op == "info":
+        # The link itself may be shown; nothing through it.
+        link = linked_part(r, os.path.dirname(path)) if path != r.path else ""
+        if link:
+            raise Refused("'%s' is a link or junction; info shows it, not what lies through it." % link)
         lines = listing([(path, shown)])
     else:
+        link = linked_part(r, path)
+        if link:
+            raise Refused("'%s' is a link or junction; copy only files below the root itself." % link)
         if not os.path.isfile(path):
             raise Refused("'%s' is not a plain file; list folders and copy files one by one." % shown)
         rel = os.path.basename(path) if path == r.path else path[len(r.path) + 1:]

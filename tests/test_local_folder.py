@@ -156,7 +156,7 @@ def _link(target, link, kind):
 def test_links(kind, tmp_path):
     """A linked folder below the root leads outside it: `new` doesn't
     follow it, `list` refuses it and anything through it (find printed
-    nothing there either)."""
+    nothing there either); `copy` and `info` refuse a path through it."""
     git(tmp_path, "init", "-q", "lk")
     w = tmp_path / "lk"
     write(w / ".claude/sources/instances/lk.md",
@@ -166,7 +166,7 @@ def test_links(kind, tmp_path):
     _link(tmp_path / "outside", tmp_path / "root/link", kind)
 
     def lk(*args):
-        r = call_main(lf_read.main, ["lk"] + list(args), cwd=w)
+        r = call_main(lf_read.main, ["lk"] + list(args), cwd=w, env={"HOME": posix(tmp_path / "home")})
         return r.rc, norm(r.out, tmp_path), norm(r.err, tmp_path)
     rc, o, _ = lk("new", "never")
     assert rc == 0 and paths(o) == ["real/a.txt"], o
@@ -174,6 +174,14 @@ def test_links(kind, tmp_path):
         rc, o, e = lk("list", p.replace("@T", posix(tmp_path)))
         assert (rc, o) == (1, "") and "is a link or junction" in e, (p, e)
     assert lk("list", ".")[0] == 0
+    # copy and info don't reach through it either; info shows the link itself.
+    for op, p in (("copy", "link/sub/secret.txt"), ("copy", "@T/root/link/sub/secret.txt"),
+                  ("info", "link/sub"), ("info", "link/sub/secret.txt")):
+        rc, o, e = lk(op, p.replace("@T", posix(tmp_path)))
+        assert (rc, o) == (1, "") and "is a link or junction" in e, (op, p, e)
+    assert not list(tmp_path.glob("home/**/secret.txt"))
+    assert lk("info", "link")[0] == 0
+    assert lk("copy", "real/a.txt")[0] == 0
 
 
 @pytest.mark.checks("local-folder-py/listing-line")
