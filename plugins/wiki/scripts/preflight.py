@@ -36,9 +36,9 @@ probe in the top level):
 - plugin root: this copy (WIKI_PLUGIN_ROOT, where the start command runs
   this from) holds no ', typographic quote or control character (the
   guard's bad_root_char) and, on Windows, is a drive path, as the call
-  form needs; and is the copy the client loads (Claude: installed_plugins
-  .json's entry for this wiki or the user's, else the directory
-  marketplace's plugins/wiki; Copilot: installedPlugins' cache_path, else
+  form needs; and is the copy the client loads (Claude: a directory
+  marketplace's plugins/wiki, which Claude runs in place, else
+  installed_plugins.json's entry for this wiki or the user's; Copilot: installedPlugins' cache_path, else
   the directory marketplace's plugins/wiki), when that can be told. When
   it isn't, and that copy has scripts/wiki.py and a call form, this hands
   over (before any other check): that copy's own `wiki.py preflight
@@ -460,6 +460,11 @@ def loaded_copy(client: str, wiki: str, got: dict[str, dict[str, object]]) -> st
             known = read_json(os.path.join(cfg, "known_marketplaces.json"))
         except Broken:
             return ""
+        # A directory marketplace's plugin runs from that folder, whatever
+        # installed_plugins.json's installPath says (seen on Windows, 2026-12).
+        here = directory_marketplace(sub(known, MARKETPLACE, "source"))
+        if here:
+            return here
         entries = [e for e in found if isinstance(e, dict)] if isinstance(found, list) else []
         # This wiki's own install first, then the user's.
         for e in sorted(entries, key=lambda e: e.get("scope") == "user"):
@@ -467,7 +472,7 @@ def loaded_copy(client: str, wiki: str, got: dict[str, dict[str, object]]) -> st
             if (e.get("scope") == "user" or (isinstance(pp, str) and same_path(pp, wiki))) \
                     and isinstance(e.get("installPath"), str):
                 return str(e["installPath"])
-        return directory_marketplace(sub(known, MARKETPLACE, "source"))
+        return ""
     for p in copilot_installed(got):
         if p.get("name") == "wiki" and isinstance(p.get("cache_path"), str):
             return str(p["cache_path"])

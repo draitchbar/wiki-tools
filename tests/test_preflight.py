@@ -224,13 +224,21 @@ def _untrusted(h):
     h.config({"trustedFolders": [posix(h.tmp / "elsewhere")]})
 
 
+def _github_marketplace(h):
+    """The marketplace from GitHub: Claude runs the installed copy."""
+    h.json(h.claude / "plugins" / "known_marketplaces.json",
+           {"wiki-tools": {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}})
+
+
 def _other_copy_claude(h):
+    _github_marketplace(h)
     h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
         {"scope": "project", "projectPath": posix(h.tmp / "other"), "installPath": posix(h.tmp / "x")},
         {"scope": "project", "projectPath": str(h.wiki), "installPath": posix(h.tmp / "cache" / "wiki" / "abc")}]}})
 
 
 def _other_copy_claude_user(h):
+    _github_marketplace(h)
     h.json(h.claude / "plugins" / "installed_plugins.json", {"plugins": {"wiki@wiki-tools": [
         {"scope": "user", "installPath": posix(h.tmp / "cache" / "wiki" / "abc")}]}})
 
@@ -339,9 +347,22 @@ def test_copilot_trust_parent(h):
 
 def test_claude_own_install(h):
     """installed_plugins.json's entry for this wiki, naming this copy: pass."""
+    _github_marketplace(h)
     h.json(h.claude / "plugins" / "installed_plugins.json", {"plugins": {"wiki@wiki-tools": [
         {"scope": "project", "projectPath": posix(h.tmp / "other"), "installPath": posix(h.tmp / "x")},
         {"scope": "project", "projectPath": str(h.wiki), "installPath": PLUGIN_P}]}})
+    assert pf(h, "claude").rc == 0
+
+
+def test_claude_directory_marketplace(h, monkeypatch):
+    """A directory marketplace and a stale project install of an old copy
+    (no wiki.py): Claude runs the plugin from the marketplace folder, so
+    no hand-over and no abort."""
+    old = h.tmp / "cache" / "wiki" / "35a4d03bf32c"
+    old.mkdir(parents=True)
+    h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
+        {"scope": "project", "projectPath": str(h.wiki), "installPath": str(old)}]}})
+    monkeypatch.setattr(preflight, "handover", lambda argv, env: pytest.fail("handed over"))
     assert pf(h, "claude").rc == 0
 
 
@@ -660,6 +681,7 @@ def _second_copy(h, client):
     copy = h.tmp / "cache" / "wiki" / "0123456789ab"
     write(copy / "scripts" / "wiki.py", "# a copy\n")
     if client == "claude":
+        _github_marketplace(h)
         h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
             {"scope": "project", "projectPath": posix(h.tmp / "other"), "installPath": PLUGIN_P},
             {"scope": "project", "projectPath": str(h.wiki), "installPath": str(copy)}]}})
@@ -705,6 +727,7 @@ def test_handover_refused(bad, h, monkeypatch, tmp_path):
     copy.mkdir(parents=True)
     if bad == "no-call-form":
         write(copy / "scripts" / "wiki.py", "# a copy\n")
+    _github_marketplace(h)
     h.json(h.claude / "plugins" / "installed_plugins.json", {"plugins": {"wiki@wiki-tools": [
         {"scope": "user", "installPath": str(copy)}]}})
     monkeypatch.setattr(preflight, "handover", lambda argv, env: pytest.fail("handed over"))

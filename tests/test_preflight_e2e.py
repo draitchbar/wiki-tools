@@ -230,6 +230,9 @@ def test_handover_bash(run, st, tmp_path):
     arguments."""
     h, _, log = st
     copy = copytree(PLUGIN, tmp_path / "cache" / "wiki-tools" / "wiki" / "0123456789ab")
+    # From GitHub: a directory marketplace's plugin runs in place instead.
+    h.json(h.claude / "plugins" / "known_marketplaces.json",
+           {"wiki-tools": {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}})
     h.json(h.claude / "plugins" / "installed_plugins.json", {"version": 2, "plugins": {"wiki@wiki-tools": [
         {"scope": "project", "projectPath": posix(h.wiki), "installPath": posix(copy)}]}})
     r = via_bash(run, st, "claude", "-p", "/wiki:lint")
