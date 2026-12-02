@@ -16,7 +16,6 @@ forbidden_tools:
 guard_words:
 scripts:
   - read.py
-  - read.sh
 ---
 
 # Source type: Local folder
