@@ -214,6 +214,7 @@ def test_roots_file_and_unconverted(wl):
     pytest.param("a//b/", ["a", "b"], id="wrapperlib/segments-slashes"),
     pytest.param("a\\b", ["a", "b"], id="wrapperlib/segments-backslash"),
     pytest.param("a b/*.pdf", ["a b", "*.pdf"], id="wrapperlib/segments-glob"),
+    pytest.param(".//x", ["x"], id="wrapperlib/segments-dot-slash-slash"),
 ])
 def test_segments(arg, want):
     assert wrapperlib.segments(arg) == want
@@ -224,18 +225,43 @@ def test_segments(arg, want):
     pytest.param("..", "'.' and '..' are not allowed in paths.", id="wrapperlib/segments-dotdot"),
     pytest.param("a/./b", "'.' and '..' are not allowed in paths.", id="wrapperlib/segments-inner-dot"),
     pytest.param("a\\..\\b", "'.' and '..' are not allowed in paths.", id="wrapperlib/segments-backslash-dotdot"),
-    pytest.param("/x", "'/x' is not a relative path; give a path below the root ('.' is the root).",
-                 id="wrapperlib/segments-absolute"),
+    pytest.param("/x", None, id="wrapperlib/segments-absolute"),
     pytest.param("~/x", None, id="wrapperlib/segments-home"),
-    pytest.param("C:x", None, id="wrapperlib/segments-drive-relative"),
-    pytest.param("C:/x", None, id="wrapperlib/segments-drive"),
-    pytest.param("c:\\x", None, id="wrapperlib/segments-drive-backslash"),
+    pytest.param("\\x", None, id="wrapperlib/segments-backslash-lead"),
+    pytest.param("\\\\srv\\share", None, id="wrapperlib/segments-unc"),
+    pytest.param("~\\x", None, id="wrapperlib/segments-home-backslash"),
+    pytest.param("./~/x", None, id="wrapperlib/segments-dot-home"),
 ])
 def test_segments_refused(arg, msg):
+    """Every platform: empty, `.`/`..`, and a leading `/` or `~/` after
+    `\\` -> `/` and the leading `./` dropped."""
     with pytest.raises(wrapperlib.Refused) as e:
         wrapperlib.segments(arg)
     want = msg or "'%s' is not a relative path; give a path below the root ('.' is the root)." % arg
     assert str(e.value) == want
+
+
+DRIVE_FORMS = ["C:x", "C:/x", "c:\\x", "./C:/x", "a/C:/x", "a/b:c.txt"]
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Windows only: a segment `<letter>:` is a drive or a stream")
+@pytest.mark.parametrize("arg", [pytest.param(a, id="wrapperlib/segments-windows-drive-%d" % i)
+                                 for i, a in enumerate(DRIVE_FORMS)])
+def test_segments_windows_drive(arg):
+    with pytest.raises(wrapperlib.Refused) as e:
+        wrapperlib.segments(arg)
+    assert str(e.value) == ("'%s' names a drive or a stream (a letter and ':'); give a path below the root "
+                            "('.' is the root)." % arg)
+
+
+@pytest.mark.skipif(IS_WIN, reason="POSIX only: `:` is a plain character in a name")
+@pytest.mark.parametrize("arg,want", [
+    pytest.param("C:x", ["C:x"], id="wrapperlib/segments-posix-colon"),
+    pytest.param("./C:/x", ["C:", "x"], id="wrapperlib/segments-posix-colon-dir"),
+    pytest.param("a/b:c.txt", ["a", "b:c.txt"], id="wrapperlib/segments-posix-colon-name"),
+])
+def test_segments_posix_colon(arg, want):
+    assert wrapperlib.segments(arg) == want
 
 
 @pytest.mark.parametrize("p,want", [
@@ -282,8 +308,11 @@ def test_resolve(key, arg, pick, want, wl):
                  id="wrapperlib/resolve-root-of-several"),
     pytest.param("two", "a.txt", 3, "--root=3: instance 'two' has 2 roots.", id="wrapperlib/resolve-pick-range"),
     pytest.param("k", "../two", None, "'.' and '..' are not allowed in paths.", id="wrapperlib/resolve-dotdot"),
-    pytest.param("k", "C:x", None, "'C:x' is not a relative path; give a path below the root ('.' is the root).",
-                 id="wrapperlib/resolve-drive-relative"),
+    pytest.param("k", "\\x", None, "'\\x' is not a relative path; give a path below the root ('.' is the root).",
+                 id="wrapperlib/resolve-backslash-lead"),
+    pytest.param("k", "C:x", None, "'C:x' names a drive or a stream (a letter and ':'); give a path below the root "
+                 "('.' is the root).", id="wrapperlib/resolve-windows-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
 ])
 def test_resolve_refused(key, arg, pick, msg, wl):
     _, w = wl
@@ -398,6 +427,29 @@ def test_cache_path_refused(wl, tmp_path):
     msg = refused(lambda: wrapperlib.cache_path(wrapperlib.instance("k", "tl"), "a/b.txt"), cwd=w,
                   env={"HOME": home})
     assert msg == "cannot create %s/.cache/wiki-sources/wl/k/a" % home
+
+
+@pytest.mark.parametrize("rel,msg", [
+    pytest.param("", "the path below the cache folder is empty.", id="wrapperlib/cache-path-empty"),
+    pytest.param("/x", None, id="wrapperlib/cache-path-absolute"),
+    pytest.param("\\x", None, id="wrapperlib/cache-path-backslash-lead"),
+    pytest.param("~/x", None, id="wrapperlib/cache-path-home"),
+    pytest.param("../x", "'.' and '..' are not allowed in paths.", id="wrapperlib/cache-path-dotdot"),
+    pytest.param("a/../../x", "'.' and '..' are not allowed in paths.", id="wrapperlib/cache-path-inner-dotdot"),
+    pytest.param("./a", "'.' and '..' are not allowed in paths.", id="wrapperlib/cache-path-dot"),
+    pytest.param(".", "'.' and '..' are not allowed in paths.", id="wrapperlib/cache-path-only-dot"),
+    pytest.param("a/C:/x", "'a/C:/x' names a drive or a stream (a letter and ':'); give a path below the cache "
+                 "folder.", id="wrapperlib/cache-path-windows-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
+])
+def test_cache_path_unsafe(rel, msg, wl, tmp_path):
+    """An unsafe rel is refused before anything is made."""
+    _, w = wl
+    msg = msg or "'%s' is not a relative path; give a path below the cache folder." % rel
+    got = refused(lambda: wrapperlib.cache_path(wrapperlib.instance("k", "tl"), rel), cwd=w,
+                  env={"HOME": posix(tmp_path / "home")})
+    assert got == msg
+    assert not (tmp_path / "home").exists()
 
 
 @pytest.mark.checks("wrapperlib/sort-key")

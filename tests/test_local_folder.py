@@ -229,6 +229,16 @@ def test_copy(args, dest, content, lf):
                  id="local-folder-py/refuse-dotdot-lead"),
     pytest.param(["one", "info", "2026/./old.pdf"], "'.' and '..' are not allowed", id="local-folder-py/refuse-dot"),
     pytest.param(["one", "list", ""], "the path is empty", id="local-folder-py/refuse-empty"),
+    pytest.param(["one", "list", "\\2026"], "is not a relative path", id="local-folder-py/refuse-backslash-lead"),
+    pytest.param(["one", "list", "\\\\srv\\share"], "is not a relative path", id="local-folder-py/refuse-unc"),
+    pytest.param(["one", "list", "~\\2026"], "is not a relative path", id="local-folder-py/refuse-home-backslash"),
+    pytest.param(["one", "info", "C:x"], "names a drive or a stream", id="local-folder-py/refuse-windows-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
+    pytest.param(["one", "info", "./C:/x"], "names a drive or a stream",
+                 id="local-folder-py/refuse-windows-dot-drive", marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
+    pytest.param(["one", "info", "2026/C:/x"], "names a drive or a stream",
+                 id="local-folder-py/refuse-windows-inner-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
     pytest.param(["one", "list", "@T"], "outside the roots", id="local-folder-py/refuse-outside"),
     pytest.param(["one", "list", "@T/scans-old"], "outside the roots", id="local-folder-py/refuse-sibling"),
     pytest.param(["one", "list", "@T/scans/../scans-old"], "'.' and '..' are not allowed",
@@ -267,6 +277,27 @@ def test_invalid_instance(tmp_path):
     write(w / ".claude/sources/instances/rel.md", "---\nkey: rel\ntype: local-folder\nroots:\n  - scans\n---\n")
     r = call_main(lf_read.main, ["rel", "list", "."], cwd=w)
     assert r.rc == 1 and b"doesn't validate; run /wiki:init" in r.err
+
+
+@pytest.mark.skipif(IS_WIN, reason="POSIX only: NTFS names have no ':'")
+@pytest.mark.checks("local-folder-py/colon-name")
+def test_colon_name(tmp_path):
+    """A name with a colon (a:b.txt, C:x) is a plain name on POSIX: info
+    and copy reach it."""
+    w = tmp_path / "cn"
+    git(tmp_path, "init", "-q", "cn")
+    write(w / ".claude/sources/instances/cn.md",
+          "---\nkey: cn\ntype: local-folder\nroots:\n  - %s/r\n---\n" % posix(tmp_path))
+    write(tmp_path / "r/a:b.txt", "colon\n")
+    write(tmp_path / "r/C:x", "drive-like\n")
+    env = {"HOME": posix(tmp_path / "home")}
+    r = call_main(lf_read.main, ["cn", "info", "a:b.txt"], cwd=w, env=env)
+    assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["a:b.txt"], r
+    r = call_main(lf_read.main, ["cn", "info", "C:x"], cwd=w, env=env)
+    assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["C:x"], r
+    r = call_main(lf_read.main, ["cn", "copy", "a:b.txt"], cwd=w, env=env)
+    assert r.rc == 0, r
+    assert (tmp_path / "home/.cache/wiki-sources/cn/cn/a:b.txt").read_text() == "colon\n"
 
 
 @pytest.mark.checks("local-folder-py/missing-root")

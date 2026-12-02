@@ -54,9 +54,14 @@ add, don't change. A standard type's read.py is the model wrapper.
                       folder, its name for a file root)
   segments(arg) -> list[str]
                       a relative path's segments below a root ([] is the
-                      root): `\\` -> `/`, leading `./` and repeated or
-                      trailing `/` dropped; refused when empty, absolute
-                      (/x, ~/x, C:x, C:/x) or with a `.` or `..` segment.
+                      root, `.`): `\\` -> `/`, then leading `./` dropped,
+                      then repeated and trailing `/` folded. Refused, on
+                      every platform: an empty path; a path starting with
+                      `/` or `~/` (so also `\\x`, `\\\\srv\\share`, `~\\x`); a
+                      `.` or `..` segment left after that. On Windows
+                      only, also a segment starting with `<letter>:`
+                      (C:x, C:/x, a/C:/x: a drive or an NTFS stream);
+                      elsewhere `a:b.txt` and `C:x` are plain names.
                       Join segments with `/`, never os.path.join
   has_dots(p) -> bool a segment of p is `.` or `..`
   resolve(inst, arg, root=None) -> (n, root, path, shown)
@@ -84,8 +89,13 @@ add, don't change. A standard type's read.py is the model wrapper.
   native(p) -> str    a path as Python opens it: /c/x -> C:/x on Windows;
                       another Git Bash path is Refused
   cache_path(inst, rel) -> str
-                      <home>/.cache/wiki-sources/<wiki>/<key>/<rel>, its
-                      folder made; Refused("cannot create <folder>")
+                      <home>/.cache/wiki-sources/<wiki>/<key>/<rel>
+                      (`\\` -> `/` in rel), its folder made. Refused: rel
+                      empty, starting with `/` or `~/`, with a `.` or `..`
+                      segment, or on Windows with a segment starting
+                      `<letter>:` (segments()'s messages, naming the
+                      cache folder); "cannot create
+                      <folder>"
   sort_key(s) -> bytes
                       C-locale order (LC_ALL=C sort)
 """
@@ -105,7 +115,7 @@ import sourcelib
 ENV = "WIKI_PLUGIN_SCRIPTS"
 
 _MAGIC = re.compile(r"[*?[]")
-_LEAD_DRIVE = re.compile(r"[A-Za-z]:")
+_DRIVE_SEG = re.compile(r"[A-Za-z]:")
 _MOUNT_POINT = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: a junction
 
 _label = "wrapper"
@@ -220,16 +230,25 @@ def segments(arg: str) -> list[str]:
     if not arg:
         raise Refused("the path is empty; '.' is the root.")
     p = arg.replace("\\", "/")
-    if p.startswith("/") or p.startswith("~/") or _LEAD_DRIVE.match(p):
-        raise Refused("'%s' is not a relative path; give a path below the root ('.' is the root)." % arg)
     while p.startswith("./"):
         p = p[2:].lstrip("/")
+    _relative_only(p, arg, "the root ('.' is the root)")
     p = re.sub("/+", "/", p).rstrip("/")
     if p in ("", "."):
         return []
     if has_dots(p):
         raise Refused("'.' and '..' are not allowed in paths.")
     return p.split("/")
+
+
+def _relative_only(p: str, arg: str, where: str) -> None:
+    """Refuse p (arg with `/` for `\\`, leading `./` dropped) when it
+    starts with `/` or `~/`, or, on Windows, when a segment starts with
+    `<letter>:` (a drive, or a stream: NTFS names have no `:`)."""
+    if p.startswith("/") or p.startswith("~/"):
+        raise Refused("'%s' is not a relative path; give a path below %s." % (arg, where))
+    if os.name == "nt" and any(_DRIVE_SEG.match(s) for s in p.split("/")):
+        raise Refused("'%s' names a drive or a stream (a letter and ':'); give a path below %s." % (arg, where))
 
 
 def _below(base: str, name: str) -> str:
@@ -328,8 +347,14 @@ def linked_part(root: str, path: str) -> str:
 
 
 def cache_path(inst: Instance, rel: str) -> str:
+    p = rel.replace("\\", "/")
+    if not p:
+        raise Refused("the path below the cache folder is empty.")
+    _relative_only(p, rel, "the cache folder")
+    if has_dots(p):
+        raise Refused("'.' and '..' are not allowed in paths.")
     home = native(contract._home())
-    dest = "%s/.cache/wiki-sources/%s/%s/%s" % (home, inst.wiki, inst.key, rel)
+    dest = "%s/.cache/wiki-sources/%s/%s/%s" % (home, inst.wiki, inst.key, p)
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
     except OSError:
