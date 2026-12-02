@@ -328,11 +328,28 @@ def test_static_failure(client, setup, check, reason, h):
 ])
 def test_copilot_marketplace_other_ways(setup, h):
     """Copilot's marketplace known from the wiki's settings, or from an
-    installed plugin of the marketplace (whose copy is this one)."""
+    installed plugin of the marketplace (whose copy is this one). With only
+    a GitHub marketplace and no install, the copy Copilot loads can't be
+    told, so the start is probed."""
     h.settings({"enabledPlugins": {"wiki@wiki-tools": True}, "extraKnownMarketplaces": {
         "wiki-tools": {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}}})
     setup(h)
-    assert pf(h, "copilot").rc == 0
+    run = Runner(h)
+    r = pf(h, "copilot", runner=run)
+    assert r.rc == 0, r
+    unresolved = "the plugin copy copilot loads can't be told" in r.err.decode()
+    assert unresolved == (len(run.calls) == 1), (r, run.calls)
+
+
+def test_unresolved_copy_probed(h):
+    """Claude with the GitHub marketplace known but no install entry: the
+    copy it loads can't be told, so even an interactive start is probed,
+    and a probe that finds no guard aborts it."""
+    _github_marketplace(h)
+    run = Runner(h, mode="none")
+    r = pf(h, "claude", runner=run)
+    assert r.rc == 1 and len(run.calls) >= 1, r
+    assert "the plugin copy claude loads can't be told" in r.err.decode(), r
 
 
 def test_copilot_trust_parent(h):
@@ -366,14 +383,25 @@ def test_claude_directory_marketplace(h, monkeypatch):
     assert pf(h, "claude").rc == 0
 
 
-def test_guard_line(h, tmp_path, monkeypatch):
-    """A copy whose hooks.json runs another script for every tool: the
-    guard line check fails (and the copy isn't the one Claude loads)."""
+@pytest.mark.parametrize("field,old,new", [
+    pytest.param("command", "wiki.py", "wiki2.py", id="other-script"),
+    # Another folder's wiki.py (Copilot review, 2026-12): not this plugin's.
+    pytest.param("command", "${CLAUDE_PLUGIN_ROOT}/scripts", "/nowhere/scripts", id="command-other-root"),
+    pytest.param("powershell", "$env:CLAUDE_PLUGIN_ROOT/scripts", "C:/nowhere/scripts", id="powershell-other-root"),
+    # No fail-closed tail.
+    pytest.param("command", "exit 2", "exit 0", id="command-fails-open"),
+    pytest.param("powershell", "exit 2", "exit 0", id="powershell-fails-open"),
+])
+def test_guard_line(field, old, new, h, tmp_path, monkeypatch):
+    """A copy whose hooks.json guard line runs another script, another
+    folder's wiki.py, or doesn't fail closed: the guard line check fails
+    (and the copy isn't the one Claude loads)."""
     root = tmp_path / "copy"
     hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     for e in hooks["hooks"]["PreToolUse"]:
         for x in e["hooks"]:
-            x["command"] = x["command"].replace("wiki.py", "wiki2.py")
+            assert old in x[field], (field, old)
+            x[field] = x[field].replace(old, new)
     h.json(root / "hooks" / "hooks.json", hooks)
     monkeypatch.setattr(preflight, "ROOT", posix(root))
     # A handed-over run: this copy judged, not the one Claude loads.
@@ -533,7 +561,10 @@ def probe_argv(h, client, *args, env=None, tty=True, monkeypatch=None):
     pytest.param("claude", ["-p", "--model", "x", "a prompt, ü", "--dangerously-skip-permissions"],
                  ["--dangerously-skip-permissions", "-p", "PROMPT", "--model", "haiku"], id="v2-claude-print"),
     pytest.param("claude", ["--allowedTools", "Bash(git *)", "Edit", "-p", "x"],
-                 ["-p", "PROMPT", "--model", "haiku"], id="v2-variadic"),
+                 ["--allowedTools=Bash(git *)", "--allowedTools=Edit", "-p", "PROMPT", "--model", "haiku"],
+                 id="v2-variadic"),
+    pytest.param("claude", ["--allowed-tools=Read", "-p", "x"],
+                 ["--allowed-tools=Read", "-p", "PROMPT", "--model", "haiku"], id="variadic-equals"),
     pytest.param("claude", ["-p", "--resume", "abc", "x"], ["-p", "PROMPT", "--model", "haiku"], id="v2-resume"),
     pytest.param("claude", ["-p", "--output-format", "stream-json", "--input-format=stream-json", "--verbose", "x"],
                  ["-p", "PROMPT", "--model", "haiku"], id="v2-stream-json"),
@@ -550,7 +581,8 @@ def probe_argv(h, client, *args, env=None, tty=True, monkeypatch=None):
                  ["--allow-all", "--autopilot", "-p", "PROMPT"], id="copilot-unattended"),
     pytest.param("copilot", ["--yolo", "--trust-folder", "--share", "out.md"],
                  ["--yolo", "--trust-folder", "-p", "PROMPT"], id="copilot-yolo"),
-    pytest.param("copilot", ["--allow-tool", "shell(git:*)", "write"], ["-p", "PROMPT"], id="v6-copilot-allow-tool"),
+    pytest.param("copilot", ["--allow-tool", "shell(git:*)", "write"],
+                 ["--allow-tool=shell(git:*)", "--allow-tool=write", "-p", "PROMPT"], id="v6-copilot-allow-tool"),
     pytest.param("copilot", ["--no-ask-user", "--mode", "autopilot"], ["--no-ask-user", "--mode", "autopilot", "-p", "PROMPT"],
                  id="v6-copilot-mode"),
     pytest.param("copilot", ["--allow-all-paths"], ["--allow-all-paths", "-p", "PROMPT"], id="v6-copilot-paths"),
@@ -692,7 +724,8 @@ def test_tables():
             assert name.startswith("-") and arity in (0, 1, "opt", "many"), name
             assert role in ("safe", "probe", "carry", "keep", "mode", "prompt", "model", "unsupported"), name
             assert role != "unsupported" or name in preflight.UNSUPPORTED, name
-            assert role not in ("carry", "keep") or arity in (0, 1), name  # never carry a variadic
+            # A variadic is carried only as name=value per value (read_args).
+            assert role != "keep" or arity in (0, 1), name
 
 
 def test_run_client(tmp_path):

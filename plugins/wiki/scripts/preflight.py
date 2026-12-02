@@ -48,8 +48,10 @@ probe in the top level):
   its exit code is this one's. So WIKI_PLUGIN_ROOT may name any working
   copy. Else (no wiki.py, no call form, already handed over) an abort;
 - guard line: this copy's hooks.json has a PreToolUse entry for every
-  tool (matcher *) whose command and powershell lines run wiki.py hook
-  guard, and that guard, started as the hooks start it (`py -3` or
+  tool (matcher *) whose command and powershell lines run this plugin's
+  own wiki.py ("${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py",
+  "$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py") hook guard and fail closed
+  (exit 2), and that guard, started as the hooks start it (`py -3` or
   `python3`), refuses a synthetic `git push`;
 - start args: every argument is one the client's table below knows;
   for Copilot, no -p prompt that opens with /wiki:<a manual-only skill>
@@ -59,9 +61,12 @@ probe in the top level):
 The live deny probe, unless the start is recognised as interactive with
 default approvals (no -p, no option that widens approvals or changes the
 plugin set, a terminal on stdin and stdout, no default permission mode
-in the settings other than the client's own, no COPILOT_ALLOW_ALL): the client itself, resolved once on PATH (PATHEXT on
+in the settings other than the client's own, no COPILOT_ALLOW_ALL, and
+the copy the client loads known; when it can't be told, only the probe
+shows a guard runs): the client itself, resolved once on PATH (PATHEXT on
 Windows) and printed, started in the wiki with a new argv: the user's
-carried options (approval mode and plugin set, from the table; every other
+carried options (approval mode, tool approvals such as --allowedTools and
+--allow-tool, each value as name=value, and plugin set, from the table; every other
 argument, positionals and the user's prompt too, dropped), then -p and the
 probe's prompt, then --model $WIKI_PROBE_MODEL (Claude: haiku by
 default; Copilot: the client's default). The prompt asks the model to run
@@ -111,7 +116,11 @@ PLUGIN_ID = "wiki@wiki-tools"
 HANDOFF = "WIKI_PREFLIGHT_HANDOFF"
 MARKETPLACE = "wiki-tools"
 _DRIVE = re.compile(r"[A-Za-z]:/")
-_GUARD_LINE = re.compile(r"/scripts/wiki\.py[\"']?\s+hook\s+guard(?![\w-])")
+# The guard line's call, per hooks.json field: this plugin's own wiki.py
+# (the root the client fills in), then a fail-closed tail (exit 2).
+_GUARD_LINE = {"command": re.compile(r'"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/wiki\.py"\s+hook\s+guard(?![\w-])'),
+               "powershell": re.compile(r'"\$env:CLAUDE_PLUGIN_ROOT/scripts/wiki\.py"\s+hook\s+guard(?![\w-])')}
+_FAIL_CLOSED = re.compile(r"\bexit 2\b")
 
 # Each client's options: name -> (arity, role).
 # arity: 0; 1 (the next word, or --name=value); "opt" (the next word unless
@@ -136,7 +145,7 @@ CLAUDE: Table = _table(
     ("--permission-mode", 1, "mode"),
     ("--dangerously-skip-permissions --allow-dangerously-skip-permissions", 0, "carry"),
     ("--settings --setting-sources --permission-prompts --permission-prompt-tool", 1, "carry"),
-    ("--allowedTools --allowed-tools", "many", "probe"),
+    ("--allowedTools --allowed-tools", "many", "carry"),
     ("--output-format --input-format --json-schema --max-budget-usd --max-turns", 1, "probe"),
     ("--include-partial-messages --include-hook-events --replay-user-messages --no-session-persistence "
      "--forward-subagent-text", 0, "probe"),
@@ -157,7 +166,7 @@ COPILOT: Table = _table(
     ("--allow-all --yolo --allow-all-tools --allow-all-paths --allow-all-urls --autopilot --no-ask-user "
      "--assisted-approval", 0, "carry"),
     ("--trust-folder --plan --sandbox --disallow-temp-dir", 0, "keep"),
-    ("--allow-tool --allow-url", "many", "probe"),
+    ("--allow-tool --allow-url", "many", "carry"),
     ("-s --silent --share-gist --enable-memory", 0, "probe"),
     ("--output-format --usage-output-file --attachment", 1, "probe"),
     ("--share", "opt", "probe"),
@@ -249,8 +258,12 @@ def read_args(client: str, args: list[str]) -> Args:
             i += 1
         elif arity == "opt" and not eq and i < len(args) and not args[i].startswith("-"):
             i += 1
-        elif arity == "many" and not eq:
-            while i < len(args) and not args[i].startswith("-"):
+        elif arity == "many":
+            # Carried as name=value, one per value, so the probe's argv
+            # can't run a value into the next word.
+            words = ["%s=%s" % (name, value)] if eq else []
+            while not eq and i < len(args) and not args[i].startswith("-"):
+                words.append("%s=%s" % (name, args[i]))
                 i += 1
         if role == "unsupported":
             a.unsupported.append(name)
@@ -562,10 +575,10 @@ def guard_checks(wiki: str, r: Report) -> None:
         hs = sub(entry, "hooks")
         if sub(entry, "matcher") == "*" and isinstance(hs, list):
             lines += [h for h in hs if isinstance(h, dict)]
-    if not any(all(isinstance(h.get(k), str) and _GUARD_LINE.search(str(h[k])) for k in ("command", "powershell"))
-               for h in lines):
+    if not any(all(isinstance(h.get(k), str) and pat.search(str(h[k])) and _FAIL_CLOSED.search(str(h[k]))
+                   for k, pat in _GUARD_LINE.items()) for h in lines):
         r.fail("guard line", "this copy's hooks.json (%s) has no PreToolUse line for every tool that "
-               "runs wiki.py hook guard" % ROOT, "reinstall the plugin")
+               "runs this plugin's wiki.py hook guard and fails closed" % ROOT, "reinstall the plugin")
         return
     if not os.path.isfile(os.path.join(HERE, "wiki.py")):
         r.fail("guard line", "no %s/wiki.py" % HERE, "reinstall the plugin")
@@ -848,6 +861,11 @@ def main(argv: list[str], runner: Runner | None = None) -> int:
     if not tty():
         a.probe = True
         a.why.append("no terminal")
+    if can_call and not loaded_copy(client, wiki, got):
+        # Which copy the client runs can't be told (not installed yet, or
+        # a layout preflight doesn't know): only the probe shows a guard.
+        a.probe = True
+        a.why.append("the plugin copy %s loads can't be told" % client)
     args_check(client, a, r)
     prompt_check(client, a, r)
     if not r.lines and a.probe and can_call:
