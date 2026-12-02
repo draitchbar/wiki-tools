@@ -24,10 +24,10 @@ In skills, messages and the session context, `{wiki}` stands for the call of the
 
 ### Copilot only (no Claude Code)
 
-Live checks are pending for this route (phase 1c of `docs/plans/copilot-wiki-support.md`); no client versions are claimed yet.
+Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (2026-12-02, phase 1c of `docs/plans/copilot-wiki-support.md`) for `raw` and `local-folder`; other source types in Copilot come with the plan's phase 3. Not yet checked: a fresh machine (L8) and a save that needs your permission (L4).
 
 1. Install git, Python 3.11 or later (Windows: from python.org or the Python install manager, either provides `py`), PowerShell 7.x on Windows (5.1 is not supported) and Copilot CLI.
-2. `copilot plugin marketplace add draitchbar/wiki-tools`. If the wiki's settings (step 3) don't load the plugin on a machine (live check L8, pending), also run `copilot plugin install wiki@wiki-tools`. Reader plugins are added as directory marketplaces from their clones.
+2. `copilot plugin marketplace add draitchbar/wiki-tools`. If the wiki's settings (step 3) don't load the plugin on a machine (live check L8, not yet run), also run `copilot plugin install wiki@wiki-tools`. Reader plugins are added as directory marketplaces from their clones.
 3. New wiki: `git init`, then save this (the plugin's `templates/project-settings.json`) as `.claude/settings.json` in the wiki; if you have a clone of wiki-tools, copy it instead (`cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json`, or `Copy-Item` in PowerShell). It enables `wiki@wiki-tools` and has `extraKnownMarketplaces` for it, so a fresh machine can load the plugin from the wiki's settings alone.
    ```json
 {
@@ -62,8 +62,6 @@ Live checks are pending for this route (phase 1c of `docs/plans/copilot-wiki-sup
 5. Install the files `/wiki:add-source` drafts in a terminal outside the session, run from inside the wiki folder, with the file as an argument: `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>` (PowerShell; `python3 ...` on Linux). On Windows, a pipe or a redirect without a file argument is refused (no terminal to answer the prompt on): pass the file.
 6. In a session, ask Copilot to run `wiki-check` (or start `/wiki:init` in check mode): it prints the plugin root. Set `WIKI_PLUGIN_ROOT` to it persistently, once (the start commands hand over to whichever copy a client loads, also after an update) (`$env:WIKI_PLUGIN_ROOT = '<root>'` in `$PROFILE`, `export WIKI_PLUGIN_ROOT='<root>'` in `~/.bashrc`) and paste the start function into the same profile (Start commands, below).
 7. Daily: `Start-Wiki copilot` (PowerShell) or `wikistart copilot` (bash, Linux too), or `Start-Wiki copilot --autopilot --allow-all` in a folder saved as trusted, which runs the live probe first and aborts when the guard isn't proven. Unattended runs of a manual-only skill (`-p "/wiki:ingest all --unattended"`) work only with Claude Code for now: Copilot CLI (1.0.118) hands a `-p` prompt's `/wiki:<skill>` to the model as words, its skill tool refuses a manual-only skill, and the model may then do the work without the skill's rules, so preflight refuses such a Copilot start (known issue #170). Use `Start-Wiki claude -p "/wiki:ingest all --unattended"`.
-
-Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (2026-12-02) for `raw` and `local-folder`; other source types in Copilot come with the plan's phase 3.
 
 Both clients can use the same wiki: register the marketplace in each; a source is bound once per client only when the clients use different readers.
 
@@ -213,7 +211,7 @@ A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phon
 
 ## Open checks
 
-These dated checks are about Claude Code and the older launch forms; the Copilot checks of phase 1c (L4, L8, L10, L12) are pending, and the support claim with client versions waits for them.
+These dated checks are about Claude Code and the older launch forms; the Copilot checks of phase 1c ran on 2026-12-02 (L12 passed, L10 failed, #170; L4 and L8 still open), and the support claim is under "Copilot only".
 
 - **Plugin loading (checked 31.10.2026 on Linux, both wikis):** with the marketplace registered at user scope and a project-scope install in the wiki (Setting up a wiki, step 2), `enabledPlugins` in the wiki's settings loads the plugin, its skills and its hooks. **Without that install (checked 20.11.2026 on Windows, a fresh clone of a wiki at a new path, headless session):** `enabledPlugins` alone loads it, from `plugins/wiki/` of the marketplace folder: the model-invocable `wiki:` skills, both schema files and the sync status. The clone's `permissions.allow` rules are ignored until the folder is trusted (start `claude` there once and accept the trust dialog). The guard was not exercised in that run.
 - **Skill injections (checked 31.10.2026 on Linux, both wikis; since phase 1c the skills have no `` !`…` `` lines and name `{wiki}` instead):** `${CLAUDE_PLUGIN_ROOT}` is filled in inside `` !`…` `` injections, and they pass the guard without a permission prompt (`/wiki:sync-status`).
