@@ -107,7 +107,7 @@ def start(shell, run, st, client, *args, env=None, cwd=None):
 PASSES = [
     pytest.param("bash", "claude", ["-p", "/wiki:ingest all --unattended", "--dangerously-skip-permissions",
                                     "--add-dir", "/c/Users"], id="bash-claude"),
-    pytest.param("pwsh", "copilot", ["-p", "/wiki:ingest raw, ä ü", "--allow-all", "--autopilot"], id="pwsh-copilot"),
+    pytest.param("pwsh", "copilot", ["-p", "/wiki:research raw, ä ü", "--allow-all", "--autopilot"], id="pwsh-copilot"),
     pytest.param("bash", "copilot", ["--yolo", "-p", "say 'hi' & bye", "--model", "m"], id="bash-copilot",
                  marks=OTHER),
     pytest.param("pwsh", "claude", ["--permission-mode", "acceptEdits", "-p", "/wiki:lint ä"], id="pwsh-claude",

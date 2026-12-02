@@ -208,7 +208,7 @@ Not in one go: the change touches the guard, every hook, launcher and skill, and
 | L7 | background and nested children carry `agent_id`; Copilot honours agent `tools:` | 4 | |
 | L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c | pending, phase 1c live run |
 | L9 | a directory-marketplace reader plugin's commands in Copilot | 3 | |
-| L10 | `copilot -p` starting a manual-only skill | 1c | pending, phase 1c live run |
+| L10 | `copilot -p` starting a manual-only skill | 1c | **failed** 2026-12-02 (1.0.118, Windows): `-p "/wiki:ingest …"` reached the model as words, the skill tool refused `ingest` ("Skill model invocation disabled"), and the model ingested from the schema without the skill. Preflight now refuses such a start; known issue #170 |
 | L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c | pending, phase 1c live run (the mechanical half passes in `tests/test_preflight*.py` with fake clients) |
 
 ### Phases

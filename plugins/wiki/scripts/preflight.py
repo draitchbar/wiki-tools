@@ -51,7 +51,10 @@ probe in the top level):
   tool (matcher *) whose command and powershell lines run wiki.py hook
   guard, and that guard, started as the hooks start it (`py -3` or
   `python3`), refuses a synthetic `git push`;
-- start args: every argument is one the client's table below knows.
+- start args: every argument is one the client's table below knows;
+  for Copilot, no -p prompt that opens with /wiki:<a manual-only skill>
+  of this copy (Copilot CLI 1.0.118 gives it to the model as words, and
+  the model can't start such a skill; known issue #170).
 
 The live deny probe, unless the start is recognised as interactive with
 default approvals (no -p, no option that widens approvals or changes the
@@ -203,6 +206,7 @@ class Args:
         self.unknown: list[str] = []
         self.unsupported: list[str] = []
         self.trust_folder = False
+        self.prompts: list[str] = []    # the -p values
 
 
 def read_args(client: str, args: list[str]) -> Args:
@@ -251,6 +255,7 @@ def read_args(client: str, args: list[str]) -> Args:
         if role == "unsupported":
             a.unsupported.append(name)
         elif role == "prompt":
+            a.prompts.append(value)
             a.probe = True
             a.why.append(name)
         elif role == "carry":
@@ -598,6 +603,41 @@ def args_check(client: str, a: Args, r: Report) -> None:
                "start without it, or start %s directly, outside the wiki's start command" % client)
 
 
+_SLASH = re.compile(r"\s*/wiki:([A-Za-z0-9_-]+)(?![A-Za-z0-9_-])")
+
+
+def manual_only() -> set[str]:
+    """The names of this copy's skills with disable-model-invocation: true."""
+    names: set[str] = set()
+    skills = os.path.join(ROOT, "skills")
+    for name in sorted(os.listdir(skills)) if os.path.isdir(skills) else []:
+        try:
+            with open(os.path.join(skills, name, "SKILL.md"), encoding="utf-8") as f:
+                head = f.read().split("\n---", 1)[0]
+        except OSError:
+            continue
+        if re.search(r"(?m)^disable-model-invocation:\s*true\s*$", head):
+            names.add(name)
+    return names
+
+
+def prompt_check(client: str, a: Args, r: Report) -> None:
+    """Copilot CLI (1.0.118) doesn't run a -p prompt's /wiki:<skill> as a
+    typed command: the model gets the words, its skill tool refuses a
+    manual-only skill, and it may then do the work without the skill's
+    rules. Such a start is refused (known issue #170)."""
+    if client != "copilot":
+        return
+    manual = manual_only()
+    for p in a.prompts:
+        m = _SLASH.match(p)
+        if m and m.group(1) in manual:
+            r.fail("start args", "Copilot CLI doesn't start /wiki:%s from -p (the model may do the work "
+                   "without the skill's rules)" % m.group(1),
+                   "run it in an interactive Copilot session, or unattended with Claude Code: "
+                   "Start-Wiki claude -p \"/wiki:%s ...\" (wikistart in bash)" % m.group(1))
+
+
 # --- the live deny probe ----------------------------------------------------
 
 def kill_tree(p: subprocess.Popen[bytes]) -> None:
@@ -809,6 +849,7 @@ def main(argv: list[str], runner: Runner | None = None) -> int:
         a.probe = True
         a.why.append("no terminal")
     args_check(client, a, r)
+    prompt_check(client, a, r)
     if not r.lines and a.probe and can_call:
         probe(client, wiki, a, r, runner or run_client)
     if r.lines:

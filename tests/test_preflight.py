@@ -470,6 +470,34 @@ def test_unknown_option(client, args, word, h):
     assert word in failed(r, "start args")[0]
 
 
+@pytest.mark.parametrize("args", [
+    pytest.param(["-p", "/wiki:ingest all --unattended", "--autopilot", "--allow-all"], id="ingest"),
+    pytest.param(["--prompt=  /wiki:lint"], id="lint-equals-space"),
+    pytest.param(["-p", "/wiki:commit-themes"], id="bare"),
+])
+def test_copilot_manual_only_prompt(args, h):
+    """Copilot -p with /wiki:<manual-only skill>: refused before any probe,
+    with the Claude start as the fix."""
+    run = Runner(h)
+    r = pf(h, "copilot", *args, runner=run)
+    assert r.rc == 1 and run.calls == [], r
+    got = failed(r, "start args")
+    assert len(got) == 1 and "doesn't start /wiki:" in got[0] and "Start-Wiki claude -p" in got[0], got
+
+
+@pytest.mark.parametrize("client,args", [
+    pytest.param("copilot", ["-p", "/wiki:research what is x"], id="copilot-model-skill"),
+    pytest.param("copilot", ["-p", "please run /wiki:ingest"], id="copilot-not-leading"),
+    pytest.param("copilot", ["-p", "/wiki:ingestx"], id="copilot-other-name"),
+    pytest.param("claude", ["-p", "/wiki:ingest all --unattended"], id="claude"),
+])
+def test_prompt_allowed(client, args, h):
+    """Not a manual-only /wiki: command at the start of a Copilot -p: no
+    start args failure (Claude Code runs it as typed)."""
+    r = pf(h, client, *args, runner=Runner(h))
+    assert failed(r, "start args") == [], r
+
+
 @pytest.mark.parametrize("client,args,word", [
     pytest.param("claude", ["--plugin-dir", "d"], "--plugin-dir", id="claude-plugin-dir"),
     pytest.param("claude", ["--bare"], "--bare", id="claude-bare"),
