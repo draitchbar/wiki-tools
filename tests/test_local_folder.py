@@ -1,5 +1,5 @@
-"""local-folder's read.py (the call-form wrapper; read.sh, the old form,
-is tested in test_install.py) against a throwaway wiki and folders.
+"""local-folder's read.py (its call-form wrapper) against a throwaway
+wiki and folders.
 
 In-process: read.py's main(argv), loaded from its file as wiki.py never
 does (it runs it as a subprocess), with WIKI_PLUGIN_SCRIPTS set as
