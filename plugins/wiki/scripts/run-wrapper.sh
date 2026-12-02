@@ -3,8 +3,8 @@
 #
 #   printf '%s\0' <script> <arg>... | bash run-wrapper.sh
 #
-# wiki.py starts every bash script it runs (a type's .sh wrapper, a
-# bash-backed command) this way: the script's path and its arguments come
+# wiki.py starts every bash wrapper it runs (a type's .sh wrapper) this
+# way: the script's path and its arguments come
 # NUL-separated on stdin, never on bash's command line, where Git Bash,
 # started from a native program, would glob them and read an @file
 # argument as the file's contents. They reach the script unchanged; its own

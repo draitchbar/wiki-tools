@@ -51,7 +51,7 @@ How to fill this contract
     .claude/settings.json. A Python wrapper (`.py`, run as
     `{wiki} run <type> <wrapper>.py <args>`) needs no rule: the guard allows
     the call. A bash wrapper keeps `Bash(bash */sources/<type>/<script>.sh *)`
-    (existing bash wrappers and their rules stay; from phase 2 new wrappers are Python). Bookkeeping is the only write allowed and must be
+    (existing bash wrappers and their rules stay; new wrappers are Python). Bookkeeping is the only write allowed and must be
     narrow (e.g. a label that marks an item as ingested).
   - forbidden_tools: permission rules to deny: every write, send, delete or
     share the connector or CLI offers.
@@ -61,7 +61,7 @@ How to fill this contract
     lets through: `{wiki} run <type> <script> <args>` (a `.py` runs with the
     plugin's Python; `plugins/wiki/sources/local-folder/read.py` is the worked
     example), or for a `.sh` also a plain `bash <path>/<script> <args>` call
-    (existing bash wrappers stay accepted: `codebase`'s until phase 4, the old form until phase 5; from phase 2 new wrappers are Python).
+    (existing bash wrappers stay accepted: `codebase`'s until phase 4, the old form until phase 5; new wrappers are Python).
   - mode (optional): `ingest` (default) or `research`. A research type is
     not ingested: `/wiki:research <key> "<question>"` researches it on
     demand and needs a `## Research` section; List new, Fetch and Mark
