@@ -24,9 +24,6 @@ ALLOWED = {
     # in its docstring, a connector's names as the example of a pair
     # from sources/connectors.md (docs/adr.md, 2 and 17)
     "sourcelib.py": {"claude_ai_"},
-    # local-folder/read.sh, the model for local type scripts, among the
-    # users of the bash helpers
-    "lib-source.sh": {"local-folder"},
 }
 
 

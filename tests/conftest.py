@@ -377,6 +377,17 @@ def run(base_env, tmp_path_factory):
     return _run
 
 
+@pytest.fixture(scope="session")
+def nopy(tmp_path_factory):
+    """An env for a launcher run where no Python is found: no interpreter
+    cache, and python, python3 and py first on PATH, each failing."""
+    t = tmp_path_factory.mktemp("nopy")
+    for c in ("python", "python3", "py"):
+        write(t / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
+    return {"CLAUDE_PLUGIN_DATA": posix(t / "data"), "CLAUDE_CONFIG_DIR": posix(t / "cfg"),
+            "PATH": str(t / "bin") + os.pathsep + os.environ.get("PATH", "")}
+
+
 def git(cwd, *args, date=None, check=True):
     """git with a test identity (and, with date, that commit date); output
     dropped; failure raises unless check=False."""

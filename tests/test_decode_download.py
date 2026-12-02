@@ -1,0 +1,238 @@
+"""wiki.py decode-download (decode_download.py; decode-download.sh is a
+shim) against a throwaway wiki iw with an instance gmail and a home of its
+own. Every case runs in-process through `cli`, in both modes (docs/adr.md,
+6); the boundary cases (BOUNDARY below) cross the process boundary, each
+with its reason."""
+
+import base64
+import json
+import sys
+
+import decode_download
+import pytest
+
+from conftest import IS_WIN, SCRIPTS_P, git, norm, posix, write
+
+# The cases that cross the process boundary, and the risk each covers.
+BOUNDARY = {
+    "decode-download/boundary-plain.b64": "the old form, bash decode-download.sh through py-run.sh: the "
+                                          "input path, HOME reaching Python, the wrote line on stdout",
+    "decode-download/no-python": "the shim's own refusal (py-run.sh) when no Python is found",
+    "decode-download/boundary-shim-mount-path": "Windows: a Git Bash mount path through the shim arrives "
+                                                "unconverted and is refused",
+    "decode-download/boundary-wiki-py": "the module command through a real wiki.py process: a non-ASCII "
+                                        "payload, a target with a space, the file in the source cache",
+}
+
+WANT = '<mxfile>\n  <diagram name="Plan"/>\n</mxfile>\n'
+B64 = base64.b64encode(WANT.encode()).decode()
+
+
+def _wrapped(s, n=76):
+    return "".join(s[i:i + n] + "\n" for i in range(0, len(s), n))
+
+
+INPUTS = {
+    "plain.b64": _wrapped(B64),  # wrapped base64, as written with Write
+    "saved.json": '{"content":"%s","mimeType":"application/xml"}' % B64.replace("/", "\\/"),
+    "nested.json": json.dumps([{"type": "text", "text": json.dumps({"content": B64}, separators=(",", ":"))}],
+                              separators=(",", ":")),
+    # decode_download.py parses JSON, so base64 wrapped with \n inside a
+    # "content" string decodes; the longest "content" wins; a cut-off saved
+    # result, missing = padding and CRLF plain base64 decode too.
+    "wrapped.json": '{"content":"%s\\n%s"}' % (B64[:20], B64[20:]),
+    "two.json": '{"content":"%s","x":{"content":"QQ=="}}' % B64,
+    "cut.json": '{"content":"%s' % B64,
+    "nopad.b64": B64.rstrip("="),
+    "crlf.b64": B64 + "\r\n",
+}
+
+
+@pytest.mark.parametrize("name", [pytest.param(n, id="decode-download/" + n) for n in INPUTS])
+def test_decode(name, tmp_path):
+    """decode_download.decode finds the base64 and writes the file."""
+    src, dest = write(tmp_path / name, INPUTS[name]), tmp_path / "plan.drawio"
+    assert decode_download.decode(posix(src), posix(dest)) == (0, len(WANT))
+    assert dest.read_text() == WANT
+
+
+@pytest.fixture(scope="module")
+def dw(tmp_path_factory):
+    """A wiki iw (instance gmail), a home, and the input files in dd,
+    outside the wiki: tmp."""
+    t = tmp_path_factory.mktemp("dd")
+    git(t, "init", "-q", "iw")
+    write(t / "iw/.claude/sources/instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: Projects\n---\n")
+    (t / "home").mkdir()
+    for n, text in INPUTS.items():
+        write(t / "dd" / n, text)
+    write(t / "dd/bad.txt", "not base64 at all!\n")
+    write(t / "dd/nocontent.json", '{"other":"x"}')
+    write(t / "dd/stray.b64", "QUJDR")
+    (t / "dd/blob.bin").write_bytes(bytes(range(256)) * 3)
+    return t
+
+
+@pytest.fixture
+def dd(dw, cli):
+    """dd(*args, cwd="iw", env=None, launcher=False, keep=False) -> Result;
+    the target plan.drawio removed first unless keep."""
+    out = dw / "home/.cache/wiki-sources/iw/gmail/Projects/plan.drawio"
+
+    def _dd(*args, cwd="iw", env=None, launcher=False, keep=False):
+        if out.exists() and not keep:
+            out.unlink()
+        return cli("decode-download", *args, cwd=dw / cwd, env=dict({"HOME": posix(dw / "home")}, **(env or {})),
+                   launcher=launcher)
+    _dd.out = out
+    return _dd
+
+
+WROTE = "decode-download: wrote @TMP@/home/.cache/wiki-sources/iw/gmail/Projects/plan.drawio"
+USAGE = 'usage: decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"'
+TARGET = "the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'."
+DOTS = "'.' and '..' are not allowed in the target path."
+
+
+@pytest.mark.checks("decode-download/wrote")
+@pytest.mark.boundary("decode-download/boundary-plain.b64", BOUNDARY["decode-download/boundary-plain.b64"])
+def test_decode_wrote(dd, dw):
+    r = dd("gmail", posix(dw / "dd/plain.b64"), "Projects/plan.drawio")
+    assert (r.rc, norm(r.out, dw), r.err) == (0, WROTE + " (%d bytes)\n" % len(WANT), b""), r
+    assert dd.out.read_text() == WANT
+
+
+@pytest.mark.parametrize("args,msg", [
+    pytest.param(["gmail", "@D/plain.b64", "../../x.drawio"], DOTS, id="decode-download/refuse-dotdot"),
+    pytest.param(["gmail", "@D/plain.b64", "/tmp/x.drawio"], TARGET, id="decode-download/refuse-absolute"),
+    pytest.param(["gmail", "@D/plain.b64", "C:x.drawio"], TARGET, id="decode-download/target-drive-colon"),
+    pytest.param(["gmail", "@D/plain.b64", "~/x.drawio"], None, id="decode-download/target-tilde-relative"),
+    pytest.param(["gmail", "@D/plain.b64", ""], TARGET, id="decode-download/target-empty"),
+    pytest.param(["gmail", "@D/plain.b64", "./"], TARGET, id="decode-download/target-dot-slash-only"),
+    pytest.param(["gmail", "@D/plain.b64", "././plan.drawio"], DOTS, id="decode-download/target-single-dot-strip"),
+    pytest.param(["gmail", "@D/plain.b64", "a\\..\\plan.drawio"], DOTS, id="decode-download/target-backslash-dots"),
+    pytest.param(["nosuch", "@D/plain.b64", "a.drawio"], "no instance 'nosuch' in this wiki.",
+                 id="decode-download/refuse-no-key"),
+    pytest.param(["../x", "@D/plain.b64", "a.drawio"], "invalid instance key '../x'",
+                 id="decode-download/refuse-bad-key"),
+    pytest.param(["gmail", "@D/plain.b64"], USAGE, id="decode-download/refuse-args"),
+    pytest.param(["--raw", "gmail", "@D/plain.b64"], USAGE, id="decode-download/refuse-raw-args"),
+    pytest.param(["gmail", "@D/plain.b64", "a", "--raw"], USAGE, id="decode-download/refuse-raw-last"),
+    pytest.param(["--raw", "gmail", "@D/blob.bin", "../x.drawio"], DOTS, id="decode-download/raw-refuse-dotdot"),
+    pytest.param(["--raw", "gmail", "@D/nosuch.bin", "a.drawio"], "no input file '@TMP@/dd/nosuch.bin'",
+                 id="decode-download/raw-refuse-no-input"),
+    pytest.param(["gmail", "../dd/plain.b64", "a.drawio"], "the input file must be a path below the wiki or the "
+                 "cache folder of gmail, without '.' or '..' segments.", id="decode-download/refuse-relative-dotdot"),
+    pytest.param(["gmail", "./", "a.drawio"], "the input file must be a path below the wiki or the "
+                 "cache folder of gmail, without '.' or '..' segments.", id="decode-download/refuse-relative-empty"),
+    pytest.param(["gmail", "_in/nosuch.b64", "a.drawio"],
+                 "no input file '_in/nosuch.b64' below the wiki or the cache folder of gmail",
+                 id="decode-download/refuse-relative-missing"),
+    pytest.param(["gmail", "@D/bad.txt", "a.drawio"], "'@TMP@/dd/bad.txt' isn't base64 (or a saved result with "
+                 "a \"content\" field); if it is the file itself (raw bytes, e.g. a .bin tool result), use --raw.",
+                 id="decode-download/refuse-not-b64"),
+    pytest.param(["gmail", "@D/nocontent.json", "a.drawio"], "no base64 content found in '@TMP@/dd/nocontent.json'.",
+                 id="decode-download/refuse-no-content"),
+])
+def test_decode_refused(args, msg, dd, dw):
+    """Each refusal: exit 1, its message on stderr, nothing on stdout or
+    in the cache. ~/x as a target is a relative path below the folder."""
+    r = dd(*[a.replace("@D", posix(dw / "dd")) for a in args])
+    if msg is None:
+        assert r.rc == 0 and (dw / "home/.cache/wiki-sources/iw/gmail/~/x.drawio").is_file(), r
+        return
+    assert (r.rc, r.out, norm(r.err, dw)) == (1, b"", "decode-download: %s\n" % msg), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/refuse-bad-length")
+def test_decode_bad_length(dd, dw):
+    """Decoding fails: the message, and an earlier file at the target is
+    removed."""
+    write(dd.out, "x\n")
+    r = dd("gmail", posix(dw / "dd/stray.b64"), "Projects/plan.drawio", keep=True)
+    assert (r.rc, norm(r.err, dw)) == (1, "decode-download: base64 decoding failed for '@TMP@/dd/stray.b64'.\n"), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/raw")
+def test_decode_raw(dd, dw):
+    """--raw copies the reader's saved file as is, bytes not text."""
+    r = dd("--raw", "gmail", posix(dw / "dd/blob.bin"), "Projects/plan.drawio")
+    assert (r.rc, norm(r.out, dw), r.err) == (0, WROTE + " (768 bytes, copied as is)\n", b""), r
+    assert dd.out.read_bytes() == bytes(range(256)) * 3
+
+
+@pytest.mark.checks("decode-download/target-folded")
+def test_decode_target_folded(dd, dw):
+    """Backslashes and repeated slashes in the target fold; one leading ./
+    goes."""
+    r = dd("gmail", posix(dw / "dd/plain.b64"), ".//Projects\\\\sub//plan.drawio")
+    want = "decode-download: wrote @TMP@/home/.cache/wiki-sources/iw/gmail/Projects/sub/plan.drawio (%d bytes)\n"
+    assert (r.rc, norm(r.out, dw)) == (0, want % len(WANT)), r
+
+
+@pytest.mark.parametrize("where,args", [
+    pytest.param("iw/_in", ["gmail", "_in/plain.b64"], id="decode-download/relative-wiki"),
+    pytest.param("iw/_in", ["gmail", "./_in/plain.b64"], id="decode-download/relative-dot-slash"),
+    pytest.param("iw/_in", ["gmail", "_in\\plain.b64"], id="decode-download/relative-backslash"),
+    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["gmail", "dl/plain.b64"], id="decode-download/relative-cache"),
+    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["--raw", "gmail", "dl/plain.b64"],
+                 id="decode-download/raw-relative-cache"),
+])
+def test_decode_relative(where, args, dd, dw):
+    """A relative input is below the wiki's top folder, else below the
+    key's cache folder; from a subfolder of the wiki too."""
+    src = write(dw / where / "plain.b64", INPUTS["plain.b64"])
+    try:
+        r = dd(*args, "Projects/plan.drawio", cwd="iw/.claude")
+        assert r.rc == 0 and r.err == b"", r
+        assert dd.out.read_text() == (INPUTS["plain.b64"] if args[0] == "--raw" else WANT)
+    finally:
+        src.unlink()
+
+
+@pytest.mark.checks("decode-download/outside-git")
+def test_decode_outside_git(dd):
+    r = dd("gmail", "plain.b64", "a.drawio", cwd=".")
+    assert (r.rc, r.err) == (1, b"decode-download: not inside a git repo; run from a wiki.\n"), r
+
+
+@pytest.mark.checks("decode-download/internal-error")
+def test_decode_internal_error(dd, dw, monkeypatch):
+    """An unexpected failure: its type and text, exit 1."""
+    def boom(src, dest):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(decode_download, "decode", boom)
+    r = dd("gmail", posix(dw / "dd/plain.b64"), "a.drawio")
+    assert (r.rc, r.out, r.err) == (1, b"", b"decode-download: internal error: RuntimeError: boom\n"), r
+
+
+@pytest.mark.checks("decode-download/no-python")
+def test_decode_no_python(dd, dw, nopy):
+    """No Python for the shim: py-run.sh's message, labelled decode-download,
+    for --raw too."""
+    for raw in ([], ["--raw"]):
+        r = dd(*raw, "gmail", posix(dw / "dd/plain.b64"), "a.drawio", env=nopy, launcher=True)
+        assert r.rc == 1 and r.err.startswith(b"decode-download: no Python 3.11 or later found"), r
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash mount paths: Windows")
+@pytest.mark.checks("decode-download/mount-path")
+@pytest.mark.boundary("decode-download/boundary-shim-mount-path", BOUNDARY["decode-download/boundary-shim-mount-path"])
+def test_decode_mount_path(dd):
+    r = dd("gmail", "/tmp/nosuch.b64", "a.drawio")
+    assert (r.rc, r.out, r.err.decode()) == (1, b"", "decode-download: /tmp/nosuch.b64 is a Git Bash path, which "
+                                             "Python on Windows can't use; hand it over as `pwd -W` prints it\n"), r
+
+
+@pytest.mark.checks("decode-download/boundary-wiki-py")
+def test_decode_wiki_py(dw, run, tmp_path):
+    """python wiki.py decode-download: a real process; the file lands in the
+    source cache."""
+    inp = write(tmp_path / "in.b64", base64.b64encode("hello æ\n".encode()).decode() + "\n")
+    r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "decode-download", "gmail",
+             posix(inp), "sub dir/out.txt"], cwd=dw / "iw", env={"HOME": posix(dw / "home")})
+    assert (r.rc, r.err) == (0, b""), r
+    assert norm(r.out, dw) == "decode-download: wrote @TMP@/home/.cache/wiki-sources/iw/gmail/sub dir/out.txt (9 bytes)\n"
+    assert (dw / "home/.cache/wiki-sources/iw/gmail/sub dir/out.txt").read_bytes() == "hello æ\n".encode()

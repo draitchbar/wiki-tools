@@ -1,7 +1,7 @@
 """wiki.py, the plugin's one entry point, in-process (docs/adr.md, 6):
-each command's dispatch, usage errors, the canary, `run` and its refusals,
-the bash-backed commands with the bash runner faked, and the replies on a
-Python older than the floor. The process boundary (run-wrapper.sh, Git
+each command's dispatch, usage errors, the canary, `run` and its refusals
+with the bash runner faked, and the replies on a Python older than the
+floor. The process boundary (run-wrapper.sh, Git
 Bash, real arguments) is in test_run_wrapper.py; the shims' boundary runs
 are each script's own BOUNDARY cases, which go through wiki.py now."""
 
@@ -204,7 +204,7 @@ def test_hook_guard(fixture, tmp_path):
     assert got.rc == 0 and (got.out == b"") == fixture.startswith("guard/pass-")
 
 
-# --- bash-backed commands, the runner faked -----------------------------------
+# --- the bash runner, faked ----------------------------------------------------
 
 class _Calls(list):
     """(argv, stdin) for each call; .envs: each call's env argument."""
@@ -233,18 +233,6 @@ def nul(*items):
     return b"".join(a.encode("utf-8") + b"\0" for a in items)
 
 
-@pytest.mark.parametrize("cmd,args", [
-    pytest.param("decode-download", ["--raw", "k", "C:/in put.bin", "a/*.pdf"], id="wiki/decode-download-wrapped"),
-    pytest.param("ocr", ["@p.txt", "dan+eng"], id="wiki/ocr-wrapped"),
-    pytest.param("ocr", [], id="wiki/ocr-no-args-wrapped"),
-])
-def test_bash_backed(cmd, args, fake_spawn):
-    """The command's .sh runs through run-wrapper.sh, its arguments on stdin."""
-    assert wk(cmd, *args).rc == 5
-    assert fake_spawn == [(["/fake/bash", HERE + "/run-wrapper.sh"],
-                           nul(HERE + "/%s.sh" % cmd, *args))]
-
-
 @pytest.mark.parametrize("args", [pytest.param(["instances/my-key.md"], id="wiki/install-instance"),
                                   pytest.param(["types/my-type/read.sh"], id="wiki/install-type-file"),
                                   pytest.param(["instances/my-key.md", "C:/x/my file.md"], id="wiki/install-file-arg")])
@@ -255,12 +243,14 @@ def test_install_source_file(args, fake_install):
     assert fake_install == [["terminal"] + args]
 
 
-@pytest.mark.parametrize("cmd,args", [pytest.param("ocr", ["x.pdf"], id="wiki/no-bash-ocr")])
-def test_no_bash(cmd, args, monkeypatch):
+@pytest.mark.checks("wiki/no-bash-run")
+def test_no_bash(rw, monkeypatch):
+    """run of a .sh wrapper without bash: wiki.py's own refusal, nothing
+    started."""
     monkeypatch.setattr(wiki, "find_bash", lambda: None)
     monkeypatch.setattr(wiki, "spawn", lambda *a, **k: pytest.fail("spawned"))
-    r = wk(cmd, *args)
-    assert r.rc == 1 and r.err.startswith(b"wiki: %s: no bash found" % cmd.encode())
+    r = wk("run", "tl", "echo.sh", "x.pdf", cwd=rw[1])
+    assert r.rc == 1 and r.err.startswith(b"wiki: run: no bash found"), r
 
 
 # --- find_bash and spawn -------------------------------------------------------

@@ -12,11 +12,11 @@
 # whether that is fatal.
 #
 # What stays in bash (docs/adr.md, 4):
-# what the wrappers (the standard types' git.sh, gh.sh, local-folder/read.sh,
-# decode-download.sh) and the wikis' local types use.
-# /wiki:add-source names src_values, src_expand, src_match_root and
-# src_has_dots for local type scripts and models them on read.sh, so keep
-# all of these. The frontmatter parsers stay the bash reference for
+# what the bash wrappers (the standard types' git.sh, gh.sh) and the wikis'
+# local .sh wrappers use. New wrappers are Python (wrapperlib.py), but a
+# wiki's existing .sh wrapper may call src_values, src_expand,
+# src_match_root and src_has_dots, so keep all of these. The frontmatter
+# parsers stay the bash reference for
 # contract.py (tests: contract-parity). Everything else is in sourcelib.py.
 
 # Builtins where it's cheap: every process start costs ~25 ms in Git Bash.
