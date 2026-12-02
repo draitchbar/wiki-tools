@@ -206,12 +206,26 @@ def test_hook_guard(fixture, tmp_path):
 
 # --- bash-backed commands, the runner faked -----------------------------------
 
+class _Calls(list):
+    """(argv, stdin) for each call; .envs: each call's env argument."""
+
+    def __init__(self):
+        super().__init__()
+        self.envs = []
+
+
 @pytest.fixture
 def fake_spawn(monkeypatch):
-    """The calls wiki.spawn would make: (argv, stdin) each, exit code 5."""
-    calls = []
+    """The calls wiki.spawn would make: (argv, stdin) each, exit code 5;
+    their env arguments in .envs."""
+    calls = _Calls()
+
+    def spawn(argv, stdin=None, env=None):
+        calls.append((argv, stdin))
+        calls.envs.append(env)
+        return 5
     monkeypatch.setattr(wiki, "find_bash", lambda: "/fake/bash")
-    monkeypatch.setattr(wiki, "spawn", lambda argv, stdin=None: calls.append((argv, stdin)) or 5)
+    monkeypatch.setattr(wiki, "spawn", spawn)
     return calls
 
 
@@ -306,9 +320,9 @@ def test_spawn_signal():
 
 # --- run -------------------------------------------------------------------------
 
-# A local .py wrapper: writes its argv, its flags and whether it can import
-# a module from the plugin's folder (it can't: never imported, -I -S) to
-# the file named in WIKI_TEST_OUT.
+# A local .py wrapper: writes its argv, its flags, whether it can import
+# a module from the plugin's folder (it can't: never imported, -I -S) and
+# WIKI_PLUGIN_SCRIPTS to the file named in WIKI_TEST_OUT.
 PY_WRAPPER = r'''import json, os, sys
 try:
     import contract  # noqa: F401
@@ -317,7 +331,8 @@ except ImportError:
     imp = False
 with open(os.environ["WIKI_TEST_OUT"], "w", encoding="utf-8") as f:
     json.dump({"argv": sys.argv[1:], "isolated": sys.flags.isolated, "no_site": sys.flags.no_site,
-               "utf8": sys.flags.utf8_mode, "plugin_import": imp}, f)
+               "utf8": sys.flags.utf8_mode, "plugin_import": imp,
+               "scripts": os.environ.get("WIKI_PLUGIN_SCRIPTS")}, f)
 sys.exit(4)
 '''
 
@@ -379,6 +394,7 @@ def test_run_local_sh(rw, fake_spawn):
     items = data.split(b"\0")
     assert items[-1] == b"" and items[1:-1] == [b"*", b"/api/v1", b"@p.txt"]
     assert os.path.samefile(items[0].decode(), w + "/.claude/sources/types/tl/echo.sh")
+    assert fake_spawn.envs == [{"WIKI_PLUGIN_SCRIPTS": HERE}]
 
 
 @pytest.mark.checks("wiki/posix-run-end")
@@ -397,18 +413,43 @@ def test_run_standard_sh(tmp_path, fake_spawn):
     assert wk("run", STD_TYPE, STD_SCRIPT, "a b", cwd=tmp_path / "w").rc == 5
     assert fake_spawn == [(["/fake/bash", HERE + "/run-wrapper.sh"],
                            nul(PLUGIN_P + "/sources/%s/%s" % (STD_TYPE, STD_SCRIPT), "a b"))]
+    assert fake_spawn.envs == [{"WIKI_PLUGIN_SCRIPTS": HERE}]
 
 
 @pytest.mark.checks("wiki/run-local-py")
 def test_run_local_py(rw, tmp_path):
     """A local .py wrapper runs as a subprocess of this Python with -I -S
-    -X utf8, never imported; argv unchanged, exit code passed through."""
+    -X utf8, never imported; argv unchanged, exit code passed through;
+    WIKI_PLUGIN_SCRIPTS names the plugin's scripts folder."""
     out = tmp_path / "out.json"
     args = ["*", "@p.txt", "æøå", "a b", "/api/v1"]
     r = wk("run", "tl", "tool.py", *args, cwd=rw[1], env={"WIKI_TEST_OUT": posix(out)})
     assert r.rc == 4, r
-    assert json.loads(out.read_text(encoding="utf-8")) == {
-        "argv": args, "isolated": 1, "no_site": 1, "utf8": 1, "plugin_import": False}
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert os.path.samefile(got.pop("scripts"), SCRIPTS)
+    assert got == {"argv": args, "isolated": 1, "no_site": 1, "utf8": 1, "plugin_import": False}
+
+
+@pytest.mark.checks("wiki/run-env-overwritten")
+def test_run_env_overwritten(rw, tmp_path):
+    """An inherited WIKI_PLUGIN_SCRIPTS never reaches the wrapper: `run`
+    sets its own."""
+    out = tmp_path / "out.json"
+    r = wk("run", "tl", "tool.py", cwd=rw[1], env={"WIKI_TEST_OUT": posix(out), "WIKI_PLUGIN_SCRIPTS": "/evil"})
+    assert r.rc == 4, r
+    assert os.path.samefile(json.loads(out.read_text(encoding="utf-8"))["scripts"], SCRIPTS)
+
+
+@pytest.mark.checks("wiki/spawn-env")
+def test_spawn_env(monkeypatch):
+    """spawn's env goes over this process's environment, which keeps the
+    rest; MSYS2_ARG_CONV_EXCL stays dropped."""
+    monkeypatch.setenv("WIKI_TEST_KEEP", "kept")
+    monkeypatch.setenv("WIKI_PLUGIN_SCRIPTS", "/evil")
+    monkeypatch.setenv("MSYS2_ARG_CONV_EXCL", "*")
+    code = ("import os, sys; e = os.environ; sys.exit(0 if (e.get('WIKI_TEST_KEEP'), e.get('WIKI_PLUGIN_SCRIPTS'), "
+            "e.get('MSYS2_ARG_CONV_EXCL')) == ('kept', '/set', None) else 3)")
+    assert wiki.spawn([sys.executable, "-c", code], env={"WIKI_PLUGIN_SCRIPTS": "/set"}) == 0
 
 
 # --- an old Python ----------------------------------------------------------------
