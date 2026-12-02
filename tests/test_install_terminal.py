@@ -309,6 +309,20 @@ def test_type_file(w):
     assert r.rc == 0 and "Installed .claude/sources/types/bookish/fetch.sh." in txt(r.out), r
 
 
+@pytest.mark.checks("install-terminal/refused-unlisted-py")
+def test_refused_unlisted_py(w):
+    """A .py wrapper the type's contract doesn't list: refused, as a .sh
+    one is (`wiki.py run` wouldn't run it)."""
+    d, env = w
+    write(d / "c.md", BK)
+    assert isf(d, env, "types/bookish/SOURCE.md", "c.md", input=b"y\n").rc == 0
+    write(d / "x.py", "import sys\n")
+    r = isf(d, env, "types/bookish/x.py", "x.py", input=b"y\n")
+    assert r.rc == 1 and r.out == b"", r
+    assert "x.py isn't listed under scripts: in types/bookish/SOURCE.md" in txt(r.err), r
+    assert not (d / ".claude/sources/types/bookish/x.py").exists()
+
+
 # --- the launcher's recorded output, through the Python flow --------------------
 
 def _blocks(text):

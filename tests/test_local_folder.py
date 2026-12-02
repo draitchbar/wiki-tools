@@ -2,32 +2,37 @@
 is tested in test_install.py) against a throwaway wiki and folders.
 
 In-process: read.py's main(argv), loaded from its file as wiki.py never
-does (it runs it as a subprocess): each operation, relative paths below a
-root (literal first, then fnmatch per segment; a leading ./; `.` the root;
+does (it runs it as a subprocess), with WIKI_PLUGIN_SCRIPTS set as
+`wiki.py run` sets it: each operation, relative paths below a root
+(literal first, then fnmatch per segment; a leading ./; `.` the root;
 --root with several roots), an absolute path giving absolute output, and
-every refusal. The guard allows the contract's forms (in-process). Through
-wiki.main(["run", ...]): the subprocess with -I -S importing the plugin's
-modules. End to end: one call-form line with a quoted glob through bash
-(Git Bash on Windows), and pwsh with --e2e."""
+every refusal; without the variable it exits with a message. The guard
+allows the contract's forms (in-process). Through wiki.main(["run", ...]):
+the subprocess with -I -S importing wrapperlib from the folder the
+variable names. End to end: one call-form line with a quoted glob through
+bash (Git Bash on Windows), and pwsh with --e2e."""
 
 import importlib.util
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import time
+from unittest.mock import patch
 
 import pytest
 
 import wiki
-from conftest import BASH, IS_WIN, PLUGIN, PLUGIN_P, call_main, git, norm, posix, write
+from conftest import BASH, IS_WIN, PLUGIN, PLUGIN_P, SCRIPTS_P, call_main, git, norm, posix, write
 from test_call_form import _cf_root, _guard
 from test_guard import gw  # noqa: F401
 
 READ_PY = PLUGIN / "sources" / "local-folder" / "read.py"
 _spec = importlib.util.spec_from_file_location("lf_read", READ_PY)
 lf_read = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lf_read)
+with patch.dict(os.environ, {"WIKI_PLUGIN_SCRIPTS": SCRIPTS_P}):
+    _spec.loader.exec_module(lf_read)
 
 LINE = re.compile(r"[fd] [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [0-9]+ (.*)")
 
@@ -295,6 +300,15 @@ def test_windows_mount_root(tmp_path):
     assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["a.txt"]
 
 
+@pytest.mark.checks("local-folder-py/no-plugin-scripts-variable")
+def test_no_variable():
+    """Started other than by `wiki.py run` (no WIKI_PLUGIN_SCRIPTS): it
+    exits with a message before importing anything of the plugin's."""
+    r = call_main(lambda: runpy.run_path(str(READ_PY), run_name="__main__"), None,
+                  env={"WIKI_PLUGIN_SCRIPTS": None})
+    assert r.rc == "local-folder: run it as {wiki} run local-folder read.py ...", r
+
+
 # --- the guard allows the contract's forms ----------------------------------------
 
 @pytest.mark.parametrize("args", [
@@ -314,8 +328,9 @@ def test_guard_allows(args, gw):  # noqa: F811
 @pytest.mark.checks("local-folder-py/wiki-run")
 def test_wiki_run(lf):
     """wiki.py run local-folder read.py: the contract lists it, and the
-    subprocess imports the plugin's modules though -I leaves them off
-    sys.path."""
+    subprocess imports wrapperlib though -I leaves the plugin's scripts
+    off sys.path: WIKI_PLUGIN_SCRIPTS reaches it (without it read.py
+    exits 1 before copying)."""
     _, t = lf
     r = call_main(wiki.main, ["run", "local-folder", "read.py", "one", "copy", "2026/it?s.pdf"],
                   cwd=t / "lfw", env={"HOME": posix(t / "home")})

@@ -19,7 +19,9 @@
                       a wrapper the type's contract lists in `scripts:`
                       (standard or local type); a .sh through
                       run-wrapper.sh, a .py as `<this Python> -I -S -X utf8
-                      <wrapper>`, never imported
+                      <wrapper>`, never imported; either gets this folder
+                      in WIKI_PLUGIN_SCRIPTS (an inherited value is
+                      overwritten), where a .py wrapper finds wrapperlib
   guard-canary [<nonce>]
                       prints "no guard ran in this session", exit 1: the
                       guard refuses every call of it, so the command runs
@@ -112,6 +114,8 @@ sys.path.insert(0, HERE)
 # Command -> the module whose main(argv) it runs.
 MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
            "file-snapshot": "file_snapshot", "sync-status": "sync_status"}
+# The variable `run` sets for every wrapper: this folder (wrapperlib's).
+WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
 # Command -> the bash script behind it, run through run-wrapper.sh.
 BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
@@ -168,31 +172,33 @@ def find_bash() -> str | None:
     return None
 
 
-def spawn(argv: list[str], stdin: bytes | None = None) -> int:
+def spawn(argv: list[str], stdin: bytes | None = None, env: dict[str, str] | None = None) -> int:
     """Run argv with this process's stdout and stderr; stdin is `stdin`, or
-    this process's own when None. MSYS2_ARG_CONV_EXCL is dropped from its
-    environment. The exit code; a signal is 128 + its number."""
+    this process's own when None. Its environment is this process's, with
+    MSYS2_ARG_CONV_EXCL dropped and `env` set over it. The exit code; a
+    signal is 128 + its number."""
     import subprocess  # not on the guard's path
-    env = dict(os.environ)
-    env.pop("MSYS2_ARG_CONV_EXCL", None)
+    full = dict(os.environ)
+    full.pop("MSYS2_ARG_CONV_EXCL", None)
+    full.update(env or {})
     sys.stdout.flush()
     sys.stderr.flush()
     if stdin is None:
-        rc = subprocess.run(argv, env=env).returncode
+        rc = subprocess.run(argv, env=full).returncode
     else:
-        rc = subprocess.run(argv, env=env, input=stdin).returncode
+        rc = subprocess.run(argv, env=full, input=stdin).returncode
     return 128 - rc if rc < 0 else rc
 
 
-def run_bash(cmd: str, script: str, args: list[str]) -> int:
+def run_bash(cmd: str, script: str, args: list[str], env: dict[str, str] | None = None) -> int:
     """script with args, by bash through run-wrapper.sh: the script's path
-    and args NUL-separated on its stdin."""
+    and args NUL-separated on its stdin; `env` as spawn's."""
     bash = find_bash()
     if bash is None:
         return _fail(cmd, "no bash found (Windows: install Git for Windows, which brings Git Bash, "
                           "and put git on PATH)")
     data = b"".join(a.encode("utf-8", "surrogateescape") + b"\0" for a in [script] + args)
-    return spawn([bash, HERE + "/run-wrapper.sh"], data)
+    return spawn([bash, HERE + "/run-wrapper.sh"], data, env)
 
 
 def _run(args: list[str]) -> int:
@@ -219,9 +225,10 @@ def _run(args: list[str]) -> int:
     path = os.path.dirname(c) + "/" + wrapper
     if not os.path.isfile(path):
         return _fail("run", "no script %s" % path)
+    env = {WRAPPER_ENV: HERE}
     if wrapper.endswith(".py"):
-        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path] + rest)
-    return run_bash("run", path, rest)
+        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path] + rest, env=env)
+    return run_bash("run", path, rest, env)
 
 
 def _install(args: list[str]) -> int:
