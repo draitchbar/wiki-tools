@@ -350,7 +350,8 @@ NESTED = {"source": {"source": "directory", "path": REPO}, "repo": "draitchbar/w
     pytest.param("copilot", "project", {"source": "github"}, id="project-no-repo"),
     pytest.param("copilot", "project", {"source": "directory", "path": ""}, id="project-empty-path"),
     pytest.param("copilot", "project", {"source": "github", "repo": 3}, id="project-repo-not-string"),
-    pytest.param("copilot", "project", {"source": "url", "url": "https://example.com/x.git"}, id="project-other-kind"),
+    pytest.param("copilot", "project", {"source": "npm", "package": "x"}, id="project-other-kind"),
+    pytest.param("copilot", "project", {"source": "url"}, id="project-url-no-url"),
     pytest.param("copilot", "project", "directory", id="project-not-object"),
     pytest.param("claude", "known", NESTED, id="claude-nested"),
     pytest.param("claude", "known", {"source": "directory"}, id="claude-no-path"),
@@ -372,6 +373,20 @@ def test_marketplace_source_shape(client, where, source, h):
     got = failed(r, "marketplace")
     assert len(got) == 1 and "has a source preflight can't read" in got[0], got
     assert '{"source": {"source": "directory", "path": "<clone>"}}' in got[0], got
+
+
+@pytest.mark.parametrize("source", [
+    pytest.param({"source": "git", "url": "https://example.com/wiki-tools.git"}, id="git"),
+    pytest.param({"source": "url", "url": "https://example.com/marketplace.json"}, id="url"),
+])
+def test_marketplace_other_kinds(source, h):
+    """A git or url source is a shape Claude reads: no marketplace failure;
+    the copy it loads can't be told, so the start is probed."""
+    h.json(h.claude / "plugins" / "known_marketplaces.json", {"wiki-tools": {"source": source}})
+    run = Runner(h)
+    r = pf(h, "claude", runner=run)
+    assert failed(r, "marketplace") == [] and len(run.calls) == 1, r
+    assert "the plugin copy claude loads can't be told" in r.err.decode(), r
 
 
 def test_unresolved_copy_probed(h):

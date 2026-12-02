@@ -31,8 +31,9 @@ probe in the top level):
   config.json installedPlugins entry of marketplace wiki-tools not
   turned off (enabled: false); a wiki-tools entry in any of these files
   (Claude's too) must have a source preflight can read: {"source":
-  "github", "repo": "<owner>/<repo>"} or {"source": "directory",
-  "path": "<dir>"}, else it fails with the expected shape;
+  "github", "repo": "<owner>/<repo>"}, {"source": "directory",
+  "path": "<dir>"}, or a git or url source with a "url", else it fails
+  with the expected shape;
 - trust (Copilot): the working folder or a parent in config.json's
   trustedFolders (real paths; case-insensitive on Windows), or
   --trust-folder among the arguments, or COPILOT_ALLOW_ALL=true;
@@ -458,13 +459,18 @@ SOURCE_FIX = ('make it {"source": {"source": "directory", "path": "<clone>"}} '
               'or {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}')
 
 
+# A marketplace source's kind and the key it needs (a non-empty string).
+# git and url sources are accepted too: the copy they load can't be told,
+# so such a start is probed (main).
+SOURCE_KEYS = {"github": "repo", "directory": "path", "git": "url", "url": "url"}
+
+
 def readable_source(source: object) -> bool:
     """A marketplace source of a shape the clients read: github with a
-    non-empty repo, or directory with a non-empty path."""
-    kind = sub(source, "source")
-    if kind not in ("github", "directory"):
-        return False
-    value = sub(source, "repo" if kind == "github" else "path")
+    non-empty repo, directory with a non-empty path, git or url with a
+    non-empty url."""
+    key = SOURCE_KEYS.get(str(sub(source, "source")))
+    value = sub(source, key) if key else None
     return isinstance(value, str) and bool(value)
 
 
