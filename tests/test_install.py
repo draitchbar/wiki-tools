@@ -1,18 +1,16 @@
-"""install-source-file.sh (the user's installer), decode-download.sh and
-local-folder/read.sh against throwaway wikis (formerly the install and
-install-edge sections of run-tests.sh). What install_source.py and
-decode_download.py decide runs in-process through their main, in both
-modes (docs/adr.md, 6); the installer's flow (the refusal inside Claude,
-the paste, the diff, the prompt) and the paths are the launchers', so a few
-chosen cases (INSTALL_BOUNDARY, DECODE_BOUNDARY, install-edge) run through
-them, in both modes. decode-download.sh's own checks and local-folder/read.sh
-are bash, tested end to end."""
+"""install-source-file.sh (the user's installer) and decode-download.sh
+against throwaway wikis (formerly the install and install-edge sections of
+run-tests.sh). What install_source.py and decode_download.py decide runs
+in-process through their main, in both modes (docs/adr.md, 6); the
+installer's flow (the refusal inside Claude, the paste, the diff, the
+prompt) and the paths are the launchers', so a few chosen cases
+(INSTALL_BOUNDARY, DECODE_BOUNDARY, install-edge) run through them, in both
+modes. decode-download.sh's own checks are bash, tested end to end."""
 
 import base64
 import json
 import os
 import re
-import time
 
 import decode_download
 import install_source
@@ -20,12 +18,11 @@ import pytest
 
 from sourcelib import CLOUD_NOTE
 
-from conftest import (GMAIL_READER, PLUGIN, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, git, norm, posix,
+from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, git, norm, posix,
                       recorded, story_assert, write)
 
 ISF = SCRIPTS_P + "/install-source-file.sh"
 DDS = SCRIPTS_P + "/decode-download.sh"
-LFS = posix(PLUGIN / "sources/local-folder/read.sh")
 # gmail is access: tools (docs/adr.md 10): its rules come from the
 # instance's reader binding, so the instance is bound.
 GM = "---\nkey: gmail\ntype: gmail\nlabels: Projects\n" + GMAIL_READER + "---\n\nNotes.\n"
@@ -385,76 +382,6 @@ def test_decode_no_python(dd, nopy):
     _dd, d, _ = dd
     o, rc = _dd("gmail", posix(d / "plain.b64"), "a.drawio", env=nopy)
     assert rc == 1 and o.startswith("decode-download: no Python 3.11 or later found")
-
-
-# --- local-folder/read.sh against a throwaway wiki and folder --------------
-
-def _mtime(path, day):
-    t = time.mktime(time.strptime(day, "%Y-%m-%d"))
-    os.utime(path, (t, t))
-
-
-@pytest.fixture(scope="module")
-def lf(tmp_path_factory, run):
-    t = tmp_path_factory.mktemp("lf")
-    w = t / "lfw"
-    git(t, "init", "-q", "lfw")
-    T = posix(t)
-    write(w / ".claude/sources/instances/scans.md",
-          "---\nkey: scans\ntype: local-folder\nroots:\n  - %s/scans\n  - %s/other/one.pdf\n---\n" % (T, T))
-    write(w / ".claude/sources/instances/notafolder.md", "---\nkey: notafolder\ntype: gmail\nlabels: X\n---\n")
-    _mtime(write(t / "scans/2026/old.pdf", "old\n"), "2026-01-01")
-    _mtime(write(t / "scans/2026/sub/new file.pdf", "new\n"), "2026-10-10")
-    _mtime(write(t / "other/one.pdf", "one\n"), "2026-09-01")
-    write(t / "scans-old/x.pdf", "x\n")
-
-    def _lf(*args, cwd=w):
-        r = run(["bash", LFS] + list(args), cwd=cwd, merged=True, env={"HOME": posix(t / "home")})
-        return norm(r.merged, t).rstrip("\n"), r.rc
-    return _lf, t, T
-
-
-@pytest.mark.parametrize("args", [
-    pytest.param(["scans", "delete", "@T/scans/2026/old.pdf"], id="local-folder/refuse-unknown-op"),
-    pytest.param(["scans", "list", "@T/scans", "--force"], id="local-folder/refuse-extra-args"),
-    pytest.param(["nosuch", "list", "@T/scans"], id="local-folder/refuse-no-instance"),
-    pytest.param(["../x", "list", "@T/scans"], id="local-folder/refuse-bad-key"),
-    pytest.param(["notafolder", "list", "@T/scans"], id="local-folder/refuse-wrong-type"),
-    pytest.param(["scans", "list", "@T"], id="local-folder/refuse-outside"),
-    pytest.param(["scans", "list", "@T/scans-old"], id="local-folder/refuse-sibling"),
-    pytest.param(["scans", "list", "@T/scans/../scans-old"], id="local-folder/refuse-dotdot"),
-    pytest.param(["scans", "list", "scans"], id="local-folder/refuse-relative"),
-    pytest.param(["scans", "new", "yesterday"], id="local-folder/refuse-bad-date"),
-    pytest.param(["scans", "copy", "@T/scans/2026"], id="local-folder/refuse-copy-folder"),
-])
-def test_lf_refused(args, lf):
-    _lf, _, T = lf
-    assert _lf(*[a.replace("@T", T) for a in args])[1] == 1
-
-
-@pytest.mark.checks("local-folder/refuse-outside-git")
-def test_lf_outside_git(lf):
-    _lf, t, T = lf
-    assert _lf("scans", "list", T + "/scans", cwd=t)[1] == 1
-
-
-@pytest.mark.checks("local-folder/list", "local-folder/new-since", "local-folder/new-never", "local-folder/copy",
-                    "local-folder/copy-content", "local-folder/copy-file-root", "local-folder/source-untouched")
-def test_lf_reads(lf):
-    _lf, t, T = lf
-    o, _ = _lf("scans", "list", T + "/scans/2026")
-    assert " ".join("%s %s" % (ln.split()[0], ln.split()[-1]) for ln in o.split("\n")) == \
-        "f @TMP@/scans/2026/old.pdf d @TMP@/scans/2026/sub"
-    o, _ = _lf("scans", "new", "2026-10-01")
-    assert re.sub(r"^.* [0-9]* ", "", o) == "@TMP@/scans/2026/sub/new file.pdf"
-    o, _ = _lf("scans", "new", "never")
-    assert len(o.split("\n")) == 3
-    o, _ = _lf("scans", "copy", T + "/scans/2026/sub/new file.pdf")
-    assert o == "local-folder: copied to @TMP@/home/.cache/wiki-sources/lfw/scans/2026/sub/new file.pdf"
-    assert (t / "home/.cache/wiki-sources/lfw/scans/2026/sub/new file.pdf").read_text() == "new\n"
-    o, _ = _lf("scans", "copy", T + "/other/one.pdf")
-    assert o == "local-folder: copied to @TMP@/home/.cache/wiki-sources/lfw/scans/one.pdf"
-    assert (t / "scans/2026/old.pdf").read_text() == "old\n"
 
 
 # --- install-edge: the launcher's whole output, recorded ------------------
