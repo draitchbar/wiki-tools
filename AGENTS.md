@@ -2,7 +2,7 @@
 
 Shared tooling for the LLM wikis: a local-directory plugin marketplace with one plugin, `wiki`, which also carries the schema it loads into every wiki session.
 
-This repo is developed in an agent session opened here, Claude Code or GitHub Copilot CLI (`docs/development.md`, "Agents"). The wikis run only in Claude Code, with the `wiki` plugin; it is **not** enabled here, its guard hooks run only inside the wikis. README.md is the quick start; details are in `docs/`, decisions in `docs/adr.md`.
+This repo is developed in an agent session opened here, Claude Code or GitHub Copilot CLI (`docs/development.md`, "Agents"). The wikis run in Claude Code or Copilot CLI, with the `wiki` plugin; it is **not** enabled here, its guard hooks run only inside the wikis. README.md is the quick start; details are in `docs/`, decisions in `docs/adr.md`.
 
 Contribution rules:
 
