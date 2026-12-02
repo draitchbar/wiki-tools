@@ -383,6 +383,28 @@ def test_claude_directory_marketplace(h, monkeypatch):
     assert pf(h, "claude").rc == 0
 
 
+@pytest.mark.parametrize("change", [
+    pytest.param(lambda x: x.pop("type"), id="no-type"),
+    pytest.param(lambda x: x.update(type="prompt"), id="type-prompt"),
+    pytest.param(lambda x: x.pop("shell"), id="no-shell"),
+    pytest.param(lambda x: x.pop("onFailure"), id="no-on-failure"),
+    pytest.param(lambda x: x.update(timeout="30"), id="timeout-string"),
+    pytest.param(lambda x: x.update(timeout=0), id="timeout-zero"),
+])
+def test_guard_entry_shape(change, h, tmp_path, monkeypatch):
+    """A guard hook entry the clients may not register as shipped (Copilot
+    review, 2026-12): the guard line check fails."""
+    root = tmp_path / "copy"
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    for e in hooks["hooks"]["PreToolUse"]:
+        for x in e["hooks"]:
+            change(x)
+    h.json(root / "hooks" / "hooks.json", hooks)
+    monkeypatch.setattr(preflight, "ROOT", posix(root))
+    r = pf(h, "claude", env={"WIKI_PREFLIGHT_HANDOFF": "1"})
+    assert r.rc == 1 and "well-formed PreToolUse line" in failed(r, "guard line")[0], r
+
+
 @pytest.mark.parametrize("field,old,new", [
     pytest.param("command", "wiki.py", "wiki2.py", id="other-script"),
     # Another folder's wiki.py (Copilot review, 2026-12): not this plugin's.

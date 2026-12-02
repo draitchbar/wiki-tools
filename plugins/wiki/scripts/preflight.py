@@ -48,7 +48,8 @@ probe in the top level):
   its exit code is this one's. So WIKI_PLUGIN_ROOT may name any working
   copy. Else (no wiki.py, no call form, already handed over) an abort;
 - guard line: this copy's hooks.json has a PreToolUse entry for every
-  tool (matcher *) whose command and powershell lines run this plugin's
+  tool (matcher *), a command hook as shipped (type command, shell bash,
+  onFailure block, a positive integer timeout), whose command and powershell lines run this plugin's
   own wiki.py ("${CLAUDE_PLUGIN_ROOT}/scripts/wiki.py",
   "$env:CLAUDE_PLUGIN_ROOT/scripts/wiki.py") hook guard and fail closed
   (exit 2), and that guard, started as the hooks start it (`py -3` or
@@ -562,6 +563,20 @@ def hook_python() -> list[str]:
     return ([exe, "-3"] if os.name == "nt" else [exe]) if exe else []
 
 
+def guard_entry(h: dict[str, object]) -> bool:
+    """h is a guard hook both clients register as shipped: a command hook
+    (type command, shell bash, onFailure block, a positive integer
+    timeout) whose command and powershell lines run this plugin's wiki.py
+    hook guard and fail closed. A static check can't prove the client
+    registers it; the live probe does that for every non-interactive start."""
+    timeout = h.get("timeout")
+    if (h.get("type") != "command" or h.get("shell") != "bash" or h.get("onFailure") != "block"
+            or not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0):
+        return False
+    return all(isinstance(h.get(k), str) and pat.search(str(h[k])) is not None
+               and _FAIL_CLOSED.search(str(h[k])) is not None for k, pat in _GUARD_LINE.items())
+
+
 def guard_checks(wiki: str, r: Report) -> None:
     """This copy's hooks.json guard line, and the guard refusing a push."""
     try:
@@ -575,10 +590,9 @@ def guard_checks(wiki: str, r: Report) -> None:
         hs = sub(entry, "hooks")
         if sub(entry, "matcher") == "*" and isinstance(hs, list):
             lines += [h for h in hs if isinstance(h, dict)]
-    if not any(all(isinstance(h.get(k), str) and pat.search(str(h[k])) and _FAIL_CLOSED.search(str(h[k]))
-                   for k, pat in _GUARD_LINE.items()) for h in lines):
-        r.fail("guard line", "this copy's hooks.json (%s) has no PreToolUse line for every tool that "
-               "runs this plugin's wiki.py hook guard and fails closed" % ROOT, "reinstall the plugin")
+    if not any(guard_entry(h) for h in lines):
+        r.fail("guard line", "this copy's hooks.json (%s) has no well-formed PreToolUse line for every tool "
+               "that runs this plugin's wiki.py hook guard and fails closed" % ROOT, "reinstall the plugin")
         return
     if not os.path.isfile(os.path.join(HERE, "wiki.py")):
         r.fail("guard line", "no %s/wiki.py" % HERE, "reinstall the plugin")
