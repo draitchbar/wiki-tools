@@ -8,7 +8,7 @@ Install from GitHub: `claude plugin marketplace add draitchbar/wiki-tools` (Clau
 
 | | Linux | Windows |
 |---|---|---|
-| Prerequisites | git, bash, Python 3.11 or later (`python3`; standard library only) | Git for Windows (Git Bash), Claude Code runs hooks in Git Bash; Python 3.11 or later from python.org (installed with its `py` launcher: the hooks start `py -3`), with the `python3` App execution alias turned off in Settings; PowerShell 7.x for Copilot CLI and the start command (Windows PowerShell 5.1 is not supported); Git Bash is needed only for Claude Code's hooks and for the wrappers still written in bash (`codebase`, `ocr`, `decode-download`, `file-snapshot`, local `.sh` types) |
+| Prerequisites | git, bash, Python 3.11 or later (`python3`; standard library only) | Git for Windows (Git Bash), Claude Code runs hooks in Git Bash; Python 3.11 or later from python.org (installed with its `py` launcher: the hooks start `py -3`), with the `python3` App execution alias turned off in Settings; PowerShell 7.x for Copilot CLI (Windows PowerShell 5.1 is not supported); Git Bash is needed only for Claude Code's hooks and for the wrappers still written in bash (`codebase`, `ocr`, `decode-download`, `file-snapshot`, local `.sh` types) |
 | OCR | `sudo apt install ocrmypdf` plus the Tesseract language packs your documents need (e.g. `tesseract-ocr-dan`); `/wiki:ingest` passes the languages from the wiki's CLAUDE.md | none; scans are read as page images |
 | Sources | whatever the wikis' source types need, listed in each type's Caveats; e.g. codebase: a git clone of the repository, and `gh auth login` for the account in `gh_user`; Proton Drive: a Proton Drive reader, e.g. the `proton` plugin from `aitchbar-ai-tools` loaded from a local clone, with the CLI and its sign-in as its README says, and its rule in your user settings; Jira: a Jira reader, e.g. the claude.ai "Atlassian MCP" connector connected, its read tools allowed and its write tools denied in your settings; Google Drive: a Drive reader, e.g. the claude.ai Google Drive connector connected, its read tools allowed and its write tools denied in your settings (`/wiki:bind-reader` drafts the rules); Gmail: a Gmail reader, e.g. the claude.ai Gmail connector connected, its read tools allowed and its write and draft tools denied in your settings (`/wiki:bind-reader` drafts the rules); Microsoft Teams: a Microsoft 365 reader, e.g. the claude.ai Microsoft 365 connector connected (Graph permissions in `docs/sources.md`), its read tools allowed and its write, Outlook and people tools denied (`/wiki:bind-reader` drafts the rules); OneNote: a OneNote reader, e.g. the `onenote` plugin from `aitchbar-ai-tools` run from a local clone (Python 3.9+; for a work account a config file with an app registration that has only `Notes.Read`; signed in by you in a terminal with `signin --browser`, or `--device`, as its setup page says), its read commands allowed in your settings | the same |
 
@@ -20,7 +20,7 @@ Don't install or enable the plugin at user scope. Each wiki enables it in its ow
 2. `claude plugin install wiki@wiki-tools --scope project`. This enables the plugin for this folder only, in `.claude/settings.json`.
 3. Start `claude` and run `/wiki:init <what the wiki is for>`.
 
-In skills, messages and the session context, `{wiki}` stands for the call of the plugin's one entry point (`<py> -I -S -X utf8 '<plugin>/scripts/wiki.py'`) and `{plugin}` for the plugin's folder; the session context's header gives both, filled in (`docs/skills.md`). So a wiki needs no fixed clone path. The start commands (Start commands, below) check, before the client starts, that the guard is in place.
+In skills, messages and the session context, `{wiki}` stands for the call of the plugin's one entry point (`<py> -I -S -X utf8 '<plugin>/scripts/wiki.py'`) and `{plugin}` for the plugin's folder; the session context's header gives both, filled in (`docs/skills.md`). So a wiki needs no fixed clone path.
 
 ### Copilot only (no Claude Code)
 
@@ -58,10 +58,9 @@ Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (202
   }
 }
    ```
-4. Start `copilot` in the folder and trust it with "remember" (preflight reads the trusted folders; an untrusted folder aborts a start), then `/wiki:init <purpose>`, `/wiki:add-source`, then `/wiki:bind-reader` for a tool-neutral source. The model can't start `init` and `add-source` (they are manual-only); you type them.
+4. Start `copilot` in the folder and trust it with "remember" (in a folder it doesn't trust, Copilot loads no plugin, so no guard), then `/wiki:init <purpose>`, `/wiki:add-source`, then `/wiki:bind-reader` for a tool-neutral source. The model can't start `init` and `add-source` (they are manual-only); you type them.
 5. Install the files `/wiki:add-source` drafts in a terminal outside the session, run from inside the wiki folder, with the file as an argument: `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>` (PowerShell; `python3 ...` on Linux). On Windows, a pipe or a redirect without a file argument is refused (no terminal to answer the prompt on): pass the file.
-6. In a session, ask Copilot to run `wiki-check` (or start `/wiki:init` in check mode): it prints the plugin root. Set `WIKI_PLUGIN_ROOT` to it persistently, once (the start commands hand over to whichever copy a client loads, also after an update) (`$env:WIKI_PLUGIN_ROOT = '<root>'` in `$PROFILE`, `export WIKI_PLUGIN_ROOT='<root>'` in `~/.bashrc`) and paste the start function into the same profile (Start commands, below).
-7. Daily: `Start-Wiki copilot` (PowerShell) or `wikistart copilot` (bash, Linux too), or `Start-Wiki copilot --autopilot --allow-all` in a folder saved as trusted, which runs the live probe first and aborts when the guard isn't proven. Unattended runs of a manual-only skill (`-p "/wiki:ingest all --unattended"`) work only with Claude Code for now: Copilot CLI (1.0.118) hands a `-p` prompt's `/wiki:<skill>` to the model as words, its skill tool refuses a manual-only skill, and the model may then do the work without the skill's rules, so preflight refuses such a Copilot start (known issue #170). Use `Start-Wiki claude -p "/wiki:ingest all --unattended"`.
+6. Daily: start `copilot` in the wiki's folder (`claude` for Claude Code). Copilot is supported interactively, with its default prompts or in `assisted` mode. Unattended Copilot runs (`-p`, `--autopilot`, `--allow-all`) are not supported (`docs/adr.md`, 21), and nothing enforces that: Copilot CLI (1.0.118) hands a `-p` prompt's `/wiki:<skill>` to the model as words, its skill tool refuses a manual-only skill, and the model may then do the work without the skill's rules (#170); in a folder Copilot doesn't trust, `-p` silently loads no plugin, so no guard; and whether `--allow-all` answers the guard's ask on a save that needs your permission is unknown (L4). Run unattended with Claude Code: `claude -p "/wiki:ingest all --unattended"`, a routine, or a cloud session.
 
 In Copilot CLI's `assisted` permission mode (`defaultPermissionMode: "assisted"` in its settings), a skill's file reads and page edits are approved without asking, but its final `git add` and `git commit` shell command asks for confirmation once (seen with Copilot CLI 1.0.118, `/wiki:ingest` in a new wiki). Answer with a plain "yes", not an "always" option, so the default prompts stay visible.
 
@@ -154,50 +153,6 @@ What a save does with each path, and how you give permission:
 
 Conflicts are merged, never rebased: Claude resolves them by fixed rules and logs each merge in `wiki/log.md` (`docs/skills.md`, "Saving"). Personal data in the pushed content is an accepted risk (the wiki is private); lint and wiki-check findings never block a save.
 
-## Start commands
-
-Start a wiki session with `wikistart claude|copilot [<arguments>]` (bash, Git Bash) or `Start-Wiki claude|copilot [<arguments>]` (PowerShell 7); the arguments are the client's own, passed to it unchanged. Run it in the wiki's top folder (preflight refuses any other folder). Each first runs `wiki.py preflight` there: static checks (the plugin enabled, its marketplace known, Copilot's folder trust, the copy the client loads, the guard's hook line, the guard refusing a `git push`, no `disableAllHooks` or `disabledHooks` naming the plugin, no `CLAUDE_CODE_SIMPLE` or `CLAUDE_CODE_SAFE_MODE`). A start that isn't an interactive one with default approvals (`-p`, `--allow-all`, `--autopilot`, `--dangerously-skip-permissions`, a permission mode in the options or the settings, `COPILOT_ALLOW_ALL`, no terminal, ...; an option preflight doesn't know aborts), and any start where preflight can't tell which plugin copy the client loads (installed but not yet recorded, say), also gets the live deny probe: the client is started once, with your approval options (`--allowedTools`, `--allow-tool`, a permission mode, ...) but not your prompt, with a prompt to run `{wiki} guard-canary <nonce>`, and the start goes ahead only if the guard recorded refusing it and the canary never ran. Any failure prints `wiki preflight: <check>: <reason>; fix: <fix>`, and the client isn't started. `WIKI_PLUGIN_ROOT` is the plugin root `wiki-check` prints (on Windows in the `C:/...` form), set once: any working copy of the plugin will do. When the client loads another copy for this wiki (Claude Code runs a directory marketplace's plugin in place and otherwise keeps a copy per project install and commit, Copilot CLI its own), preflight hands over to that copy's own `wiki.py preflight` with the same arguments and says so (`wiki preflight: handing over to the copy <client> loads: <root>`); so a plugin update or the other client needs no new `WIKI_PLUGIN_ROOT`. A copy the client loads that has no `scripts/wiki.py` aborts the start. In Git Bash's own window (mintty) without a pseudo console, Python sees no terminal, so every start there counts as unattended and is probed (one model call; in Copilot CLI a premium request): start from PowerShell or Windows Terminal to avoid it. `WIKI_PROBE_MODEL` sets the probe's model (Claude Code: `haiku` by default; Copilot CLI: its default), `WIKI_PROBE_TIMEOUT` its time limit in seconds (180); `WIKI_PROBE_PROMPT` replaces its prompt, for tests only.
-
-Paste the function into `~/.bashrc`:
-
-<!-- start-command: bash -->
-```bash
-wikistart() {
-  local c=$1 py=(python3); shift
-  [ "${OS:-}" = Windows_NT ] && py=(py -3)
-  if [ ! -f "${WIKI_PLUGIN_ROOT:-}/scripts/wiki.py" ]; then
-    echo "wikistart: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('${WIKI_PLUGIN_ROOT:-}'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints" >&2
-    return 1
-  fi
-  MSYS2_ARG_CONV_EXCL='/wiki:' "${py[@]}" -I -S -X utf8 "$WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight "$c" "$@" &&
-    MSYS2_ARG_CONV_EXCL='/wiki:' command "$c" "$@"
-}
-```
-
-Or into your PowerShell profile (`$PROFILE`):
-
-<!-- start-command: pwsh -->
-```powershell
-function Start-Wiki {
-  $all = @(foreach ($a in $args) { if ($a -is [array]) { $a -join ',' } else { $a } })
-  $c = $all[0]; $rest = @($all | Select-Object -Skip 1)
-  if (-not $env:WIKI_PLUGIN_ROOT -or -not (Test-Path -LiteralPath "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py")) {
-    [Console]::Error.WriteLine("Start-Wiki: no scripts/wiki.py in WIKI_PLUGIN_ROOT ('$env:WIKI_PLUGIN_ROOT'); fix: run wiki-check in the wiki and set WIKI_PLUGIN_ROOT to the plugin root it prints")
-    $global:LASTEXITCODE = 1
-    return
-  }
-  $py = 'python3'; $pre = @()
-  if ($IsWindows) { $py = 'py'; $pre = @('-3') }
-  $global:LASTEXITCODE = 1
-  & $py @pre -I -S -X utf8 "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight $c @rest
-  if ($? -and $LASTEXITCODE -eq 0) {
-    & (Get-Command -Name $c -CommandType Application -ErrorAction Stop | Select-Object -First 1) @rest
-  }
-}
-```
-
-Both run the client program preflight checked (`command` in bash, `Get-Command -CommandType Application` in PowerShell), never a function or alias of the same name, so a wrapper in your profile that adds options (`--add-dir`, `--allow-all`, ...) can't slip arguments past the checks; start through the wrapper's own command if you need it, and preflight won't vouch for that start. `Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function. PowerShell hands a function an unquoted `a,b` as a list, which `Start-Wiki` joins back with `,`; it swallows a bare `--`, which can't be recovered: write it quoted, `'--'`. `wikistart` keeps Git Bash from turning a `/wiki:...` prompt into a Windows path (`MSYS2_ARG_CONV_EXCL='/wiki:'`); other `/c/...` arguments are converted as usual.
-
 ## Cloud sessions
 
 A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phone, or a routine on a schedule) when its environment brings the plugin: a setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads `plugins/wiki/`. The guided setup, what was checked and what is still untested: `plugins/wiki/cloud/SETUP.md`. In a wiki session, ask Claude to walk you through it; it reads the page from the plugin. A cloud session's commits last only once saved: turn on saving (Optional: saving from Claude, above). To reach a wiki on your own machine from the web or phone instead, Remote Control works unchanged.
@@ -213,7 +168,7 @@ A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phon
 
 ## Open checks
 
-These dated checks are about Claude Code and the older launch forms; the Copilot checks of phase 1c ran on 2026-12-02 (L12 passed, L10 failed, #170; L4 and L8 still open), and the support claim is under "Copilot only".
+These dated checks are about Claude Code and the older launch forms; the Copilot checks of phase 1c ran on 2026-12-02 (L10 failed, #170, so unattended Copilot runs are out of scope, `docs/adr.md`, 21; L4 and L8 still open), and the support claim is under "Copilot only".
 
 - **Plugin loading (checked 31.10.2026 on Linux, both wikis):** with the marketplace registered at user scope and a project-scope install in the wiki (Setting up a wiki, step 2), `enabledPlugins` in the wiki's settings loads the plugin, its skills and its hooks. **Without that install (checked 20.11.2026 on Windows, a fresh clone of a wiki at a new path, headless session):** `enabledPlugins` alone loads it, from `plugins/wiki/` of the marketplace folder: the model-invocable `wiki:` skills, both schema files and the sync status. The clone's `permissions.allow` rules are ignored until the folder is trusted (start `claude` there once and accept the trust dialog). The guard was not exercised in that run.
 - **Skill injections (checked 31.10.2026 on Linux, both wikis; since phase 1c the skills have no `` !`…` `` lines and name `{wiki}` instead):** `${CLAUDE_PLUGIN_ROOT}` is filled in inside `` !`…` `` injections, and they pass the guard without a permission prompt (`/wiki:sync-status`).

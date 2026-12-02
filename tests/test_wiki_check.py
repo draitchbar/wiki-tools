@@ -577,17 +577,14 @@ def test_guard_section(mk, cli):
 
 
 def _root_line(root, commit):
-    return ("- INFO plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, \"Start "
-            "commands\") set WIKI_PLUGIN_ROOT to `%s` (once: any working copy will do, the start "
-            "commands hand over to the copy each client loads), then start the wiki with "
-            "`wikistart claude|copilot` (bash) or `Start-Wiki claude|copilot` (PowerShell)" % (root, commit, root))
+    return "- INFO plugin root `%s`, commit `%s`" % (root, commit)
 
 
-@pytest.mark.checks("wiki-check/plugin-root", "wiki-check/start-commands")
+@pytest.mark.checks("wiki-check/plugin-root")
 def test_plugin_root(good, cli):
     """The last line: the plugin root as the call form names it (C:/... on
-    Windows, as WIKI_PLUGIN_ROOT wants it), its commit, the start
-    commands; not a failure."""
+    Windows), its commit, and nothing else (no start-command advice); not
+    a failure."""
     out = text(wc(cli, good[1]))
     assert out.rstrip("\n").split("\n")[-1] == _root_line(posix(PLUGIN), session_start.commit(posix(PLUGIN))), out
     assert "Failures: 0." in out

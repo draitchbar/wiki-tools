@@ -63,7 +63,7 @@ def test_header_line_accepted(name, tool, tmp_path, gw, monkeypatch):  # noqa: F
 def test_root_bad_char_refused(name, tool, tmp_path, gw, monkeypatch):  # noqa: F811
     """A plugin root holding a typographic quote, a guillemet or a control
     character: the guard takes no call form of it as this plugin's
-    (bad_root_char; preflight refuses the same roots)."""
+    (bad_root_char)."""
     plug = _place(tmp_path / name / "plugins" / "wiki")
     root = os.path.abspath(str(plug)).replace("\\", "/")
     assert guard.bad_root_char(root)

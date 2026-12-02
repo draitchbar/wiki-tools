@@ -136,11 +136,8 @@ Shell tools (Bash, PowerShell, Monitor's command):
   for it. It is exempt from the protected path, guard word, root and gh
   checks as a plain script call is (also from PowerShell and Monitor).
   Any other command with a token ending in /scripts/wiki.py is refused:
-  guard-canary always (its message shows the guard runs; the one side
-  effect of a check: a call in the form with a nonce appends the nonce
-  to canary.log in the plugin data folder, for the start command's probe,
-  record_canary), hook, install-source-file, preflight and unknown
-  commands by name, a lookalike wiki.py, a grammar failure with the
+  guard-canary always (its message shows the guard runs), hook,
+  install-source-file and unknown commands by name, a lookalike wiki.py, a grammar failure with the
   reason. save in the call form is save.sh's (save_form, save_ask,
   quoted paths allowed, no space in a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
@@ -391,9 +388,8 @@ CORE_SCRIPTS = ("scripts/ocr.sh", "scripts/sync-status.sh", "scripts/lint.sh",
 LOOKALIKE_ENDS = tuple("/" + s for s in CORE_SCRIPTS)
 
 # wiki.py's commands a tool call may run: the core scripts by name, and run
-# (a contract's wrapper). install-source-file (the user's), preflight (the
-# start command's), hook (the hooks') and guard-canary (always refused) are
-# not among them.
+# (a contract's wrapper). install-source-file (the user's), hook (the
+# hooks') and guard-canary (always refused) are not among them.
 MODEL_CALLABLE = frozenset(s[8:-3] for s in CORE_SCRIPTS) | {"run"}
 WIKI_PY = "/scripts/wiki.py"
 # A token ending in /scripts/wiki.py (normalised: \scripts\wiki.py too):
@@ -416,16 +412,12 @@ _CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\u
                            "\U000e0100-\U000e01ef]")
 CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
           "is active in this session.")
-# wiki.py's _NONCE: a canary nonce the guard records (record_canary).
-_CANARY_NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
-CANARY_LOG = "canary.log"
 # In a plugin root: typographic quotes and guillemets, which a shell or a
-# model may turn into ASCII quotes (preflight.py refuses the same set).
+# model may turn into ASCII quotes.
 _ROOT_QUOTES = frozenset("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab\u00bb")
 _NOT_CALLABLE = {
     "hook": "the hooks run it, never a tool call",
     "install-source-file": "the user installs source files, in a terminal outside the session",
-    "preflight": "the start command runs it, before the session",
 }
 
 # save.sh: the arguments that save only free paths; any other argument is
@@ -449,43 +441,6 @@ def bad_root_char(root: str) -> bool:
     character (Unicode category Cc)."""
     import unicodedata
     return any(c == "'" or c in _ROOT_QUOTES or unicodedata.category(c) == "Cc" for c in root)
-
-
-def record_canary(args: list[str]) -> None:
-    """For a refused guard-canary call in the call form whose one
-    argument is a nonce (as wiki.py takes it; the grammar has no --):
-    append `<nonce>\\n` to canary.log in $CLAUDE_PLUGIN_DATA, else
-    $COPILOT_PLUGIN_DATA, the plugin data folder the client gives its
-    hooks. The start command's probe (preflight.py) reads it back. Only
-    into a canary.log that is absent or a regular file with one link (never
-    through a symlink, O_NOFOLLOW where there is one, or a hard link); else
-    nothing. Never fails and never changes the decision: errors are
-    ignored."""
-    import stat
-    if len(args) != 1 or not _CANARY_NONCE.fullmatch(args[0]):
-        return
-    d = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("COPILOT_PLUGIN_DATA")
-    if not d:
-        return
-    log = os.path.join(d, CANARY_LOG)
-    try:
-        os.makedirs(d, exist_ok=True)
-        try:
-            st = os.lstat(log)
-        except FileNotFoundError:
-            st = None
-        if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
-            return
-        fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-                     | getattr(os, "O_BINARY", 0), 0o600)
-        try:
-            st = os.fstat(fd)
-            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-                os.write(fd, (args[0] + "\n").encode("ascii"))
-        finally:
-            os.close(fd)
-    except (OSError, ValueError):
-        pass
 
 
 def block(msg: str) -> NoReturn:
@@ -1354,9 +1309,8 @@ class Context:
         /scripts/wiki.py: (argv, None) when it is a call this guard
         allows, else (None, the reason to refuse it). (None, None) for any
         other call. Once per call (the command doesn't change). In order:
-        guard-canary (its nonce recorded, record_canary); a command no
-        tool call may run (hook, install-source-file, preflight, any other
-        not in MODEL_CALLABLE);
+        guard-canary; a command no tool call may run (hook,
+        install-source-file, any other not in MODEL_CALLABLE);
         a wiki.py that isn't this plugin's; the grammar; a call run outside
         the wiki; run's type and wrapper."""
         if self._wiki_check is None:
@@ -1382,9 +1336,6 @@ class Context:
             argv, why = None, "a tab, which a shell keeps inside '...' and the guard sees as a space"
         command = argv[1] if argv is not None else _loose_command(cmd, m.end())
         if command == "guard-canary":
-            # Ahead of own_wiki_py: a stale plugin root still records.
-            if argv is not None:
-                record_canary(argv[2:])
             return None, CANARY
         if command in _NOT_CALLABLE or (argv is not None and command not in MODEL_CALLABLE):
             return None, ("wiki.py %s can't be run from a tool call: %s. A session runs only: %s." % (
