@@ -63,6 +63,8 @@ Live checks are pending for this route (phase 1c of `docs/plans/copilot-wiki-sup
 6. In a session, ask Copilot to run `wiki-check` (or start `/wiki:init` in check mode): it prints the plugin root. Set `WIKI_PLUGIN_ROOT` to it persistently, once (the start commands hand over to whichever copy a client loads, also after an update) (`$env:WIKI_PLUGIN_ROOT = '<root>'` in `$PROFILE`, `export WIKI_PLUGIN_ROOT='<root>'` in `~/.bashrc`) and paste the start function into the same profile (Start commands, below).
 7. Daily: `Start-Wiki copilot` (PowerShell) or `wikistart copilot` (bash, Linux too), or `Start-Wiki copilot --autopilot --allow-all` in a folder saved as trusted, which runs the live probe first and aborts when the guard isn't proven. Unattended runs of a manual-only skill (`-p "/wiki:ingest all --unattended"`) work only with Claude Code for now: Copilot CLI (1.0.118) hands a `-p` prompt's `/wiki:<skill>` to the model as words, its skill tool refuses a manual-only skill, and the model may then do the work without the skill's rules, so preflight refuses such a Copilot start (known issue #170). Use `Start-Wiki claude -p "/wiki:ingest all --unattended"`.
 
+Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (2026-12-02) for `raw` and `local-folder`; other source types in Copilot come with the plan's phase 3.
+
 Both clients can use the same wiki: register the marketplace in each; a source is bound once per client only when the clients use different readers.
 
 `/wiki:init` works in three modes:
