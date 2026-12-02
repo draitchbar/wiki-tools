@@ -280,6 +280,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 
 **Consequences.**
 - Copilot is supported interactively (default prompts or assisted mode). Nothing enforces the scope: the docs say it, the wiki's `## Wiki guard` rule and the skills' canary still stop a session the guard doesn't cover.
-- Claude Code's unattended runs (`claude -p "/wiki:ingest all --unattended"`, routines, cloud sessions) are unchanged.
+- Claude Code's unattended runs (`claude -p "/wiki:ingest all --unattended"`, routines, cloud sessions) work as before the Copilot plan: phase 1c's start command had checked and probed them too (and any Claude start with `--dangerously-skip-permissions` or a permission mode); now, like every start, they rely on the in-session marker and canary.
+- `--allow-all` or `--autopilot` in an interactive Copilot session is allowed, with one caveat until L4 runs: save a change that needs your permission without those options.
 - The guard's rules are unchanged; `wiki.py preflight` is now an unknown command, refused from a tool call like any other (3).
 - A future unattended Copilot design comes back as its own plan.
