@@ -31,11 +31,11 @@ plugins/wiki/
     connectors.md                 local and cloud names of the claude.ai connectors (read by sourcelib.py; not a type)
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
-    local-folder/{SOURCE.md,read.py,read.sh}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers), `read.sh` the old form, kept until phase 2
+    local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
     codebase/{SOURCE.md,git.sh,gh.sh}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
-    run-wrapper.sh                starts a bash script from NUL-separated arguments on stdin (wiki.py run, decode-download, ocr): Git Bash then neither globs nor converts them
+    run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
     guard.py                      the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unknown tools refused), source denies, the wiki.py call form, rules from the contracts
     hookjson.py                   hook-input parsing and tool classification for guard.py (fails closed)
     contract.py                   parsing of source contracts and instances for guard.py (the Python side of lib-source.sh)
@@ -48,15 +48,17 @@ plugins/wiki/
     sources.py                    the work of sources.sh
     install-source-file.sh        the old bash installer, kept in full until phase 5 (it keeps the terminal itself: paste, diff, prompt, and calls install_source.py for the rest)
     install_source.py             the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing
-    decode-download.sh            base64 download (e.g. Google Drive) into the source cache; checks and paths, decoding in decode_download.py
-    decode_download.py            finds the base64 (plain, or a saved tool result's "content") and decodes it
+    decode-download.sh            shim for `wiki.py decode-download` (base64 download, e.g. Google Drive, into the source cache); removed in phase 5
+    decode_download.py            the checks and paths of decode-download; finds the base64 (plain, or a saved tool result's "content") and decodes it
     file-snapshot.sh              folder-walk snapshot for readers without modified times (any access: tools type); work in file_snapshot.py
     session_start.py              the SessionStart context hooks (wiki.py hook session-start): one schema file or the status (every start, resume, /clear, compaction), each as one JSON object with the same text under Copilot's key and Claude's; the first part opens with the context header: the guard marker, the plugin root and the `{wiki}` call line (`{wiki}` and `{plugin}` in skills and the schema)
     cloud_update.py               SessionStart (startup, resume): in a cloud session, fast-forwards the setup script's wiki-tools clone the plugin runs from, when it is on a branch (wiki.py hook cloud-update; cloud/SETUP.md, "Keeping the plugin current")
     schema.sh, cloud-update.sh    shims for an older hooks.json line (a cloud snapshot's): they run the two hooks above through py-run.sh; removed in phase 5
     sync-status.sh                staleness report from raw/sync-log.md, and the open questions' count; a shim for sync_status.py (the SessionStart status hook runs it through wiki.py)
     sync_status.py                the work of sync-status.sh
-    ocr.sh                        ocrmypdf wrapper (Linux)
+    ocr.sh                        shim for `wiki.py ocr`; removed in phase 5
+    ocr.py                        the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
+    wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
     lint.sh                       deterministic wiki checks for /wiki:lint (read-only); a shim for lint.py
     lint.py                       the work of lint.sh
     wiki-check.sh                 setup check for /wiki:init check mode (read-only); also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere); a shim for wiki_check.py
