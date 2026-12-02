@@ -312,7 +312,7 @@ Failures: 22.
 - FAIL uncommitted setup files: CLAUDE.md wiki/log.md .gitignore raw/sync-log.md "templates/with. Fix: review and commit them
 - PASS the source scripts find Python @V@
 - PASS the hooks find Python @V@
-- INFO plugin root `@PLUGIN@`, commit `@C@`. For the start commands (wiki-tools docs/setup.md, "Start commands") set WIKI_PLUGIN_ROOT to `@PLUGIN@` (once: any working copy will do, the start commands hand over to the copy each client loads), then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki claude|copilot` (PowerShell)
+- INFO plugin root `@PLUGIN@`, commit `@C@`
 -- err
 == lint-no-commits
 rc=0
@@ -348,7 +348,7 @@ Failures: 10.
 - PASS setup files are committed
 - PASS the source scripts find Python @V@
 - PASS the hooks find Python @V@
-- INFO plugin root `@PLUGIN@`, commit `@C@`. For the start commands (wiki-tools docs/setup.md, "Start commands") set WIKI_PLUGIN_ROOT to `@PLUGIN@` (once: any working copy will do, the start commands hand over to the copy each client loads), then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki claude|copilot` (PowerShell)
+- INFO plugin root `@PLUGIN@`, commit `@C@`
 -- err
 == lint-no-git
 rc=1

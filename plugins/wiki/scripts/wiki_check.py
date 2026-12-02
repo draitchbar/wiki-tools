@@ -21,13 +21,12 @@ of the test suite on both), except:
 - the save config, the `save` section of .claude/settings.wiki.json
   (save.py's own validation), and the .gitignore and .gitattributes
   lines saving needs;
-- for Copilot CLI and the start commands (phase 1c): INFO when CLAUDE.md
+- for Copilot CLI (phase 1c): INFO when CLAUDE.md
   lacks the `## Wiki guard` section of /wiki:init's template, when the
   settings lack `extraKnownMarketplaces.wiki-tools` (the template's),
   and for allow rules no source uses any more (stale_rules: an old
   launcher rule for a wrapper now run in the call form); last, the plugin
-  root with its commit, the WIKI_PLUGIN_ROOT value and the start
-  commands, or a FAIL when the root has no call form (a ' in it, or on
+  root with its commit, or a FAIL when the root has no call form (a ' in it, or on
   Windows not a drive path: the session context's header says the
   same).
 
@@ -246,9 +245,8 @@ class Check:
                       % "".join(' "%s"' % r for r in old))
 
     def plugin_root(self) -> None:
-        """The plugin root the session context names, with its commit, and
-        the start commands' WIKI_PLUGIN_ROOT; a FAIL when no call can name
-        the root (save.call_root, as the context's header decides)."""
+        """The plugin root the session context names, with its commit; a
+        FAIL when no call can name the root (save.call_root, as the context's header decides)."""
         root, why = save.call_root(self.plugin_shown)
         if why:
             self.fail("the plugin root %s %s, so no session can run the wiki's scripts (the session "
@@ -256,10 +254,7 @@ class Check:
                       "install the plugin's marketplace in a folder without a ' (on Windows, on a local "
                       "drive), then re-run wiki-check")
             return
-        self.info("plugin root `%s`, commit `%s`. For the start commands (wiki-tools docs/setup.md, "
-                  "\"Start commands\") set WIKI_PLUGIN_ROOT to `%s` (once: any working copy will do, "
-                  "the start commands hand over to the copy each client loads), then start the wiki with `wikistart claude|copilot` (bash) or `Start-Wiki "
-                  "claude|copilot` (PowerShell)" % (root, session_start.commit(self.plugin), root))
+        self.info("plugin root `%s`, commit `%s`" % (root, session_start.commit(self.plugin)))
 
     def tracked(self, f: str) -> bool:
         rc, _ = git(self.root, "ls-files", "--error-unmatch", "--", f)
@@ -594,7 +589,7 @@ class Check:
                 % (v[0], v[1], v[2], sys.executable.replace("\\", "/")))
         self.hooks_python()
 
-        # 11. The plugin root, for the start commands: printed as the call
+        # 11. The plugin root: printed as the call
         # form names it (C:/..., never as bash spells it), so past
         # sourcelib.out's show().
         shown = len(self.out)

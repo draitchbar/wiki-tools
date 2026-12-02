@@ -1,6 +1,0 @@
-#!/bin/sh
-# A fake claude for the start commands' tests (fake_client.py). On Windows
-# its folder as Windows spells it: wikistart turns path conversion off.
-d=$(dirname "$0")
-command -v cygpath >/dev/null 2>&1 && d=$(cygpath -m "$d")
-exec "${FAKE_CLIENT_PYTHON:-python3}" -X utf8 "$d/fake_client.py" claude "$@"

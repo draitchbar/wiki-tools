@@ -178,7 +178,7 @@ def test_no_push_first():
 def test_model_callable():
     """The wiki.py commands a tool call may run: the core scripts by name
     (as CORE_SCRIPTS lists them) and run; never install-source-file,
-    preflight, hook or guard-canary."""
+    hook or guard-canary."""
     assert guard.MODEL_CALLABLE == {"ocr", "sync-status", "lint", "wiki-check", "sources",
                                     "decode-download", "file-snapshot", "save", "run"}
     assert {"scripts/%s.sh" % c for c in guard.MODEL_CALLABLE - {"run"}} == set(guard.CORE_SCRIPTS)

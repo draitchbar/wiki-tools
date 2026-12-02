@@ -48,7 +48,6 @@ plugins/wiki/
     sources.py                    the work of sources.sh
     install-source-file.sh        the old bash installer, kept in full until phase 5 (it keeps the terminal itself: paste, diff, prompt, and calls install_source.py for the rest)
     install_source.py             the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing
-    preflight.py                  the start commands' checks and live deny probe (`wiki.py preflight claude|copilot`; `docs/setup.md`, "Start commands"); refused from any tool call
     decode-download.sh            base64 download (e.g. Google Drive) into the source cache; checks and paths, decoding in decode_download.py
     decode_download.py            finds the base64 (plain, or a saved tool result's "content") and decodes it
     file-snapshot.sh              folder-walk snapshot for readers without modified times (any access: tools type); work in file_snapshot.py
