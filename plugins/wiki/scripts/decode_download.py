@@ -1,6 +1,5 @@
-"""decode_download.py: turn a base64 download (e.g. Google Drive's
-download_file_content) into a file in the wiki's source cache
-(docs/adr.md, 4).
+"""decode_download.py: turn a reader's base64 download into a file in the
+wiki's source cache (docs/adr.md, 4).
 
   wiki.py decode-download [--raw] <key> "<input file>" "<path below the folder>"
                                          (decode-download.sh is a shim)
@@ -31,8 +30,9 @@ Every failure: `decode-download: <message>` on stderr, exit 1 (an internal
 error too). Success: `decode-download: wrote <dest> (<n> bytes)` on stdout,
 exit 0. Paths in messages stay as the caller gave them; one built from the
 home folder is spelled as Python spells it (Windows: C:/Users/..., not Git
-Bash's /c/Users/...). On Windows a Git Bash mount path (/tmp/...) is
-refused: pass it as `pwd -W` prints it.
+Bash's /c/Users/...); with neither HOME nor USERPROFILE set, it is
+refused. On Windows a Git Bash mount path (/tmp/...) is refused: pass it
+as `pwd -W` prints it.
 
 Run it from inside a wiki (any directory of its git repo).
 """
@@ -163,7 +163,11 @@ def run(argv: list[str]) -> int:
         raise Die("invalid instance key '%s'" % key)
     if not os.path.isfile("%s/%s.md" % (contract.instance_dir(root), key)):
         raise Die("no instance '%s' in this wiki." % key)
-    cache = "%s/.cache/wiki-sources/%s/%s" % (contract._home(), root.rsplit("/", 1)[-1], key)
+    def cache() -> str:
+        h = contract._home()
+        if not h:
+            raise Die("HOME is not set.")
+        return "%s/.cache/wiki-sources/%s/%s" % (h, root.rsplit("/", 1)[-1], key)
     if not contract.is_abs(inp):
         irel = inp.replace("\\", "/")
         while irel.startswith("./"):
@@ -173,7 +177,7 @@ def run(argv: list[str]) -> int:
                       "without '.' or '..' segments." % key)
         inp = "%s/%s" % (root, irel)
         if not os.path.isfile(_nat(inp)):
-            inp = "%s/%s" % (cache, irel)
+            inp = "%s/%s" % (cache(), irel)
         if not os.path.isfile(_nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
     if not os.path.isfile(_nat(inp)):
@@ -187,7 +191,7 @@ def run(argv: list[str]) -> int:
     if contract.has_dots("/" + rel):
         raise Die("'.' and '..' are not allowed in the target path.")
 
-    dest = "%s/%s" % (cache, rel)
+    dest = "%s/%s" % (cache(), rel)
     d = dest.rsplit("/", 1)[0]
     try:
         os.makedirs(_nat(d), exist_ok=True)

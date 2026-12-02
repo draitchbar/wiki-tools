@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# decode-download.sh: turn a base64 download (e.g. Google Drive's
-# download_file_content) into a file in the wiki's source cache.
+# decode-download.sh: turn a reader's base64 download into a file in the
+# wiki's source cache.
 #
 #   bash <plugin>/scripts/decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"
 #

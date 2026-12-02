@@ -15,7 +15,11 @@ Writes only <wiki>/raw/ocr/<name>.txt (the OCR sidecar text): `ocrmypdf
 output PDF a temp file, removed on every path. The source PDF is never
 modified. Needs `ocrmypdf` on PATH and the Tesseract language packs the
 wiki needs (Linux: e.g. tesseract-ocr-dan); without it, read the PDF's
-pages as images with the Read tool instead.
+pages as images with the Read tool instead. An ocrmypdf found only in the
+current folder (Windows searches it first) is refused; so is a batch file
+(.cmd, .bat) ocrmypdf given a path with a character cmd.exe would
+interpret (& | < > ^ % ! " ( ) or a line break). Its stdin is empty.
+A home-built path with neither HOME nor USERPROFILE set is refused.
 
 Every failure: `ocr: <message>` on stderr, exit 1. Success: `ocr: wrote
 <sidecar>` on stdout, exit 0. Paths in messages stay as the caller gave
@@ -46,6 +50,7 @@ NOT_INSTALLED = ("ocrmypdf not installed (Linux: sudo apt install ocrmypdf and t
                  "packs, e.g. tesseract-ocr-dan). On Windows, read the pages as images instead.")
 _LANGS = re.compile(r"[a-z_]+(\+[a-z_]+)*", re.ASCII)
 _SEP = re.compile(r"[/\\]")
+_CMD_META = re.compile(r'[&|<>^%!"()\r\n]')
 
 
 class Die(Exception):
@@ -55,6 +60,37 @@ class Die(Exception):
 def ocrmypdf() -> str | None:
     """The ocrmypdf program on PATH, or None (the tests' seam)."""
     return shutil.which("ocrmypdf")
+
+
+def _same(a: str) -> str:
+    return os.path.normcase(os.path.realpath(a))
+
+
+def _from_cwd(exe: str) -> bool:
+    """True if exe was found in the current folder only: on Windows
+    shutil.which searches it before PATH, so a wiki's own ocrmypdf.cmd
+    would run. A current folder that is also an explicit PATH entry is
+    fine."""
+    d = _same(os.path.dirname(os.path.abspath(exe)))
+    if d != _same(os.getcwd()):
+        return False
+    return not any(p and _same(p) == d for p in os.environ.get("PATH", "").split(os.pathsep))
+
+
+def _batch_safe(exe: str, shown: str, *args: str) -> None:
+    """Die if an argument for a batch file (.cmd, .bat) has a character
+    cmd.exe would interpret, which no quoting makes safe there."""
+    if any(_CMD_META.search(a) for a in args):
+        raise Die("ocrmypdf is a batch file (%s); the path '%s' has a character cmd.exe would "
+                  "interpret; rename or move the file." % (exe, shown))
+
+
+def _home() -> str:
+    """The home folder (HOME, else USERPROFILE, slashes); Die if unset."""
+    h = contract._home()
+    if not h:
+        raise Die("HOME is not set.")
+    return h
 
 
 def _emit(stream: str, s: str) -> None:
@@ -106,7 +142,7 @@ def run(argv: list[str]) -> int:
         if s == "//" or "/./" in s or "/../" in s:
             raise Die("the pdf must be a path below the %s, without '.' or '..' segments." % where)
         if key:
-            pdf = "%s/.cache/wiki-sources/%s/%s/%s" % (contract._home(), root.rsplit("/", 1)[-1], key, rel)
+            pdf = "%s/.cache/wiki-sources/%s/%s/%s" % (_home(), root.rsplit("/", 1)[-1], key, rel)
         else:
             pdf = "%s/%s" % (root, rel)
     if not _isfile(pdf):
@@ -114,21 +150,29 @@ def run(argv: list[str]) -> int:
     exe = ocrmypdf()
     if not exe:
         raise Die(NOT_INSTALLED)
+    if _from_cwd(exe):
+        raise Die("ocrmypdf was found only in the current folder (%s); it must be on PATH." % exe)
+    batch = exe.lower().endswith((".cmd", ".bat"))
 
     name = _SEP.split(pdf)[-1]
     name = name.rsplit(".", 1)[0] if "." in name else name
     out_dir = root + "/raw/ocr"
+    sidecar = "%s/%s.txt" % (out_dir, name)
+    if batch:
+        _batch_safe(exe, given, sourcelib.native(pdf))
+        _batch_safe(exe, sidecar, sidecar)
     try:
         os.makedirs(out_dir, exist_ok=True)
     except OSError:
         raise Die("cannot create %s" % out_dir) from None
-    sidecar = "%s/%s.txt" % (out_dir, name)
     try:
         fd, tmp = tempfile.mkstemp(prefix="ocr.", suffix=".pdf")
     except OSError:
         raise Die("cannot create temp file") from None
     os.close(fd)
     try:
+        if batch:
+            _batch_safe(exe, tmp, tmp)
         env = dict(os.environ)
         env.pop("MSYS2_ARG_CONV_EXCL", None)
         sys.stdout.flush()

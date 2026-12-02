@@ -236,3 +236,14 @@ def test_decode_wiki_py(dw, run, tmp_path):
     assert (r.rc, r.err) == (0, b""), r
     assert norm(r.out, dw) == "decode-download: wrote @TMP@/home/.cache/wiki-sources/iw/gmail/sub dir/out.txt (9 bytes)\n"
     assert (dw / "home/.cache/wiki-sources/iw/gmail/sub dir/out.txt").read_bytes() == "hello æ\n".encode()
+
+
+@pytest.mark.parametrize("args", [
+    pytest.param(["gmail", "@D/plain.b64", "a.drawio"], id="decode-download/refuse-home-unset"),
+    pytest.param(["gmail", "_in/nosuch.b64", "a.drawio"], id="decode-download/refuse-home-unset-relative"),
+    pytest.param(["--raw", "gmail", "@D/blob.bin", "a.bin"], id="decode-download/raw-refuse-home-unset"),
+])
+def test_decode_home_unset(args, dd, dw):
+    """Neither HOME nor USERPROFILE: refused, never /.cache."""
+    r = dd(*[a.replace("@D", posix(dw / "dd")) for a in args], env={"HOME": None, "USERPROFILE": None})
+    assert (r.rc, r.out, r.err) == (1, b"", b"decode-download: HOME is not set.\n"), r

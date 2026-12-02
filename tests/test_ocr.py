@@ -28,6 +28,19 @@ BOUNDARY = {
 }
 
 
+def launcher(d):
+    """The fake's launcher in folder d: ocrmypdf.cmd (ASCII, no %) on
+    Windows, a shell script elsewhere."""
+    if IS_WIN:
+        for p in (sys.executable, str(FAKE)):
+            if not p.isascii() or "%" in p:
+                pytest.fail("the .cmd launcher needs an ASCII path without %%: %s" % p)
+        return write(d / "ocrmypdf.cmd", '@"%s" "%s" %%*\r\n' % (sys.executable, FAKE))
+    f = write(d / "ocrmypdf", '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, FAKE))
+    f.chmod(0o755)
+    return f
+
+
 @pytest.fixture(scope="module")
 def ow(tmp_path_factory):
     """A wiki ocrw (scan.pdf and NAME at its top, a subfolder sub, instance
@@ -35,10 +48,7 @@ def ow(tmp_path_factory):
     first on PATH: (tmp, env)."""
     t = tmp_path_factory.mktemp("ocr")
     b = t / "bin"
-    if IS_WIN:
-        write(b / "ocrmypdf.cmd", '@"%s" "%s" %%*\r\n' % (sys.executable, FAKE))
-    else:
-        write(b / "ocrmypdf", '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, FAKE)).chmod(0o755)
+    launcher(b)
     path = str(b) + os.pathsep + os.environ.get("PATH", "")
     found = shutil.which("ocrmypdf", path=path)
     if not found or os.path.dirname(os.path.abspath(found)) != os.path.abspath(str(b)):
@@ -47,6 +57,7 @@ def ow(tmp_path_factory):
     write(t / "ocrw/scan.pdf", "pdf")
     write(t / "ocrw" / NAME, "pdf æ")
     write(t / "ocrw/a.b.pdf", "pdf")
+    write(t / "ocrw/a&b.pdf", "pdf")
     write(t / "ocrw/sub/keep.txt", "")
     write(t / "ocrw/.claude/sources/instances/scans.md", "---\nkey: scans\ntype: local-folder\n---\n")
     write(t / "home/.cache/wiki-sources/ocrw/scans/2026/cached.pdf", "pdf")
@@ -246,9 +257,11 @@ def test_ocr_shim(run_ocr, ow):
 
 
 @pytest.mark.checks("ocr/boundary-no-python")
-def test_ocr_no_python(run_ocr, nopy):
-    """No Python for the shim: py-run.sh's message, labelled ocr."""
-    r, side = run_ocr("scan.pdf", env=nopy, launcher=True)
+def test_ocr_no_python(run_ocr, nopy, ow):
+    """No Python for the shim: py-run.sh's message, labelled ocr. The
+    fake stays first on PATH, so no real ocrmypdf can be reached."""
+    env = dict(nopy, PATH=str(ow[0] / "bin") + os.pathsep + nopy["PATH"])
+    r, side = run_ocr("scan.pdf", env=env, launcher=True)
     assert r.rc == 1 and r.err.startswith(b"ocr: no Python 3.11 or later found"), r
     assert side == {}
 
@@ -261,3 +274,94 @@ def test_ocr_wiki_py(run, ow):
     r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "ocr", "no such*.pdf"],
             cwd=t / "ocrw", env=env)
     assert (r.rc, r.out, r.err) == (1, b"", b"ocr: no such file: no such*.pdf\n"), r
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash paths: Windows")
+@pytest.mark.checks("ocr/git-bash-drive-path")
+def test_ocr_git_bash_drive(run_ocr, ow):
+    """/c/... is converted to C:/... and the file found."""
+    p = posix(ow[0] / "ocrw/scan.pdf")
+    r, side = run_ocr("/%s/%s" % (p[0].lower(), p[3:]))
+    assert r.rc == 0 and list(side) == ["scan.txt"], r
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash paths: Windows")
+@pytest.mark.checks("ocr/refuse-mount-path")
+def test_ocr_mount_path(run_ocr):
+    r, side = run_ocr("/tmp/x.pdf")
+    assert (r.rc, r.out, r.err.decode()) == (1, b"", "ocr: /tmp/x.pdf is a Git Bash path, which Python on "
+                                             "Windows can't use; hand it over as `pwd -W` prints it\n"), r
+    assert side == {}
+
+
+@pytest.mark.parametrize("name,exe", [
+    pytest.param("a&b.pdf", "C:/tools/ocrmypdf.CMD", id="ocr/refuse-batch-metachar"),
+    pytest.param("a&b.pdf", "C:/tools/ocrmypdf.bat", id="ocr/refuse-batch-metachar-bat"),
+])
+def test_ocr_batch_metachar(name, exe, run_ocr, monkeypatch):
+    """A batch-file ocrmypdf is never given a path cmd.exe would
+    interpret: refused before it runs."""
+    monkeypatch.setattr(ocr, "ocrmypdf", lambda: exe)
+    r, side = run_ocr(name)
+    assert (r.rc, r.out, r.err.decode()) == (1, b"", "ocr: ocrmypdf is a batch file (%s); the path '%s' has a "
+                                             "character cmd.exe would interpret; rename or move the file.\n"
+                                             % (exe, name)), r
+    assert side == {}
+
+
+@pytest.mark.checks("ocr/batch-metachar-fake")
+def test_ocr_metachar_fake(run_ocr, tmp_path):
+    """The fake itself: a .cmd on Windows refuses a&b.pdf before running;
+    a program elsewhere gets it as it is."""
+    log = tmp_path / "argv.json"
+    r, side = run_ocr("a&b.pdf", env={"FAKE_OCR_LOG": posix(log)})
+    if IS_WIN:
+        assert r.rc == 1 and b"is a batch file" in r.err and not log.exists(), r
+    else:
+        assert r.rc == 0 and list(side) == ["a&b.txt"], r
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Windows searches the current folder first")
+@pytest.mark.checks("ocr/refuse-cwd-ocrmypdf")
+def test_ocr_cwd_ocrmypdf(run_ocr, ow, tmp_path):
+    """An ocrmypdf.cmd in the current folder and not on PATH never runs;
+    with that folder an explicit PATH entry, it does. Windows' own default
+    (NoDefaultCurrentDirectoryInExePath unset: the current folder searched
+    first)."""
+    t, base = ow
+    d = t / "ocrw/cwdbin"
+    f = launcher(d)
+    log = tmp_path / "argv.json"
+    try:
+        path = os.pathsep.join(p for p in base["PATH"].split(os.pathsep) if p != str(t / "bin"))
+        r, side = run_ocr("scan.pdf", cwd="ocrw/cwdbin", env={"PATH": path, "FAKE_OCR_LOG": posix(log),
+                                                              "NoDefaultCurrentDirectoryInExePath": None})
+        assert r.rc == 1 and not log.exists() and side == {}, r
+        assert r.err.decode().startswith("ocr: ocrmypdf was found only in the current folder ("), r
+        assert r.err.endswith(b"; it must be on PATH.\n"), r
+        r, side = run_ocr("scan.pdf", cwd="ocrw/cwdbin", env={"PATH": str(d) + os.pathsep + path,
+                                                              "NoDefaultCurrentDirectoryInExePath": None})
+        assert r.rc == 0 and list(side) == ["scan.txt"], r
+    finally:
+        f.unlink()
+        d.rmdir()
+
+
+@pytest.mark.checks("ocr/refuse-home-unset")
+def test_ocr_home_unset(run_ocr):
+    """--key with neither HOME nor USERPROFILE: refused, never /.cache."""
+    r, side = run_ocr("--key=scans", "2026/cached.pdf", env={"HOME": None, "USERPROFILE": None})
+    assert (r.rc, r.out, r.err) == (1, b"", b"ocr: HOME is not set.\n"), r
+    assert side == {}
+
+
+@pytest.mark.checks("ocr/refuse-cwd-ocrmypdf-seam")
+def test_ocr_cwd_seam(run_ocr, ow, monkeypatch):
+    """On any platform: a program resolved in the current folder, which
+    isn't a PATH entry, is refused before it runs."""
+    t = ow[0]
+    monkeypatch.setattr(ocr.shutil, "which", lambda name: posix(t / "ocrw/sub/ocrmypdf"))
+    r, side = run_ocr("scan.pdf", cwd="ocrw/sub")
+    assert (r.rc, r.out, norm(r.err, t)) == (1, b"", "ocr: ocrmypdf was found only in the current folder "
+                                             "(@TMP@/ocrw/sub/ocrmypdf); it must be on PATH.\n"), r
+    assert side == {}
