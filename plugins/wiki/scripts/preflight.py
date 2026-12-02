@@ -29,7 +29,11 @@ probe in the top level):
   .json; Copilot: extraKnownMarketplaces.wiki-tools in the wiki's
   .claude/settings.json or in $COPILOT_HOME/settings.json, or a
   config.json installedPlugins entry of marketplace wiki-tools not
-  turned off (enabled: false);
+  turned off (enabled: false); a wiki-tools entry in any of these files
+  (Claude's too) must have a source preflight can read: {"source":
+  "github", "repo": "<owner>/<repo>"}, {"source": "directory",
+  "path": "<dir>"}, or a git or url source with a "url", else it fails
+  with the expected shape;
 - trust (Copilot): the working folder or a parent in config.json's
   trustedFolders (real paths; case-insensitive on Windows), or
   --trust-folder among the arguments, or COPILOT_ALLOW_ALL=true;
@@ -427,13 +431,21 @@ def marketplace_check(client: str, got: dict[str, dict[str, object]], r: Report)
     if client == "claude":
         path = os.path.join(claude_config(), "plugins", "known_marketplaces.json")
         try:
-            known = MARKETPLACE in read_json(path)
+            entry = read_json(path).get(MARKETPLACE)
         except Broken:
-            known = False
-        if not known:
+            entry = None
+        if entry is None:
             r.fail("marketplace", "%s is not a marketplace Claude Code knows (%s)" % (MARKETPLACE, disp(path)),
                    "claude plugin marketplace add draitchbar/wiki-tools")
+        elif not readable_source(sub(entry, "source")):
+            r.fail("marketplace", "%s's entry in %s has a source preflight can't read" % (MARKETPLACE, disp(path)),
+                   SOURCE_FIX)
         return
+    for where, name in (("project", "the wiki's .claude/settings.json"), ("copilot-user", "Copilot's settings.json")):
+        entry = sub(got[where], "extraKnownMarketplaces", MARKETPLACE)
+        if entry is not None and not readable_source(sub(entry, "source")):
+            r.fail("marketplace", "%s's extraKnownMarketplaces.%s has a source preflight can't read"
+                   % (name, MARKETPLACE), SOURCE_FIX)
     if (sub(got["project"], "extraKnownMarketplaces", MARKETPLACE) is None
             and sub(got["copilot-user"], "extraKnownMarketplaces", MARKETPLACE) is None
             and not copilot_installed(got)):
@@ -441,6 +453,25 @@ def marketplace_check(client: str, got: dict[str, dict[str, object]], r: Report)
                "add extraKnownMarketplaces.%s to the wiki's .claude/settings.json (the settings "
                "template has it), or run: copilot plugin marketplace add draitchbar/wiki-tools"
                % MARKETPLACE)
+
+
+SOURCE_FIX = ('make it {"source": {"source": "directory", "path": "<clone>"}} '
+              'or {"source": {"source": "github", "repo": "draitchbar/wiki-tools"}}')
+
+
+# A marketplace source's kind and the key it needs (a non-empty string).
+# git and url sources are accepted too: the copy they load can't be told,
+# so such a start is probed (main).
+SOURCE_KEYS = {"github": "repo", "directory": "path", "git": "url", "url": "url"}
+
+
+def readable_source(source: object) -> bool:
+    """A marketplace source of a shape the clients read: github with a
+    non-empty repo, directory with a non-empty path, git or url with a
+    non-empty url."""
+    key = SOURCE_KEYS.get(str(sub(source, "source")))
+    value = sub(source, key) if key else None
+    return isinstance(value, str) and bool(value)
 
 
 def copilot_installed(got: dict[str, dict[str, object]]) -> list[dict[str, object]]:
