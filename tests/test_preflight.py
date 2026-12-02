@@ -341,6 +341,39 @@ def test_copilot_marketplace_other_ways(setup, h):
     assert unresolved == (len(run.calls) == 1), (r, run.calls)
 
 
+NESTED = {"source": {"source": "directory", "path": REPO}, "repo": "draitchbar/wiki-tools"}
+
+
+@pytest.mark.parametrize("client,where,source", [
+    pytest.param("copilot", "project", NESTED, id="project-nested"),
+    pytest.param("copilot", "copilot-user", NESTED, id="user-nested"),
+    pytest.param("copilot", "project", {"source": "github"}, id="project-no-repo"),
+    pytest.param("copilot", "project", {"source": "directory", "path": ""}, id="project-empty-path"),
+    pytest.param("copilot", "project", {"source": "github", "repo": 3}, id="project-repo-not-string"),
+    pytest.param("copilot", "project", {"source": "url", "url": "https://example.com/x.git"}, id="project-other-kind"),
+    pytest.param("copilot", "project", "directory", id="project-not-object"),
+    pytest.param("claude", "known", NESTED, id="claude-nested"),
+    pytest.param("claude", "known", {"source": "directory"}, id="claude-no-path"),
+])
+def test_marketplace_source_shape(client, where, source, h):
+    """A wiki-tools marketplace entry whose source isn't a github source
+    with a repo or a directory source with a path fails the marketplace
+    check with the expected shape, before any probe."""
+    entry = {"wiki-tools": {"source": source}}
+    if where == "project":
+        h.settings({"enabledPlugins": {"wiki@wiki-tools": True}, "extraKnownMarketplaces": entry})
+    elif where == "copilot-user":
+        h.json(h.copilot / "settings.json", {"extraKnownMarketplaces": entry})
+    else:
+        h.json(h.claude / "plugins" / "known_marketplaces.json", entry)
+    run = Runner(h)
+    r = pf(h, client, "-p", "x", runner=run)
+    assert r.rc == 1 and run.calls == [], r
+    got = failed(r, "marketplace")
+    assert len(got) == 1 and "has a source preflight can't read" in got[0], got
+    assert '{"source": {"source": "directory", "path": "<clone>"}}' in got[0], got
+
+
 def test_unresolved_copy_probed(h):
     """Claude with the GitHub marketplace known but no install entry: the
     copy it loads can't be told, so even an interactive start is probed,
