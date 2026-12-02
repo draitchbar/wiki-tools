@@ -12,7 +12,11 @@ cross the boundary through its launcher, in both modes: a test marked
 launcher; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
 still send their chosen cases through the launcher only with `--e2e`
-(`launcher="e2e"`) (docs/development.md, "Tests").
+(`launcher="e2e"`). The process matrices (the hook lines under every
+shell present, the call form's sweeps, a real 15 s timeout) run in full
+only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
+deselected without it, and the plain run keeps one chosen case of each
+(docs/development.md, "Tests").
 
 Paths: every test works in pytest's tmp_path, written with forward slashes,
 on both platforms; `norm` maps the spellings a path can come back in
@@ -86,7 +90,7 @@ GMAIL_READER = ("reader:\n" + "".join("  - %s: %s%s\n" % (o, GMAIL_T, t) for o, 
 
 def pytest_addoption(parser):
     parser.addoption("--e2e", action="store_true",
-                     help="run the in-process tests through the .sh launchers instead")
+                     help="also cross the process boundary: save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/development.md, \"Tests\")")
     parser.addoption("--record", action="store_true",
                      help="rewrite recorded outputs (tests/fixtures/*/*.out) instead of comparing")
     parser.addoption("--check-names", action="store_true",
@@ -97,6 +101,43 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "checks(*names): the check names (<area>/<case>) this test carries, for --check-names")
     config.addinivalue_line("markers", "boundary(id, reason): also run this test with `cli` through the launcher, "
                             "in both modes, as check `id`; reason: the boundary risk it covers")
+    config.addinivalue_line("markers", "e2e_only(reason): a process case beyond the plain run's chosen ones "
+                            "(another shell, a sweep, a real timeout): deselected without --e2e")
+
+
+# The full process matrix is CI's e2e job's (docs/adr.md, 6): without --e2e
+# the cases marked e2e_only are deselected. pytest's own count doesn't reach
+# the summary under xdist (the workers collect), so each worker reports its
+# count and the controller prints it (pytest_terminal_summary).
+_E2E_DROPPED = [0]
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--e2e"):
+        return
+    keep, drop = [], []
+    for item in items:
+        (drop if item.get_closest_marker("e2e_only") else keep).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+    _E2E_DROPPED[0] = len(drop)
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["e2e_dropped"] = len(drop)
+
+
+def pytest_testnodedown(node, error):
+    """xdist, controller: a worker's e2e_only count (every worker collects
+    every module, so the largest is the run's)."""
+    out = getattr(node, "workeroutput", None) or {}
+    _E2E_DROPPED[0] = max(_E2E_DROPPED[0], out.get("e2e_dropped", 0))
+
+
+@pytest.fixture(scope="session")
+def e2e(request):
+    """True with --e2e: a test that loops over the process matrix itself
+    takes all of it, else its plain run's chosen case."""
+    return request.config.getoption("--e2e")
 
 
 # A test marked boundary(id, reason) runs twice: in-process, and with cli
@@ -154,6 +195,9 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_terminal_summary(terminalreporter, config):
+    if _E2E_DROPPED[0] and not hasattr(config, "workeroutput"):
+        terminalreporter.write_line("%d e2e_only cases deselected; run with --e2e for the full process "
+                                    "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
     terminalreporter.write_sep("=", "time per module (its tests' setup, call and teardown)")
@@ -249,7 +293,10 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
          "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "WIKI_LINT_TODAY", "WIKI_CHECK_TEMPLATE",
          "WIKI_INSTALL_ANSWER", "WIKI_HOOK_TIMING", "MSYS2_ARG_CONV_EXCL", "MSYS2_ENV_CONV_EXCL", "GIT_DIR",
          "GIT_WORK_TREE", "WIKI_TOOLS_DEV_VENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON_DOWNLOADS",
-         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME")
+         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME",
+         "COPILOT_CLI", "COPILOT_PLUGIN_DATA", "WIKI_PLUGIN_ROOT", "WIKI_PROBE_MODEL",
+         "WIKI_PROBE_TIMEOUT", "WIKI_PROBE_PROMPT", "WIKI_PREFLIGHT_HANDOFF",
+         "WIKI_CANARY_DIR", "COPILOT_ALLOW_ALL", "CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE")
 
 
 @pytest.fixture(scope="session")

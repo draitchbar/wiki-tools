@@ -211,7 +211,10 @@ def refused(r, reason):
     assert so(r) == "", r
 
 
-CALL = "bash @PLUGIN@/scripts/save.sh"
+# The save call save prints: the context's {wiki} line, the root as the
+# call form names it.
+PY = "py -3" if IS_WIN else "python3"
+CALL = "%s -I -S -X utf8 '@PLUGIN@/scripts/wiki.py' save" % PY
 
 
 def call_in(wk, fn, *args):

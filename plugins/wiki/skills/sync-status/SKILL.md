@@ -1,16 +1,13 @@
 ---
 name: sync-status
 description: Show how long ago each source of the current wiki was last ingested, and suggest what to ingest next. Use when the user asks what's new, what's stale, or where to start a wiki session.
-allowed-tools:
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh *)
 ---
 
 # Sync status
 
-!`bash ${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh`
+Run `{wiki} sync-status`.
 
-!`bash ${CLAUDE_PLUGIN_ROOT}/scripts/sources.sh list`
+Run `{wiki} sources list`.
 
 If the sync-status block above has no source lines (it is empty, or holds only a Note), this wiki has no `raw/sync-log.md`: show the Note if there is one, say so and stop.
 

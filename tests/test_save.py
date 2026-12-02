@@ -37,7 +37,7 @@ def test_unknown_arguments(args, launcher, tmp_path, cli, fakebin):
     w = Wiki(tmp_path, cli, fakebin, build=False)
     r = w.save(*args, cwd=tmp_path, launcher=launcher)
     refused(r, "unknown arguments: ")
-    assert "usage: save.sh [--check | --update | --unattended | --update --unattended | --allow <path>...]" in se(r)
+    assert "usage: {wiki} save [--check | --update | --unattended | --update --unattended | --allow <path>...]" in se(r)
 
 
 # --- the config ---------------------------------------------------------------

@@ -12,7 +12,7 @@ You are the critic in a research run. You judge a draft answer only by the evide
 - The previous round's issue list, if any.
 
 ## How to check
-1. **Every claim gets checked against the source**, including claims that came from existing wiki pages. In a later round (you get a previous issue list), check in depth the claims that are new, changed or named in the previous issues, and spot-check about one in five of the rest; say in NOTES which you spot-checked. Group claims that point at the same code; dispatch checkers in parallel (`subagent_type: wiki:source-researcher`), at most 10 at once.
+1. **Every claim gets checked against the source**, including claims that came from existing wiki pages. In a later round (you get a previous issue list), check in depth the claims that are new, changed or named in the previous issues, and spot-check about one in five of the rest; say in NOTES which you spot-checked. Group claims that point at the same code; dispatch checkers in parallel (the `wiki:source-researcher` agent), at most 10 at once.
 2. **Factored, neutral questions.** A checker never sees the draft's wording. Ask "What does `<symbol>` at `<path>` do when …?", "Where is X configured?", "Which modules call Y?", not "Confirm that X does Y". Give each checker the pinned SHA, the operations, its notes path in the run folder (`check-<round>-<n>.md`) and the return format of its agent definition.
 3. **Compare** each checker's answer with the claim. Verdict per claim:
    - **supported**: the cited code says it, and the citation points at the right lines;

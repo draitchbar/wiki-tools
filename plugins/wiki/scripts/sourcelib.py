@@ -83,7 +83,7 @@ PLACEHOLDER_RE = re.compile(
     r"(^|[^a-z0-9])(tbd|todo|fixme|xxx)([^a-z0-9]|$)|<[^>]*>|^\s*(\?|\.\.\.|…)\s*$",
     re.IGNORECASE)
 _CACHE_RULE = re.compile(r"(Read|Edit)\(~/\.cache/wiki-sources/[^)]*\)")
-_SCRIPT = re.compile(r"[A-Za-z0-9_-]+\.sh", re.ASCII)
+_SCRIPT = re.compile(r"[A-Za-z0-9_-]+\.(sh|py)", re.ASCII)
 _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 _IFS = re.compile(r"[ \t\n]+")
 _NAME_CUT = re.compile(r"[\s(:]")
@@ -472,7 +472,7 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: dict[str, str]) -> 
                 continue
             who = "instance %s names" % k2 if k1 == k2 else "instances %s, %s name" % (k1, k2)
             return ("%s one connector under both its local name (mcp__%s__…) and its cloud name "
-                    "(mcp__%s__…); bind every instance with the local names: sources.sh settings adds "
+                    "(mcp__%s__…); bind every instance with the local names: {wiki} sources settings adds "
                     "the cloud names (the plugin's sources/connectors.md)" % (who, lo, cl), k2)
     return None
 
@@ -581,7 +581,7 @@ def validate_contract(f: str) -> bool:
         ce("state must include last_checked")
     for s in words(lst("scripts")):
         if not _SCRIPT.fullmatch(s):
-            ce("script name '%s' must be a plain <name>.sh" % s)
+            ce("script name '%s' must be a plain <name>.sh or <name>.py" % s)
             continue
         if not os.path.isfile(d + "/" + s):
             ce("script '%s' is listed but missing" % s)
@@ -740,7 +740,7 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
         seen.add(r)
     if pairs:
         res.extend("reader and reader_deny name one connector under both its local name (mcp__%s__…) and "
-                   "its cloud name (mcp__%s__…); bind the local names only: sources.sh settings adds the "
+                   "its cloud name (mcp__%s__…); bind the local names only: {wiki} sources settings adds the "
                    "cloud names (the plugin's sources/connectors.md)" % lc
                    for lc in _both_forms(binding_rules(f, unquote=True), pairs))
     return res
@@ -935,15 +935,19 @@ def rules_check(need: list[str], reader: Container[str], have: list[str],
 
 # The allow rules stale_rules may report: a source script, as contracts'
 # read_tools name it (standard */sources/<type>/<script>.sh, local
-# .claude/sources/types/<type>/<script>.sh), a core helper script as a
-# reader_allow item names it (_HELPER_ALLOW), and an MCP tool.
+# .claude/sources/types/<type>/<script>.sh), a source script run in the
+# call form (a Bash or PowerShell rule on `.../wiki.py run <type>
+# <script>`, which the guard's allow makes needless), a core helper script
+# as a reader_allow item names it (_HELPER_ALLOW), and an MCP tool.
 _SOURCE_SCRIPT = re.compile(r"Bash\(bash (\S*/)?sources/(types/)?[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\.sh( \*)?\)\Z", re.ASCII)
+_CALL_FORM_SCRIPT = re.compile(r"(Bash|PowerShell)\([^()]*wiki\.py'? run [a-z0-9][a-z0-9-]* "
+                               r"[A-Za-z0-9_-]+\.(sh|py)( \*)?\)\Z", re.ASCII)
 
 
 def stale_rules(need: Iterable[str], have: Iterable[str]) -> list[str]:
-    """The allow rules in have (settings_rules) for a source script, a core
-    helper script (_HELPER_ALLOW) or an MCP tool that no needed allow rule
-    (needed_rules) is, in either form:
+    """The allow rules in have (settings_rules) for a source script (bash
+    or call form), a core helper script (_HELPER_ALLOW) or an MCP tool that
+    no needed allow rule (needed_rules) is, in either form:
     left over from a source or a reader that is gone. A server rule
     (mcp__<server>, mcp__<server>__*) counts as used by its tools. Every
     other rule is never stale. In have's order, no repeats."""
@@ -959,7 +963,7 @@ def stale_rules(need: Iterable[str], have: Iterable[str]) -> list[str]:
             base = r[:-1] if r.endswith("__*") else r + "__"
             if any(u.startswith(base) for u in used):
                 continue
-        elif not (_SOURCE_SCRIPT.match(r) or _HELPER_ALLOW.match(r)):
+        elif not (_SOURCE_SCRIPT.match(r) or _CALL_FORM_SCRIPT.match(r) or _HELPER_ALLOW.match(r)):
             continue
         res.append(r)
     return res

@@ -51,7 +51,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-USAGE = ("usage: sources.sh <list|show <key>|due|catalog|contract <type>|"
+USAGE = ("usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
@@ -161,7 +161,7 @@ class Wiki:
 
 def op_list(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh list")
+        raise Die("usage: {wiki} sources list")
     out("Sources of %s (platform: %s):" % (basename(w.root), w.plat))
     out("- raw: built in (raw/), last checked: %s" % w.state_of("raw"))
     for k in sourcelib.words(contract.instances(w.root)):
@@ -173,7 +173,7 @@ def op_list(w: Wiki, args: list[str]) -> int:
             continue
         kind = "standard" if c.startswith(w.plugin + "/") else "local"
         valid, _ = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
-        ok = "valid" if valid else "INVALID (run: sources.sh show %s)" % k
+        ok = "valid" if valid else "INVALID (run: {wiki} sources show %s)" % k
         if not w.platform_ok(c):
             p = "no (only %s)" % ",".join(contract.list_(c, "platforms"))
         elif local_reader(c, "%s/%s.md" % (w.idir, k)):
@@ -271,7 +271,7 @@ def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
         return "Check needed: %s (%s)." % (CLOUD_MISSING, e)
     if not miss:
         return None
-    return ("Check needed: %s:%s; run sources.sh settings in a local session, paste the lines and commit "
+    return ("Check needed: %s:%s; run {wiki} sources settings in a local session, paste the lines and commit "
             ".claude/settings.json; this source can't run in a cloud session until then."
             % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
 
@@ -301,7 +301,7 @@ def reader_names(w: Wiki, f: str) -> None:
 
 def op_show(w: Wiki, args: list[str]) -> int:
     if len(args) != 1:
-        raise Die("usage: sources.sh show <key>")
+        raise Die("usage: {wiki} sources show <key>")
     k = args[0]
     if k == "raw":
         out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
@@ -377,12 +377,12 @@ def _due_skip(w: Wiki, k: str) -> str | None:
     try:
         c = w.contract(t)
     except contract.ContractError:
-        return "unknown type %s (sources.sh show %s)" % (t or "?", k)
+        return "unknown type %s ({wiki} sources show %s)" % (t or "?", k)
     if contract.field(c, "mode") == "research":
         return 'research (/wiki:research %s "<question>")' % k
     valid, _ = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
     if not valid:
-        return "invalid (sources.sh show %s)" % k
+        return "invalid ({wiki} sources show %s)" % k
     if not w.platform_ok(c):
         return "not available on %s (only %s)" % (w.plat, ",".join(contract.list_(c, "platforms")))
     if local_reader(c, f):
@@ -395,7 +395,7 @@ def op_due(w: Wiki, args: list[str]) -> int:
     today, oldest first; raw only when sync-status doesn't find it
     unchanged. The rest, with the reason, under Not due or Skipped."""
     if len(args) != 0:
-        raise Die("usage: sources.sh due")
+        raise Die("usage: {wiki} sources due")
     today = datetime.date.today()
     due: list[tuple[datetime.date, str]] = []
     quiet: list[tuple[str, str]] = []
@@ -418,7 +418,7 @@ def op_due(w: Wiki, args: list[str]) -> int:
         elif k != "raw" and (check_needed(w, k, f) or unbound(w.contract(contract.field(f, "type")), f)):
             skipped.append((k, "Check needed (/wiki:ingest %s)" % k))
         elif k != "raw" and cloud_blocked(w, w.contract(contract.field(f, "type")), f):
-            skipped.append((k, "Check needed: %s (sources.sh show %s)" % (CLOUD_MISSING, k)))
+            skipped.append((k, "Check needed: %s ({wiki} sources show %s)" % (CLOUD_MISSING, k)))
         else:
             due.append((d, k))
     skipped.extend((k, "manual key (enters via raw/ or user statements)")
@@ -441,7 +441,7 @@ def op_due(w: Wiki, args: list[str]) -> int:
 
 def op_catalog(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh catalog")
+        raise Die("usage: {wiki} sources catalog")
     out("Source types (platform: %s):" % w.plat)
     for t, kind, title in w.catalog():
         try:
@@ -456,7 +456,7 @@ def op_catalog(w: Wiki, args: list[str]) -> int:
 
 def op_contract(w: Wiki, args: list[str]) -> int:
     if len(args) != 1:
-        raise Die("usage: sources.sh contract <type>")
+        raise Die("usage: {wiki} sources contract <type>")
     t = args[0]
     try:
         c = w.contract(t)
@@ -577,7 +577,7 @@ def op_settings(w: Wiki, args: list[str]) -> int:
                 how += ("; bound in prose only (a '## Reader' section, no 'reader' list): %s "
                         "(/wiki:bind-reader <key> again makes it machine-readable)" % ", ".join(prose))
         else:
-            how = " (sources.sh settings %s --key <key>)" % t
+            how = " ({wiki} sources settings %s --key <key>)" % t
         out("\n%s (access: tools) names no tools, so it adds no tool rules here (only its cache rules, "
             "if any). An instance's reader binding (its 'reader' list) adds the reader's rules%s. "
             "How read-only is kept is in its Caveats, not in these settings." % (t, how))
@@ -601,7 +601,7 @@ def _f(ln: str, n: int) -> str:
 
 def op_check_settings(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
-        raise Die("usage: sources.sh check-settings")
+        raise Die("usage: {wiki} sources check-settings")
     sf = w.root + "/.claude/settings.json"
     if not os.path.isfile(sf):
         out("settings.json: missing (%s)" % sf)
@@ -703,7 +703,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:
         if pair in hs:
             broad.append("  " + _f(ln, 2))
     if broad:
-        out("note: these rules reach every wiki's cache; the per-instance rules (sources.sh settings) "
+        out("note: these rules reach every wiki's cache; the per-instance rules ({wiki} sources settings) "
             "would do:\n" + "\n".join(broad))
     return bad
 

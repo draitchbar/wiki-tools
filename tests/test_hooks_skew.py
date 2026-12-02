@@ -3,8 +3,9 @@ session's snapshot may still hold hooks.json's lines from before phase
 1b while the plugin's files are already new. Those lines
 (conftest.OLD_HOOK_LINES, kept literally) must keep working against the
 new files until phase 5: the old guard line through py-launch.sh (kept
-unchanged) still denies and passes; schema.sh and sync-status.sh, shims
-now, print the same bytes as the new hooks; cloud-update.sh exits 0.
+unchanged) still denies and passes; schema.sh, a shim now, prints the
+same bytes as the new hook (the JSON); sync-status.sh's plain text is the
+new status hook's context; cloud-update.sh exits 0.
 
 The old lines run in bash (Git Bash on Windows) as Claude Code ran them,
 finding Python through py-launch.sh's and py-run.sh's cache (pydata); the
@@ -75,9 +76,10 @@ def test_old_schema_line(part, old, new):
 
 @pytest.mark.checks("hooks-skew/old-sync-status")
 def test_old_sync_status_line(old, new, tmp_path):
-    """bash sync-status.sh: the same output as the new status hook, in a
-    wiki, from a copy of the plugin (this checkout's own state, a dirty
-    working tree, would add a note)."""
+    """bash sync-status.sh: its plain text is the new status hook's
+    additionalContext (the hook prints JSON now), in a wiki, from a copy
+    of the plugin (this checkout's own state, a dirty working tree, would
+    add a note)."""
     env = {"CLAUDE_PLUGIN_ROOT": posix(copytree(TESTS.parent / "plugins" / "wiki", tmp_path / "plug"))}
     w = tmp_path / "w"
     w.mkdir()
@@ -86,8 +88,9 @@ def test_old_sync_status_line(old, new, tmp_path):
     env["CLAUDE_PROJECT_DIR"] = posix(w)
     o, n = old("status", cwd=w, env=env), new("hook session-start status", cwd=w, env=env)
     assert (o.rc, n.rc) == (0, 0), (o, n)
-    assert b"- notes: last checked 2026-01-01" in n.out
-    assert (o.out, o.err) == (n.out, n.err)
+    text = json.loads(n.out)["additionalContext"]
+    assert "- notes: last checked 2026-01-01" in text
+    assert (o.out.decode(), o.err) == (text, n.err)
 
 
 @pytest.mark.checks("hooks-skew/old-cloud-update-local", "hooks-skew/old-cloud-update-remote")

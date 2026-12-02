@@ -39,12 +39,13 @@ LIST_ETC = [
     ("settings-allow", '"Bash(bash .claude/sources/types/bookish/fetch.sh *)",', ["settings"]),
     # gmail's deny rules come from its instance's reader binding (reader_deny).
     ("settings-deny", '"mcp__claude_ai_Gmail__send_message",', ["settings"]),
-    ("settings-type", '"Bash(bash */sources/local-folder/read.sh *)"', ["settings", "local-folder"]),
     # proton-files (access: tools): only the deny rule for the CLI its
     # reader wraps; the reader's own rule lives in the user's settings.
     ("settings-proton-deny", '"Bash(proton-drive *)"', ["settings", "proton-files"]),
     ("settings-proton-note", "proton-files (access: tools) names no tools", ["settings", "proton-files"]),
-    ("contract-root", "bash %s/sources/local-folder/read.sh <key> list" % PLUGIN_BASH, ["contract", "local-folder"]),
+    ("contract-call-form", "{wiki} run local-folder read.py <key> list", ["contract", "local-folder"]),
+    # sources contract fills in ${CLAUDE_PLUGIN_ROOT} where a contract still has it.
+    ("contract-root", "bash %s/scripts/decode-download.sh <key>" % PLUGIN_BASH, ["contract", "gmail"]),
     # google-drive (access: tools): no tool rules until an instance is bound.
     ("settings-gdrive-note", "google-drive (access: tools) names no tools", ["settings", "google-drive"]),
     ("catalog-gdrive", "- google-drive (standard, tools): Google Drive", ["catalog"]),
@@ -60,7 +61,7 @@ LIST_ETC = [
     # jira (access: tools): no tool rules; the reader is settled per wiki.
     ("catalog-jira", "- jira (standard, tools): Jira", ["catalog"]),
     ("settings-jira-note", "jira (access: tools) names no tools", ["settings", "jira"]),
-    ("settings-jira-note-key", "(sources.sh settings jira --key <key>)", ["settings", "jira"]),
+    ("settings-jira-note-key", "({wiki} sources settings jira --key <key>)", ["settings", "jira"]),
     # tracker's reader binding: its tools allowed, its write tools denied,
     # a dispatcher once whatever its limits.
     ("settings-reader-allow", '"mcp__claude_ai_Atlassian_MCP__getJiraIssue",', ["settings"]),
@@ -112,6 +113,9 @@ COUNTS = [  # name, args, a regex no line may match
     ("settings-gmail-no-tools", ["settings", "gmail"], r"mcp__|Bash\(|wiki-sources"),
     # A type that isn't access: tools prints no tools note.
     ("settings-tools-quiet", ["settings", "local-folder"], r"access: tools"),
+    # local-folder runs in the call form, which the guard allows: no rule
+    # for its wrappers (read_tools empty), in either form.
+    ("settings-type-no-rule", ["settings", "local-folder"], r"read\.(sh|py)|Bash\("),
     # Bound: no note for jira; executeRead once.
     ("settings-reader-no-note", ["settings"], r"^jira \(access: tools\)"),
     ("show-bound-no-check", ["show", "tracker"], r"^Check needed"),
@@ -239,6 +243,15 @@ SCK = [  # name, exit, text, change to the settings `settings` prints
      _sub('"allow": [', '"allow": [ "mcp__example_reader__list_notes", "mcp__example_reader__get_note",')),
     ("stale-helper", 0, STALE + "\n  allow: Bash(bash */scripts/file-snapshot.sh *)\n",
      _sub('"allow": [', '"allow": [ "Bash(bash */scripts/file-snapshot.sh *)",')),
+    # local-folder's old read.sh rule, with a local-folder instance in the
+    # wiki: its wrapper now runs in the call form, which needs no rule.
+    ("stale-read-sh", 0, STALE + "\n  allow: Bash(bash */sources/local-folder/read.sh *)\n",
+     _sub('"allow": [', '"allow": [ "Bash(bash */sources/local-folder/read.sh *)",')),
+    # A rule on the call form of a source script: the guard's allow covers it.
+    ("stale-call-form", 0, STALE + "\n  allow: Bash(python3 -I -S -X utf8 */scripts/wiki.py run local-folder "
+     "read.py *)\n  allow: PowerShell(py -3 -I -S -X utf8 '*/scripts/wiki.py' run codebase git.sh *)\n",
+     _sub('"allow": [', '"allow": [ "Bash(python3 -I -S -X utf8 */scripts/wiki.py run local-folder read.py *)", '
+          '"PowerShell(py -3 -I -S -X utf8 \'*/scripts/wiki.py\' run codebase git.sh *)",')),
     ("stale-unrelated", 0, "\nstale: none\n",
      _seq(_sub('"allow": [', '"allow": [ "Bash(git status *)", "Bash(bash */scripts/save.sh *)", '
                '"WebFetch", "Skill(wiki:ingest)", "Read(~/.cache/wiki-sources/**)", "mcp__claude_ai_Gmail",'),
@@ -297,7 +310,7 @@ def story(tmp_path_factory, cli, pydata, request):
     memo = {}
     for n, text, args in LIST_ETC:
         st.found("sources/" + n, text, srun(*args, memo=memo))
-    st.check("sources/contract-root-filled", "${CLAUDE_PLUGIN_ROOT}" not in srun("contract", "local-folder", memo=memo))
+    st.check("sources/contract-root-filled", "${CLAUDE_PLUGIN_ROOT}" not in srun("contract", "gmail", memo=memo))
     for n, args, rx in COUNTS:
         st.eq("sources/" + n, 0, sum(bool(re.search(rx, ln)) for ln in srun(*args, memo=memo).split("\n")))
     for n, args, rx in COUNT_ONE:

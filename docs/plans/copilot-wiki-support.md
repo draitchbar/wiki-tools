@@ -1,6 +1,6 @@
 # Plan: Copilot CLI in wikis, on par with Claude Code
 
-Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review); spike run 2026-11-29 on Windows: L1 (under `-p --autopilot --allow-all`, and interactive on 2026-11-30), L2, L3 and L11 passed; the design holds, with Copilot's MCP name form recorded for phase 3. Phase 1a done 2026-11-30 (guard input); phase 1b done 2026-11-30 (entry point, hooks, call form, source denies; where it differs from the text below, the text is corrected). Next: phase 1c. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
+Status: design settled 2026-11-29 (revision 3, after two rounds of adversarial review); spike run 2026-11-29 on Windows: L1 (under `-p --autopilot --allow-all`, and interactive on 2026-11-30), L2, L3 and L11 passed; the design holds, with Copilot's MCP name form recorded for phase 3. Phase 1a done 2026-11-30 (guard input); phase 1b done 2026-11-30 (entry point, hooks, call form, source denies; where it differs from the text below, the text is corrected). Phase 1c built 2026-11-30 (session context, skills, start commands, `read.py`, installer in Python, docs), live checks L4, L8, L10 and L12 and the smoke pending; next: phase 2. Replaces `docs/copilot-wiki-design.md` and the earlier version of this plan; their spike evidence still counts (summarised in [Evidence](#evidence); details in `docs/development.md`, "Agents", `tests/fixtures/clients/`, `tests/live/results.md`). Indexed in [the roadmap](../roadmap.md).
 
 ## Goal and requirements
 
@@ -202,14 +202,14 @@ Not in one go: the change touches the guard, every hook, launcher and skill, and
 | **L2** | Claude accepts the `powershell` hook field (validator) and ignores it at run time on Windows; **L2b** if not, whether Copilot can read a hooks file Claude doesn't | spike | passed; L2b not needed |
 | **L3** | Copilot honours a hook `allow` without prompting | spike | passed in `-p`: a JSON allow let a call run that the permission system otherwise refused, with no `permissionRequest`; interactive prompting not tested |
 | **L11** | which PowerShell Copilot's agent shell is (5.1 or 7), and how it decodes a child's UTF-8 output | spike | 7.7 from Git Bash, pwsh and Windows PowerShell; a child's UTF-8 intact. A machine without pwsh 7 is out of scope (5.1 not supported) |
-| L4 | a hook `ask` in Copilot interactive, `-p`, `--allow-all`: prompts or denies, never runs | 1c | |
+| L4 | a hook `ask` in Copilot interactive, `-p`, `--allow-all`: prompts or denies, never runs | 1c | pending, phase 1c live run |
 | L5 | `COPILOT_CLI` in Copilot's Linux agent shell | 3 | |
 | L6 | `${VAR}` in a project `.mcp.json` in Copilot | 3 | |
 | L7 | background and nested children carry `agent_id`; Copilot honours agent `tools:` | 4 | |
-| L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c | |
+| L8 | fresh-machine activation via `extraKnownMarketplaces` | 1c | pending, phase 1c live run |
 | L9 | a directory-marketplace reader plugin's commands in Copilot | 3 | |
-| L10 | `copilot -p` starting a manual-only skill | 1c | |
-| L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c | |
+| L10 | `copilot -p` starting a manual-only skill | 1c | **failed** 2026-12-02 (1.0.118, Windows): `-p "/wiki:ingest …"` reached the model as words, the skill tool refused `ingest` ("Skill model invocation disabled"), and the model ingested from the schema without the skill. Preflight now refuses such a start; known issue #170 |
+| L12 | guard presence: the start command aborts with the plugin disabled, absent, in an untrusted folder, or with a missing or broken PreToolUse hook; the live deny probe through the client passes only on a recorded deny with no canary marker, and aborts when the call is never attempted; a session started without it does no wiki work (section 3, item 12) | 1c | pending, phase 1c live run (the mechanical half passes in `tests/test_preflight*.py` with fake clients) |
 
 ### Phases
 
@@ -250,6 +250,12 @@ About 150-200 more plugin lines after phase 2, in exchange for: plugin launchers
 
 **ADRs when the work is done:** 4 rewritten ("Python through one entry point, started directly by each shell"); 3 amended (the guard enforces source denies in both clients; `git config`/`-c`; Copilot names); 11 and 17 amended (reader alternatives, `mcp:` rendering, the guard renders every name); 19 amended (Python hook); 9 extended from repo development to the plugin; new 21, "Two clients, one plugin".
 
+### Phase 1c notes
+
+- **R1, `read_tools` for call-form wrappers:** a standard contract whose wrapper runs through `wiki.py run` (`local-folder`'s `read.py`) has empty `read_tools` and no allow rule in a wiki's settings: the guard's `allow` covers the call form. An old `read.sh` rule in an existing wiki is reported by `wiki-check` as INFO, "no longer needed". Bash wrappers keep their `Bash(bash */sources/<type>/<script>.sh *)` rules until phase 4.
+- **What 1c built:** session context as one JSON object per part with the guard marker and the `{wiki}`/`{plugin}` header; skills and schema in the call form, manual-only lines, the nobody-to-answer rule, the skills' canary; `local-folder/read.py`; `install-source-file` in Python; `wiki-check`'s INFO lines and the settings template's `extraKnownMarketplaces`; the guard's canary record; `wiki.py preflight` and the start commands (`docs/setup.md`, "Start commands"). Old forms (`.sh` shims, `read.sh`, `install-source-file.sh`, the `allowed-tools` entries for `ocr.sh`, `decode-download.sh` and `file-snapshot.sh`) still work until phases 3 and 5.
+- **Support claim:** none yet; the client versions go in `docs/setup.md` and `tests/live/results.md` after the live run.
+
 ## 12. Risks and open checks
 
 1. **Copilot MCP coverage (L1).** Resolved: PreToolUse sees MCP calls and its deny is honoured, under `-p --autopilot --allow-all` and interactively. What remains is the name form (section 3, item 4): dashed server names, settled in phase 3; L1 on Linux in phase 3.
@@ -262,12 +268,12 @@ About 150-200 more plugin lines after phase 2, in exchange for: plugin launchers
 8. Copilot refuses MCP tools of unknown servers (Claude prompts); Copilot start crashes (about 1 in 9 in the spike).
 9. **PowerShell 5.1.** Not supported (owner's decision, 2026-11-30): Windows needs PowerShell 7.x, the agent shell L11 saw from every launcher. So the grammar and its e2e fixtures cover bash, Git Bash and pwsh only. Open: which PowerShell runs a hook's `powershell` field; until that is known, the hook e2e keeps `powershell.exe` beside `pwsh` (the hook line is fixed, so this costs one test, not grammar). The setup docs (phase 1c) name PowerShell 7.x as a requirement.
 10. **Left open by 1b, for 1c and 3 (live checks included):**
-    - **Absolute paths** can't be passed in the call form (a leading `/` or `~`), so on Linux `ocr` and `decode-download` can't take an absolute input or output path from a tool call; 1c's skills must stage inputs below the wiki or the cache folder (`@<path>` style), or the grammar gains a narrow rule with its own e2e.
-    - **8.3 roots:** a Windows `CLAUDE_PLUGIN_ROOT` in 8.3 form holds `~`, which the bare root can't, so 1c's skills quote the root `'...'`. Live check on Windows in Copilot: the root the session context shows must be accepted by the guard (the call-form root is stricter than the old script rule: drive paths only, the plugin's own realpath, not the call's).
+    - **Absolute paths** can't be passed in the call form (a leading `/` or `~`). Settled in 1c as decided: no grammar change; `read.py` takes paths relative below a root (with `?` for a character the form can't carry), `ocr` and `decode-download` take `--key` and paths relative to the wiki's git top level or the cache, and a relative path starting with `_` or `-` gets a leading `./`. The gap left: Claude's `tool-results/*.bin` absolute input on Linux (Google Drive), for phase 3.
+    - **8.3 roots:** a Windows `CLAUDE_PLUGIN_ROOT` in 8.3 form holds `~`, which the bare root can't, so the session context and the skills quote the root `'...'`, and the guard accepts the quoted 8.3 spelling (settled in 1c; `tests/test_guard_header.py`). Live check on Windows in Copilot: the root the session context shows must be accepted by the guard (the call-form root is stricter than the old script rule: drive paths only, the plugin's own realpath, not the call's).
     - **Copilot's MCP `<server>` spelling** is assumed equal to Claude's server name (`mcp__<server>__<tool>`): the source denies list `<server>-<tool>` on that assumption. Phase 3's live check confirms it, with the dashed-name settlement of section 3, item 4.
     - **Live tests of 1b's hooks in Copilot on Windows:** (a) the guard's deny reaches the model and blocks; (b) how Copilot starts the `powershell` field (profile loaded? `-File` or `-Command`?); (c) exit 2 with an `allow` JSON on stdout must block (Copilot's precedence is unverified); (d) an `ask` under `--allow-all` (L4).
     - **`.py` wrappers:** `wiki.py run` runs them, but the guard allows only what the contract's `scripts:` lists and `sourcelib` lists only `.sh` until phase 2.
-    - **Save messages** in the call form still say `save.sh` (1c switches the skills).
+    - **Save messages** (settled in 1c): the skills and the guard's and `save`'s messages name `{wiki} save`, and `save` prints the resolved call form; a path the grammar can't carry keeps the way-out message.
 
 ## Review outcomes
 

@@ -10,9 +10,9 @@ import subprocess
 import pytest
 import save
 
-from conftest import IS_WIN, call_main, PLUGIN_BASH, SCRIPTS_P, git
+from conftest import IS_WIN, call_main, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, git
 import save_wiki
-from save_wiki import GH_URL, call_in, refused, se, so
+from save_wiki import GH_URL, PY, call_in, refused, se, so
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw
@@ -293,11 +293,12 @@ def test_unattended_other_host(wk):
 
 @pytest.mark.checks("save/launcher-call-path")
 def test_launcher(wk, run):
-    """Through save.sh the printed call names the script as bash spells it."""
+    """Through save.sh (the plugin as bash spells it) the printed call is the
+    call form, its root as the context names it (C:/... on Windows)."""
     wk.commit("rules", "CLAUDE.md")
     r = run(["bash", SCRIPTS_P + "/save.sh"], cwd=wk.w, env=wk.env)
     assert r.rc == 1
-    assert "run: bash %s/scripts/save.sh --allow CLAUDE.md\n" % PLUGIN_BASH in r.err.decode()
+    assert "run: %s -I -S -X utf8 '%s/scripts/wiki.py' save --allow 'CLAUDE.md'\n" % (PY, PLUGIN_P) in r.err.decode()
     r = run(["bash", SCRIPTS_P + "/save.sh", "--allow", "CLAUDE.md"], cwd=wk.w, env=wk.env)
     assert r.rc == 0, r
     assert r.out.decode() == "saved %s to main\n" % wk.short()

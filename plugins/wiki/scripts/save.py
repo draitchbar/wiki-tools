@@ -18,7 +18,11 @@ which must match it).
                                 the list must be exactly the paths that do
 
 Any other argument list is refused. The launcher puts `--plugin DIR` (the
-plugin folder as bash spells it, for the `--allow` call it prints) first.
+plugin folder as bash spells it) first. The `--allow` call this prints is
+in the wiki.py call form, the context's {wiki} line with the root filled
+in: <py> -I -S -X utf8 '<root>/scripts/wiki.py' save --allow '<path>'...
+(<py> `py -3` on Windows, `python3` elsewhere; <root> the plugin folder
+with forward slashes, a Git Bash /c/... as C:/...).
 
 The settings file is a JSON object of per-feature sections; saving reads
 only its `save` object (other top-level keys are left to later features).
@@ -69,6 +73,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import unicodedata
 from typing import Any, TextIO
 
 CONFIG = ".claude/settings.wiki.json"
@@ -95,7 +100,7 @@ _PAGE = 100  # rules asked for in one page; a full page refuses
 HOOKS_DIR = "git-hooks-off"
 SETUP = 'docs/setup.md, "Optional: the wiki on GitHub"'
 MERGE_MSG = "Merge %s from the wiki's remote"
-USAGE = ("usage: save.sh [--check | --update | --unattended | --update --unattended "
+USAGE = ("usage: {wiki} save [--check | --update | --unattended | --update --unattended "
          "| --allow <path>...]")
 FORMS = {(): "save", ("--check",): "check", ("--update",): "update",
          ("--unattended",): "unattended", ("--update", "--unattended"): "update-unattended"}
@@ -343,10 +348,17 @@ def _lines(b: bytes) -> list[str]:
 # What the guard lets through after --allow: plain tokens, so no quoting,
 # wildcard, shell or brace character, no space or control character.
 _ALLOW_BAD = re.compile(r"""[\s*?\[\]\\{}()~#="'!$`&|;<>^]""")
-# A script path printed bare; with only spaces or quote-safe characters
-# beyond these it goes in double quotes; with ", $, ` or \ not at all.
-_SCRIPT_BAD = re.compile(r"""[\s*?\[\]{}()~#="'!&|;<>^]""")
-_SCRIPT_DEAD = re.compile(r'["$`\\]')
+# The call form's quoted argument '<text>' (guard.py's _CF_TEXT_ASCII,
+# _CF_INVISIBLE, _CF_DRIVE and _CF_DOTDOT, which a hook can't share with
+# this script; a test checks they are equal): ASCII letters, digits, space
+# and these; any other character only as a visible Unicode letter, mark or
+# digit.
+_CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
+_CF_INVISIBLE = re.compile("[͏ᅟᅠ឴឵᠋-᠏ㅤ︀-️ﾠ"
+                           "\U000e0100-\U000e01ef]")
+_CF_DRIVE = re.compile(r"[A-Za-z]:/", re.ASCII)
+_CF_DOTDOT = re.compile(r"(?:\A|[/=:,@ ])\.\.(?=\Z|[/=:,@ ])")
+_GIT_BASH_DRIVE = re.compile(r"/([A-Za-z])(?=/|\Z)", re.ASCII)
 
 
 def allow_path_ok(p: str) -> bool:
@@ -366,7 +378,7 @@ def parse_args(argv: list[str]) -> tuple[str, list[str]]:
         bad = [p for p in t[1:] if not allow_path_ok(p)]
         if bad:
             raise Refused("not a plain relative path after --allow: %s" % shlex.join(bad),
-                          "--allow takes the paths save.sh printed: relative, with no .. part, no "
+                          "--allow takes the paths save printed: relative, with no .. part, no "
                           "leading - or /, no space, quote, wildcard, shell or control character.")
         return "allow", list(t[1:])
     raise Refused("unknown arguments: %s" % (shlex.join(argv) or "(none)"), USAGE)
@@ -696,23 +708,77 @@ def _guard_text(s: str) -> str:
     return _STASH_PUSH.sub("git stash", s.replace("\\", "/").translate(_ASCII_LOWER))
 
 
-def call(script: str, paths: list[str]) -> str:
+def call_root(plugin: str) -> tuple[str, str]:
+    """(the plugin folder as the call form names it, "") or ("", why no
+    call can name it), as the session context's header decides: forward
+    slashes, on Windows a Git Bash /c/... as C:/...; never a root holding
+    a quote mark (', or a typographic one PowerShell reads as a quote:
+    session_start.unquotable) or a control character (Unicode Cc), and on
+    Windows only a drive path (the guard takes no //server/share or //?/
+    root). Other characters (U+00A0, U+3000 and the like) go in '...'."""
+    root = plugin.replace("\\", "/")
+    m = _GIT_BASH_DRIVE.match(root) if os.name == "nt" else None
+    if m:
+        root = m.group(1).upper() + ":" + root[2:]
+    import session_start
+    if session_start.unquotable(root):
+        return "", "holds a quote mark (' or a typographic one) or a control character"
+    if os.name == "nt" and not _CF_DRIVE.match(root):
+        return "", "is not on a drive (a network or \\\\?\\ path)"
+    return root, ""
+
+
+def wiki_call(root: str) -> str:
+    """The context's {wiki} line for root (call_root's), up to the
+    command."""
+    return "%s -I -S -X utf8 '%s/scripts/wiki.py'" % ("py -3" if os.name == "nt" else "python3", root)
+
+
+def call_arg_ok(p: str) -> bool:
+    """True if p can be written as '<p>' in the call form: the guard's
+    _cf_arg_problem finds nothing in it (a leading @, a pattern file's
+    mark there, is checked as the guard does: the rest as a relative path;
+    wiki.py hands save the argument as it is)."""
+    if not p or not all(c in _CF_TEXT_ASCII or (c >= "\x80" and not _CF_INVISIBLE.match(c)
+                                                and unicodedata.category(c)[0] in "LMN") for c in p):
+        return False
+    if p[0] == "@":
+        p = p[1:]
+        if not p or _CF_DRIVE.match(p):
+            return False
+    if p[0] in "-@~/":
+        return False
+    s = p[3:] if _CF_DRIVE.match(p) else p
+    if any(bad in s for bad in ("=/", "=~", ":/")) or _CF_DOTDOT.search(p):
+        return False
+    if "/" in p:
+        # Git Bash would rewrite it as a path.
+        if not (p[0].isalnum() or p[0] == ".") or ":" in (p[2:] if _CF_DRIVE.match(p) else p):
+            return False
+        if any(c == "=" and not (i + 1 < len(p) and (p[i + 1].isalnum() or p[i + 1] == "."))
+               for i, c in enumerate(p)):
+            return False
+    return True
+
+
+def call(plugin: str, paths: list[str]) -> str:
     """The detail line with the exact --allow call (or the plain one, with
-    no paths) as the guard asks for it; when the guard would refuse that
-    call (a path it can't pass, more than its limits, the words git and
-    push) or the script's own path can't be written, the way out instead."""
-    bad = [p for p in paths if not allow_path_ok(p)]
+    no paths) in the call form, as the guard asks for it; when the guard
+    would refuse that call (a path it can't pass, more than its limits,
+    the words git and push) or no call can name the plugin's folder, the
+    way out instead."""
+    bad = [p for p in paths if not allow_path_ok(p) or not call_arg_ok(p)]
     if bad:
         return "can't be allowed by --allow: %s. %s" % (" ".join(shlex.quote(p) for p in bad), _WAY_OUT)
     if len(paths) > ALLOW_MAX_PATHS or len(" ".join(["--allow"] + paths)) > ALLOW_MAX_CHARS:
         return ("can't be allowed by --allow: %d paths, more than one call carries (at most %d paths "
                 "and %d characters). Save with --unattended (a holding branch for you to merge)"
                 % (len(paths), ALLOW_MAX_PATHS, ALLOW_MAX_CHARS))
-    if not script.isprintable() or _SCRIPT_DEAD.search(script):
-        return ("the plugin's path %s holds a character the call can't carry (\", $, ` or \\); run "
-                "save from a plugin path without them" % script)
-    s = "bash " + ('"%s"' % script if _SCRIPT_BAD.search(script) else script)
-    line = s + (" --allow " + " ".join(paths) if paths else "")
+    root, why = call_root(plugin)
+    if why:
+        return ("the plugin's path %s %s, so no call can name it; run save from a plugin path "
+                "without that" % (plugin, why))
+    line = wiki_call(root) + " save" + (" --allow" + "".join(" '%s'" % p for p in paths) if paths else "")
     if _GUARD_PUSH.search(_guard_text(line)):
         # The guard's no_push would refuse the call: name the paths with the
         # word push; with none, it and git are both in the plugin's path.
@@ -721,7 +787,7 @@ def call(script: str, paths: list[str]) -> str:
             return ("can't be allowed by --allow: %s (the guard refuses a call that holds the words "
                     "git and push, as a git push). %s" % (" ".join(culprits), _WAY_OUT))
         return ("the plugin's path %s holds the words git and push, which the guard refuses as a git "
-                "push; run save from a plugin path without them" % script)
+                "push; run save from a plugin path without them" % root)
     return "run: " + line
 
 
@@ -796,7 +862,7 @@ def dirty_warning(g: Git) -> None:
 
 # --- the forms --------------------------------------------------------------
 
-def run(form: str, allow: list[str], script: str) -> int:
+def run(form: str, allow: list[str], plugin: str) -> int:
     g = Git()
     if g.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
         raise Refused("a merge is in progress", "Resolve its conflicts, commit the merge, then save again.")
@@ -866,12 +932,12 @@ def run(form: str, allow: list[str], script: str) -> int:
                                                " ".join(shlex.quote(p) for p in perm))
     if form == "allow" and set(allow) != set(perm):
         if not perm:
-            raise Refused("no path needs permission", call(script, []))
+            raise Refused("no path needs permission", call(plugin, []))
         raise Refused("the --allow list isn't the set of paths that need permission",
-                      "need permission: %s" % " ".join(perm), look(), call(script, perm))
+                      "need permission: %s" % " ".join(perm), look(), call(plugin, perm))
     if perm and form in ("save", "check"):
         raise Refused("these changes need your permission: %s" % " ".join(perm), look(),
-                      call(script, perm))
+                      call(plugin, perm))
 
     dirty_warning(g)
     if note:
@@ -911,7 +977,7 @@ def main(argv: list[str]) -> int:
     _pushed.clear()
     try:
         form, allow = parse_args(argv)
-        rc = run(form, allow, plugin + "/scripts/save.sh")
+        rc = run(form, allow, plugin)
         for w in _later:
             _warn(w)
     except Refused as e:
