@@ -106,7 +106,7 @@ HARMLESS = frozenset((
     "Task", "BashOutput", "KillShell",
     # Copilot CLI's names (its Agent is Claude's), each added once a recorded
     # payload showed it (tests/fixtures/clients/).
-    "skill", "stop_bash", "tool_search_tool",
+    "skill", "stop_bash", "task_complete", "tool_search_tool",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
