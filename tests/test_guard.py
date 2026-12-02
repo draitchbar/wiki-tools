@@ -2,17 +2,21 @@
 guard failing closed on broken source files (formerly the guard-fixtures and
 guard-broken sections of run-tests.sh).
 
-Fixtures live in tests/fixtures/<group>/<pass|block|ask>-<case>.json (group
-push or guard). Every decision is exit 0 with nothing on stderr: "pass"
-expects no output, "block" the "deny" reply on stdout (hookjson.deny), "ask"
-the "ask" reply (hookjson.ask); conftest's guard_verdict reads them. A
+Fixtures live in tests/fixtures/<group>/<pass|allow|block|ask>-<case>.json
+(group push or guard). Every decision is exit 0 with nothing on stderr:
+"pass" expects no output, "allow" the "allow" reply on stdout
+(hookjson.allow, only for a wiki.py call in the call form), "block" the
+"deny" reply (hookjson.deny), "ask" the "ask" reply (hookjson.ask);
+conftest's guard_verdict reads them. A fixture whose case starts with
+"wiki-" (the wiki.py call form) runs with cwd @WIKI@ in a guard wiki that
+is a git repository: the guard allows a wiki.py call only in the wiki. A
 <case>.msg beside it holds the exact message, the reply's reason (@PLUGIN@
 the plugin folder as bash prints it,
 @PLUGIN_DRIVE@ as Claude Code substitutes it on Windows, C:/...; @WIKI@ the
 test wiki). They run on a copy of tests/guard-wiki with HOME=/home/u, the
 home the fixtures use, in-process in both modes. A few chosen fixtures
-(BOUNDARY) and the launcher tests below run through hooks.json's command and
-py-launch.sh, in both modes (docs/adr.md, 6).
+(BOUNDARY) and the launcher tests below run through hooks.json's command
+(wiki.py hook guard), in both modes (docs/adr.md, 6).
 """
 
 import json
@@ -27,8 +31,9 @@ import guard
 import hookjson
 import pytest
 
-from conftest import (BASH, IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
-                      copytree, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, write)
+from conftest import (IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
+                      copytree, git, guard_verdict, home_env, hooks_entries, hooks_guard_command, msys, norm, posix,
+                      write)
 
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"
@@ -44,14 +49,34 @@ def gw(tmp_path):
     return copytree(GUARD_WIKI, tmp_path / "gw")
 
 
-DECISION = {"pass": "allow", "block": "deny", "ask": "ask"}
+@pytest.fixture(scope="module")
+def gw_read(tmp_path_factory):
+    """gw_read(git_repo) -> the guard wiki for tests that only read it (the
+    guard never writes): one copy per module, made a git repository for
+    git_repo=True. A fresh copy per test cost a copy, a git init and the
+    guard's first reads of new files (slow on Windows), for nothing a test
+    changes."""
+    made = {}
+
+    def _gw(git_repo=False):
+        if git_repo not in made:
+            w = copytree(GUARD_WIKI, tmp_path_factory.mktemp("gw-read") / "gw")
+            if git_repo:
+                git(w, "init", "-q")
+            made[git_repo] = w
+        return made[git_repo]
+    return _gw
+
+
+DECISION = {"pass": "allow", "allow": "allow", "block": "deny", "ask": "ask"}
+PREFIXES = tuple(k + "-" for k in DECISION)
 
 
 def _fixture_params():
     out = []
     for f in sorted(FIXTURES.glob("*/*.json")):
         case = f.stem
-        if case.startswith(("pass-", "block-", "ask-")):
+        if case.startswith(PREFIXES):
             out.append(pytest.param(f, id="%s/%s" % (f.parent.name, case)))
     return out
 
@@ -62,18 +87,38 @@ def _message(r, wiki):
 
 
 @pytest.mark.parametrize("fixture", _fixture_params())
-def test_fixture(fixture, gw, guard_run):
-    _check_fixture(fixture, gw, guard_run)
+def test_fixture(fixture, gw_read, guard_run):
+    _check_fixture(fixture, gw_read(_is_wiki_fixture(fixture)), guard_run)
+
+
+def _is_wiki_fixture(fixture):
+    return fixture.stem.split("-", 1)[1].startswith("wiki-")
+
+
+def wiki_fixture(fixture, gw):
+    """For a wiki- fixture (the call form): the guard wiki made a git
+    repository, and a bare-root fixture skipped where the plugin's path
+    can't be written bare."""
+    if not _is_wiki_fixture(fixture):
+        return
+    if "-bare-root" in fixture.stem and not guard._CF_ROOT_BARE.fullmatch(PLUGIN_P):
+        pytest.skip("the plugin's path has a character a bare root can't hold")
+    if not (gw / ".git").exists():
+        git(gw, "init", "-q")
 
 
 def _check_fixture(fixture, gw, guard_run, launcher=False):
     wiki = str(gw).replace("\\", "/")
+    wiki_fixture(fixture, gw)
     data = subst(fixture.read_bytes().decode("utf-8"), wiki)
     r = guard_run(data, wiki, launcher=launcher)
-    # The decision from the name: a pass prints nothing, a block only the
-    # deny reply, an ask only the ask reply; exit 0, nothing on stderr.
+    # The decision from the name: a pass prints nothing, an allow only the
+    # allow reply, a block only the deny reply, an ask only the ask reply;
+    # exit 0, nothing on stderr.
     decision, reason = guard_verdict(r)
-    assert decision == DECISION[fixture.stem.split("-", 1)[0]], r
+    kind = fixture.stem.split("-", 1)[0]
+    assert decision == DECISION[kind], r
+    assert (reason is None) == (kind == "pass"), r
     # The message, when a <case>.msg is beside it: same guard run.
     msg = fixture.with_suffix(".msg")
     if msg.is_file():
@@ -82,7 +127,7 @@ def _check_fixture(fixture, gw, guard_run, launcher=False):
 
 
 # The fixtures that also cross the process boundary (hooks.json's command,
-# sh, py-launch.sh, Python's stdin/stdout/stderr), in both modes: each covers
+# sh, wiki.py, Python's stdin/stdout/stderr), in both modes: each covers
 # something the boundary can break that the in-process run can't see.
 BOUNDARY = [
     # A refusal: exit 0, the JSON deny on stdout, nothing on stderr.
@@ -106,7 +151,7 @@ BOUNDARY = [
 ]
 
 
-@pytest.mark.parametrize("fixture", [pytest.param(FIXTURES / (f + ".json"), id="py-launch/boundary-" + n)
+@pytest.mark.parametrize("fixture", [pytest.param(FIXTURES / (f + ".json"), id="hooks-json/boundary-" + n)
                                      for n, f in BOUNDARY])
 def test_boundary(fixture, gw, guard_run):
     """The chosen fixtures through hooks.json's command, whatever --e2e
@@ -117,8 +162,8 @@ def test_boundary(fixture, gw, guard_run):
 @pytest.mark.parametrize("msg", [pytest.param(m, id="fixtures/%s has a fixture" % m.name)
                                  for m in sorted(FIXTURES.glob("*/*.msg"))])
 def test_message_has_fixture(msg):
-    """Every message is checked (test_fixture): a pass-, block- or ask- fixture beside it."""
-    assert msg.with_suffix(".json").is_file() and msg.stem.startswith(("pass-", "block-", "ask-"))
+    """Every message is checked (test_fixture): a pass-, allow-, block- or ask- fixture beside it."""
+    assert msg.with_suffix(".json").is_file() and msg.stem.startswith(PREFIXES)
 
 
 # --- the checks: an ordered list, each one tested -------------------------
@@ -127,6 +172,16 @@ def test_message_has_fixture(msg):
 def test_no_push_first():
     """git push is checked before anything else can decide."""
     assert guard.CHECKS[0] is guard.no_push
+
+
+@pytest.mark.checks("guard/model-callable")
+def test_model_callable():
+    """The wiki.py commands a tool call may run: the core scripts by name
+    (as CORE_SCRIPTS lists them) and run; never install-source-file,
+    preflight, hook or guard-canary."""
+    assert guard.MODEL_CALLABLE == {"ocr", "sync-status", "lint", "wiki-check", "sources",
+                                    "decode-download", "file-snapshot", "save", "run"}
+    assert {"scripts/%s.sh" % c for c in guard.MODEL_CALLABLE - {"run"}} == set(guard.CORE_SCRIPTS)
 
 
 # Saving on (.claude/settings.wiki.json in the working tree, "save":
@@ -247,7 +302,15 @@ def _parsed(path):
         id="hookjson/parse-mcp"),
 ])
 def test_parse(path, want):
-    assert _parsed(path) == want
+    # None of these commands holds a tab (test_parse_tab).
+    assert _parsed(path) == dict(want, tab=False, readings=())
+
+
+@pytest.mark.checks("hookjson/parse-tab")
+def test_parse_tab():
+    """A tab in the command becomes a space, and tab says it was there."""
+    call = hookjson.parse(_bash_input("Bash", {"command": "echo 'a\tb'"}).encode())
+    assert (call.command, call.tab) == ("echo 'a b'", True)
 
 
 @pytest.mark.checks("hookjson/parse-multiedit")
@@ -341,12 +404,12 @@ def test_harmless_names():
 HOOKS = (PLUGIN / "hooks" / "hooks.json").read_text()
 
 
-@pytest.mark.checks("py-launch/hooks-json-guard")
+@pytest.mark.checks("hooks-json/guard")
 def test_hooks_json_guard():
     assert hooks_guard_command()
 
 
-@pytest.mark.checks("py-launch/hooks-json-matcher")
+@pytest.mark.checks("hooks-json/matcher")
 def test_hooks_json_matcher():
     matchers = [h["matcher"] for h in json.loads(HOOKS)["hooks"]["PreToolUse"]]
     assert matchers == ["*"]
@@ -357,19 +420,19 @@ def test_hooks_json_sync_status_matcher():
     """The sync status (and its open-questions reminder) runs at startup and
     after /clear, not on resume or compaction."""
     groups = [g for g in json.loads(HOOKS)["hooks"]["SessionStart"]
-              if any("sync-status.sh" in h["command"] for h in g["hooks"])]
+              if any(h["command"].endswith(" hook session-start status") for h in g["hooks"])]
     assert [g.get("matcher") for g in groups] == ["startup|clear"]
 
 
 @pytest.mark.parametrize("tool,ti,want", [
-    pytest.param("Monitor", {"command": "git push"}, "deny", id="py-launch/hooks-json-monitor-push"),
-    pytest.param("Monitor", {"ws": {"url": "wss://example.com/x"}}, "allow", id="py-launch/hooks-json-monitor-ws"),
+    pytest.param("Monitor", {"command": "git push"}, "deny", id="hooks-json/monitor-push"),
+    pytest.param("Monitor", {"ws": {"url": "wss://example.com/x"}}, "allow", id="hooks-json/monitor-ws"),
     pytest.param("NotebookEdit", {"notebook_path": "/home/u/Scans/a.ipynb", "new_source": "x"}, "deny",
-                 id="py-launch/hooks-json-notebook-edit-root"),
-    pytest.param("mcp__example__search", {"query": ["x"]}, "allow", id="py-launch/hooks-json-mcp"),
-    pytest.param("WebSearch", {"query": "x"}, "allow", id="py-launch/hooks-json-harmless"),
+                 id="hooks-json/notebook-edit-root"),
+    pytest.param("mcp__example__search", {"query": ["x"]}, "allow", id="hooks-json/mcp"),
+    pytest.param("WebSearch", {"query": "x"}, "allow", id="hooks-json/harmless"),
     pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "deny",
-                 id="py-launch/hooks-json-unknown"),
+                 id="hooks-json/unknown"),
 ])
 def test_hooks_json_every_tool(tool, ti, want, gw, guard_run):
     """The matcher sends every tool to the guard; through hooks.json's
@@ -377,50 +440,30 @@ def test_hooks_json_every_tool(tool, ti, want, gw, guard_run):
     assert guard_verdict(guard_run(_bash_input(tool, ti), str(gw), launcher=True))[0] == want
 
 
-@pytest.mark.checks("py-launch/hooks-json-guard-once")
+@pytest.mark.checks("hooks-json/guard-once")
 def test_hooks_json_guard_once():
-    assert sum("py-launch" in ln for ln in HOOKS.splitlines()) == 1
+    """One hook runs the guard, PreToolUse's; its two lines (command,
+    powershell) each start it once."""
+    hooks = [h for _, _, h in hooks_entries() if "hook guard" in h["command"] + h.get("powershell", "")]
+    assert len(hooks) == 1
+    assert [h["command"].count("hook guard") for h in hooks] == [1]
+    assert [h["powershell"].count("hook guard") for h in hooks] == [1]
+    assert sum("hook guard" in ln for ln in HOOKS.splitlines()) == 2
 
 
-def _shell(name):
-    """sh, bash or dash as Claude Code would find it, or None."""
-    if IS_WIN:
-        p = Path(BASH).parent / (name + ".exe")
-        return str(p) if p.is_file() else None
-    return shutil.which(name)
-
-
-# Claude Code runs hook commands with sh, which on Linux is often dash: its
-# "." ignores arguments, so the command sources the launcher only under bash
-# and otherwise runs it with bash (found 2026-11-07 in a real session).
-@pytest.mark.parametrize("sh,cmd,want", [
-    pytest.param(sh, cmd, want, id="py-launch/hooks-json-under-%s-%s" % (sh, kind))
-    for sh in ("sh", "bash", "dash")
-    for kind, cmd, want in (("push", "git push", "deny"), ("pass", "ls", "allow"))])
-def test_hooks_json_under_shell(sh, cmd, want, run, gw, tmp_path):
-    exe = _shell(sh)
-    if not exe:
-        pytest.skip("no %s" % sh)
-    data = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/tmp"})
-    r = run([exe, "-c", hooks_guard_command()], input=data.encode(),
-            env={"CLAUDE_PLUGIN_ROOT": PLUGIN_BASH, "CLAUDE_PLUGIN_DATA": str(tmp_path / "pdata"),
-                 "CLAUDE_PROJECT_DIR": str(gw)})
-    decision, reason = guard_verdict(r)
-    assert decision == want, r
-    if want == "deny":
-        assert reason.startswith("wiki guard: git push is not allowed")
+# The command line under sh, bash and dash (Claude Code runs hook commands
+# with sh, which on Linux is often dash): tests/test_hooks_e2e.py.
 
 
 @pytest.mark.checks("guard/crash-blocks")
-def test_crash_blocks(run, gw, tmp_path):
+def test_crash_blocks(run, gw, tmp_path, hook_python):
     """guard.py's last resort: an exception blocks (exit 2), never passes.
     A copy of the plugin whose hookjson.parse raises."""
     plug = copytree(PLUGIN, tmp_path / "plug")
     hj = plug / "scripts" / "hookjson.py"
     write(hj, hj.read_text() + "\n\ndef parse(data):\n    raise RuntimeError('boom')\n")
     r = run(["bash", "-c", hooks_guard_command()], merged=True, input=b'{"tool_name":"Bash"}',
-            env={"CLAUDE_PLUGIN_ROOT": str(plug).replace("\\", "/"),
-                 "CLAUDE_PLUGIN_DATA": str(tmp_path / "pdata"), "CLAUDE_PROJECT_DIR": str(gw)})
+            env=dict(hook_python.env(), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=str(gw)))
     assert r.rc == 2
     assert b"guard.py failed (RuntimeError); refusing (fail closed)." in r.merged
 
@@ -450,7 +493,7 @@ def _clone_cases():
 @pytest.mark.parametrize("git_clone,tool,ti,want", [
     pytest.param(*c[1:], marks=pytest.mark.checks("guard/clone-" + c[0]), id=c[0])
     for c in _clone_cases()])
-def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path):
+def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path, hook_python):
     """The guard of a plugin at <top>/plugins/wiki, <top> a git clone (it
     has .git): <top> is protected as the plugin folder is, so a session
     can't check out another commit or edit .git/ to change its own guard.
@@ -462,8 +505,8 @@ def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path):
     data = json.dumps({"session_id": "t", "cwd": posix(gw), "hook_event_name": "PreToolUse",
                        "tool_name": tool, "tool_use_id": "x",
                        "tool_input": json.loads(json.dumps(ti).replace("@TOP@", posix(top)))})
-    env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug),
-               CLAUDE_PLUGIN_DATA=str(tmp_path / "pdata"), CLAUDE_PROJECT_DIR=posix(gw))
+    env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=posix(gw),
+               **hook_python.env())
     cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
     r = run(["bash", "-c", cmd], env=env, input=data.encode("utf-8"))
     decision, reason = guard_verdict(r)
@@ -623,12 +666,21 @@ def _cache_params():
     return out
 
 
-@pytest.mark.parametrize("env,tool,ti,want", _cache_params())
-def test_plugin_cache_root(env, tool, ti, want, tmp_path, gw, monkeypatch):
-    x = tmp_path / "cfg"
+@pytest.fixture(scope="module")
+def cache_layout(tmp_path_factory):
+    """(home, X, the plugin placed in X's cache layout, the guard wiki), made
+    once per module: the cases only read them (as gw_read)."""
+    t = tmp_path_factory.mktemp("cache-root")
+    x = t / "cfg"
     assert ".claude" not in posix(x)
     plug = _place(x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0")
-    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, tmp_path))
+    return t, x, plug, copytree(GUARD_WIKI, t / "gw")
+
+
+@pytest.mark.parametrize("env,tool,ti,want", _cache_params())
+def test_plugin_cache_root(env, tool, ti, want, cache_layout, monkeypatch):
+    t, x, plug, gw = cache_layout
+    r = _placed_run(t, gw, monkeypatch, plug, tool, _cache_ti(ti, x, gw), env(x, t))
     decision, reason = guard_verdict(r)
     assert decision == want, r
     if want == "deny":
@@ -760,18 +812,17 @@ def test_plugin_cache_root_prefix(setup, tool, ti, want, tmp_path, monkeypatch):
 
 
 @pytest.mark.boundary("guard/boundary-cache-root",
-                      "CLAUDE_CONFIG_DIR reaches guard.py through hooks.json's command and py-launch.sh; "
+                      "CLAUDE_CONFIG_DIR reaches guard.py through hooks.json's command and wiki.py; "
                       "the plugin folder comes from guard.py's own place")
-def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
+def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run, hook_python):
     x = tmp_path / "cfg"
     plug = x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0"
     ti = {"file_path": posix(x) + "/plugins/cache/wiki-tools/teams-reader/1.0.0/skills/ms-teams/SKILL.md",
           "content": "x"}
     if boundary_run():
         copytree(PLUGIN, plug)
-        env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug),
-                   CLAUDE_PLUGIN_DATA=str(tmp_path / "pdata"), CLAUDE_PROJECT_DIR=posix(gw),
-                   CLAUDE_CONFIG_DIR=posix(x))
+        env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=posix(gw),
+                   CLAUDE_CONFIG_DIR=posix(x), **hook_python.env())
         cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
         r = run(["bash", "-c", cmd], env=env, input=_bash_input("Write", ti, cwd=posix(gw)).encode("utf-8"))
     else:
@@ -786,7 +837,7 @@ def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run):
 def test_no_typing_at_run_time():
     """AGENTS.md's run-time rule: the guard's modules import `typing` only
     under TYPE_CHECKING, so a hook never pays for it. Imported as
-    py-launch.sh runs the guard (-I -S -X utf8)."""
+    the hooks run the guard (-I -S -X utf8)."""
     code = ("import sys; sys.path.insert(0, sys.argv[1]); import guard; "
             "sys.exit(1 if 'typing' in sys.modules else 0)")
     r = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", "-c", code, str(SCRIPTS)],

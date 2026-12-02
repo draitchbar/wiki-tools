@@ -15,5 +15,13 @@
   },
   "enabledPlugins": {
     "wiki@wiki-tools": true
+  },
+  "extraKnownMarketplaces": {
+    "wiki-tools": {
+      "source": {
+        "source": "github",
+        "repo": "draitchbar/wiki-tools"
+      }
+    }
   }
 }

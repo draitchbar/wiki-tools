@@ -12,7 +12,11 @@ cross the boundary through its launcher, in both modes: a test marked
 launcher; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
 still send their chosen cases through the launcher only with `--e2e`
-(`launcher="e2e"`) (docs/development.md, "Tests").
+(`launcher="e2e"`). The process matrices (the hook lines under every
+shell present, the call form's sweeps, a real 15 s timeout) run in full
+only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
+deselected without it, and the plain run keeps one chosen case of each
+(docs/development.md, "Tests").
 
 Paths: every test works in pytest's tmp_path, written with forward slashes,
 on both platforms; `norm` maps the spellings a path can come back in
@@ -86,7 +90,7 @@ GMAIL_READER = ("reader:\n" + "".join("  - %s: %s%s\n" % (o, GMAIL_T, t) for o, 
 
 def pytest_addoption(parser):
     parser.addoption("--e2e", action="store_true",
-                     help="run the in-process tests through the .sh launchers instead")
+                     help="also cross the process boundary: save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/development.md, \"Tests\")")
     parser.addoption("--record", action="store_true",
                      help="rewrite recorded outputs (tests/fixtures/*/*.out) instead of comparing")
     parser.addoption("--check-names", action="store_true",
@@ -97,6 +101,43 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "checks(*names): the check names (<area>/<case>) this test carries, for --check-names")
     config.addinivalue_line("markers", "boundary(id, reason): also run this test with `cli` through the launcher, "
                             "in both modes, as check `id`; reason: the boundary risk it covers")
+    config.addinivalue_line("markers", "e2e_only(reason): a process case beyond the plain run's chosen ones "
+                            "(another shell, a sweep, a real timeout): deselected without --e2e")
+
+
+# The full process matrix is CI's e2e job's (docs/adr.md, 6): without --e2e
+# the cases marked e2e_only are deselected. pytest's own count doesn't reach
+# the summary under xdist (the workers collect), so each worker reports its
+# count and the controller prints it (pytest_terminal_summary).
+_E2E_DROPPED = [0]
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--e2e"):
+        return
+    keep, drop = [], []
+    for item in items:
+        (drop if item.get_closest_marker("e2e_only") else keep).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+    _E2E_DROPPED[0] = len(drop)
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["e2e_dropped"] = len(drop)
+
+
+def pytest_testnodedown(node, error):
+    """xdist, controller: a worker's e2e_only count (every worker collects
+    every module, so the largest is the run's)."""
+    out = getattr(node, "workeroutput", None) or {}
+    _E2E_DROPPED[0] = max(_E2E_DROPPED[0], out.get("e2e_dropped", 0))
+
+
+@pytest.fixture(scope="session")
+def e2e(request):
+    """True with --e2e: a test that loops over the process matrix itself
+    takes all of it, else its plain run's chosen case."""
+    return request.config.getoption("--e2e")
 
 
 # A test marked boundary(id, reason) runs twice: in-process, and with cli
@@ -154,6 +195,9 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_terminal_summary(terminalreporter, config):
+    if _E2E_DROPPED[0] and not hasattr(config, "workeroutput"):
+        terminalreporter.write_line("%d e2e_only cases deselected; run with --e2e for the full process "
+                                    "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
     terminalreporter.write_sep("=", "time per module (its tests' setup, call and teardown)")
@@ -249,7 +293,10 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
          "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "WIKI_LINT_TODAY", "WIKI_CHECK_TEMPLATE",
          "WIKI_INSTALL_ANSWER", "WIKI_HOOK_TIMING", "MSYS2_ARG_CONV_EXCL", "MSYS2_ENV_CONV_EXCL", "GIT_DIR",
          "GIT_WORK_TREE", "WIKI_TOOLS_DEV_VENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON_DOWNLOADS",
-         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME")
+         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME",
+         "COPILOT_CLI", "COPILOT_PLUGIN_DATA", "WIKI_PLUGIN_ROOT", "WIKI_PROBE_MODEL",
+         "WIKI_PROBE_TIMEOUT", "WIKI_PROBE_PROMPT", "WIKI_PREFLIGHT_HANDOFF",
+         "WIKI_CANARY_DIR", "COPILOT_ALLOW_ALL", "CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE")
 
 
 @pytest.fixture(scope="session")
@@ -452,19 +499,23 @@ _BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
 
 
 @pytest.fixture(scope="session")
-def cli(request, run, pydata):
+def cli(request, run, pydata, hook_python):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
-    the script `name` (lint, wiki-check, ...) in-process through its module's
-    main, in both modes; launcher=True through bash
+    the script `name` (lint, wiki-check, ...) in-process through wiki.main
+    (sourcelib: its own main), in both modes; launcher=True through bash
     <plugin>/scripts/<name>.sh, in both modes, as in a boundary marker's
     launcher run; launcher="e2e" through it only with --e2e (save's and
-    sources' chosen cases)."""
+    sources' chosen cases). wiki-check probes the hooks' Python on PATH
+    (check 10): it gets hook_python's PATH unless env sets PATH, so its
+    report doesn't depend on the machine's `py -3` / `python3`."""
     e2e = request.config.getoption("--e2e")
 
     def _cli(name, *args, cwd, env=None, input=b"", both=False, launcher=False):
         """both: separate streams and the real merged order (the launcher
         runs a second time for it, when both streams have output; with one
         empty the merged order is the other stream)."""
+        if name == "wiki-check" and "PATH" not in (env or {}):
+            env = dict(env or {}, **hook_python.env())
         if launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e):
             if name == "sourcelib":
                 argv = ["bash", "-c", _BRIDGE, "_", SCRIPTS_P, PLUGIN_BASH] + list(args)
@@ -474,17 +525,102 @@ def cli(request, run, pydata):
             if both and r.out and r.err:
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
             return r
-        mod = __import__(_MODULES[name])
         env = dict(env or {}, CLAUDE_PLUGIN_DATA=pydata)
-        return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+        if name == "sourcelib":
+            mod = __import__(_MODULES[name])
+            return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+        # A shim's command, through wiki.py's dispatcher as the shim runs it.
+        import wiki
+        return call_main(wiki.main, [name] + _launcher_args(name, args), cwd=cwd, env=env, input=input)
     return _cli
 
 
-# The guard as hooks.json runs it, for its launcher tests (guard_run(launcher=True)).
+# --- hooks.json -------------------------------------------------------------
+
+def hooks_entries():
+    """Every hook of hooks.json: (event, matcher or None, the hook object)."""
+    groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    return [(event, g.get("matcher"), h) for event, gs in groups.items() for g in gs for h in g["hooks"]]
+
+
+def _guard_hook():
+    hooks = [h for event, _, h in hooks_entries() if event == "PreToolUse"]
+    assert len(hooks) == 1, hooks
+    return hooks[0]
+
+
 def hooks_guard_command():
-    text = (PLUGIN / "hooks" / "hooks.json").read_text()
-    m = re.search(r'"command": "(.*py-launch\.sh\\" guard.*?)"\s*$', text, re.M)
-    return m.group(1).replace('\\"', '"')
+    """The guard hook's `command` line (bash or sh: Claude everywhere,
+    Copilot on Linux), for its launcher tests (guard_run(launcher=True))."""
+    return _guard_hook()["command"]
+
+
+def hooks_powershell_command():
+    """The guard hook's `powershell` line (Copilot on Windows)."""
+    return _guard_hook()["powershell"]
+
+
+# hooks.json's lines before phase 1b, which a cloud snapshot may still run
+# (docs/adr.md, 19): py-launch.sh and the bash scripts behind them stay
+# working until phase 5 (test_hooks_skew.py, test_py_launch.py).
+OLD_HOOK_LINES = {
+    "guard": 'if [ -n "$BASH_VERSION" ]; then . "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; '
+             'else exec bash "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; fi',
+    "cloud-update": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/cloud-update.sh"',
+    "wiki-conventions": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-conventions',
+    "wiki-layout": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-layout',
+    "status": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh"',
+}
+
+
+# --- the hooks' Python, on PATH ------------------------------------------------
+# The hook lines start `py -3` (Windows) or `python3` (elsewhere) from PATH.
+# For the hook tests a shim folder first on PATH makes that the Python
+# running the tests: `python3` and `py` (sh scripts: Linux, Git Bash) and
+# `py.cmd` (pwsh, powershell.exe), each dropping `-3`. Passed through env=
+# to the hook runs only, never session-wide (the grammar e2e builds its own
+# PATH without it). Mode "old": the same Python with sys.version_info set
+# to 3.9 before wiki.py runs, as an old interpreter would answer.
+
+_OLDPY = ("import runpy, sys\n"
+          "sys.argv = sys.argv[1:]\n"
+          "sys.version_info = (3, 9, 0, 'final', 0)\n"
+          "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+
+def _write_py_shim(d, old):
+    d.mkdir(parents=True, exist_ok=True)
+    exe = posix(sys.executable)
+    if old:
+        write(d / "oldpy.py", _OLDPY)
+        # The hook's own flags, then oldpy.py before wiki.py's path.
+        sh_run = '"%s" -I -S -X utf8 "%s" "$@"' % (exe, posix(d / "oldpy.py"))
+        cmd_run = '"%s" -I -S -X utf8 "%s" %%5 %%6 %%7 %%8 %%9' % (exe.replace("/", "\\"),
+                                                                   str(d / "oldpy.py"))
+        sh_drop = '[ "$1" = -3 ] && shift\nshift 4\n'
+    else:
+        sh_run = '"%s" "$@"' % exe
+        cmd_run = '"%s" %%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9' % exe.replace("/", "\\")
+        sh_drop = '[ "$1" = -3 ] && shift\n'
+    for name in ("python3", "py"):
+        write(d / name, "#!/bin/sh\n%sexec %s\n" % (sh_drop, sh_run)).chmod(0o755)
+    write(d / "py.cmd", '@echo off\r\nif "%%~1"=="-3" shift\r\n%s\r\nexit /b %%ERRORLEVEL%%\r\n' % cmd_run)
+    return d
+
+
+class PyShim:
+    """hook_python.env(mode="ok"): {"PATH": <shim folder>, then PATH}."""
+
+    def __init__(self, root):
+        self.dirs = {"ok": _write_py_shim(root / "ok", False), "old": _write_py_shim(root / "old", True)}
+
+    def env(self, mode="ok"):
+        return {"PATH": str(self.dirs[mode]) + os.pathsep + os.environ.get("PATH", "")}
+
+
+@pytest.fixture(scope="session")
+def hook_python(tmp_path_factory):
+    return PyShim(tmp_path_factory.mktemp("hookpy"))
 
 
 def home_env(home):
@@ -497,11 +633,12 @@ def home_env(home):
 
 
 @pytest.fixture(scope="session")
-def guard_run(run, pydata):
+def guard_run(run, hook_python):
     """guard_run(input_bytes, project_dir, home, launcher=False) -> Result:
     guard.py's decision in-process, in both modes; with launcher=True
-    through the hooks.json command and py-launch.sh, in both modes too. The
-    boundary is tested by a few chosen cases, not every fixture (docs/adr.md, 6)."""
+    through the hooks.json command (wiki.py hook guard, the test's Python
+    through hook_python), in both modes too. The boundary is tested by a few
+    chosen cases, not every fixture (docs/adr.md, 6)."""
     import guard
 
     def _g(data, project, home="/home/u", launcher=False):
@@ -509,8 +646,8 @@ def guard_run(run, pydata):
         if isinstance(data, str):
             data = data.encode("utf-8")
         if launcher:
-            env = dict(home_env(home), CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PLUGIN_DATA=pydata,
-                       CLAUDE_PROJECT_DIR=project)
+            env = dict(home_env(home), CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PROJECT_DIR=project,
+                       **hook_python.env())
             # On Windows Git Bash sets an unset HOME from the account's real
             # profile, which Python would prefer to USERPROFILE: unset it
             # inside bash (found on Windows 2026-11-14).
@@ -523,10 +660,12 @@ def guard_run(run, pydata):
 
 def guard_verdict(r):
     """(decision, reason) of a guard Result, strict: ("allow", None) for exit
-    0 with no output; ("deny", reason) or ("ask", reason) for exit 0, nothing
-    on stderr, and on stdout exactly the PreToolUse reply (hookjson.deny,
-    hookjson.ask); anything else ("exit <rc>", None), so a deny with stray
-    stderr, or any failure (py-launch.sh's exit 2), is neither."""
+    0 with no output; ("deny", reason), ("ask", reason) or ("allow", reason)
+    for exit 0, nothing on stderr, and on stdout exactly the PreToolUse
+    reply (hookjson.deny, hookjson.ask, hookjson.allow: a wiki.py call in
+    the call form); anything else ("exit <rc>", None), so a deny with stray
+    stderr, or any failure (a hook line's exit 2), is neither. A plain
+    pass is ("allow", None): reason None tells it from the JSON allow."""
     if r.rc == 0 and r.err == b"":
         if r.out == b"":
             return "allow", None
@@ -538,7 +677,7 @@ def guard_verdict(r):
             spec = reply["hookSpecificOutput"]
             if (isinstance(spec, dict)
                     and sorted(spec) == ["hookEventName", "permissionDecision", "permissionDecisionReason"]
-                    and spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] in ("deny", "ask")
+                    and spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] in ("deny", "ask", "allow")
                     and isinstance(spec["permissionDecisionReason"], str)):
                 return spec["permissionDecision"], spec["permissionDecisionReason"]
     return "exit %d" % r.rc, None

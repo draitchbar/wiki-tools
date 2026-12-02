@@ -10,7 +10,7 @@ The plugin, `wiki`, gives each wiki:
 
 ## Install (once per machine)
 
-You need Claude Code, git and Python 3.11 or later. On Windows: Git for Windows (Claude Code runs the hooks in Git Bash) and Python from python.org, with the `python3` App execution alias turned off in Settings.
+You need Claude Code, git and Python 3.11 or later. On Windows: Git for Windows (Claude Code runs the hooks in Git Bash) and Python from python.org (with its `py` launcher, which the hooks start as `py -3`), with the `python3` App execution alias turned off in Settings.
 
 ```bash
 claude plugin marketplace add draitchbar/wiki-tools
@@ -34,7 +34,7 @@ Then run `/wiki:init <what the wiki is for>`. It agrees the wiki's purpose, page
 |---|---|
 | `/wiki:sync-status` | How stale each source is, and what to ingest next (also shown at session start) |
 | `/wiki:ingest <source>` | Bring new material from a source into the pages; `/wiki:ingest all` does every due source in turn; `--unattended` never asks, and leaves questions for `/wiki:clarify` |
-| `/wiki:add-source <type> [key]` | Add a source; you install the files it drafts with `install-source-file.sh`, in a separate terminal |
+| `/wiki:add-source <type> [key]` | Add a source; you install the files it drafts with `wiki.py install-source-file`, in a separate terminal |
 | `/wiki:research <source> "<question>"` | Research a codebase (or another research source) with parallel agents |
 | `/wiki:clarify` | Answer or dismiss the questions an unattended ingest left in `open-questions.md` |
 | `/wiki:lint`, `/wiki:audit <page>` | Check the wiki's health; fact-check a page against its sources |

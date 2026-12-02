@@ -9,6 +9,11 @@
 # copied unchanged; nothing is decoded. Without it, the input is base64.
 # There is no guessing: a raw text file can be valid base64.
 #
+# A relative <input file> is a path below the wiki's top folder or, if no
+# such file is there, below the key's cache folder
+# (~/.cache/wiki-sources/<wiki>/<key>/); `.` and `..` segments are refused,
+# a leading ./ is dropped. An absolute one is taken as it is.
+#
 # <input file> is either a file of plain base64 (written with Write), or a
 # tool result Claude Code saved to disk because it was too large (JSON with
 # a "content" field, possibly nested and escaped). The decoded file goes to
@@ -38,6 +43,14 @@ key=$1 input=$2 rel=$3
 root=$(src_wiki_root) || die "not inside a git repo; run from a wiki."
 [[ $key =~ $SRC_NAME_RE ]] || die "invalid instance key '$key'"
 [ -f "$(src_instance_dir "$root")/$key.md" ] || die "no instance '$key' in this wiki."
+if ! src_is_abs "$input"; then
+  irel=${input//\\//}
+  while [[ $irel == ./* ]]; do irel=${irel#./}; done
+  case "/$irel/" in //|*/./*|*/../*) die "the input file must be a path below the wiki or the cache folder of $key, without '.' or '..' segments." ;; esac
+  input="$root/$irel"
+  [ -f "$input" ] || input="$HOME/.cache/wiki-sources/${root##*/}/$key/$irel"
+  [ -f "$input" ] || die "no input file '$irel' below the wiki or the cache folder of $key"
+fi
 [ -f "$input" ] || die "no input file '$input'"
 
 rel=${rel//\\//}

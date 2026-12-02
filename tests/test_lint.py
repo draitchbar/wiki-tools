@@ -201,6 +201,8 @@ def _lfm(title, updated="2026-10-01"):
 _HASH = re.compile(r"commit [0-9a-f]{7,} \([0-9-]{10}, ")
 _AGES = re.compile(r"ages out on [0-9-]{10}")
 _PY = re.compile(r"find Python 3[^ \n]* [^ \n]*$", re.M)
+# The plugin's commit in wiki-check's plugin root line: the clone's HEAD.
+_PLUGIN_COMMIT = re.compile(r"(plugin root `[^`]*`, commit )`[^`]*`")
 
 
 @pytest.fixture(scope="module")
@@ -219,6 +221,7 @@ def edge(tmp_path_factory, cli):
             r.rc, r.out.decode("utf-8", "surrogateescape"), r.err.decode("utf-8", "surrogateescape"))
         b = norm(b.rstrip("\n"), t)
         b = _PY.sub("find Python @V@", _AGES.sub("ages out on @D@", _HASH.sub("commit @H@ (@D@, ", b)))
+        b = _PLUGIN_COMMIT.sub(r"\1`@C@`", b)
         return "== %s\n%s\n" % (name, b)
 
     def case(name, d, script, env=None):
@@ -357,7 +360,7 @@ def test_edge_contains(edge, needle, present):
 @pytest.mark.checks("lint-edge/wiki-check-bad-today")
 def test_wiki_check_bad_today(edge):
     """A lint refusal (lint.Die) is wiki-check's failure line, with lint's reason."""
-    assert "- FAIL lint.sh didn't run (bad WIKI_LINT_TODAY 'bad'). Fix: run `bash " in edge[3], edge[3]
+    assert "- FAIL lint didn't run (bad WIKI_LINT_TODAY 'bad'). Fix: run `{wiki} lint` and read its error" in edge[3], edge[3]
 
 
 @pytest.mark.checks("lint-edge/symlink-skipped")

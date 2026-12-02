@@ -1,0 +1,1 @@
+wiki guard: git config may only read in wiki sessions (--get, --get-all, --get-regexp, --get-urlmatch, --list, get, list, or a key alone: git config user.name), its words written plainly: a setting can run a program in every later git call. The user changes git's settings in a terminal.

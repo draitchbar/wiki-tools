@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","session_id":"t","timestamp":"2026-01-01T00:00:00.000Z","cwd":"@WIKI@","tool_use_id":"x","tool_name":"Bash","tool_input":{"command":"py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' decode-download gmail 'raw/in.b64' 'sub dir/out.txt'","description":"x"}}

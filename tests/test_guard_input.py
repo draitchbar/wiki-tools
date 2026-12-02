@@ -220,12 +220,13 @@ def test_patch_child():
 @pytest.mark.parametrize("tool,want", [pytest.param(t, w, id="hookjson/class-" + t) for t, w in [
     # Copilot's tools with a recorded payload: harmless.
     ("skill", "harmless"), ("tool_search_tool", "harmless"), ("stop_bash", "harmless"),
+    ("task_complete", "harmless"),
     # Its Agent is Claude's; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
     ("Agent", "harmless"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),
     # Not yet recorded, or able to run commands, write or keep state: refused.
     ("write_bash", "unknown"), ("write_agent", "unknown"), ("sql", "unknown"), ("store_memory", "unknown"),
-    ("list_bash", "unknown"), ("task_complete", "unknown"), ("ask_user", "unknown"),
+    ("list_bash", "unknown"), ("ask_user", "unknown"),
     ("read_agent", "unknown"), ("web_fetch", "unknown"), ("web_search", "unknown"),
     # Copilot's MCP names (<server>-<tool>) stay unknown until phase 3.
     ("spikemcp-probe", "unknown"),

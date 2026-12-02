@@ -1,9 +1,9 @@
 """PreToolUse guard (every tool, matcher "*"): keep the sources read-only,
 keep Claude away from the guard machinery, and block git push. Exit 0 is a
-decision: allow (no output), or a refusal or question (hookjson's JSON deny
-or ask on stdout). Any other exit is a failure, which py-launch.sh, the
-launcher, turns into exit 2, a block. Replaced guard.sh and block-push.sh
-(speed plan, step 2b).
+decision: allow (no output; hookjson's JSON allow for a wiki.py call in the
+call form, below), or a refusal or question (hookjson's JSON deny or ask on
+stdout). Any other exit is a failure, which the hook's launcher turns into
+exit 2, a block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
 of call: shell, write, read, harmless, mcp or unknown; its command, paths
@@ -24,6 +24,7 @@ this wiki (.claude/sources/types/*/SOURCE.md) and every instance
                read-only for the write tools.
   readers      the reader bindings of access: tools instances (their
                reader lists, docs/adr.md, 11).
+  denies       reader_deny and forbidden_tools (source denies, below).
 A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
 name that isn't a kebab-case key, a folder that can't be listed) blocks
@@ -36,8 +37,35 @@ a limit (`<field>=<value>`, a dispatcher's operation name) runs only with
 one of its bindings' values in that input field, which no settings rule
 can express (docs/adr.md, 3 and 11). While a source file can't be used, an
 MCP tool named in any reader list is refused too, since its limits are
-unknown. Denying a reader's write tools (reader_deny) is left to the deny
-rules sources.sh settings gives, as for forbidden_tools.
+unknown.
+
+Source denies (source_denies), in both clients, besides the deny rules
+sources.sh settings gives Claude: the shell items and MCP tools of the
+contracts' forbidden_tools (contracts with an instance in this wiki, the
+set sources.sh settings makes rules for) and of every instance's
+reader_deny. An MCP tool is refused under each of its names: Claude's
+local mcp__<server>__<tool>, its cloud name (the plugin's
+sources/connectors.md pairs; a table that can't be read makes the wiki
+broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
+refuses as unknown); a rule naming a server alone covers its every tool.
+A Bash(...) or PowerShell(...) item is one prefix (its text up to the
+first *, a trailing space or colon dropped), checked against every shell
+call whatever its tool (Claude's Bash and PowerShell, Copilot's shell
+carrying either text): found in the command's text (normalised, runs of
+whitespace as one space, .exe/.cmd/.ps1 dropped at a word's end), and in
+it again with quotes and escapes dropped (gh au''th, 'gh' auth), at a
+boundary on each side (left: the start, whitespace, a shell character, a
+quote or "/"; right: the end, whitespace, a shell character or a quote),
+so "through api" is not "gh api"; options with their values may stand
+between its words (gh -R o/r auth, notes-cli --verbose delete). The
+arguments of a plain call of an allowed script or of a valid wiki.py call
+are data, not matched (unless PowerShell would run something in them);
+an empty prefix (Bash(*)) refuses every shell call, those too.
+forbidden_tools prefixes are matched the same way in non-Markdown write
+content (guard_words_write). Known false positive: a command naming a
+denied prefix as text, e.g. in a commit message or an echo. Known gaps:
+a denied command built at run time (a variable, iex ('a' + 'b'),
+Start-Process -ArgumentList, an alias).
 
 Shell tools (Bash, PowerShell, Monitor's command):
 - git push, checked first so no exception below can let one through. The
@@ -52,7 +80,27 @@ Shell tools (Bash, PowerShell, Monitor's command):
   push: they write to GitHub past git. "gh" counts only as a command word
   (options such as -R owner/repo may stand before the subcommand), never as
   text; a plain call of an allowed script (a wrapper around gh) passes.
-- a nested claude session: "claude" as a command word, never as text.
+- the source denies above.
+- a nested claude or copilot session: "claude", "claude-code" or
+  "copilot" (.exe, .cmd, .ps1) as a command word, never as text; also
+  with quotes and escapes dropped (c\\opilot).
+- git's configuration (git_config), where "git" is a command word (also
+  after if, while, sudo, eval, iex, Invoke-Expression, cmd /c, ...): its
+  words read as bash and as PowerShell would split them (quotes, escapes,
+  redirections; shell_words), and again with quotes and escapes dropped.
+  Refused: -c and --config-env among git's own options (a value there can
+  run a program: core.pager, core.sshCommand, alias.*; known false
+  positive: a harmless one, git -c core.quotepath=off log); a word there
+  that can't be read (a variable, a glob, a command substitution); git
+  config other than a read in plain words: --get, --get-all,
+  --get-regexp, --get-urlmatch, --list, -l, get or list, or a key alone
+  (git config user.name), with only scope options beside it (--global,
+  --system, --local, --worktree, --file/-f <f>, --blob <b>,
+  --show-origin, --show-scope, -z, --null, --name-only, --includes,
+  --type=<t>); git clone -c/--config; GIT_CONFIG_COUNT, _PARAMETERS,
+  _GLOBAL, _SYSTEM, _KEY_<n>, _VALUE_<n> set in the command. Not covered:
+  those set in the environment before the session, a git run through a
+  variable ($g = 'git'; & $g ...) or find -exec.
 - then a protected path (the plugin folder, also as its realpath,
   .claude/sources, settings, plugins, skills and agents, .git/hooks,
   .git/config, .mcp.json; skills only the wiki's own, not the user's
@@ -74,6 +122,27 @@ Shell tools (Bash, PowerShell, Monitor's command):
   lets it through, not a plain pass: the guard answers "ask"
   (hookjson.ask), so the user gets Claude Code's permission prompt. Any
   other command naming save.sh is refused.
+- wiki.py, the plugin's entry point, in the call form (wiki_form; the
+  grammar at parse_call_form), from any shell tool:
+    <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
+  <py> is `py -3` or `python3`; <root> this plugin's folder (as given or
+  its realpath; a drive path on Windows, an absolute one elsewhere), in
+  '...' or bare; <command> one of MODEL_CALLABLE (run: a wrapper the
+  type's contract lists; an agent_only type's only main_ops in the main
+  session); every argument a plain word, an option or '<text>' that
+  bash, Git Bash and PowerShell 7 all pass unchanged; the call run in
+  the wiki (its working folder's git top level is the wiki root). Such a
+  call, when no check refuses it, gets the JSON allow: no client prompts
+  for it. It is exempt from the protected path, guard word, root and gh
+  checks as a plain script call is (also from PowerShell and Monitor).
+  Any other command with a token ending in /scripts/wiki.py is refused:
+  guard-canary always (its message shows the guard runs; the one side
+  effect of a check: a call in the form with a nonce appends the nonce
+  to canary.log in the plugin data folder, for the start command's probe,
+  record_canary), hook, install-source-file, preflight and unknown
+  commands by name, a lookalike wiki.py, a grammar failure with the
+  reason. save in the call form is save.sh's (save_form, save_ask,
+  quoted paths allowed, no space in a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
 Edit): for every path the call names, a patch's every target: no protected
 path, nothing in the plugin folder, nothing inside a filesystem root (the
@@ -134,7 +203,7 @@ from hookjson import lower, norm  # noqa: E402
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
     from typing import NoReturn
 
     from hookjson import HookCall
@@ -162,6 +231,8 @@ _OP_PREFIX = re.compile(WS + "*bash" + WS + "+")
 _OP_QUOTED = re.compile(r'"[^"]+"')
 _OP_BARE = re.compile("[^ \t\n\v\f\r]+")
 _SCRIPT_NAME = re.compile(r"[a-z0-9_-]+\.sh", re.ASCII)
+# A wrapper wiki.py run starts (wiki.py's _WRAPPER).
+_WRAPPER = re.compile(r"[a-z0-9_-]+\.(?:sh|py)", re.ASCII)
 # Contract lines may hold any Unicode whitespace (see contract.py).
 _AGENT_ONLY = re.compile(r"agent_only:\s*yes\s*")
 _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
@@ -198,19 +269,36 @@ _HOME_VARS = ("$home", "${home}", "$env:userprofile", "${env:userprofile}", "$us
 _SKILLS = ".claude/skills"
 _SKILLS_BEFORE = " \t\n\v\f\r\"'=(;&|<>`"
 _PATH_END = re.compile(r"[ \t\n\v\f\r\"';&|<>()`]")
-# A nested claude session: "claude" (or a path ending in /claude, or
-# claude.exe, bare or in quotes) as a command word: at the start of the
-# command or of a segment (after ; & | ( $( or a backtick; hookjson turns
-# newlines into ;), after any number of VAR=value assignments, wrappers
-# (env, exec, command, nohup, timeout <n>, ...), their options and numbers.
-# Never as text: ~/.claude/x, claude-notes.md, a commit message.
+# A command word (_CLAUDE_CMD, _GIT_CMD): at the start of the command or of
+# a segment (after ; & | ( ) { $( #> or a backtick; hookjson turns newlines
+# into ;), or after an assignment ($x=, $x = ..., $x += ..., @{k = ...},
+# PowerShell); after any number of VAR=value assignments (quoted values
+# too), redirections (2>/dev/null, <<<x), wrappers and keywords (env, exec,
+# if, while, sudo, bash, eval, iex, Invoke-Expression, cmd /c,
+# Start-Process, npx, ., return, trap, setsid, coproc, watch, timeout <n>,
+# ...), their options (-u <name> too) and numbers. Text normalised
+# (lowercase) or matched ignoring case.
+_CMD_LEAD = (r"(?:\A|[;&|(`{)]|#>|\$\{?[a-z0-9_:]+\}?" + WS + "*=(?!=)|(?<![=!<>])=(?!=)(?=" + WS
+             + "))" + WS + "*")
+_CMD_WRAPPERS = (
+    r"""(?:(?:[a-z_][a-z0-9_]*=(?:'[^']*'|"[^"]*"|[^ \t\n\v\f\r;&|'"])*"""
+    r"|env|exec|command|builtin|nohup|time|nice|stdbuf"
+    r"|xargs|timeout|then|do|else|if|elif|while|until|!|eval|sudo|bash|sh|zsh|pwsh|powershell"
+    r"|iex|invoke-expression|cmd|cmd\.exe|start-process|npx|/[a-z]|\.|return|trap|setsid|coproc|watch"
+    r"|[0-9*]*(?:<<<|>>|>|<)&?" + WS + r"*[^ \t\n\v\f\r;&|<>]+"
+    r"|-u" + WS + r"+[^ \t\n\v\f\r;&|(){}`]+"
+    r"|-[^ \t\n\v\f\r;&|(){}`]*|[0-9][0-9.]*[smhd]?)" + WS + "+)*")
+# A nested claude or copilot session: "claude", "claude-code" or "copilot"
+# (or a path ending in /claude, with .exe, .cmd or .ps1, bare, in quotes or
+# after an opening quote: bash -c "copilot ...") as a command word. Never as
+# text: ~/.claude/x, claude-notes.md, .copilot/notes, a commit message. A
+# group holds the name.
+_NESTED = r"(claude(?:-code)?|copilot)(?:\.exe|\.cmd|\.ps1)?"
 _CLAUDE_CMD = re.compile(
-    r"(?:\A|[;&|(`])" + WS + "*"
-    r"(?:(?:[a-z_][a-z0-9_]*=[^ \t\n\v\f\r;&|]*|env|exec|command|builtin|nohup|time|nice|stdbuf"
-    r"|xargs|timeout|then|do|else|!|-[^ \t\n\v\f\r;&|]*|[0-9][0-9.]*[smhd]?)" + WS + "+)*"
-    r"""(?:"(?:[^"]*/)?claude(?:\.exe)?"|'(?:[^']*/)?claude(?:\.exe)?'"""
-    r"""|(?:[^ \t\n\v\f\r;&|()`"']*/)?claude(?:\.exe)?)"""
-    r"""(?=[ \t\n\v\f\r;&|)`]|\Z)""", re.ASCII)
+    _CMD_LEAD + _CMD_WRAPPERS
+    + r'''(?:"(?:[^"]*/)?''' + _NESTED + r'''"|'(?:[^']*/)?''' + _NESTED + "'"
+    r"""|["']?(?:[^ \t\n\v\f\r;&|()`"']*/)?""" + _NESTED + ")"
+    r"""(?=[ \t\n\v\f\r;&|)`'"<>,]|\Z)""", re.ASCII)
 # gh writing to GitHub past git (`gh api -X PUT .../contents/...` changes
 # the default branch with no push): "gh" (a path ending in /gh, or gh.exe,
 # bare or in quotes) as a command word, found as _CLAUDE_CMD finds claude,
@@ -231,11 +319,114 @@ _GH_CMD = re.compile(
     r"(?:" + WS + r"""+[^- \t\n\v\f\r;&|(){}`][^ \t\n\v\f\r;&|(){}`]*)?)*"""
     + WS + r"""+["']?(?:""" + "|".join(_GH_SUBCOMMANDS) + r""")["']?(?=[ \t\n\v\f\r;&|)`]|\Z)""",
     re.ASCII)
+# git as a command word (_CMD_LEAD, _CMD_WRAPPERS), in the command with its
+# case kept (git's options are case-sensitive: -C is not -c); group 1 the
+# quote opened before a bare git (bash -c "git ..."), which ends its
+# arguments. git_words reads them from the match's end.
+_GIT_CMD = re.compile(
+    _CMD_LEAD + _CMD_WRAPPERS
+    + r"""(?:"(?:[^"]*/)?git(?:\.exe|\.cmd)?"|'(?:[^']*/)?git(?:\.exe|\.cmd)?'"""
+    r"""|(["']?)(?:[^ \t\n\v\f\r;&|(){}`"']*/)?git(?:\.exe|\.cmd)?)"""
+    r"(?=[ \t\n\v\f\r;&|)`'\"$<>,]|\Z)", re.ASCII | re.IGNORECASE)
+# git's own options that take the next word as their value.
+_GIT_VALUE_OPTS = frozenset(("-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
+                             "--attr-source"))
+# git's configuration through the environment, set in the command: an
+# assignment (inline, export, env, $env:) of GIT_CONFIG_COUNT, _PARAMETERS,
+# _GLOBAL, _SYSTEM, _KEY_<n> or _VALUE_<n> (normalised text). Not covered:
+# an environment set before the session.
+_GIT_CONFIG_ENV = re.compile(r"(?<![a-z0-9_])git_config_(?:count|parameters|global|system|key_[0-9]+"
+                             r"|value_[0-9]+)" + WS + "*=", re.ASCII)
+# A word as a shell reads it (_shell_words): known, its text known but not
+# fixed (a variable in double quotes: one word), or not even its number of
+# words (an unquoted variable, a glob, a command substitution, a brace).
+W_PLAIN, W_DYN, W_SPLIT = 0, 1, 2
+# git config: its options that only choose where or how to read, those that
+# take the next word as their value, the reads, and the subcommands that
+# write (refused also where git would read them as a key).
+_GIT_CONFIG_SCOPE = frozenset(("--global", "--system", "--local", "--worktree", "--show-origin",
+                               "--show-scope", "-z", "--null", "--name-only", "--includes"))
+_GIT_CONFIG_SCOPE_VALUE = frozenset(("--file", "-f", "--blob"))
+_GIT_CONFIG_READ_FLAGS = frozenset(("--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"))
+_GIT_CONFIG_WRITE_WORDS = frozenset(("set", "unset", "rename-section", "remove-section", "edit"))
+_GIT_CONFIG_KEY = re.compile(r"[A-Za-z0-9./-]+", re.ASCII)
+# What a second reading of a command drops: quotes and each shell's escape
+# (git_config, source denies), so g''it and gh au''th are seen.
+_UNESCAPE = {ord(c): None for c in "\"'\\`"}
+# A program's Windows extension before the end of a word (source denies:
+# gh.exe auth is gh auth).
+_EXE = re.compile(r"\.(?:exe|cmd|ps1)(?=[ ;&|<>(){}`$'\"]|\Z)")
+# Source denies (Sources.shell_hit): runs of ASCII whitespace as one space,
+# and the characters that end a prefix's match on each side; between a
+# prefix's words, options with an optional value (gh -R o/r auth).
+_WS_RUN = re.compile(WS + "+")
+_DENY_LEFT = " ;&|<>(){}`$'\"=!/"
+_DENY_RIGHT = " ;&|<>(){}`$'\""
+_DENY_GAP = r" (?:-[^ ]* (?:[^- ][^ ]* )?){0,6}"
+# The second reading's bash spellings: $ before a quote ($'auth'), and
+# ${IFS}, $IFS, { , } as word breaks.
+_DOLLAR_QUOTE = re.compile(r"\$(?=['\"])")
+_BASH_SPACE = re.compile(r"\$\{ifs\}|\$ifs(?![a-z0-9_])", re.ASCII | re.IGNORECASE)
+_UNESCAPE_BRACES = {**_UNESCAPE, **{ord(c): " " for c in "{,}"}}
+
+
+def _deny_view(t: str) -> str:
+    """t normalised for the deny prefixes: .exe, .cmd and .ps1 dropped at
+    a word's end, runs of whitespace as one space (each only if there is
+    one: a long command is read once)."""
+    t = norm(t)
+    if ".exe" in t or ".cmd" in t or ".ps1" in t:
+        t = _EXE.sub("", t)
+    if "  " in t or "\v" in t or "\f" in t:
+        t = _WS_RUN.sub(" ", t)
+    return t
+_DENY_PATTERNS: dict[str, re.Pattern[str]] = {}
+# sources/connectors.md: a claude.ai connector's local and cloud server names.
+_CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
+_CONN_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 CORE_SCRIPTS = ("scripts/ocr.sh", "scripts/sync-status.sh", "scripts/lint.sh",
                 "scripts/wiki-check.sh", "scripts/sources.sh", "scripts/decode-download.sh",
                 "scripts/file-snapshot.sh", "scripts/save.sh")
 LOOKALIKE_ENDS = tuple("/" + s for s in CORE_SCRIPTS)
+
+# wiki.py's commands a tool call may run: the core scripts by name, and run
+# (a contract's wrapper). install-source-file (the user's), preflight (the
+# start command's), hook (the hooks') and guard-canary (always refused) are
+# not among them.
+MODEL_CALLABLE = frozenset(s[8:-3] for s in CORE_SCRIPTS) | {"run"}
+WIKI_PY = "/scripts/wiki.py"
+# A token ending in /scripts/wiki.py (normalised: \scripts\wiki.py too):
+# the command is judged as a wiki.py call (wiki_form).
+_WIKI_PY_TOKEN = re.compile(r"/scripts/wiki\.py(?=[ \t\n\v\f\r;&|<>()`'\"]|\Z)", re.ASCII)
+# The call form's parts (parse_call_form).
+_CF_ROOT_BARE = re.compile(r"[A-Za-z0-9_.:+%/-]+", re.ASCII)
+_CF_COMMAND = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
+_CF_WORD = re.compile(r"[A-Za-z0-9_.:+%-]+", re.ASCII)
+_CF_OPTION = re.compile(r"-[A-Za-z]|--[a-z0-9-]+(?:=([A-Za-z0-9_.:+%-]+))?", re.ASCII)
+_CF_DRIVE = re.compile(r"[A-Za-z]:/", re.ASCII)
+_CF_DOTDOT = re.compile(r"(?:\A|[/=:,@ ])\.\.(?=\Z|[/=:,@ ])")
+_CF_PY = ((("py", False), ("-3", False)), (("python3", False),))
+_CF_FLAGS = [("-I", False), ("-S", False), ("-X", False), ("utf8", False)]
+# Inside '...': ASCII letters, digits, space and these; any other
+# character only as a letter, mark or digit (Unicode L, M, N) that isn't
+# invisible (Hangul fillers, variation selectors and the like).
+_CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
+_CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0"
+                           "\U000e0100-\U000e01ef]")
+CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
+          "is active in this session.")
+# wiki.py's _NONCE: a canary nonce the guard records (record_canary).
+_CANARY_NONCE = re.compile(r"[A-Za-z0-9-]{1,64}", re.ASCII)
+CANARY_LOG = "canary.log"
+# In a plugin root: typographic quotes and guillemets, which a shell or a
+# model may turn into ASCII quotes (preflight.py refuses the same set).
+_ROOT_QUOTES = frozenset("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab\u00bb")
+_NOT_CALLABLE = {
+    "hook": "the hooks run it, never a tool call",
+    "install-source-file": "the user installs source files, in a terminal outside the session",
+    "preflight": "the start command runs it, before the session",
+}
 
 # save.sh: the arguments that save only free paths; any other argument is
 # the permission case. save.sh named in a command (normalised text), not
@@ -251,6 +442,50 @@ _SAVE_PATH_INVISIBLE = re.compile(
     r"\u3000\ufeff]")
 SAVE_MAX_PATHS = 50
 SAVE_MAX_CHARS = 2000
+
+
+def bad_root_char(root: str) -> bool:
+    """root holds ', a typographic quote or guillemet, or a control
+    character (Unicode category Cc)."""
+    import unicodedata
+    return any(c == "'" or c in _ROOT_QUOTES or unicodedata.category(c) == "Cc" for c in root)
+
+
+def record_canary(args: list[str]) -> None:
+    """For a refused guard-canary call in the call form whose one
+    argument is a nonce (as wiki.py takes it; the grammar has no --):
+    append `<nonce>\\n` to canary.log in $CLAUDE_PLUGIN_DATA, else
+    $COPILOT_PLUGIN_DATA, the plugin data folder the client gives its
+    hooks. The start command's probe (preflight.py) reads it back. Only
+    into a canary.log that is absent or a regular file with one link (never
+    through a symlink, O_NOFOLLOW where there is one, or a hard link); else
+    nothing. Never fails and never changes the decision: errors are
+    ignored."""
+    import stat
+    if len(args) != 1 or not _CANARY_NONCE.fullmatch(args[0]):
+        return
+    d = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("COPILOT_PLUGIN_DATA")
+    if not d:
+        return
+    log = os.path.join(d, CANARY_LOG)
+    try:
+        os.makedirs(d, exist_ok=True)
+        try:
+            st = os.lstat(log)
+        except FileNotFoundError:
+            st = None
+        if st is not None and (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1):
+            return
+        fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                     | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            st = os.fstat(fd)
+            if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                os.write(fd, (args[0] + "\n").encode("ascii"))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        pass
 
 
 def block(msg: str) -> NoReturn:
@@ -357,6 +592,13 @@ def listable(d: str) -> bool:
     return True
 
 
+def _unquoted(s: str) -> str:
+    """A list item without one pair of matching quotes around it (as
+    validation reads it; the settings skip a quoted item, the guard denies
+    it: fail closed)."""
+    return s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'" else s
+
+
 def contains_any(text: str, needles: Iterable[str]) -> str:
     for n in needles:
         if n and n in text:
@@ -396,6 +638,200 @@ def first_line(path: str) -> str:
     return 'its first line is "%s"' % line.decode("utf-8", errors="surrogateescape")
 
 
+# The wiki.py call form (docs/plans/copilot-wiki-support.md, section 2),
+# an allow-list under which bash, Git Bash and PowerShell 7 give wiki.py
+# the same argv:
+#   <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
+#   <py>      py -3 | python3
+#   <root>    '...' (anything but ') or bare [A-Za-z0-9_.:+%/-]; not
+#             starting with ~ or $ (whose folder it is: Context.own_wiki_py)
+#   <command> [a-z][a-z0-9-]*
+#   <arg>     <word> [A-Za-z0-9_.:+%-]+ | <option> -[A-Za-z] or
+#             --[a-z0-9-]+ (=<word>)? | '<text>': not empty, only
+#             _CF_TEXT_ASCII and visible Unicode letters, marks, digits
+#   every word, option value and text: not starting with - (but an
+#   option), @, ~ or /; no =/, =~ or :/ (but a leading drive X:/); no ..
+#   segment; when it holds a /: starting with a letter, digit or ".", no
+#   : but a leading drive's, every = followed by a letter, digit or "."
+#   (Git Bash drops a leading run of _ + % # , = @ and rewrites the path
+#   behind it: '#/x' arrives as #X:/; also k=_/etc and path lists such as
+#   a/b:.md). One exception: '@<path>', a pattern file, with a relative
+#   path that meets the rules (checked without the @).
+# Tokens are separated by ASCII spaces, nothing else; the command as
+# hookjson hands it (a newline is ";" by then, refused).
+
+def _cf_tokens(raw: str) -> list[tuple[str, bool]] | str:
+    """The command's tokens, (text, quoted), or the reason it can't be
+    split: an unclosed quote, a quote inside a word, a quoted token joined
+    to other text."""
+    out: list[tuple[str, bool]] = []
+    i, n = 0, len(raw)
+    while True:
+        while i < n and raw[i] == " ":
+            i += 1
+        if i >= n:
+            return out
+        if raw[i] == "'":
+            j = raw.find("'", i + 1)
+            if j < 0:
+                return "an unclosed quote"
+            out.append((raw[i + 1:j], True))
+            i = j + 1
+            if i < n and raw[i] != " ":
+                return "a quoted argument joined to other text"
+        else:
+            j = raw.find(" ", i)
+            j = n if j < 0 else j
+            if "'" in raw[i:j]:
+                return "a quote inside '%s'" % raw[i:j]
+            out.append((raw[i:j], False))
+            i = j
+
+
+def _cf_text_char(c: str) -> bool:
+    if c in _CF_TEXT_ASCII:
+        return True
+    if c < "\x80" or _CF_INVISIBLE.match(c):
+        return False
+    import unicodedata
+    return unicodedata.category(c)[0] in "LMN"
+
+
+def _cf_value_problem(a: str, v: str) -> str:
+    """What keeps v (a word, an option's value, a text or a pattern file's
+    path; a the argument as written) out of the call form, or ""."""
+    if v[:1] in ("-", "@", "~", "/"):
+        return "'%s' starts with '%s'" % (a, v[0])
+    s = v[3:] if _CF_DRIVE.match(v) else v
+    for bad in ("=/", "=~", ":/"):
+        if bad in s:
+            return "'%s' holds '%s'" % (a, bad)
+    if _CF_DOTDOT.search(v):
+        return "'%s' has a '..' segment" % a
+    if "/" in v:
+        # Git Bash rewrites what looks like a POSIX path or path list in a
+        # native program's argument, behind a leading run of punctuation
+        # (#/x, +-L/usr), after "=" (k=_/etc) or around ":" (a/b:.md).
+        why = _cf_slash_problem(v)
+        if why:
+            return "'%s' holds a '/' and %s (Git Bash rewrites that as a path)" % (a, why)
+    return ""
+
+
+def _cf_slash_problem(v: str) -> str:
+    """For a value holding "/": what makes Git Bash treat it as a path, or
+    "". It must start with a letter, digit or "."; hold no ":" but a
+    leading drive's; and every "=" must be followed by a letter, digit or
+    "."."""
+    if not (v[0].isalnum() or v[0] == "."):
+        return "starts with '%s'" % v[0]
+    if ":" in (v[2:] if _CF_DRIVE.match(v) else v):
+        return "a ':' other than a leading drive's"
+    for i, c in enumerate(v):
+        if c == "=" and not (i + 1 < len(v) and (v[i + 1].isalnum() or v[i + 1] == ".")):
+            return "an '=' not followed by a letter, digit or '.'"
+    return ""
+
+
+def _cf_arg_problem(a: str, quoted: bool) -> str:
+    """What keeps the argument a (quoted: written as '<a>') out of the
+    call form, or ""."""
+    if quoted:
+        if not a:
+            return "an empty argument ''"
+        for c in a:
+            if not _cf_text_char(c):
+                return "'%s' holds %s, which '<text>' may not" % (
+                    a, "U+%04X" % ord(c) if c < "!" or c > "~" else "'%s'" % c)
+        if a.startswith("@"):
+            p = a[1:]
+            if not p or _CF_DRIVE.match(p):
+                return "the pattern file '%s' needs a relative path" % a
+            return _cf_value_problem(a, p)
+        return _cf_value_problem(a, a)
+    if a.startswith("-"):
+        m = _CF_OPTION.fullmatch(a)
+        if not m:
+            return "'%s' is not an option (-x, --name or --name=<word>)" % a
+        return _cf_value_problem(a, m.group(1)) if m.group(1) else ""
+    if not _CF_WORD.fullmatch(a):
+        return "'%s' is not a plain word (letters, digits, _ . : + %% -); text goes in '...'" % a
+    return _cf_value_problem(a, a)
+
+
+def _cf_semicolon(raw: str) -> int:
+    """The index of the first ; outside '...' in raw, len(raw) if none."""
+    quoted = False
+    for i, c in enumerate(raw):
+        if c == "'":
+            quoted = not quoted
+        elif c == ";" and not quoted:
+            return i
+    return len(raw)
+
+
+def parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:
+    """(argv, None) for a command in the wiki.py call form, argv as
+    wiki.py's sys.argv: the script path (the root's token, unquoted), the
+    command, the arguments, quotes removed; (None, reason) for anything
+    else. Grammar only: whose wiki.py it is, and what the command may do,
+    is Context.wiki_check's. With a ; outside '...' (a line break, or a
+    reading hookjson appends) the call is refused, for the reason that
+    what comes before the ; has, if any (that is what the call says)."""
+    end = _cf_semicolon(raw)
+    if end < len(raw):
+        why = _parse_call_form(raw[:end])[1]
+        if why is not None:
+            return None, why
+    return _parse_call_form(raw)
+
+
+def _parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:
+    toks = _cf_tokens(raw)
+    if isinstance(toks, str):
+        return None, toks
+    i = next((len(p) for p in _CF_PY if toks[:len(p)] == list(p)), 0)
+    if not i:
+        return None, "it doesn't start with py -3 or python3"
+    if toks[i:i + 4] != _CF_FLAGS:
+        return None, "the interpreter's options are not exactly -I -S -X utf8"
+    i += 4
+    root, quoted = toks[i] if i < len(toks) else ("", False)
+    if not norm(root).endswith(WIKI_PY) or root[:1] in ("~", "$") or not (
+            quoted or _CF_ROOT_BARE.fullmatch(root)):
+        return None, "no <plugin>/scripts/wiki.py after the interpreter's options"
+    i += 1
+    if i >= len(toks):
+        return None, "no command after wiki.py"
+    if toks[i][1] or not _CF_COMMAND.fullmatch(toks[i][0]):
+        return None, "'%s' after wiki.py is not a command (a plain lowercase word)" % toks[i][0]
+    argv = [root, toks[i][0]]
+    for a, quoted in toks[i + 1:]:
+        problem = _cf_arg_problem(a, quoted)
+        if problem:
+            return None, problem
+        argv.append(a)
+    return argv, None
+
+
+def _loose_root(raw: str, end: int) -> str | None:
+    """The token ending at end (the end of /scripts/wiki.py) in raw, its
+    quotes removed, for a command the grammar refused: whose wiki.py it
+    names. None if a quote before it is missing."""
+    if end < len(raw) and raw[end] in "'\"":
+        start = raw.rfind(raw[end], 0, end)
+        return raw[start + 1:end] if start >= 0 else None
+    start = max(raw.rfind(c, 0, end) for c in " \t;&|<>()`'\"") + 1
+    return raw[start:end]
+
+
+def _loose_command(cmd: str, end: int) -> str:
+    """The word after the wiki.py token ending at end (cmd normalised),
+    quotes removed: the command of a call the grammar refused."""
+    m = re.match(r"['\"]?[ \t]*['\"]?([a-z0-9-]*)", cmd[end:])
+    return m.group(1) if m else ""
+
+
 class Context:
     """What the checks share for one call: the plugin folder in every
     spelling, the wiki root and what the source files say. Each part is
@@ -407,7 +843,7 @@ class Context:
     __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
                  "_given_homes", "_above",
                  "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
-                 "_wiki_root", "_sources", "_scripts")
+                 "_wiki_root", "_sources", "_scripts", "_cwd_top", "_wiki_check")
 
     call: HookCall
     plugin: str
@@ -438,6 +874,10 @@ class Context:
     _sources: Sources | None
     # allowed_script's answers, by command.
     _scripts: dict[str, tuple[str, str] | None]
+    # The call's working folder's git top level ("" if none), and
+    # wiki_check's answer, once each.
+    _cwd_top: str | None
+    _wiki_check: tuple[list[str] | None, str | None] | None
 
     def __init__(self, call: HookCall) -> None:
         self.call = call
@@ -481,6 +921,8 @@ class Context:
         self._roots = None
         self._sources = None
         self._scripts = {}
+        self._cwd_top = None
+        self._wiki_check = None
 
     def tilde_forms(self, fs: list[str]) -> list[str]:
         """Each of fs under home written with ~/ instead."""
@@ -633,19 +1075,13 @@ class Context:
         d = os.environ.get("CLAUDE_PROJECT_DIR", "")
         if d and os.path.isdir(native(d)):
             return native(d)
-        cwd = self.call.cwd
-        if cwd and os.path.isdir(native(cwd)):
-            import subprocess
-            try:
-                r = subprocess.run(["git", "-C", native(cwd), "rev-parse", "--show-toplevel"],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, check=False)
-            except OSError:
-                return ""
-            if r.returncode != 0:
-                return ""
-            return r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n")
-        return ""
+        return self.cwd_top()
+
+    def cwd_top(self) -> str:
+        """The git top level of the call's working folder, "" if none."""
+        if self._cwd_top is None:
+            self._cwd_top = git_top(self.call.cwd)
+        return self._cwd_top
 
     @property
     def sources(self) -> Sources:
@@ -835,6 +1271,8 @@ class Context:
         return self._scripts[cmd]
 
     def _allowed_script(self, cmd: str) -> tuple[str, str] | None:
+        if ps_active(cmd):
+            return None
         s = self.script_path(cmd)
         if s is None:
             return None
@@ -882,11 +1320,122 @@ class Context:
             return None
         return self.allowed_script(cmd)
 
+    # wiki.py calls.
+
+    def own_wiki_py(self, path: str) -> bool:
+        """True if path, a call form's script token unquoted, is this
+        plugin's wiki.py: <root>/scripts/wiki.py, root the plugin folder
+        as given (C.PLUGIN) or its realpath. On Windows a drive path (the
+        normalised forms; Git Bash's /c/... is not one: PowerShell would
+        open \\c\\... on the current drive); elsewhere the whole path
+        exactly, <root>/scripts/wiki.py with an absolute root (case and
+        backslashes matter there). Never ~ or a variable, never a root
+        holding a quote character of another form or a control character
+        (bad_root_char), which no shell passes as the context prints it."""
+        if path[:1] in ("~", "$") or not norm(path).endswith(WIKI_PY):
+            return False
+        root = path[: -len(WIKI_PY)]
+        if bad_root_char(root):
+            return False
+        if os.name == "nt":
+            r = norm(root)
+            return bool(_CF_DRIVE.match(r)) and r in self.guard_forms
+        rp = real_path(self.plugin)
+        return root.startswith("/") and path in [r + WIKI_PY for r in (self.plugin, rp) if r]
+
+    def wiki_call(self) -> list[str] | None:
+        """The call's argv (parse_call_form's) when it is a valid wiki.py
+        call: wiki_check found nothing to refuse. None otherwise."""
+        argv, why = self.wiki_check()
+        return argv if why is None else None
+
+    def wiki_check(self) -> tuple[list[str] | None, str | None]:
+        """For a shell command naming a token that ends in
+        /scripts/wiki.py: (argv, None) when it is a call this guard
+        allows, else (None, the reason to refuse it). (None, None) for any
+        other call. Once per call (the command doesn't change). In order:
+        guard-canary (its nonce recorded, record_canary); a command no
+        tool call may run (hook, install-source-file, preflight, any other
+        not in MODEL_CALLABLE);
+        a wiki.py that isn't this plugin's; the grammar; a call run outside
+        the wiki; run's type and wrapper."""
+        if self._wiki_check is None:
+            self._wiki_check = self._check_wiki_call()
+        return self._wiki_check
+
+    def _check_wiki_call(self) -> tuple[list[str] | None, str | None]:
+        call = self.call
+        if call.kind != "shell":
+            return None, None
+        cmd = norm(call.command)
+        m = _WIKI_PY_TOKEN.search(cmd)
+        if not m:
+            if any(_WIKI_PY_TOKEN.search(norm(r)) for r in call.readings):
+                # A wiki.py only another reading shows (a line continued,
+                # a typographic quote or Unicode space): never the form.
+                return None, ("the wiki.py call is not in the call form: it is continued over lines "
+                              "or holds a typographic quote or a Unicode space. Write it on one line "
+                              "with ASCII quotes and spaces.")
+            return None, None
+        argv, why = parse_call_form(call.command)
+        if argv is not None and call.tab:
+            argv, why = None, "a tab, which a shell keeps inside '...' and the guard sees as a space"
+        command = argv[1] if argv is not None else _loose_command(cmd, m.end())
+        if command == "guard-canary":
+            # Ahead of own_wiki_py: a stale plugin root still records.
+            if argv is not None:
+                record_canary(argv[2:])
+            return None, CANARY
+        if command in _NOT_CALLABLE or (argv is not None and command not in MODEL_CALLABLE):
+            return None, ("wiki.py %s can't be run from a tool call: %s. A session runs only: %s." % (
+                command, _NOT_CALLABLE.get(command, "it is not one of the plugin's commands for a "
+                                                    "session"), " ".join(sorted(MODEL_CALLABLE))))
+        if argv is not None and any(a == "--plugin" or a.startswith("--plugin=") for a in argv[2:]):
+            return None, ("wiki.py %s with --plugin: the plugin folder is the one wiki.py runs from; "
+                          "leave --plugin out." % command)
+        root = argv[0] if argv is not None else _loose_root(call.command, m.end())
+        if root is not None and not self.own_wiki_py(root):
+            return None, ("'%s' is not this plugin's wiki.py. Run the wiki's scripts from the plugin "
+                          "folder the session names." % root)
+        if argv is None:
+            return None, ("the wiki.py call is not in the call form: %s. Write it as <py> -I -S -X "
+                          "utf8 '<plugin>/scripts/wiki.py' <command> <arguments> (<py>: py -3 or "
+                          "python3), one call per tool call, each argument a plain word, an option "
+                          "or '<text>'; anything else goes in a file passed as '@<path>'." % why)
+        # The wiki's git top level: CLAUDE_PROJECT_DIR may be a folder in it.
+        if not self.wiki_root or not same_folder(self.cwd_top(), git_top(self.wiki_root) or self.wiki_root):
+            return None, ("the wiki.py call runs in '%s', which is not in this wiki ('%s'). Run it "
+                          "from the wiki's folder." % (call.cwd, self.wiki_root))
+        if command == "run":
+            why = self.run_problem(argv[2:])
+            if why:
+                return None, why
+        return argv, None
+
+    def run_problem(self, args: list[str]) -> str:
+        """What keeps `wiki.py run <args>` from running a wrapper the
+        type's contract lists in scripts: (standard or local type, as
+        wiki.py finds it, .sh or .py), or ""."""
+        if len(args) < 2:
+            return "wiki.py run needs <type> <wrapper> [<arg>...]."
+        t, wrapper = args[0], args[1]
+        try:
+            c = C.contract(self.wiki_root, t, self.plugin)
+        except C.ContractError as e:
+            return "wiki.py run: %s." % e
+        if not _WRAPPER.fullmatch(wrapper) or wrapper not in C.list_(c, "scripts"):
+            return ("wiki.py run: '%s' is not a script of type '%s' (its contract's scripts: list)."
+                    % (wrapper, t))
+        return ""
+
     def diagnostic_ok(self, cmd: str) -> bool:
         if "--output" in cmd:
             return False
         if _DIAG_GIT.fullmatch(cmd):
             return True
+        argv = self.wiki_call()
+        if argv is not None:
+            return len(argv) > 2 and argv[1] == "sources" and argv[2] in ("list", "show", "contract")
         if self.allowed_script(cmd) is None:
             return False
         if not (self.script_path(cmd) or "").endswith("/scripts/sources.sh"):
@@ -896,8 +1445,9 @@ class Context:
     def shell_exempt(self, cmd: str) -> bool:
         """True for a shell command the checks after agent_only_ops let
         through: a read-only diagnostic while a source file is broken
-        (broken_sources let it pass), or a plain call of an allowed script."""
-        return bool(self.broken) or self.bash_script(cmd) is not None
+        (broken_sources let it pass), a plain call of an allowed script,
+        or a valid wiki.py call (any shell tool)."""
+        return bool(self.broken) or self.bash_script(cmd) is not None or self.wiki_call() is not None
 
     @staticmethod
     def main_session_op(cmd: str) -> str:
@@ -911,10 +1461,14 @@ class Context:
             ends = [x.end() for x in (_OP_QUOTED.match(cmd, i), _OP_BARE.match(cmd, i)) if x]
             if ends:
                 rest = cmd[max(ends):]
-        fields = re.split("[ \t\n]+", rest.strip(" \t\n"))
-        # The key and the operation must be plain words, so quotes or a
-        # backslash (a slash after norm) can't make the guard read a
-        # different operation than the script gets.
+        return Context.op_of(re.split("[ \t\n]+", rest.strip(" \t\n")))
+
+    @staticmethod
+    def op_of(fields: list[str]) -> str:
+        """fields[1], the operation of a wrapper's <key> <op> ..., or ""
+        unless the key and the operation are plain words, so quotes or a
+        backslash (a slash after norm) can't make the guard read a
+        different operation than the script gets."""
         if len(fields) < 2 or not C.NAME_RE.fullmatch(fields[0]) or not _OP.fullmatch(fields[1]):
             return ""
         return fields[1]
@@ -966,10 +1520,16 @@ class Sources:
     agent_only one (for their realpath forms, Context.roots), the reader
     bindings (limits: {tool: {(field, value): [keys]}}, free:
     tools bound without a limit, named: every MCP tool a reader list names,
-    even in an item that doesn't parse), and broken, the
-    message for the first file that can't be used ("" if none)."""
+    even in an item that doesn't parse), the source denies
+    (deny_prefixes: {prefix: what denies it} from every shell item of
+    reader_deny and forbidden_tools, forbidden_prefixes: those of
+    forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
+    tool in every name; deny_servers: {name prefix: what denies it} for a
+    rule naming a server alone), and broken, the message for the first
+    file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named")
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named",
+                 "deny_prefixes", "forbidden_prefixes", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -979,6 +1539,10 @@ class Sources:
     limits: dict[str, dict[tuple[str, str], list[str]]]
     free: set[str]
     named: set[str]
+    deny_prefixes: dict[str, str]
+    forbidden_prefixes: dict[str, str]
+    deny_tools: dict[str, str]
+    deny_servers: dict[str, str]
 
     def __init__(self, ctx: Context) -> None:
         self.broken = ""
@@ -989,6 +1553,11 @@ class Sources:
         self.limits = {}
         self.free = set()
         self.named = set()
+        self.deny_prefixes = {}
+        self.forbidden_prefixes = {}
+        self.deny_tools = {}
+        self.deny_servers = {}
+        mcp: dict[str, str] = {}  # MCP rules denied, as written: what denies each
         plugin, wiki_root = ctx.plugin, ctx.wiki_root
         # A folder that can't be listed is broken, not empty.
         folders = [plugin + "/sources"]
@@ -1008,8 +1577,13 @@ class Sources:
         if not wiki_root:
             return
         d = C.instance_dir(wiki_root)
+        seen: set[str] = set()
         for k in C.instances(wiki_root):
             f = d + "/" + k + ".md"
+            # reader_deny before anything that can skip the file: a broken
+            # instance's denies still hold (fail closed).
+            for r in C.list_(f, "reader_deny"):
+                self.add_deny(_unquoted(r), "'%s' in the reader_deny of instance %s" % (_unquoted(r), k), mcp)
             # Validation requires kebab-case keys anyway.
             if not C.NAME_RE.fullmatch(k):
                 self.set_broken(f, "its name isn't a kebab-case instance key")
@@ -1023,6 +1597,10 @@ class Sources:
             except C.ContractError as e:
                 self.set_broken(f, str(e))
                 continue
+            if c not in seen:
+                seen.add(c)
+                for r in C.list_(c, "forbidden_tools"):
+                    self.add_deny(r, "'%s' in the forbidden_tools of type %s" % (r, t), mcp, forbidden=True)
             access = C.field(c, "access")
             if access == "tools":
                 self.add_reader(f, k)
@@ -1036,10 +1614,108 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
+        if mcp:
+            self.add_tool_names(plugin, mcp)
+
+    def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
+        """A reader_deny or forbidden_tools item: a Bash(...) or
+        PowerShell(...) item as a prefix (deny_prefixes, and for
+        forbidden_tools forbidden_prefixes too); every MCP tool name in it
+        into mcp, for add_tool_names. Any other item (Read(...), Edit(...))
+        is the settings' alone."""
+        for name in C.MCP_NAME.findall(rule):
+            mcp.setdefault(name, why)
+        if not C._SHELL_RULE.match(rule):
+            return
+        inner = rule[rule.index("(") + 1:-1]
+        p = _WS_RUN.sub(" ", norm(inner.split("*", 1)[0])).rstrip(" :")
+        self.deny_prefixes.setdefault(p, why)
+        if forbidden:
+            self.forbidden_prefixes.setdefault(p, why)
+
+    def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> None:
+        """The denied MCP rules under every name a tool can have: Claude's
+        local mcp__<server>__<tool>, the cloud name of a server the plugin's
+        sources/connectors.md pairs (a table that can't be read makes the
+        wiki broken; the other names still hold), and Copilot's
+        <server>-<tool>. A rule with no tool part (mcp__<server>, or
+        mcp__<server>__ from mcp__<server>__*) names every tool of the
+        server: a prefix in deny_servers."""
+        pairs = self.connector_pairs(plugin)
+        for name, why in mcp.items():
+            server, _, tool = name[len("mcp__"):].partition("__")
+            if not server:
+                continue
+            servers = [server] + ([pairs[server]] if server in pairs else [])
+            if tool:
+                for s in servers:
+                    self.deny_tools.setdefault("mcp__%s__%s" % (s, tool), why)
+                self.deny_tools.setdefault("%s-%s" % (server, tool), why)
+            else:
+                for s in servers:
+                    self.deny_servers.setdefault("mcp__%s__" % s, why)
+                self.deny_servers.setdefault(server + "-", why)
+
+    def connector_pairs(self, plugin: str) -> dict[str, str]:
+        """sources/connectors.md's pairs, {local server: cloud server}; {}
+        and broken when the table can't be read (sourcelib.connector_pairs
+        reads it the same way for the settings)."""
+        path = plugin + "/sources/connectors.md"
+        items = C.list_(path, "servers") if C.has_fm(path) else []
+        if not items:
+            self.set_broken(path, "no 'servers' list of connector names")
+            return {}
+        pairs: dict[str, str] = {}
+        for it in items:
+            m = _CONN_PAIR.fullmatch(it)
+            if not m:
+                self.set_broken(path, "servers item '%s' is not 'local=<server> cloud=<server>'" % it)
+                return {}
+            pairs[m.group(1)] = m.group(2)
+        return pairs
+
+    @staticmethod
+    def shell_hit(raw: str, prefixes: dict[str, str]) -> tuple[str, str] | None:
+        """(prefix, what denies it) for the first of prefixes found in raw
+        (a command or content as written), or None. Read twice: normalised,
+        and normalised with quotes and escapes dropped (_UNESCAPE: gh
+        au''th, 'notes-cli' delete), bash's $ before a quote dropped
+        ($'auth') and ${IFS}, $IFS, { , } read as spaces
+        (notes-cli${IFS}delete, {notes-cli,delete}); each with runs of
+        whitespace as one space and .exe, .cmd or .ps1 dropped at a word's
+        end. A prefix is found at a boundary on each side, with up to six
+        options (and their values) between its words (gh -R o/r auth); an
+        empty prefix in any text. A prefix whose first word a reading
+        doesn't hold is not searched for there."""
+        second = _BASH_SPACE.sub(" ", _DOLLAR_QUOTE.sub("", raw)) if "$" in raw else raw
+        views = {_deny_view(t) for t in (raw, second.translate(_UNESCAPE_BRACES))}
+        for p, why in prefixes.items():
+            if not p:
+                return p, why
+            first = p.split(" ", 1)[0]
+            views_p = [v for v in views if first in v]
+            if not views_p:
+                continue
+            pat = _DENY_PATTERNS.get(p)
+            if pat is None:
+                pat = _DENY_PATTERNS[p] = re.compile(
+                    "(?:\\A|(?<=[" + re.escape(_DENY_LEFT) + "]))"
+                    + _DENY_GAP.join(re.escape(w) for w in p.split(" "))
+                    + "(?=[" + re.escape(_DENY_RIGHT) + "]|\\Z)")
+            if any(pat.search(v) for v in views_p):
+                return p, why
+        return None
+
+    def tool_hit(self, tool: str) -> str | None:
+        """What denies the MCP tool named tool (any of its names), or None."""
+        why = self.deny_tools.get(tool)
+        if why is not None:
+            return why
+        return next((w for s, w in self.deny_servers.items() if tool.startswith(s)), None)
 
     def add_reader(self, f: str, k: str) -> None:
-        """An access: tools instance's reader list (reader_deny becomes deny
-        rules, not a guard check)."""
+        """An access: tools instance's reader list (reader_deny: add_deny,
+        for source_denies)."""
         items = C.list_(f, "reader")
         for s in items:
             self.named.update(C.MCP_NAME.findall(s))
@@ -1061,9 +1737,32 @@ class Sources:
             return
         self.broken = (
             "source file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
-            "are refused (fail closed), except git status/log/diff/show and sources.sh "
+            "are refused (fail closed), except git status/log/diff/show and {wiki} sources "
             "list/show/contract; Read still works on the file. The user fixes it with "
-            "install-source-file.sh or an editor, outside Claude." % (f, reason))
+            "{wiki} install-source-file in a terminal, or an editor, outside the session." % (f, reason))
+
+
+def git_top(d: str) -> str:
+    """The git top level of folder d, "" if none (or d isn't a folder)."""
+    if not d or not os.path.isdir(native(d)):
+        return ""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", native(d), "rev-parse", "--show-toplevel"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        return ""
+    return r.stdout.decode("utf-8", errors="surrogateescape").rstrip("\n") if r.returncode == 0 else ""
+
+
+def same_folder(a: str, b: str) -> bool:
+    """True if a and b are one existing folder (a symlink, junction or 8.3
+    name and its target too); False for "" or on any error."""
+    try:
+        return bool(a and b) and os.path.samefile(native(a), native(b))
+    except (OSError, ValueError):
+        return False
 
 
 def source_script(s: str) -> bool:
@@ -1084,10 +1783,37 @@ def source_script(s: str) -> bool:
 # only what its checks need: git push and Read/Grep/Glob never read every
 # source file.
 
+def texts(call: HookCall) -> tuple[str, ...]:
+    """The command and its other readings (hookjson: lines joined where
+    they continue, Unicode spaces, quotes and dashes as PowerShell reads
+    them), as written: what the text checks match. Exemptions (a plain
+    script call, a wiki.py call, a diagnostic) are judged on the command
+    alone; a command with a line break holds a ; and is none of them."""
+    return (call.command,) + call.readings
+
+
+def args_are_data(call: HookCall, ctx: Context) -> bool:
+    """True for a valid wiki.py call, or a plain call of an allowed script
+    from the Bash or Monitor tool (bash_script; no ( or ) PowerShell would
+    run, ps_active): their arguments are data (a search pattern, a file
+    name), so the checks that look for a command in the text (no_gh_write,
+    source_denies, nested_claude, git_config) skip them."""
+    return ctx.wiki_call() is not None or ctx.bash_script(norm(call.command)) is not None
+
+
+def unescaped(cmd: str) -> list[str]:
+    """cmd, and cmd with quotes and escapes dropped (_UNESCAPE) when that
+    differs: the second reading of no_push, nested_claude and
+    git_config."""
+    u = cmd.translate(_UNESCAPE)
+    return [cmd, u] if u != cmd else [cmd]
+
+
 def no_push(call: HookCall, ctx: Context) -> str | None:
     """git push in a shell command, or any tool of a GitHub MCP server
     (push_files, merge_pull_request and the like push past git). First, so
-    no exception can let one through."""
+    no exception can let one through. Also read with quotes and escapes
+    dropped (git pu''sh)."""
     if call.kind == "mcp":
         server = call.tool[len("mcp__"):].split("__", 1)[0]
         if "github" in lower(server):
@@ -1096,7 +1822,8 @@ def no_push(call: HookCall, ctx: Context) -> str | None:
         return None
     if call.kind != "shell":
         return None
-    if _PUSH.search(_STASH_PUSH.sub("git stash", norm(call.command))):
+    if any("push" in t and _PUSH.search(_STASH_PUSH.sub("git stash", t))
+           for r in texts(call) for t in map(norm, unescaped(r))):
         return "git push is not allowed in wiki sessions. Commit locally; the user pushes.%s" % save_hint(ctx)
     return None
 
@@ -1129,15 +1856,54 @@ def no_gh_write(call: HookCall, ctx: Context) -> str | None:
     """A shell command running gh with a subcommand that can write to
     GitHub past git (api, pr, repo, release, workflow, secret, variable,
     gist): the same protection as no_push, so right after it. A plain call
-    of an allowed script (a source's wrapper around gh) passes."""
+    of an allowed script (a source's wrapper around gh) or a valid wiki.py
+    call (wiki.py run <type> gh.sh ...) passes."""
     if call.kind != "shell":
         return None
-    cmd = norm(call.command)
-    if not _GH_CMD.search(cmd) or ctx.bash_script(cmd) is not None:
+    if not any(_GH_CMD.search(norm(t)) for t in texts(call)) or args_are_data(call, ctx):
         return None
     return ("gh api, pr, repo, release, workflow, secret, variable and gist are not allowed "
             "in wiki sessions: they can write to GitHub past git. Commit locally; the user "
             "pushes. A source reads GitHub only through its wrapper (see its SOURCE.md).")
+
+
+def search_hint(p: str) -> str:
+    """A search pattern for the denied prefix p that doesn't hold it: its
+    spaces as dots (gh.api), or for one word its last letter a dot
+    (proton-driv.)."""
+    return p.replace(" ", ".") if " " in p else p[:-1] + "."
+
+
+def source_denies(call: HookCall, ctx: Context) -> str | None:
+    """A source's write or forbidden tool (Sources: reader_deny and
+    forbidden_tools): a shell command holding a denied prefix, whatever
+    the shell tool (Sources.shell_hit); an MCP tool under any of its
+    names, Copilot's <server>-<tool> (kind unknown) included, so it gets
+    this message rather than known_tool's. The arguments of a plain call
+    of an allowed script or of a valid wiki.py call are data (a search
+    pattern), not a command: only an empty prefix (Bash(*)) refuses such
+    a call, as no_gh_write lets it pass (args_are_data: not a chained
+    call, nor one with a ( or ) PowerShell would run)."""
+    if call.kind not in ("shell", "mcp", "unknown") or not ctx.wiki_root:
+        return None
+    s = ctx.sources
+    if call.kind == "shell":
+        prefixes = s.deny_prefixes
+        if args_are_data(call, ctx):
+            prefixes = {p: w for p, w in prefixes.items() if not p}
+        got = next((g for g in (s.shell_hit(t, prefixes) for t in texts(call)) if g), None)
+        if got is None:
+            return None
+        return ("command matches '%s', denied by %s. The guard matches the command's text "
+                "whatever the shell, so a commit message naming it is refused too: leave it out "
+                "(to search for it, write the pattern without it, e.g. '%s'). Sources are read "
+                "only as their SOURCE.md says (a wrapper script, MCP tools or a reader); other "
+                "commands the user runs in a terminal." % (got[0], got[1], search_hint(got[0])))
+    why = s.tool_hit(call.tool)
+    if why is None:
+        return None
+    return ("%s is denied by %s, under each of its names. Sources are read only as their "
+            "SOURCE.md says; a source's write tools are never called." % (call.tool, why))
 
 
 def shell_has_command(call: HookCall, ctx: Context) -> str | None:
@@ -1164,12 +1930,329 @@ def known_tool(call: HookCall, ctx: Context) -> str | None:
 
 
 def nested_claude(call: HookCall, ctx: Context) -> str | None:
-    """A shell command that starts a nested claude session: it would run
-    without this guard's settings, or change the plugins."""
-    if call.kind == "shell" and _CLAUDE_CMD.search(norm(call.command)):
+    """A shell command that starts a nested claude or copilot session: it
+    would run without this guard's settings, or change the plugins. Read
+    as written and with quotes and escapes dropped (c\\opilot), in every
+    reading (texts); not in the arguments of a plain script call or a
+    wiki.py call (args_are_data)."""
+    if call.kind != "shell" or args_are_data(call, ctx):
+        return None
+    for text in (norm(u) for r in texts(call) for u in unescaped(r)):
+        m = _CLAUDE_CMD.search(text) if "claude" in text or "copilot" in text else None
+        if m is None:
+            continue
+        if (m.group(1) or m.group(2) or m.group(3)) == "copilot":
+            return ("starting a nested Copilot CLI session (copilot) is not allowed in wiki sessions. "
+                    "The user runs copilot in a terminal.")
         return ("starting a nested Claude session (claude) is not allowed in wiki sessions. "
                 "The user runs claude in a terminal.")
     return None
+
+
+def _read_word(s: str, i: int, ps: bool, stop: str) -> tuple[str, int, int]:
+    """One word of s from i as bash (ps False) or PowerShell reads it:
+    (its text, W_PLAIN, W_DYN or W_SPLIT, the index after it). Quotes
+    removed ('...', "...", PowerShell's '' and "" inside them), escapes
+    applied (bash's backslash, PowerShell's backtick). A variable inside
+    double quotes is W_DYN; an unquoted variable, glob, brace, ( or
+    command substitution, PowerShell's @ , and --%, and a quote left open
+    are W_SPLIT. It ends at whitespace, ; | & ) < > (PowerShell: }), or
+    stop, the quote a bash -c "..." opened."""
+    out: list[str] = []
+    flag = W_PLAIN
+    n = len(s)
+    esc = "`" if ps else "\\"
+    while i < n:
+        c = s[i]
+        if c in " \t\v\f;|&)<>" or c == stop or (ps and c == "}"):
+            break
+        if c == "'":
+            while True:
+                k = s.find("'", i + 1)
+                if k < 0:
+                    return "".join(out), W_SPLIT, n
+                out.append(s[i + 1:k])
+                i = k + 1
+                if not (ps and s.startswith("'", i)):
+                    break
+                out.append("'")
+            continue
+        if c == '"':
+            j = i + 1
+            while True:
+                if j >= n:
+                    return "".join(out), W_SPLIT, n
+                ch = s[j]
+                if ch == '"':
+                    if ps and s.startswith('"', j + 1):
+                        out.append('"')
+                        j += 2
+                        continue
+                    break
+                if ch == esc and j + 1 < n and (ps or s[j + 1] in '"\\$`'):
+                    out.append(s[j + 1])
+                    j += 2
+                    continue
+                if ch == "$" or (not ps and ch == "`"):
+                    flag = max(flag, W_DYN)
+                out.append(ch)
+                j += 1
+            i = j + 1
+            continue
+        if c == esc:
+            out.append(s[i + 1:i + 2])
+            i += 2
+            continue
+        if not ps and c == "`":
+            k = s.find("`", i + 1)
+            return "".join(out), W_SPLIT, n if k < 0 else k + 1
+        if c in "$*?[{}(" or (ps and (c == "," or (c == "@" and not out))):
+            flag = W_SPLIT
+        out.append(c)
+        i += 1
+    w = "".join(out)
+    return w, (W_SPLIT if ps and w == "--%" else flag), i
+
+
+def shell_words(s: str, i: int, ps: bool, stop: str = "") -> list[tuple[str, int]]:
+    """_shell_words' words."""
+    return _shell_words(s, i, ps, stop)[0]
+
+
+_PS_ACTIVE_RE = re.compile("[(){}\u0085\u2028\u2029]")
+_PS_SINGLE = "'\u2018\u2019\u201a\u201b"
+_PS_DOUBLE = '"\u201c\u201d\u201e'
+
+
+# What PowerShell runs or evaluates in an argument, outside quotes: a
+# subexpression ( ), a script block or hashtable { } (@{k = <statement>}
+# runs the statement; @( ) and @{ } begin with these), and the line
+# breaks it may take U+0085, U+2028 and U+2029 for.
+_PS_ACTIVE = "(){}\u0085\u2028\u2029"
+
+
+def ps_active(cmd: str) -> bool:
+    """True if cmd, read with PowerShell's quoting, has ( ) { } or a
+    Unicode line break outside quotes: PowerShell runs what is in them,
+    even as an argument of a command it then can't find (Copilot's shell
+    tool may carry PowerShell text). Quotes: '...' and "..." with their
+    typographic forms (U+2018-U+201B single, U+201C-U+201E double), any of
+    a kind ending a string any other opened (so "x \u201d @{...} \u201c"
+    has its hashtable outside), the backtick escape. A plain script call
+    never has one (allowed_script). A bare @ (a splat, an e-mail address)
+    runs nothing; @( and @{ are caught by their bracket."""
+    if not any(c in cmd for c in _PS_ACTIVE):
+        return False
+    q = ""
+    i, n = 0, len(cmd)
+    while i < n:
+        c = cmd[i]
+        if q:
+            if c == "`" and q is _PS_DOUBLE:
+                i += 1
+            elif c in q:
+                q = ""
+        elif c == "`":
+            i += 1
+        elif c in _PS_SINGLE:
+            q = _PS_SINGLE
+        elif c in _PS_DOUBLE:
+            q = _PS_DOUBLE
+        elif c in _PS_ACTIVE:
+            return True
+        i += 1
+    return False
+
+
+def _shell_words(s: str, i: int, ps: bool, stop: str = "") -> tuple[list[tuple[str, int]], int]:
+    """_iter_words' words, and the index where the segment ends (len(s)
+    at the end)."""
+    end = [len(s)]
+    return list(_iter_words(s, i, ps, stop, end)), end[0]
+
+
+def _iter_words(s: str, i: int, ps: bool, stop: str = "",
+                end: list[int] | None = None) -> Iterator[tuple[str, int]]:
+    """The words of the command segment of s that starts at i, as bash (ps
+    False) or PowerShell reads them (_read_word: each with its W_ flag),
+    up to ; | & ) (PowerShell: }), a comment or stop, one at a time (a
+    caller may stop early). Redirections and their targets are left out
+    (2>/dev/null, >out x is x); a process substitution <(...) is a
+    W_SPLIT word. Empty words ('', "") are kept. end, if given, gets the
+    index where the segment ends."""
+    n = len(s)
+    while True:
+        while i < n and s[i] in " \t\v\f":
+            i += 1
+        if (i >= n or s[i] in ";|)#" or s[i] == stop or (ps and s[i] == "}")
+                or (s[i] == "&" and not s.startswith("&>", i))):
+            break
+        if s[i] in "<>&":
+            j = i
+            while j < n and s[j] in "<>&":
+                j += 1
+            if s.startswith("(", j):
+                yield "", W_SPLIT
+                break
+            if s[j - 1] == "&" and j < n and (s[j].isdigit() or s[j] == "-"):
+                i = j + 1
+                continue
+            while j < n and s[j] in " \t\v\f":
+                j += 1
+            i = _read_word(s, j, ps, stop)[2]
+            continue
+        w, flag, j = _read_word(s, i, ps, stop)
+        if j < n and s[j] in "<>" and w and (w == "*" or (flag == W_PLAIN and w.isdigit())):
+            i = j  # a redirection's file descriptor (2>, *>)
+            continue
+        yield w, flag
+        i = j
+    if end is not None:
+        end[0] = i
+
+
+_GIT_UNREADABLE = ("git's options or subcommand can't be read here (a variable, a glob, a command "
+                   "substitution or a quote left open): write git and its options plainly.")
+
+
+def git_problem(words: Iterable[tuple[str, int]]) -> str | None:
+    """For git's words (shell_words or _iter_words, after "git"): the
+    reason to refuse them, or None. -c or --config-env among git's own
+    options; a word there that can't be read (W_SPLIT, or W_DYN but as an
+    option's value); git config other than a read with plain words
+    (git_config_read); git clone with -c, --config or a word that can't be
+    read. Reads past the subcommand only for config and clone."""
+    it = iter(words)
+    sub = ""
+    for w, flag in it:
+        if flag != W_PLAIN:
+            return _GIT_UNREADABLE
+        if not w.startswith("-"):
+            sub = lower(w)
+            break
+        if w.startswith("-c") or w.startswith("--config-env"):
+            return ("git -c and git --config-env are not allowed in wiki sessions: a setting given "
+                    "on git's command line can run a program (core.pager, core.sshCommand, "
+                    "alias.*). Run git without it, even a harmless one such as core.quotepath=off; "
+                    "the user runs such a command in a terminal.")
+        if w in _GIT_VALUE_OPTS and next(it, ("", W_PLAIN))[1] == W_SPLIT:
+            return _GIT_UNREADABLE
+    if sub not in ("config", "clone"):
+        return None
+    rest = list(it)
+    plain = all(f == W_PLAIN for _, f in rest)
+    if sub == "config" and not (plain and git_config_read([w for w, _ in rest])):
+        return ("git config may only read in wiki sessions (--get, --get-all, --get-regexp, "
+                "--get-urlmatch, --list, get, list, or a key alone: git config user.name), its "
+                "words written plainly: a setting can run a program in every later git call. The "
+                "user changes git's settings in a terminal.")
+    if sub == "clone" and not (plain and not any(
+            w == "--config" or w.startswith(("-c", "--config=")) for w, _ in rest)):
+        return ("git clone with -c or --config (or a word that can't be read) is not allowed in "
+                "wiki sessions: the setting goes into the new clone and can run a program there.")
+    return None
+
+
+def git_config_read(args: list[str]) -> bool:
+    """True if git config's words args only read: one read (--get,
+    --get-all, --get-regexp, --get-urlmatch, --list, -l, or get or list
+    first among the plain words) with plain words after it that are no
+    write subcommand, or a key alone (git config user.name, a / allowed:
+    branch.feature/x.remote); scope options (_GIT_CONFIG_SCOPE,
+    --file/-f/--blob <value>, --file=, --blob=, --type=) anywhere. Any
+    other option is refused (--default, --bool, --type <t>, --get-color,
+    --no-includes, get --all ...)."""
+    flags: list[str] = []
+    words: list[str] = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if a in _GIT_CONFIG_SCOPE or a.startswith(("--file=", "--blob=", "--type=")):
+            continue
+        if a in _GIT_CONFIG_SCOPE_VALUE:
+            i += 1
+            continue
+        if a.startswith("-"):
+            flags.append(a)
+        else:
+            words.append(a)
+    if any(w in _GIT_CONFIG_WRITE_WORDS for w in words):
+        return False
+    if flags:
+        return len(flags) == 1 and flags[0] in _GIT_CONFIG_READ_FLAGS
+    if words and words[0] in ("get", "list"):
+        return True
+    return len(words) == 1 and bool(_GIT_CONFIG_KEY.fullmatch(words[0]))
+
+
+def git_config(call: HookCall, ctx: Context) -> str | None:
+    """git's configuration from a shell command, where "git" is a command
+    word (_GIT_CMD): git_problem for its words as bash reads them and as
+    PowerShell does, in the command as written and with quotes and
+    escapes dropped (g''it, git -"c"; its words then taken as plain);
+    refused if any reading is. And an assignment
+    of GIT_CONFIG_COUNT and the like (_GIT_CONFIG_ENV). Under Copilot's
+    --allow-all nothing else stops them; Claude would have prompted. In
+    every reading (texts); not in the arguments of a plain script call or
+    a wiki.py call (args_are_data)."""
+    if call.kind != "shell" or args_are_data(call, ctx):
+        return None
+    for r in texts(call):
+        why = _git_config_text(r)
+        if why:
+            return why
+    return None
+
+
+def _git_config_text(cmd: str) -> str | None:
+    """git_config for one reading of the command."""
+    for k, text in enumerate(unescaped(cmd)):
+        if "git" not in lower(text):
+            continue
+        for m in _GIT_CMD.finditer(text.replace("\\", "/")):
+            for ps in (False, True):
+                words: Iterable[tuple[str, int]] = _iter_words(text, m.end(), ps, m.group(1) or "")
+                if k:
+                    # Without its quotes a quoted variable is not split.
+                    words = ((w, W_PLAIN) for w, _ in words)
+                why = git_problem(words)
+                if why:
+                    return why
+    if "git_config_" in norm(cmd) and _GIT_CONFIG_ENV.search(norm(cmd)):
+        return ("GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM and "
+                "GIT_CONFIG_KEY_<n>/VALUE_<n> set in a command are not allowed in wiki sessions: "
+                "they configure git as -c does. Run git without them.")
+    return None
+
+
+def wiki_form(call: HookCall, ctx: Context) -> str | None:
+    """A shell command naming a token that ends in /scripts/wiki.py and
+    isn't a call this guard allows (Context.wiki_check says why: the
+    canary, a command no tool call may run, a lookalike, the grammar, the
+    working folder, run's type or wrapper); and in the main session, run
+    of an agent_only type's wrapper with an operation not in its
+    main_ops (as agent_only_ops for the plain bash call)."""
+    if call.kind != "shell":
+        return None
+    argv, why = ctx.wiki_check()
+    if why is not None:
+        return why
+    if argv is None or argv[1] != "run" or call.subagent or ctx.broken:
+        return None
+    try:
+        c = C.contract(ctx.wiki_root, argv[2], ctx.plugin)
+    except C.ContractError as e:  # wiki_check found the contract: not reached
+        return str(e)
+    if C.field(c, "agent_only") != "yes":
+        return None
+    wop = Context.op_of(argv[4:6])
+    ops = C.list_(c, "main_ops")
+    if wop in [lower(o) for o in ops]:
+        return None
+    return ("'%s' of %s reads the source itself; only subagents may (the main "
+            "session may call: %s). Dispatch an agent, as /wiki:research does."
+            % (wop or "?", argv[3], " ".join(ops)))
 
 
 def agent_only_read(call: HookCall, ctx: Context) -> str | None:
@@ -1253,6 +2336,10 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
     if ctx.shell_exempt(cmd):
         return None
     s = ctx.script_path(cmd)
+    if s is not None and ps_active(cmd) and ctx.allowed_script(_PS_ACTIVE_RE.sub("", cmd)):
+        return ("the call of %s holds ( ) { } or a Unicode line break outside quotes, which "
+                "PowerShell runs as a command. Put such an argument in quotes; a script call must "
+                "be plain." % s.rsplit("/", 1)[-1])
     if s is not None and (s.endswith(LOOKALIKE_ENDS) or source_script(s)):
         return ("'%s' is not this plugin's copy or not a script its contract lists. "
                 "Run the wiki's scripts from the plugin folder the skills name." % s)
@@ -1261,9 +2348,13 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
 
 def save_words(call: HookCall, ctx: Context) -> list[str] | None:
     """The argument words of a plain call of the plugin's save.sh (any
-    shell tool), as the command writes them, not lowercased; None for any
-    other command. norm keeps every character's position, so the words are
-    cut from the command as Claude wrote it."""
+    shell tool), as the command writes them, not lowercased, or of a valid
+    wiki.py save call (its parsed arguments, quoted ones unquoted); None
+    for any other command. norm keeps every character's position, so the
+    words are cut from the command as Claude wrote it."""
+    argv = ctx.wiki_call()
+    if argv is not None:
+        return argv[2:] if argv[1] == "save" else None
     cmd = norm(call.command)
     if ctx.allowed_script(cmd) != ("", "save.sh"):
         return None
@@ -1294,9 +2385,11 @@ def allow_problem(words: list[str]) -> str:
     if len(" ".join(words)) > SAVE_MAX_CHARS:
         return "longer than %d characters" % SAVE_MAX_CHARS
     for p in paths:
-        if _SAVE_PATH_INVISIBLE.search(p):
+        # A space only in the call form's '...' (save.sh's words are split
+        # on whitespace).
+        if _SAVE_PATH_INVISIBLE.search(p) or " " in p:
             return "a path holds a control, invisible or space character"
-        bad = contains_any(p, _SAVE_PATH_BAD)
+        bad = contains_any(p, _SAVE_PATH_BAD + _PS_SINGLE + _PS_DOUBLE)
         if bad:
             return "path '%s' contains '%s'" % (p, bad)
         if p.startswith("-"):
@@ -1319,27 +2412,26 @@ def save_form(call: HookCall, ctx: Context) -> str | None:
     session sets them, in front of save.sh or as an export of its own."""
     if call.kind != "shell":
         return None
-    if "wiki_save_test_" in norm(call.command):
-        return ("WIKI_SAVE_TEST_* are save.sh's test settings, not for wiki sessions. Run save.sh "
-                "plainly: bash <plugin>/scripts/save.sh with its arguments only.")
+    if any("wiki_save_test_" in norm(t) for t in texts(call)):
+        return ("WIKI_SAVE_TEST_* are save's test settings, not for wiki sessions. Run {wiki} save "
+                "plainly, with its arguments only.")
     words = save_words(call, ctx)
     if words is None:
-        if not _SAVE_WORD.search(norm(call.command)):
+        if not any(_SAVE_WORD.search(norm(t)) for t in texts(call)):
             return None
-        return ("save.sh runs only as a plain call of the plugin's copy, one per Bash call: "
-                "bash <plugin>/scripts/save.sh with --check, --update, --unattended or --allow "
-                "<paths> (no ; & | < > $ or backtick, no variable). Any other command naming "
-                "save.sh is refused, a commit message too: leave the name out.")
+        return ("save runs only as {wiki} save, one per Bash call, with --check, --update, "
+                "--unattended or --allow <paths> (no ; & | < > $ or backtick, no variable). Any other "
+                "command naming save.sh is refused, a commit message too: leave the name out.")
     if not save_permission(words):
         return None
     if call.tool != "Bash":
-        return ("save.sh with an argument other than --check, --update or --unattended (--allow "
+        return ("{wiki} save with an argument other than --check, --update or --unattended (--allow "
                 "<paths>) runs only from the Bash tool, which asks the user. Run it as a Bash call.")
     problem = allow_problem(words)
     if problem:
-        return ("save.sh's arguments are --check, --update, --unattended or --allow followed by "
+        return ("{wiki} save's arguments are --check, --update, --unattended or --allow followed by "
                 "plain paths (no quotes, * ? [ ] { } ( ) ~ # \\ = !, no '..', at most %d paths); "
-                "here %s. Run the call exactly as save.sh printed it." % (SAVE_MAX_PATHS, problem))
+                "here %s. Run the call exactly as save printed it." % (SAVE_MAX_PATHS, problem))
     return None
 
 
@@ -1352,8 +2444,12 @@ def protected_shell(call: HookCall, ctx: Context) -> str | None:
     cmd = norm(call.command)
     if ctx.shell_exempt(cmd):
         return None
-    hit = ctx.protected_hit(cmd) or contains_any(cmd, ctx.guard_forms)
-    word = "" if hit else contains_any(cmd, ctx.sources.guard_words)
+    hit = word = ""
+    for t in map(norm, texts(call)):
+        hit = ctx.protected_hit(t) or contains_any(t, ctx.guard_forms)
+        word = "" if hit else contains_any(t, ctx.sources.guard_words)
+        if hit or word:
+            break
     if not (hit or word):
         return None
     if call.shell == "bash":
@@ -1384,7 +2480,7 @@ def roots_shell(call: HookCall, ctx: Context) -> str | None:
     if ctx.shell_exempt(cmd):
         return None
     roots, agent_roots = ctx.roots()
-    hit = contains_any(cmd, roots)
+    hit = next((h for h in (contains_any(norm(t), roots) for t in texts(call)) if h), "")
     if not hit:
         return None
     if not call.subagent and hit in agent_roots:
@@ -1423,12 +2519,18 @@ def roots_write(call: HookCall, ctx: Context) -> str | None:
 
 
 def guard_words_write(call: HookCall, ctx: Context) -> str | None:
-    """Non-Markdown content naming a guard word: a helper script around a
-    source's CLI, which no shell check would see when it runs. Checked
-    unless every path the call names is Markdown."""
+    """Non-Markdown content naming a guard word, or a forbidden_tools
+    prefix at a boundary (Sources.shell_hit; an empty prefix, Bash(*), is
+    for shell calls only): a helper script around a source's CLI, which no
+    shell check would see when it runs. Checked unless every path the call
+    names is Markdown."""
     if call.kind != "write" or all(norm(v).endswith(".md") for v in call.paths):
         return None
-    hit = contains_any(norm(" ".join(call.contents)), ctx.sources.guard_words)
+    raw = " ".join(call.contents)
+    hit = contains_any(norm(raw), ctx.sources.guard_words)
+    if not hit:
+        got = ctx.sources.shell_hit(raw, {p: w for p, w in ctx.sources.forbidden_prefixes.items() if p})
+        hit = got[0] if got else ""
     if hit:
         return ("non-Markdown content calling '%s' is not allowed; read the source as "
                 "its SOURCE.md says." % hit)
@@ -1438,10 +2540,13 @@ def guard_words_write(call: HookCall, ctx: Context) -> str | None:
 CHECKS: list[Check] = [
     no_push,
     no_gh_write,
+    source_denies,
     shell_has_command,
     write_has_path,
     known_tool,
     nested_claude,
+    git_config,
+    wiki_form,
     agent_only_read,
     broken_sources,
     agent_only_ops,
@@ -1493,13 +2598,22 @@ def main() -> NoReturn:
     if reason is not None:
         block(reason)
     question = save_ask(call, ctx)
+    argv = ctx.wiki_call()
     if question is not None:
         sys.stdout.buffer.write(hookjson.ask("wiki guard: " + question))
+        sys.stdout.flush()
+    elif argv is not None:
+        # The one allow the guard gives: a valid wiki.py call no check
+        # refused; no client prompts for it.
+        sys.stdout.buffer.write(hookjson.allow("wiki guard: the wiki plugin's %s, in the call form."
+                                               % argv[1]))
         sys.stdout.flush()
     sys.exit(0)
 
 
-if __name__ == "__main__":
+def run() -> NoReturn:
+    """main(), fail closed: any failure exits 2 (wiki.py hook guard, and
+    this file run as a script)."""
     try:
         main()
     except SystemExit:
@@ -1509,3 +2623,7 @@ if __name__ == "__main__":
             sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n" % type(e).__name__)
         finally:
             os._exit(2)
+
+
+if __name__ == "__main__":
+    run()
