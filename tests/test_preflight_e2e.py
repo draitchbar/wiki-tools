@@ -178,6 +178,28 @@ def test_static_abort(shell, run, st):
 
 
 @pytest.mark.parametrize("shell", ["bash", "pwsh"])
+def test_wrapper_bypassed(shell, run, st):
+    """A function and an alias named the client (a profile wrapper adding
+    options): the start runs the program preflight checked, with exactly
+    the user's arguments, never the wrapper."""
+    h, e, log = st
+    if shell == "bash":
+        e2 = dict(e, CLAUDE_PLUGIN_DATA=None)
+        e2["PATH"] = FAKES + os.pathsep + e2.pop("SHIM_PATH")
+        script = (block("bash") + 'claude() { command claude --add-dir /wrapped "$@"; }\n'
+                  'alias claude="claude --wrapped-alias"\nshopt -s expand_aliases\nwikistart "$@"')
+        r = run(["bash", "-c", script, "wikistart", "claude", "-p", "x"], cwd=h.wiki, env=e2)
+    else:
+        r = via_pwsh(st, "claude", "-p", "x",
+                     line="function claude { & (Get-Command claude -CommandType Application) --add-dir /wrapped @args }\n"
+                          "Start-Wiki @args")
+    rc, err = rc_err(r)
+    assert rc == 0, (rc, err)
+    got = calls(log)
+    assert got[-1] == ("claude", ["-p", "x"]), got
+
+
+@pytest.mark.parametrize("shell", ["bash", "pwsh"])
 def test_no_plugin_root(shell, run, st, tmp_path):
     """WIKI_PLUGIN_ROOT without scripts/wiki.py: the fix line, no client."""
     r = start(shell, run, st, "claude", env={"WIKI_PLUGIN_ROOT": posix(tmp_path / "gone")})

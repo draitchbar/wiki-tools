@@ -188,11 +188,13 @@ function Start-Wiki {
   if ($IsWindows) { $py = 'py'; $pre = @('-3') }
   $global:LASTEXITCODE = 1
   & $py @pre -I -S -X utf8 "$env:WIKI_PLUGIN_ROOT/scripts/wiki.py" preflight $c @rest
-  if ($? -and $LASTEXITCODE -eq 0) { & $c @rest }
+  if ($? -and $LASTEXITCODE -eq 0) {
+    & (Get-Command -Name $c -CommandType Application -ErrorAction Stop | Select-Object -First 1) @rest
+  }
 }
 ```
 
-`Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function. PowerShell hands a function an unquoted `a,b` as a list, which `Start-Wiki` joins back with `,`; it swallows a bare `--`, which can't be recovered: write it quoted, `'--'`. `wikistart` keeps Git Bash from turning a `/wiki:...` prompt into a Windows path (`MSYS2_ARG_CONV_EXCL='/wiki:'`); other `/c/...` arguments are converted as usual.
+Both run the client program preflight checked (`command` in bash, `Get-Command -CommandType Application` in PowerShell), never a function or alias of the same name, so a wrapper in your profile that adds options (`--add-dir`, `--allow-all`, ...) can't slip arguments past the checks; start through the wrapper's own command if you need it, and preflight won't vouch for that start. `Start-Wiki` reads `$args` itself (it is not an advanced function), so `-p` and the client's other options reach the client instead of binding to the function. PowerShell hands a function an unquoted `a,b` as a list, which `Start-Wiki` joins back with `,`; it swallows a bare `--`, which can't be recovered: write it quoted, `'--'`. `wikistart` keeps Git Bash from turning a `/wiki:...` prompt into a Windows path (`MSYS2_ARG_CONV_EXCL='/wiki:'`); other `/c/...` arguments are converted as usual.
 
 ## Cloud sessions
 
