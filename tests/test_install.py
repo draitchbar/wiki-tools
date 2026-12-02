@@ -1,18 +1,14 @@
-"""install-source-file.sh (the user's installer) and decode-download.sh
-against throwaway wikis (formerly the install and install-edge sections of
-run-tests.sh). What install_source.py and decode_download.py decide runs
-in-process through their main, in both modes (docs/adr.md, 6); the
-installer's flow (the refusal inside Claude, the paste, the diff, the
-prompt) and the paths are the launchers', so a few chosen cases
-(INSTALL_BOUNDARY, DECODE_BOUNDARY, install-edge) run through them, in both
-modes. decode-download.sh's own checks are bash, tested end to end."""
+"""install-source-file.sh (the user's installer) against throwaway wikis
+(formerly the install and install-edge sections of run-tests.sh). What
+install_source.py decides runs in-process through its main, in both modes
+(docs/adr.md, 6); the installer's flow (the refusal inside Claude, the
+paste, the diff, the prompt) and the paths are the launcher's, so a few
+chosen cases (INSTALL_BOUNDARY, install-edge) run through it, in both
+modes. decode-download's tests are in test_decode_download.py."""
 
-import base64
 import json
-import os
 import re
 
-import decode_download
 import install_source
 import pytest
 
@@ -22,7 +18,6 @@ from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_m
                       recorded, story_assert, write)
 
 ISF = SCRIPTS_P + "/install-source-file.sh"
-DDS = SCRIPTS_P + "/decode-download.sh"
 # gmail is access: tools (docs/adr.md 10): its rules come from the
 # instance's reader binding, so the instance is bound.
 GM = "---\nkey: gmail\ntype: gmail\nlabels: Projects\n" + GMAIL_READER + "---\n\nNotes.\n"
@@ -208,180 +203,6 @@ def test_install(name, story):
 @pytest.mark.checks("install/every-check-run")
 def test_every_check_run(story):
     assert sorted(story[0].results) == sorted(NAMES)
-
-
-# --- decode-download.sh against the installer's wiki (instance gmail exists)
-
-WANT = '<mxfile>\n  <diagram name="Plan"/>\n</mxfile>\n'
-B64 = base64.b64encode(WANT.encode()).decode()
-
-
-def _wrapped(s, n=76):
-    return "".join(s[i:i + n] + "\n" for i in range(0, len(s), n))
-
-
-INPUTS = {
-    "plain.b64": _wrapped(B64),  # wrapped base64, as written with Write
-    "saved.json": '{"content":"%s","mimeType":"application/xml"}' % B64.replace("/", "\\/"),
-    "nested.json": json.dumps([{"type": "text", "text": json.dumps({"content": B64}, separators=(",", ":"))}],
-                              separators=(",", ":")),
-    # decode_download.py parses JSON, so base64 wrapped with \n inside a
-    # "content" string decodes; the longest "content" wins; a cut-off saved
-    # result, missing = padding and CRLF plain base64 decode too.
-    "wrapped.json": '{"content":"%s\\n%s"}' % (B64[:20], B64[20:]),
-    "two.json": '{"content":"%s","x":{"content":"QQ=="}}' % B64,
-    "cut.json": '{"content":"%s' % B64,
-    "nopad.b64": B64.rstrip("="),
-    "crlf.b64": B64 + "\r\n",
-}
-
-
-@pytest.mark.parametrize("name", [pytest.param(n, id="decode-download/" + n) for n in INPUTS])
-def test_decode(name, tmp_path):
-    """decode_download.main finds the base64 and writes the file: in-process."""
-    src, dest = write(tmp_path / name, INPUTS[name]), tmp_path / "plan.drawio"
-    r = call_main(decode_download.main, [posix(src), posix(dest)])
-    assert (r.rc, r.out, r.err) == (0, b"%d\n" % len(WANT), b""), r
-    assert dest.read_text() == WANT
-
-
-@pytest.fixture(scope="module")
-def dd(story, run):
-    _, t = story
-    d = t / "dd"
-    for n, text in INPUTS.items():
-        write(d / n, text)
-    write(d / "bad.txt", "not base64 at all!\n")
-    write(d / "nocontent.json", '{"other":"x"}')
-    write(d / "stray.b64", "QUJDR")
-
-    def _dd(*args, env=None):
-        r = run(["bash", DDS] + list(args), cwd=t / "iw", merged=True,
-                env=dict({"HOME": posix(t / "home")}, **(env or {})))
-        return norm(r.merged, t), r.rc
-    out = t / "home/.cache/wiki-sources/iw/gmail/Projects/plan.drawio"
-    return _dd, d, out
-
-
-# Through decode-download.sh, in both modes: one success (DECODE_BOUNDARY:
-# the input and target paths converted for Python, the wrote message), and
-# below, the launcher's own checks and the messages it gives for
-# decode_download.py's exits (4, 5, 6), which are bash.
-DECODE_BOUNDARY = ["plain.b64"]
-
-
-@pytest.mark.parametrize("name", [pytest.param(n, id="decode-download/boundary-" + n) for n in DECODE_BOUNDARY])
-def test_decode_launched(name, dd):
-    _dd, d, out = dd
-    if out.exists():
-        out.unlink()
-    o, rc = _dd("gmail", posix(d / name), "Projects/plan.drawio")
-    assert rc == 0 and "wrote @TMP@/home/.cache/wiki-sources/iw/gmail/Projects/plan.drawio" in o, o
-    assert out.read_text() == WANT
-
-
-@pytest.mark.parametrize("args", [
-    pytest.param(["gmail", "plain.b64", "../../x.drawio"], id="decode-download/refuse-dotdot"),
-    pytest.param(["gmail", "plain.b64", "/tmp/x.drawio"], id="decode-download/refuse-absolute"),
-    pytest.param(["nosuch", "plain.b64", "a.drawio"], id="decode-download/refuse-no-key"),
-    pytest.param(["gmail", "plain.b64"], id="decode-download/refuse-args"),
-])
-def test_decode_refused(args, dd):
-    _dd, d, _ = dd
-    args = [args[0], posix(d / args[1])] + args[2:]
-    assert _dd(*args)[1] == 1
-
-
-def test_decode_raw(dd):
-    """--raw copies the reader's saved file as is, bytes not text."""
-    _dd, d, out = dd
-    data = bytes(range(256)) * 3
-    (d / "blob.bin").write_bytes(data)
-    o, rc = _dd("--raw", "gmail", posix(d / "blob.bin"), "Projects/plan.drawio")
-    assert rc == 0 and "(768 bytes, copied as is)" in o, o
-    assert out.read_bytes() == data
-
-
-@pytest.mark.parametrize("where,args", [
-    pytest.param("iw/_in", ["gmail", "_in/plain.b64"], id="decode-download/relative-wiki"),
-    pytest.param("iw/_in", ["gmail", "./_in/plain.b64"], id="decode-download/relative-dot-slash"),
-    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["gmail", "dl/plain.b64"], id="decode-download/relative-cache"),
-    pytest.param("home/.cache/wiki-sources/iw/gmail/dl", ["--raw", "gmail", "dl/plain.b64"],
-                 id="decode-download/raw-relative-cache"),
-])
-def test_decode_relative(where, args, dd, run):
-    """A relative input is below the wiki's top folder, else below the
-    key's cache folder; from a subfolder of the wiki too."""
-    _dd, d, out = dd
-    t = d.parent
-    src = write(t / where / "plain.b64", INPUTS["plain.b64"])
-    try:
-        if out.exists():
-            out.unlink()
-        r = run(["bash", DDS] + args + ["Projects/plan.drawio"], cwd=t / "iw/.claude", merged=True,
-                env={"HOME": posix(t / "home")})
-        assert r.rc == 0, r
-        assert out.read_text() == (INPUTS["plain.b64"] if args[0] == "--raw" else WANT)
-    finally:
-        src.unlink()
-
-
-@pytest.mark.parametrize("args", [
-    pytest.param(["gmail", "../dd/plain.b64", "a.drawio"], id="decode-download/refuse-relative-dotdot"),
-    pytest.param(["gmail", "_in/nosuch.b64", "a.drawio"], id="decode-download/refuse-relative-missing"),
-])
-def test_decode_relative_refused(args, dd):
-    _dd, _, _ = dd
-    o, rc = _dd(*args)
-    assert rc == 1 and o.startswith("decode-download: "), o
-
-
-@pytest.mark.parametrize("args", [
-    pytest.param(["--raw", "gmail", "blob.bin", "../x.drawio"], id="decode-download/raw-refuse-dotdot"),
-    pytest.param(["--raw", "gmail", "nosuch.bin", "a.drawio"], id="decode-download/raw-refuse-no-input"),
-])
-def test_decode_raw_refused(args, dd):
-    _dd, d, _ = dd
-    (d / "blob.bin").write_bytes(b"x")
-    assert _dd(args[0], args[1], posix(d / args[2]), args[3])[1] == 1
-
-
-@pytest.mark.checks("decode-download/refuse-not-b64")
-def test_decode_not_b64_hints_raw(dd):
-    _dd, d, _ = dd
-    o, rc = _dd("gmail", posix(d / "bad.txt"), "a.drawio")
-    assert rc == 1 and "use --raw" in o
-
-
-@pytest.mark.checks("decode-download/refuse-no-content")
-def test_decode_no_content(dd):
-    _dd, d, _ = dd
-    o, rc = _dd("gmail", posix(d / "nocontent.json"), "a.drawio")
-    assert rc == 1 and "no base64 content found" in o
-
-
-@pytest.mark.checks("decode-download/refuse-bad-length")
-def test_decode_bad_length(dd):
-    _dd, d, out = dd
-    write(out, "x\n")
-    o, rc = _dd("gmail", posix(d / "stray.b64"), "Projects/plan.drawio")
-    assert rc == 1 and "decoding failed" in o and not out.exists()
-
-
-@pytest.fixture(scope="module")
-def nopy(tmp_path_factory):
-    t = tmp_path_factory.mktemp("nopy-i")
-    for c in ("python", "python3", "py"):
-        write(t / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    return {"CLAUDE_PLUGIN_DATA": posix(t / "data"), "CLAUDE_CONFIG_DIR": posix(t / "cfg"),
-            "PATH": str(t / "bin") + os.pathsep + os.environ.get("PATH", "")}
-
-
-@pytest.mark.checks("decode-download/no-python")
-def test_decode_no_python(dd, nopy):
-    _dd, d, _ = dd
-    o, rc = _dd("gmail", posix(d / "plain.b64"), "a.drawio", env=nopy)
-    assert rc == 1 and o.startswith("decode-download: no Python 3.11 or later found")
 
 
 # --- install-edge: the launcher's whole output, recorded ------------------

@@ -2,17 +2,16 @@
 real Python starting wiki.py, which starts bash (Linux) or Git Bash found
 from git (Windows) on run-wrapper.sh. `run` of a local type's .sh wrapper
 gets awkward arguments unchanged (no glob, no @file, no path conversion);
-one case each for the bash-backed commands ocr and decode-download;
 install-source-file, which runs in Python without bash (its other process
 case, pwsh, is in test_install_terminal.py); run-wrapper.sh's own refusal;
 `hook guard` failing closed. What wiki.py decides runs in-process in
-test_wiki.py.
+test_wiki.py; ocr's and decode-download's real-process cases are in
+test_ocr.py and test_decode_download.py.
 
 These are process cases only (their in-process twins are test_wiki.py's),
 so not `boundary` markers: each is named in BOUNDARY with the boundary risk
 it covers (docs/development.md, "Tests"), and `bnd` gives its check name."""
 
-import base64
 import shutil
 import sys
 
@@ -24,8 +23,6 @@ BOUNDARY = {
     "arguments-unchanged": "Git Bash from a native program globs, reads @file and converts paths; "
                            "NUL-separated stdin and no MSYS2_ARG_CONV_EXCL must avoid all three",
     "exit-code": "the wrapper's exit code through bash, run-wrapper.sh and wiki.py",
-    "ocr": "a bash-backed command through run-wrapper.sh: its argument and its stderr",
-    "decode-download": "a bash-backed command that runs Python again (py-run.sh) and writes the cache",
     "install-source-file": "the target and the file on wiki.py's command line, the answer on its stdin, "
                            "a refusal's exit code and stderr; no bash",
     "wrapper-empty-stdin": "run-wrapper.sh given nothing fails closed instead of reading commands",
@@ -83,27 +80,6 @@ def test_exit_code(ew, run, tmp_path):
           "---\ntype: exit-type\naccess: tools\nscripts:\n  - exit.sh\n---\n")
     write(w / ".claude/sources/types/exit-type/exit.sh", 'exit "$1"\n')
     assert wiki_py(run, "run", "exit-type", "exit.sh", "6", cwd=w).rc == 6
-
-
-@bnd("ocr")
-def test_ocr(ew, run):
-    """ocr.sh through run-wrapper.sh: its own check of the argument."""
-    r = wiki_py(run, "ocr", "no such*.pdf", cwd=ew[1])
-    assert (r.rc, r.err) == (1, b"ocr: no such file: no such*.pdf\n"), r
-
-
-@bnd("decode-download")
-def test_decode_download(ew, run, tmp_path):
-    """decode-download.sh through run-wrapper.sh, and decode_download.py
-    behind it: the file lands in the source cache."""
-    home = tmp_path / "home"
-    home.mkdir()
-    inp = write(tmp_path / "in.b64", base64.b64encode("hello æ\n".encode()).decode() + "\n")
-    r = wiki_py(run, "decode-download", "k", posix(inp), "sub dir/out.txt", cwd=ew[1],
-                env={"HOME": posix(home)})
-    assert r.rc == 0, r
-    assert r.out.startswith(b"decode-download: wrote ") and r.out.endswith(b"/.cache/wiki-sources/w/k/sub dir/out.txt (9 bytes)\n"), r
-    assert (home / ".cache/wiki-sources/w/k/sub dir/out.txt").read_bytes() == "hello æ\n".encode()
 
 
 @bnd("install-source-file")

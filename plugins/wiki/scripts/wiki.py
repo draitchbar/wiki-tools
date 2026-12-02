@@ -5,11 +5,10 @@
 
 <py> is `py -3` on Windows, `python3` elsewhere. Commands:
 
-  sources, lint, wiki-check, save, file-snapshot, sync-status
+  sources, lint, wiki-check, save, file-snapshot, sync-status,
+  decode-download, ocr
                       the module's main(argv), in-process, argv unchanged
                       (a shim's `--plugin <dir>` passes through)
-  decode-download, ocr
-                      their .sh, through run-wrapper.sh
   install-source-file instances/<key>.md | types/<type>/<file> [<file>]
                       the user's installer, in-process
                       (install_source.main(["terminal", ...]), no bash):
@@ -41,14 +40,14 @@ hook) take no options, only operands, so each discards one
 argument is an operand (run's after <wrapper> go to the wrapper as
 given). `-h` or
 `--help` as wiki.py's first argument prints the usage on stdout, exit 0.
-A module or script command's arguments are its own interface, passed on
+A module command's arguments are its own interface, passed on
 unchanged (`wiki.py sources -- list` hands sources `--`).
 
 Bad usage: `wiki: usage ...` on stderr (after `wiki: <command>: unknown
 option '-x'` for an option), exit 2. Otherwise the exit code is the
 module's or the program's (a signal: 128 + its number).
 
-Bash, for the .sh scripts: `bash` on PATH on Linux; on Windows Git Bash,
+Bash, for run's .sh wrappers: `bash` on PATH on Linux; on Windows Git Bash,
 <git install>/bin/bash.exe found from `git` on PATH (never PATH's `bash`,
 which may be WSL's). Their arguments go NUL-separated on stdin to
 run-wrapper.sh, never on bash's command line: Git Bash started from a
@@ -113,17 +112,16 @@ sys.path.insert(0, HERE)
 
 # Command -> the module whose main(argv) it runs.
 MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
-           "file-snapshot": "file_snapshot", "sync-status": "sync_status"}
+           "file-snapshot": "file_snapshot", "sync-status": "sync_status",
+           "decode-download": "decode_download", "ocr": "ocr"}
 # The variable `run` sets for every wrapper: this folder (wrapperlib's).
 WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
-# Command -> the bash script behind it, run through run-wrapper.sh.
-BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
 
 USAGE = ("usage: wiki.py [--] <command> [<arg>...] | wiki.py -h; commands: %s, "
          "install-source-file <target> [<file>], run <type> <wrapper> [<arg>...], "
          "guard-canary [<nonce>], "
          "hook guard|session-start <part>|cloud-update"
-         % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
+         % ", ".join(sorted(MODULES)))
 
 _TARGET = re.compile(r"instances/[a-z0-9][a-z0-9-]*\.md|types/[a-z0-9][a-z0-9-]*/[A-Za-z0-9_.-]+",
                      re.ASCII)
@@ -298,8 +296,6 @@ def main(argv: list[str]) -> int:
         mod = __import__(MODULES[cmd])
         rc: int = mod.main(args)
         return rc
-    if cmd in BASH_SCRIPTS:
-        return run_bash(cmd, HERE + "/" + BASH_SCRIPTS[cmd], args)
     if cmd == "run":
         return _run(args)
     if cmd == "install-source-file":
