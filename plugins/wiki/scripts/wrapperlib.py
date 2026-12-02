@@ -47,7 +47,9 @@ add, don't change. A standard type's read.py is the model wrapper.
                       frontmatter; .roots(pick=None) -> list[Root], its
                       `roots:` expanded (~/, \\ -> /) and native, numbered
                       from 1; with pick, only root <pick>, else Refused
-                      ("--root=<n>: instance '<k>' has <m> root(s).")
+                      ("--root=<n>: instance '<k>' has <m> root(s).");
+                      a `~/` root with neither HOME nor USERPROFILE
+                      set is Refused: "HOME is not set."
   Root                .n (1-based), .path (a root it can't convert, a Git
                       Bash path on Windows, stays as written and so never
                       exists), .is_file(), .shown_self() (`.` for a
@@ -77,7 +79,8 @@ add, don't change. A standard type's read.py is the model wrapper.
                       None if arg isn't absolute (/x, ~/x, C:/x); else
                       the older rule: taken literally, under a root, and
                       existing, shown as the path itself; Refused
-                      otherwise
+                      otherwise ("HOME is not set." for a `~/` path
+                      with neither HOME nor USERPROFILE set)
   is_link(path) -> bool
                       a symbolic link, or a junction on Windows
   linked_part(root, path) -> str
@@ -94,8 +97,8 @@ add, don't change. A standard type's read.py is the model wrapper.
                       empty, starting with `/` or `~/`, with a `.` or `..`
                       segment, or on Windows with a segment starting
                       `<letter>:` (segments()'s messages, naming the
-                      cache folder); "cannot create
-                      <folder>"
+                      cache folder); "HOME is not set." (neither
+                      HOME nor USERPROFILE); "cannot create <folder>"
   sort_key(s) -> bytes
                       C-locale order (LC_ALL=C sort)
 """
@@ -170,10 +173,25 @@ def _is_abs(p: str) -> bool:
     return contract.is_abs(p)
 
 
+def _home() -> str:
+    """The home folder (HOME, else USERPROFILE, slashes); Refused if unset."""
+    h = contract._home()
+    if not h:
+        raise Refused("HOME is not set.")
+    return h
+
+
+def _expand(p: str) -> str:
+    """contract.expand, refusing a `~/` path when the home folder is unset."""
+    if p.replace("\\", "/").startswith("~/"):
+        _home()
+    return contract.expand(p)
+
+
 class Root:
     def __init__(self, n: int, given: str) -> None:
         self.n = n
-        self.path = contract.expand(given)
+        self.path = _expand(given)
         try:
             self.path = sourcelib.native(self.path)
         except sourcelib.GitBashPath:
@@ -316,7 +334,7 @@ def absolute(inst: Instance, arg: str, root: int | None = None) -> tuple[int, st
     roots = inst.roots(root)
     if has_dots(arg):
         raise Refused("'.' and '..' are not allowed in paths.")
-    path = native(contract.expand(arg))
+    path = native(_expand(arg))
     for r in roots:
         if path == r.path or path.startswith(r.path + "/"):
             break
@@ -353,7 +371,7 @@ def cache_path(inst: Instance, rel: str) -> str:
     _relative_only(p, rel, "the cache folder")
     if has_dots(p):
         raise Refused("'.' and '..' are not allowed in paths.")
-    home = native(contract._home())
+    home = native(_home())
     dest = "%s/.cache/wiki-sources/%s/%s/%s" % (home, inst.wiki, inst.key, p)
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)

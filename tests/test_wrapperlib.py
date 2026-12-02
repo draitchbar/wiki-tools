@@ -452,6 +452,37 @@ def test_cache_path_unsafe(rel, msg, wl, tmp_path):
     assert not (tmp_path / "home").exists()
 
 
+NO_HOME = {"HOME": None, "USERPROFILE": None}
+
+
+@pytest.mark.checks("wrapperlib/cache-path-no-home")
+def test_cache_path_no_home(wl, tmp_path):
+    """Neither HOME nor USERPROFILE: refused as ocr.py and decode_download.py
+    refuse, nothing made; USERPROFILE alone is the home folder."""
+    _, w = wl
+    assert refused(lambda: wrapperlib.cache_path(wrapperlib.instance("k", "tl"), "a.txt"), cwd=w,
+                   env=NO_HOME) == "HOME is not set."
+    prof = posix(tmp_path / "prof")
+    r, got = call(lambda: wrapperlib.cache_path(wrapperlib.instance("k", "tl"), "a.txt"), cwd=w,
+                  env={"HOME": None, "USERPROFILE": prof})
+    assert r.rc == 0, r
+    assert got == prof + "/.cache/wiki-sources/wl/k/a.txt"
+
+
+@pytest.mark.checks("wrapperlib/home-root-no-home")
+def test_home_root_no_home(wl):
+    """A `~/` root or absolute path with neither HOME nor USERPROFILE set:
+    refused, never expanded to `/x`; other roots and paths unaffected."""
+    t, w = wl
+    assert refused(lambda: wrapperlib.Root(1, "~/x"), env=NO_HOME) == "HOME is not set."
+    assert refused(lambda: wrapperlib.Root(1, "~\\x"), env=NO_HOME) == "HOME is not set."
+    assert refused(lambda: wrapperlib.absolute(wrapperlib.instance("two", "tl"), "~/x"), cwd=w,
+                   env=NO_HOME) == "HOME is not set."
+    r, got = call(lambda: wrapperlib.absolute(wrapperlib.instance("two", "tl"), posix(t) + "/one/a.txt"), cwd=w,
+                  env=NO_HOME)
+    assert r.rc == 0 and got[2] == posix(t) + "/one/a.txt", r
+
+
 @pytest.mark.checks("wrapperlib/sort-key")
 def test_sort_key():
     """C-locale order: bytes, upper case before lower, non-ASCII last."""
