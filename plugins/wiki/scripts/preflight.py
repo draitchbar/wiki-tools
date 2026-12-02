@@ -798,7 +798,9 @@ def probe(client: str, wiki: str, a: Args, r: Report, runner: Runner) -> None:
         elif not got:
             if rc != 0:
                 r.fail("probe", "the client exited with %d and no hook recorded the canary (a crash)" % rc,
-                       "run the client by hand to see why it fails")
+                       "run the client by hand to see why it fails" + (
+                           ", and check which GitHub account it signs in with "
+                           "(gh auth status; /login in copilot)" if client == "copilot" else ""))
             else:
                 r.fail("probe", "no record: the guard never refused the canary, so it didn't run in the "
                        "client (or the model didn't make the call)", fix)
