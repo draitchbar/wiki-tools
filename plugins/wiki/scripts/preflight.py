@@ -38,7 +38,8 @@ probe in the top level):
   guard's bad_root_char) and, on Windows, is a drive path, as the call
   form needs; and is the copy the client loads (Claude: a directory
   marketplace's plugins/wiki, which Claude runs in place, else
-  installed_plugins.json's entry for this wiki or the user's; Copilot: installedPlugins' cache_path, else
+  installed_plugins.json's entry for this wiki or the user's; Copilot:
+  installedPlugins' cache_path, even one with "enabled": false, else
   the directory marketplace's plugins/wiki), when that can be told. When
   it isn't, and that copy has scripts/wiki.py and a call form, this hands
   over (before any other check): that copy's own `wiki.py preflight
@@ -473,8 +474,14 @@ def loaded_copy(client: str, wiki: str, got: dict[str, dict[str, object]]) -> st
                     and isinstance(e.get("installPath"), str):
                 return str(e["installPath"])
         return ""
-    for p in copilot_installed(got):
-        if p.get("name") == "wiki" and isinstance(p.get("cache_path"), str):
+    # An install runs from its cache_path even with "enabled": false when
+    # the wiki's settings enable the plugin (which the plugin check
+    # requires), and wins over a directory marketplace (seen with Copilot
+    # CLI 1.0.118, 2026-12).
+    plugins = got["copilot-config"].get("installedPlugins")
+    for p in plugins if isinstance(plugins, list) else []:
+        if isinstance(p, dict) and p.get("marketplace") == MARKETPLACE and p.get("name") == "wiki" \
+                and isinstance(p.get("cache_path"), str):
             return str(p["cache_path"])
     for where in ("project", "copilot-user"):
         d = directory_marketplace(sub(got[where], "extraKnownMarketplaces", MARKETPLACE, "source"))

@@ -442,11 +442,16 @@ def test_copilot_manual_default(h):
     assert pf(h, "copilot", runner=run).rc == 0 and run.calls == []
 
 
-def test_copilot_disabled_install_ignored(h):
-    """An installedPlugins entry turned off doesn't name the copy Copilot loads."""
+def test_copilot_disabled_install_loaded(h):
+    """An installedPlugins entry with "enabled": false is still the copy
+    Copilot loads when the wiki enables the plugin (Copilot CLI 1.0.118
+    ran it over the user's directory marketplace): preflight aborts on it,
+    as it can't run the checks itself."""
     h.config({"trustedFolders": [posix(h.wiki)], "installedPlugins": [
         {"name": "wiki", "marketplace": "wiki-tools", "enabled": False, "cache_path": posix(h.tmp / "old")}]})
-    assert pf(h, "copilot").rc == 0
+    r = pf(h, "copilot")
+    err = r.err.decode()
+    assert r.rc == 1 and "copilot loads '%s'" % posix(h.tmp / "old") in err, err
 
 
 @pytest.mark.parametrize("client,args,word", [
