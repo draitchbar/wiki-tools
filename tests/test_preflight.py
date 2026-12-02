@@ -735,6 +735,15 @@ def test_probe_abort(mode, calls, reason, h):
     assert not any(p.name.startswith("canary-ran-") for p in h.tmp.rglob("*")), "markers left"
 
 
+@pytest.mark.parametrize("client,hint", [("copilot", True), ("claude", False)])
+def test_probe_crash_fix_names_account(client, hint, h):
+    """Only Copilot's crash fix points at the signed-in GitHub account."""
+    r = pf(h, client, "-p", "x", runner=Runner(h, "crash"))
+    got = failed(r, "probe")
+    assert len(got) == 1 and "(a crash); fix: run the client by hand" in got[0], got
+    assert ("gh auth status" in got[0] and "/login" in got[0]) is hint, got
+
+
 def test_probe_crash_once(h):
     """A crash before any record is retried once; then a pass."""
     run = Runner(h, "crash-once")
