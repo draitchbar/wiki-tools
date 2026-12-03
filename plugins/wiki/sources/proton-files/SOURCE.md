@@ -17,6 +17,8 @@ operations:
   - size (required)
   - download (required)
   - status (recommended)
+recommended_tools:
+  - Edit(~/.cache/wiki-sources/*/*/**) (download)
 read_tools:
 bookkeeping_tools:
 forbidden_tools:

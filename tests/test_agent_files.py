@@ -171,22 +171,25 @@ def test_plugin_skills_are_client_neutral():
 
 
 def _named_core_scripts():
-    """Where a skill, a sub-file, a standard contract or the schema names a
-    core `.sh` script by path (`scripts/<name>.sh`): a list of "file: name"."""
+    """Where a skill, a sub-file, an agent, a standard contract, the schema or
+    a template names a core `.sh` script, as a word anywhere (`ocr.sh`, not
+    only `scripts/ocr.sh`): a list of "file: name". Allowed: `save.sh` in
+    skills/save/SKILL.md, which explains the guard's text rule."""
     plugin = REPO / "plugins" / "wiki"
     names = set(CORE_SH) | {p.name for p in (plugin / "scripts").glob("*.sh")
                             if p.name not in ("lib-source.sh", "run-wrapper.sh", "py-run.sh")}
-    paths = sorted(plugin.glob("skills/**/*.md")) + sorted(plugin.glob("sources/*/SOURCE.md")) + \
-        sorted(plugin.glob("schema/*.md")) + sorted(plugin.glob("templates/**/*.md"))
+    word = re.compile(r"(?<![\w.-])(%s)(?![\w-])" % "|".join(re.escape(n) for n in sorted(names)))
+    paths = sorted(plugin.glob("skills/**/*.md")) + sorted(plugin.glob("agents/*.md")) +         sorted(plugin.glob("sources/*/SOURCE.md")) + sorted(plugin.glob("schema/*.md")) +         sorted(plugin.glob("templates/**/*.md"))
     return ["%s: %s" % (path.relative_to(REPO), name)
             for path in paths
-            for name in sorted(set(re.findall(r"scripts/([a-z-]+\.sh)", path.read_text(encoding="utf-8"))) & names)]
+            for name in sorted(set(word.findall(path.read_text(encoding="utf-8"))))
+            if (path.relative_to(plugin).as_posix(), name) != ("skills/save/SKILL.md", "save.sh")]
 
 
 @pytest.mark.checks("agents/no-core-sh-named")
 def test_no_skill_or_contract_names_a_core_sh_script():
     """Every skill, contract and schema file reaches a core script through
     the call form (`{wiki} <command>`), which the guard allows without a
-    skill's allowed-tools: none names a core `.sh` script by path, and no
+    skill's allowed-tools: none names a core `.sh` script (the guard-text mention of `save.sh` in the save skill aside), and no
     skill's allowed-tools item names a script (test_plugin_skills_are_client_neutral)."""
     assert _named_core_scripts() == []
