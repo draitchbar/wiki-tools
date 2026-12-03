@@ -1,6 +1,6 @@
 # Plan: size and complexity limits for the Python
 
-Status: proposal, 2026-11-27, reviewed the same day (one round, folded in); sizes, names and ADR numbers brought up to date 2026-11-28 (after #118 and #120); 2026-12-03: each command split into a core and a thin `main` (phase 2, the draft ADR), and the copies that Copilot phase 2 (#183) adds. Not started. The draft decision is at the end: ADR N (the next free number when phase 1 lands; `tests/test_adr_refs.py` refuses a reference to a decision that doesn't exist yet) goes into `docs/adr.md` with phase 1, covering the limits only, and is amended when phase 4 lands. This file is deleted when the last phase is done.
+Status: proposal, 2026-11-27, reviewed the same day (one round, folded in); sizes, names and ADR numbers brought up to date 2026-11-28 (after #118 and #120); 2026-12-03: each command split into a core and a thin `main` (phase 2, the draft ADR), and the copies that Copilot phase 2 (#183) adds. Phase 1 (the limits) done 2026-12-03: ADR N is `docs/adr.md`, 22, added covering the limits only (47 functions in 17 files took a `noqa`; ceilings `guard.py` 2638, `sourcelib.py` 1293, `save.py` 1005, `sources.py` 746, `wiki_check.py` 642); the draft at the end is amended into it with phases 2 and 4. Phases 2 to 4 not started. This file is deleted when the last phase is done.
 
 ## Why
 

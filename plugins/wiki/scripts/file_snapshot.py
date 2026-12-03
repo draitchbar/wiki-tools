@@ -31,8 +31,8 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
+import contract
+import sourcelib
 
 _SIZE = re.compile(r"[0-9]+", re.ASCII)
 _BLANK = re.compile(r"[ \t\n\v\f\r]*")
@@ -74,7 +74,7 @@ def _key(line: str) -> tuple[bytes, bytes]:
     return (b.split(b"\t")[1] if b.count(b"\t") >= 1 else b"", b)
 
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     if len(argv) != 2:
         raise Die("usage: file-snapshot.sh <key> <compare|save>")
     key, op = argv

@@ -1,0 +1,83 @@
+"""Module size (docs/adr.md, 22): every tracked .py under plugins/ and
+scripts/ is at most LIMIT lines. A module over it that predates the limit
+has a ceiling in CEILINGS; it fails when over its ceiling, more than SLACK
+lines under it (the ceiling follows the file down), or back at or under
+LIMIT while still listed. A pull request raises a ceiling only when it says
+why. Lines are counted as `wc -l` does: the number of newlines."""
+
+import subprocess
+
+import pytest
+
+from conftest import TESTS
+
+REPO = TESTS.parent
+LIMIT = 600
+SLACK = 20
+CEILINGS = {
+    # One file by design (docs/adr.md, 3 and 16): the ceiling shows growth.
+    "plugins/wiki/scripts/guard.py": 2638,
+    "plugins/wiki/scripts/sourcelib.py": 1293,
+    "plugins/wiki/scripts/save.py": 1005,
+    "plugins/wiki/scripts/sources.py": 746,
+    "plugins/wiki/scripts/wiki_check.py": 642,
+}
+
+
+def modules():
+    out = subprocess.run(["git", "ls-files", "-z", "--", "plugins/*.py", "scripts/*.py"],
+                         cwd=REPO, capture_output=True, check=True).stdout
+    return sorted(n for n in out.decode("utf-8").split("\0") if n)
+
+
+def lines(name):
+    return (REPO / name).read_bytes().count(b"\n")
+
+
+def problems(sizes, ceilings):
+    """What breaks the limits, given {module: lines} and {module: ceiling}."""
+    bad = []
+    for name, n in sorted(sizes.items()):
+        top = ceilings.get(name)
+        if top is None:
+            if n > LIMIT:
+                bad.append("%s: %d lines, over %d (split it by responsibility)" % (name, n, LIMIT))
+        elif n <= LIMIT:
+            bad.append("%s: %d lines, at or under %d: remove its ceiling" % (name, n, LIMIT))
+        elif n > top:
+            bad.append("%s: %d lines, over its ceiling %d" % (name, n, top))
+        elif n < top - SLACK:
+            bad.append("%s: %d lines, more than %d under its ceiling %d: lower it" % (name, n, SLACK, top))
+    bad.extend("%s: has a ceiling but no file" % name for name in sorted(set(ceilings) - set(sizes)))
+    return bad
+
+
+@pytest.mark.checks("code-size/modules-within-limits")
+def test_modules_within_limits():
+    bad = problems({name: lines(name) for name in modules()}, CEILINGS)
+    assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("code-size/scan-finds-modules")
+def test_scan_finds_modules():
+    # Guards the scan itself: a pathspec that stopped matching would pass
+    # the test above with nothing checked.
+    found = modules()
+    assert len(found) > 10, found
+    assert set(CEILINGS) <= set(found)
+
+
+@pytest.mark.parametrize("sizes, ceilings, flagged", [
+    ({"a.py": 600}, {}, False),
+    ({"a.py": 601}, {}, True),
+    ({"a.py": 700}, {"a.py": 700}, False),
+    ({"a.py": 680}, {"a.py": 700}, False),
+    ({"a.py": 701}, {"a.py": 700}, True),
+    ({"a.py": 679}, {"a.py": 700}, True),
+    ({"a.py": 600}, {"a.py": 610}, True),
+    ({}, {"a.py": 700}, True),
+], ids=["code-size/at-limit", "code-size/over-limit", "code-size/at-ceiling",
+        "code-size/within-slack", "code-size/over-ceiling", "code-size/under-slack",
+        "code-size/back-under-limit", "code-size/ceiling-without-file"])
+def test_problems(sizes, ceilings, flagged):
+    assert bool(problems(sizes, ceilings)) == flagged

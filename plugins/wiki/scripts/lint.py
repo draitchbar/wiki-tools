@@ -70,10 +70,10 @@ from typing import NamedTuple  # LogEdit's base: lint isn't a guard module
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
-from hookjson import lower  # noqa: E402
-from sourcelib import git, read_text  # noqa: E402
+import contract
+import sourcelib
+from hookjson import lower
+from sourcelib import git, read_text
 
 STALE_DAYS = 90
 QUESTION_DAYS = 30
@@ -305,7 +305,7 @@ def days_since(v: str, today: datetime.date) -> int | None:
         return None
 
 
-def report(root: str, plugin: str | None,
+def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
            history: list[LogEdit] | None = None) -> tuple[str, int]:
     """lint.sh's report for the wiki at root: (text, number of errors).
     history: log_history(root), when the caller already has it.
@@ -490,7 +490,7 @@ def report(root: str, plugin: str | None,
     return "\n".join(o), n_err
 
 
-def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set[str],
+def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set[str],  # noqa: C901, PLR0912  # docs/adr.md, 22
               today: datetime.date) -> tuple[list[str], list[str], list[str]]:
     """The three open-question sections: questions raised more than
     QUESTION_DAYS ago, markers and questions that don't match (and markers

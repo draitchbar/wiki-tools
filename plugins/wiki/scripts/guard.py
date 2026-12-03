@@ -196,12 +196,12 @@ if sys.version_info < (3, 11):
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import json  # noqa: E402
-import re  # noqa: E402
+import json
+import re
 
-import contract as C  # noqa: E402
-import hookjson  # noqa: E402
-from hookjson import lower, norm  # noqa: E402
+import contract as C
+import hookjson
+from hookjson import lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
 TYPE_CHECKING = False
@@ -746,7 +746,7 @@ def _cf_slash_problem(v: str) -> str:
     return ""
 
 
-def _cf_arg_problem(a: str, quoted: bool) -> str:
+def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: PLR0911  # docs/adr.md, 22
     """What keeps the argument a (quoted: written as '<a>') out of the
     call form, or ""."""
     if quoted:
@@ -799,7 +799,7 @@ def parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:
     return _parse_call_form(raw)
 
 
-def _parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:
+def _parse_call_form(raw: str) -> tuple[list[str], None] | tuple[None, str]:  # noqa: PLR0911  # docs/adr.md, 22
     toks = _cf_tokens(raw)
     if isinstance(toks, str):
         return None, toks
@@ -1283,7 +1283,7 @@ class Context:
             self._scripts[cmd] = self._allowed_script(cmd)
         return self._scripts[cmd]
 
-    def _allowed_script(self, cmd: str) -> tuple[str, str] | None:
+    def _allowed_script(self, cmd: str) -> tuple[str, str] | None:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md, 22
         if ps_active(cmd):
             return None
         s = self.script_path(cmd)
@@ -1375,7 +1375,7 @@ class Context:
             self._wiki_check = self._check_wiki_call()
         return self._wiki_check
 
-    def _check_wiki_call(self) -> tuple[list[str] | None, str | None]:
+    def _check_wiki_call(self) -> tuple[list[str] | None, str | None]:  # noqa: C901, PLR0911  # docs/adr.md, 22
         call = self.call
         if call.kind != "shell":
             return None, None
@@ -1553,7 +1553,7 @@ class Sources:
     deny_tools: dict[str, str]
     deny_servers: dict[str, str]
 
-    def __init__(self, ctx: Context) -> None:
+    def __init__(self, ctx: Context) -> None:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
         self.broken = ""
         self.guard_words = []
         self.roots = []
@@ -1957,7 +1957,7 @@ def nested_claude(call: HookCall, ctx: Context) -> str | None:
     return None
 
 
-def _read_word(s: str, i: int, ps: bool, stop: str) -> tuple[str, int, int]:
+def _read_word(s: str, i: int, ps: bool, stop: str) -> tuple[str, int, int]:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     """One word of s from i as bash (ps False) or PowerShell reads it:
     (its text, W_PLAIN, W_DYN or W_SPLIT, the index after it). Quotes
     removed ('...', "...", PowerShell's '' and "" inside them), escapes
@@ -2079,7 +2079,7 @@ def _shell_words(s: str, i: int, ps: bool, stop: str = "") -> tuple[list[tuple[s
     return list(_iter_words(s, i, ps, stop, end)), end[0]
 
 
-def _iter_words(s: str, i: int, ps: bool, stop: str = "",
+def _iter_words(s: str, i: int, ps: bool, stop: str = "",  # noqa: C901  # docs/adr.md, 22
                 end: list[int] | None = None) -> Iterator[tuple[str, int]]:
     """The words of the command segment of s that starts at i, as bash (ps
     False) or PowerShell reads them (_read_word: each with its W_ flag),
@@ -2123,7 +2123,7 @@ _GIT_UNREADABLE = ("git's options or subcommand can't be read here (a variable, 
                    "substitution or a quote left open): write git and its options plainly.")
 
 
-def git_problem(words: Iterable[tuple[str, int]]) -> str | None:
+def git_problem(words: Iterable[tuple[str, int]]) -> str | None:  # noqa: PLR0911  # docs/adr.md, 22
     """For git's words (shell_words or _iter_words, after "git"): the
     reason to refuse them, or None. -c or --config-env among git's own
     options; a word there that can't be read (W_SPLIT, or W_DYN but as an
@@ -2234,7 +2234,7 @@ def _git_config_text(cmd: str) -> str | None:
     return None
 
 
-def wiki_form(call: HookCall, ctx: Context) -> str | None:
+def wiki_form(call: HookCall, ctx: Context) -> str | None:  # noqa: PLR0911  # docs/adr.md, 22
     """A shell command naming a token that ends in /scripts/wiki.py and
     isn't a call this guard allows (Context.wiki_check says why: the
     canary, a command no tool call may run, a lookalike, the grammar, the
@@ -2379,7 +2379,7 @@ def save_permission(words: list[str] | None) -> bool:
     return words is not None and any(w not in SAVE_FLAGS for w in words)
 
 
-def allow_problem(words: list[str]) -> str:
+def allow_problem(words: list[str]) -> str:  # noqa: PLR0911  # docs/adr.md, 22
     """What keeps save.sh's words from being --allow followed by plain
     paths, which the permission prompt can show as they are; "" if
     nothing."""
@@ -2407,7 +2407,7 @@ def allow_problem(words: list[str]) -> str:
     return ""
 
 
-def save_form(call: HookCall, ctx: Context) -> str | None:
+def save_form(call: HookCall, ctx: Context) -> str | None:  # noqa: PLR0911  # docs/adr.md, 22
     """save.sh other than as a plain call of the plugin's copy with plain
     arguments: any other command naming save.sh (chained, substituted,
     through a variable, a copy outside the plugin), the permission case
@@ -2627,7 +2627,7 @@ def run() -> NoReturn:
         main()
     except SystemExit:
         raise
-    except BaseException as e:  # noqa: BLE001 - any failure blocks
+    except BaseException as e:  # any failure blocks
         try:
             sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n" % type(e).__name__)
         finally:

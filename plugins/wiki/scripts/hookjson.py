@@ -236,7 +236,7 @@ def _patch_target(line: str, head: str) -> str:
 _ODD_BREAKS = ("\u2028", "\u2029", "\x85", "\x0b", "\x0c")
 
 
-def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md, 22
     """(targets, contents) of Copilot's patch text, or None if it doesn't
     parse (the grammar is in the module docstring)."""
     if any(b in text for b in _ODD_BREAKS) or "\r" in text.replace("\r\n", ""):
@@ -282,7 +282,7 @@ def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     return tuple(targets), (";".join(added),)
 
 
-def parse(raw: bytes) -> HookCall | None:
+def parse(raw: bytes) -> HookCall | None:  # noqa: C901, PLR0911, PLR0912, PLR0915  # docs/adr.md, 22
     try:
         data: object = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:

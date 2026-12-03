@@ -42,8 +42,8 @@ import tempfile
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
+import contract
+import sourcelib
 
 USAGE = 'usage: ocr.sh [--key=<key>] "<pdf>" [<languages, e.g. dan+eng>]'
 NOT_INSTALLED = ("ocrmypdf not installed (Linux: sudo apt install ocrmypdf and the Tesseract language "
@@ -112,7 +112,7 @@ def _isfile(p: str) -> bool:
         raise Die(str(e)) from None
 
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     key = ""
     if argv[:1] and argv[0].startswith("--key="):
         key, argv = argv[0][len("--key="):], argv[1:]

@@ -62,13 +62,13 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import datetime  # noqa: E402
-import re  # noqa: E402
-import subprocess  # noqa: E402
-import difflib  # noqa: E402
-import json  # noqa: E402
+import datetime
+import re
+import subprocess
+import difflib
+import json
 
-import contract  # noqa: E402
+import contract
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -261,7 +261,7 @@ def _q_date(v: str) -> datetime.date | None:
         return None
 
 
-def open_questions(text: str) -> tuple[list[Question], bool]:
+def open_questions(text: str) -> tuple[list[Question], bool]:  # noqa: C901  # docs/adr.md, 22
     """(questions in file order, True if the text has merge-conflict lines).
     A block runs from its `### ` heading to the next heading of level 1 to
     3; its `- <field>: <value>` bullets are read in any order, the first of
@@ -508,7 +508,7 @@ def cloud_missing(root: str, plugin: str | None, f: str) -> list[tuple[str, str]
 
 # The bridged functions.
 
-def validate_contract(f: str) -> bool:
+def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     """src_validate_contract: one error per line on stderr; True if valid."""
     bad = False
 
@@ -591,7 +591,7 @@ def validate_contract(f: str) -> bool:
     return not bad
 
 
-def validate_instance(root: str, k: str, plugin: str | None) -> bool:
+def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """src_validate_instance: an instance file and its contract."""
     bad = False
     f = "%s/%s.md" % (contract.instance_dir(root), k)
@@ -674,7 +674,7 @@ def allow_ok(r: str) -> bool:
     return m is not None and not any("." in s and not s.strip(".*") for s in m.group(1).split("/"))
 
 
-def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:
+def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """What is wrong with an instance's reader binding (`reader`,
     `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
     table (connector_pairs), also a connector named under both its local
@@ -1108,7 +1108,7 @@ class _ParseState:
         self.last = ""
 
 
-def settings_rules(text: str) -> tuple[list[str], str | None]:
+def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PLR0915  # docs/adr.md, 22
     """src_settings_rules' JSON parser, as is: (rules, None), or ([], error)
     for text that isn't valid JSON. Positions are 1-based, as in the awk."""
     s = text if text.endswith("\n") or not text else text + "\n"
@@ -1166,7 +1166,7 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:
             return True
         return fail("unexpected end of file" if c == "" else 'unexpected "%s"' % c)
 
-    def obj() -> bool:
+    def obj() -> bool:  # noqa: PLR0911  # docs/adr.md, 22
         st.i += 1
         ws()
         if ch() == "}":
@@ -1236,7 +1236,7 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:
 
 # Command line.
 
-def _main(argv: list[str]) -> int:
+def _main(argv: list[str]) -> int:  # noqa: C901, PLR0911  # docs/adr.md, 22
     plugin = contract.PLUGIN
     if argv[:1] == ["--plugin"] and len(argv) > 1:
         plugin, argv = argv[1], argv[2:]

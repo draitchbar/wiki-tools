@@ -56,12 +56,12 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import lint  # noqa: E402
-import save  # noqa: E402
-import session_start  # noqa: E402
-import sourcelib  # noqa: E402
-from sourcelib import git, read_text  # noqa: E402
+import contract
+import lint
+import save
+import session_start
+import sourcelib
+from sourcelib import git, read_text
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -270,7 +270,7 @@ class Check:
         text = "\n".join(lines).rstrip("\n").replace(self.root + "/", "")
         return ok, ";".join(text.split("\n")) if text else ""
 
-    def save_config(self, root: str) -> None:
+    def save_config(self, root: str) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
         """The save config (save.py checks it the same way) and the lines
         saving needs in .gitignore and .gitattributes."""
         f = save.CONFIG
@@ -326,7 +326,7 @@ class Check:
             self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` (you, not Claude); "
                       "saving reads only the committed config" % f)
 
-    def run(self) -> int:
+    def run(self) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
         root = self.root
         instances = contract.instances(root)
 

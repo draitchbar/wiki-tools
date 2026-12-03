@@ -199,7 +199,7 @@ def run_bash(cmd: str, script: str, args: list[str], env: dict[str, str] | None 
     return spawn([bash, HERE + "/run-wrapper.sh"], data, env)
 
 
-def _run(args: list[str]) -> int:
+def _run(args: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
     """run [--] <type> <wrapper> [<arg>...]: a wrapper the type's contract
     lists; the arguments after <wrapper> are the wrapper's, as given."""
     args, bad = _operands(args)
@@ -262,7 +262,7 @@ def _hook(args: list[str]) -> int:
             guard.run()
         except SystemExit:
             raise
-        except BaseException as e:  # noqa: BLE001 - any failure blocks
+        except BaseException as e:  # any failure blocks
             try:
                 sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n"
                                  % type(e).__name__)
@@ -278,13 +278,13 @@ def _hook(args: list[str]) -> int:
             return 0
         try:
             import cloud_update
-        except Exception:  # noqa: BLE001 - fails open (docs/adr.md, 19)
+        except Exception:  # fails open (docs/adr.md, 19)
             return 0
         return cloud_update.main([])
     return _usage("usage: wiki.py hook [--] guard|session-start <part>|cloud-update")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
     if argv[:1] in (["-h"], ["--help"]):
         sys.stdout.write(USAGE + "\n")
         return 0

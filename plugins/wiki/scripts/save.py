@@ -491,7 +491,7 @@ class _GhError(Exception):
     pass
 
 
-def protection(g: Git, url: str, base: str) -> str:
+def protection(g: Git, url: str, base: str) -> str:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """The base refuses force pushes and deletion: checked on GitHub; for
     another host, the reminder to print when the save is done."""
     gr = github_repo(url)
@@ -570,7 +570,7 @@ def fetch_base(g: Git, turl: str, base: str) -> tuple[str, str]:
     return rsha, mb.strip()
 
 
-def check_pin(g: Git, rsha: str, url: str, own: list[str]) -> list[str]:
+def check_pin(g: Git, rsha: str, url: str, own: list[str]) -> list[str]:  # noqa: PLR0911  # docs/adr.md, 22
     """A different pin on the remote: the change must come from the user.
     Returns the content_paths that sort the paths: the remote base's (a
     commit can't widen them for itself), the defaults when its `save`
@@ -734,7 +734,7 @@ def wiki_call(root: str) -> str:
     return "%s -I -S -X utf8 '%s/scripts/wiki.py'" % ("py -3" if os.name == "nt" else "python3", root)
 
 
-def call_arg_ok(p: str) -> bool:
+def call_arg_ok(p: str) -> bool:  # noqa: PLR0911  # docs/adr.md, 22
     """True if p can be written as '<p>' in the call form: the guard's
     _cf_arg_problem finds nothing in it (a leading @, a pattern file's
     mark there, is checked as the guard does: the rest as a relative path;
@@ -791,7 +791,7 @@ def call(plugin: str, paths: list[str]) -> str:
     return "run: " + line
 
 
-def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False) -> None:
+def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False) -> None:  # noqa: PLR0913  # docs/adr.md, 22
     r = g.run("push", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", turl,
               "%s:refs/heads/%s" % (sha, branch))
     if r.returncode != 0:
@@ -862,7 +862,7 @@ def dirty_warning(g: Git) -> None:
 
 # --- the forms --------------------------------------------------------------
 
-def run(form: str, allow: list[str], plugin: str) -> int:
+def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     g = Git()
     if g.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
         raise Refused("a merge is in progress", "Resolve its conflicts, commit the merge, then save again.")
