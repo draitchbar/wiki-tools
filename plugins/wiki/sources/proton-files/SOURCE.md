@@ -56,7 +56,7 @@ The reader must refuse a path outside the roots: try **info** on the parent of a
 
 ## Check
 1. **Reader.** If the instance has no `reader` list, or a tool it names isn't available, stop the ingest and start `/wiki:bind-reader <key>`; the ingest resumes with a new `/wiki:ingest <key>` once the user has installed the instance file it drafts. Otherwise name the tool that does each operation above, as the `reader` list says (the `proton` plugin's skill maps them to its commands); **status** if it has one. If none can do **changed since** and **download**, stop: the prerequisite is missing (see **Caveats**).
-2. **Roots.** **changed since** `never` (one call: every file below the roots) and **size** on each root folder. Report the main subfolders, file counts, the newest modification date and the size. If a root is wrong, propose the corrected instance file for the user to install (`install-source-file.sh`).
+2. **Roots.** **changed since** `never` (one call: every file below the roots) and **size** on each root folder. Report the main subfolders, file counts, the newest modification date and the size. If a root is wrong, propose the corrected instance file for the user to install (`{wiki} install-source-file`).
 
 ## List new
 One call: **changed since** `"<last_checked_<key>>"` (at a first ingest: `"<starting point>"`, or `never` for everything). It includes files from the `last_checked` day itself, because that day may not have been read in full; skip files that the `raw/sync-log.md` history or a page's `sources:` already names with the same modification time. Apply the user's filter to the printed paths. Use **list folder** only to look at one folder in detail.
