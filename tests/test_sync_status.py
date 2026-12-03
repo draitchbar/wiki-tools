@@ -1,11 +1,13 @@
-"""sync-status.sh (formerly the sync-status section of run-tests.sh):
-in-process for the report, in both modes; the plugin-working-tree note end
-to end, on copies of the scripts (the note is about the folder the script
-runs from), and the tests marked boundary also through sync-status.sh, in
-both modes (docs/adr.md, 6)."""
+"""`wiki.py sync-status` (formerly the sync-status section of
+run-tests.sh): in-process for the report, in both modes; the
+plugin-working-tree note end to end, in the call form on copies of the
+scripts (the note is about the folder the script runs from), and the tests
+marked boundary also through the call form, in both modes (docs/adr.md,
+6)."""
 
 import datetime
 import shutil
+import sys
 
 import pytest
 import sync_status
@@ -13,7 +15,7 @@ import sync_status
 from conftest import SCRIPTS, git, posix, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
-SS_FILES = ("sync-status.sh", "wiki.py", "sync_status.py", "py-run.sh", "sourcelib.py", "contract.py")
+SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py")
 
 
 def text(r):
@@ -74,19 +76,20 @@ def test_plugin_note(ss, run):
     git(t / "pt", "commit", "-qm", "init")
 
     def note(script, env=None):
-        r = run(["bash", posix(script)], cwd=w, env=dict(ENV, **(env or {})), merged=True)
+        r = run([sys.executable, "-I", "-S", "-X", "utf8", posix(script), "sync-status"], cwd=w,
+                env=dict(ENV, **(env or {})), merged=True)
         return text(r)
 
-    o = note(pt / "sync-status.sh")
+    o = note(pt / "wiki.py")
     assert "runs from the working tree" not in o and "Wiki sync status" in o
     write(pt / "sourcelib.py", (pt / "sourcelib.py").read_bytes() + b"\n")
-    o = note(pt / "sync-status.sh")
+    o = note(pt / "wiki.py")
     assert o.index("runs from the working tree") < o.index("sourcelib.py") < o.index("Wiki sync status")
     pc = t / "pc" / "scripts"
     pc.mkdir(parents=True)
     for f in SS_FILES:
         shutil.copy(SCRIPTS / f, pc / f)
-    assert "runs from the working tree" not in note(pc / "sync-status.sh", {"GIT_CEILING_DIRECTORIES": posix(t)})
+    assert "runs from the working tree" not in note(pc / "wiki.py", {"GIT_CEILING_DIRECTORIES": posix(t)})
 
 
 # Dates are real YYYY-MM-DD dates, counted in
@@ -123,18 +126,6 @@ def test_unterminated(ss2):
     out = ss2[2]
     assert "- tail" not in out and "- notes" not in out
 
-
-@pytest.mark.checks("sync-status/python-missing")
-def test_python_missing(ss2, run, tmp_path):
-    """No Python: one line on stdout (session context), exit 0, as a hook must."""
-    import os
-    for c in ("python", "python3", "py"):
-        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    r = run(["bash", posix(SCRIPTS / "sync-status.sh")], cwd=ss2[0],
-            env={"CLAUDE_PROJECT_DIR": "", "CLAUDE_PLUGIN_DATA": None, "CLAUDE_CONFIG_DIR": posix(tmp_path / "cfg"),
-                 "PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")})
-    assert r.rc == 0
-    assert r.out.startswith(b"sync-status: no Python 3.11 or later found (tried python, python3, py -3). Install it")
 
 
 # The raw line says "nothing new in raw/" when git shows no change under

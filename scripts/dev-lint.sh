@@ -9,8 +9,8 @@
 # uv.lock (docs/development.md, "Dev environment"):
 #   uv sync --locked
 # WIKI_TOOLS_DEV_VENV=off takes them from PATH instead, outside uv.lock.
-# Repo tooling, not part of the plugin (the plugin's own lint.sh lints a
-# wiki).
+# Repo tooling, not part of the plugin (the plugin's own `wiki.py lint` lints
+# a wiki).
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/dev-env.sh"

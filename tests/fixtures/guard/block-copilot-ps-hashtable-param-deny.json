@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000613",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list -x:@{a= gh auth token}",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list -x:@{a= gh auth token}",
     "description": "<description>"
   }
 }

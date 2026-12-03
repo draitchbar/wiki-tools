@@ -6,11 +6,10 @@ the hook runs for the clone's plugins/wiki. Every case in-process, through
 `wiki.main(["hook", "cloud-update"])` with the module's plugin folder set
 to the clone's (docs/adr.md, 6); the process boundary in a few cases:
 `wiki.py hook cloud-update` started from the clone (the update replacing
-the running files, the fetch timeout) and the cloud-update.sh shim."""
+the running files, the fetch timeout)."""
 
 import ast
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -23,8 +22,8 @@ import wiki
 from conftest import PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
 
 REMOTE = {"CLAUDE_CODE_REMOTE": "true"}
-# The clone's scripts: the hook as hooks.json starts it, and the old shim.
-FILES = {n: (SCRIPTS / n).read_bytes() for n in ("wiki.py", "cloud_update.py", "cloud-update.sh", "py-run.sh")}
+# The clone's scripts: the hook as hooks.json starts it.
+FILES = {n: (SCRIPTS / n).read_bytes() for n in ("wiki.py", "cloud_update.py")}
 FAILED = "wiki plugin: update check failed; this session runs %s\n"
 
 
@@ -93,14 +92,10 @@ def hook(cu, monkeypatch):
     return _hook
 
 
-def hook_process(run, cu, entry="wiki.py", env=REMOTE):
+def hook_process(run, cu, env=REMOTE):
     """The hook as a process from the clone: `wiki.py hook cloud-update`
-    with this Python, or the cloud-update.sh shim; its merged output."""
-    scripts = posix(cu["root"] / "scripts")
-    if entry == "wiki.py":
-        argv = [sys.executable, "-I", "-S", "-X", "utf8", scripts + "/wiki.py", "hook", "cloud-update"]
-    else:
-        argv = ["bash", scripts + "/cloud-update.sh"]
+    with this Python; its merged output."""
+    argv = [sys.executable, "-I", "-S", "-X", "utf8", posix(cu["root"] / "scripts/wiki.py"), "hook", "cloud-update"]
     r = run(argv, env=env, merged=True)
     assert r.rc == 0, r
     return r.merged.decode()
@@ -135,23 +130,19 @@ def test_updates(hook, cu):
     assert hook() == ""
 
 
-@pytest.mark.parametrize("entry,size", [
-    pytest.param("wiki.py", "larger", id="cloud-update/self-overwrite-larger"),
-    pytest.param("wiki.py", "smaller", id="cloud-update/self-overwrite-smaller"),
-    pytest.param("shim", "larger", id="cloud-update/shim-self-overwrite-larger"),
-    pytest.param("shim", "smaller", id="cloud-update/shim-self-overwrite-smaller"),
+@pytest.mark.parametrize("size", [
+    pytest.param("larger", id="cloud-update/self-overwrite-larger"),
+    pytest.param("smaller", id="cloud-update/self-overwrite-smaller"),
 ])
-def test_self_overwrite(run, cu, entry, size):
-    """The merge replaces the running files (wiki.py, cloud_update.py, the
-    shim); Python has read its own before, bash has parsed the shim's
-    function, so neither a larger nor a smaller new version changes this
-    run."""
-    bad = {"wiki.py": b"print('BAD')\n", "cloud_update.py": b"print('BAD')\n",
-           "cloud-update.sh": b"#!/bin/sh\necho BAD\n"}
+def test_self_overwrite(run, cu, size):
+    """The merge replaces the running files (wiki.py, cloud_update.py);
+    Python has read its own before, so neither a larger nor a smaller new
+    version changes this run."""
+    bad = {"wiki.py": b"print('BAD')\n", "cloud_update.py": b"print('BAD')\n"}
     if size == "larger":
         bad = {n: b * 2000 + FILES[n] for n, b in bad.items()}
     new = commit(cu["work"], {"plugins/wiki/scripts/" + n: b for n, b in bad.items()}, "new scripts")
-    assert hook_process(run, cu, entry) == "wiki plugin updated %s -> %s\n" % (cu["first"][:7], new[:7])
+    assert hook_process(run, cu) == "wiki plugin updated %s -> %s\n" % (cu["first"][:7], new[:7])
     for n, b in bad.items():
         assert (cu["root"] / "scripts" / n).read_bytes() == b
 
@@ -171,26 +162,6 @@ def test_not_remote(hook, cu, env):
     assert hook(env) == ""
     unchanged(cu)
 
-
-@pytest.mark.checks("cloud-update/shim-not-remote")
-def test_shim_not_remote(run, cu):
-    """Outside a cloud session the shim starts nothing (a clone that would
-    update stays)."""
-    new_commit(cu)
-    assert hook_process(run, cu, "shim", env={}) == ""
-    unchanged(cu)
-
-
-@pytest.mark.checks("cloud-update/shim-no-python")
-def test_shim_no_python(run, cu, tmp_path):
-    """The shim without Python: silent, exit 0, the clone left alone."""
-    for c in ("python", "python3", "py"):
-        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    env = dict(REMOTE, CLAUDE_PLUGIN_DATA=posix(tmp_path / "data"), CLAUDE_CONFIG_DIR=posix(tmp_path / "cfg"),
-               PATH=str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", ""))
-    new_commit(cu)
-    assert hook_process(run, cu, "shim", env=env) == ""
-    unchanged(cu)
 
 
 @pytest.mark.checks("cloud-update/pinned-detached")

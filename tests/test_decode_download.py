@@ -1,6 +1,5 @@
-"""wiki.py decode-download (decode_download.py; decode-download.sh is a
-shim) against a throwaway wiki iw with an instance gmail and a home of its
-own. Every case runs in-process through `cli`, in both modes (docs/adr.md,
+"""wiki.py decode-download (decode_download.py) against a throwaway wiki
+iw with an instance gmail and a home of its own. Every case runs in-process through `cli`, in both modes (docs/adr.md,
 6); the boundary cases (BOUNDARY below) cross the process boundary, each
 with its reason."""
 
@@ -15,11 +14,10 @@ from conftest import IS_WIN, SCRIPTS_P, git, norm, posix, write
 
 # The cases that cross the process boundary, and the risk each covers.
 BOUNDARY = {
-    "decode-download/boundary-plain.b64": "the old form, bash decode-download.sh through py-run.sh: the "
-                                          "input path, HOME reaching Python, the wrote line on stdout",
-    "decode-download/no-python": "the shim's own refusal (py-run.sh) when no Python is found",
-    "decode-download/boundary-shim-mount-path": "Windows: a Git Bash mount path through the shim arrives "
-                                                "unconverted and is refused",
+    "decode-download/boundary-plain.b64": "the call form: the input path, HOME reaching Python, the "
+                                          "wrote line on stdout",
+    "decode-download/boundary-mount-path": "Windows: a Git Bash mount path in the call form arrives "
+                                           "unconverted and is refused",
     "decode-download/boundary-wiki-py": "the module command through a real wiki.py process: a non-ASCII "
                                         "payload, a target with a space, the file in the source cache",
 }
@@ -306,18 +304,10 @@ def test_decode_internal_error(dd, dw, monkeypatch):
     assert (r.rc, r.out, r.err) == (1, b"", b"decode-download: internal error: RuntimeError: boom\n"), r
 
 
-@pytest.mark.checks("decode-download/no-python")
-def test_decode_no_python(dd, dw, nopy):
-    """No Python for the shim: py-run.sh's message, labelled decode-download,
-    for --raw too."""
-    for raw in ([], ["--raw"]):
-        r = dd(*raw, "gmail", posix(dw / "dd/plain.b64"), "a.drawio", env=nopy, launcher=True)
-        assert r.rc == 1 and r.err.startswith(b"decode-download: no Python 3.11 or later found"), r
-
 
 @pytest.mark.skipif(not IS_WIN, reason="Git Bash mount paths: Windows")
 @pytest.mark.checks("decode-download/mount-path")
-@pytest.mark.boundary("decode-download/boundary-shim-mount-path", BOUNDARY["decode-download/boundary-shim-mount-path"])
+@pytest.mark.boundary("decode-download/boundary-mount-path", BOUNDARY["decode-download/boundary-mount-path"])
 def test_decode_mount_path(dd):
     r = dd("gmail", "/tmp/nosuch.b64", "a.drawio")
     assert (r.rc, r.out, r.err.decode()) == (1, b"", "decode-download: /tmp/nosuch.b64 is a Git Bash path, which "

@@ -8,7 +8,6 @@
   sources, lint, wiki-check, save, file-snapshot, sync-status,
   decode-download, ocr
                       the module's main(argv), in-process, argv unchanged
-                      (a shim's `--plugin <dir>` passes through)
   install-source-file instances/<key>.md | types/<type>/<file> [<file>]
                       the user's installer, in-process
                       (install_source.main(["terminal", ...]), no bash):

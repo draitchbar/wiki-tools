@@ -1,11 +1,11 @@
-"""file_snapshot.py: the work of scripts/file-snapshot.sh (docs/adr.md, 4).
+"""file_snapshot.py: `wiki.py file-snapshot` (docs/adr.md, 4).
 
 Compare a folder walk with the previous one, and keep it for the next
 run. For a tool-neutral source (access: tools) whose reader lists a
 folder without modified times, this is how new and changed files are
 found; a reader that gives modified times doesn't need it.
 
-  file_snapshot.py <key> compare|save     (through file-snapshot.sh)
+  wiki.py file-snapshot <key> compare|save
 
 Files, in ~/.cache/wiki-sources/<wiki>/<key>/: walk.tsv (this run's walk,
 written by Claude: URI<TAB><folder label>/<path><TAB>size in bytes) and
@@ -139,7 +139,7 @@ def _read(name: str, path: str, fix: str) -> tuple[list[tuple[str, str, str]], l
 
 def _main(argv: list[str]) -> int:
     if len(argv) != 2:
-        raise Die("usage: file-snapshot.sh <key> <compare|save>")
+        raise Die("usage: {wiki} file-snapshot <key> <compare|save>")
     key, op = argv
     if op not in ("compare", "save"):
         raise Die("operation '%s' is not allowed; ops are: compare save" % op)

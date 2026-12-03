@@ -1,6 +1,6 @@
 """ocr.py: give a scanned (image-only) PDF a text layer (docs/adr.md, 4).
 
-  wiki.py ocr [--key=<key>] "<pdf>" [<languages>]     (ocr.sh is a shim)
+  wiki.py ocr [--key=<key>] "<pdf>" [<languages>]
 
 <pdf> is a path relative to the wiki's top folder, or with --key relative
 to the key's cache folder ~/.cache/wiki-sources/<wiki>/<key>/ (where a

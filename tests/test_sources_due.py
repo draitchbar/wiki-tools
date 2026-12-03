@@ -1,8 +1,8 @@
-"""sources.sh due: what /wiki:ingest all ingests (issue #37), on a copy of
+"""wiki.py sources due: what /wiki:ingest all ingests (issue #37), on a copy of
 guard-wiki with one source per reason. Dates in the state are fixed and
 long past, except "checked today", so only that line depends on today.
 Every case runs in-process in both modes; the tests marked boundary also
-run through sources.sh, in both modes (docs/adr.md, 6)."""
+run through the call form, in both modes (docs/adr.md, 6)."""
 
 import datetime
 import re

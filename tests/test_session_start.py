@@ -3,7 +3,8 @@ session-start <part>`), in-process (docs/adr.md, 6): the JSON shape with
 both clients' keys, the context header (marker, plugin root, the {wiki}
 line, the arguments rule) on Linux and Windows, the commit in the marker,
 the real schema and its size budget, the status part filtered by the
-hook's input, and usage errors. The process boundary: the schema.sh shim."""
+hook's input, and usage errors. The process boundary: the hook lines
+(test_hooks_e2e.py)."""
 
 import io
 import json
@@ -16,7 +17,7 @@ import session_start
 import sync_status
 import wiki
 
-from conftest import PLUGIN, SCRIPTS_P, TESTS, call_main, git, posix, write
+from conftest import PLUGIN, TESTS, call_main, git, posix, write
 
 PARTS = ("wiki-conventions", "wiki-layout")
 CLIENTS = TESTS / "fixtures" / "clients"
@@ -395,28 +396,3 @@ def test_usage(args):
     assert (r.rc, r.out) == (2, b"")
     assert r.err == b"wiki: usage: wiki.py hook session-start wiki-conventions|wiki-layout|status\n"
 
-
-# --- the schema.sh shim, at the process boundary ----------------------------
-
-@pytest.mark.parametrize("part", [pytest.param(p, id="schema/shim-" + p) for p in PARTS])
-def test_shim(part, run):
-    """bash schema.sh <part> prints what the hook prints in-process."""
-    r = run(["bash", SCRIPTS_P + "/schema.sh", part])
-    assert (r.rc, r.err) == (0, b"")
-    assert r.out == hook(part).out
-
-
-@pytest.mark.checks("schema/shim-refuse-other-name")
-def test_shim_refuse(run):
-    r = run(["bash", SCRIPTS_P + "/schema.sh", "../README"])
-    assert (r.rc, r.out, r.err) == (1, b"", b"schema: usage: schema.sh wiki-conventions|wiki-layout\n")
-
-
-@pytest.mark.checks("schema/shim-no-python")
-def test_shim_no_python(run, tmp_path):
-    for c in ("python", "python3", "py"):
-        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    env = {"CLAUDE_PLUGIN_DATA": posix(tmp_path / "data"), "CLAUDE_CONFIG_DIR": posix(tmp_path / "cfg"),
-           "PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")}
-    r = run(["bash", SCRIPTS_P + "/schema.sh", "wiki-layout"], env=env)
-    assert r.rc == 1 and r.out == b"" and r.err.startswith(b"schema: no Python 3.11 or later found")

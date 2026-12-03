@@ -1,4 +1,4 @@
-"""save.sh (save.py): its arguments, the config, where the push goes, saving.
+"""save (save.py): its arguments, the config, where the push goes, saving.
 
 The setup is in save_wiki.py."""
 
@@ -33,7 +33,7 @@ fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save
 ])
 def test_unknown_arguments(args, launcher, tmp_path, cli, fakebin):
     """Refused before save looks at any repository: no wiki needed. The
-    first case goes through save.sh with --e2e."""
+    first case goes through the call form with --e2e."""
     w = Wiki(tmp_path, cli, fakebin, build=False)
     r = w.save(*args, cwd=tmp_path, launcher=launcher)
     refused(r, "unknown arguments: ")
