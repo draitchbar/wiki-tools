@@ -38,9 +38,9 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
-from sourcelib import git_out  # noqa: E402
+import contract
+import sourcelib
+from sourcelib import git_out
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _SPACE = re.compile(r"[ \t\n\v\f\r]")
@@ -111,7 +111,7 @@ def raw_unchanged(root: str, d: datetime.date) -> bool:
     return git_out(root, "log", "-1", "--format=%H", "--since=%s 00:00:00" % d.isoformat(), "HEAD", *spec) == ""
 
 
-def report(root: str, plugin: str, today: datetime.date) -> str | None:
+def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """The report for the wiki at root, or None."""
     log = root + "/raw/sync-log.md"
     if not os.path.isfile(log):

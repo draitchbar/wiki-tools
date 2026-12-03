@@ -286,7 +286,7 @@ USAGE = ("usage: pii-check.sh [--require-denylist] range REV-LIST-ARGS... | tree
          " text LABEL | pre-push REMOTE")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     args = list(argv)
     require = False
     if args and args[0] == "--require-denylist":

@@ -50,8 +50,8 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
+import contract
+import sourcelib
 
 USAGE = 'usage: decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"'
 _B64 = re.compile(r"[A-Za-z0-9+/]*=*", re.ASCII)
@@ -149,7 +149,7 @@ def _segments_ok(rel: str) -> bool:
     return s != "//" and "/./" not in s and "/../" not in s
 
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     raw = argv[:1] == ["--raw"]
     if raw:
         argv = argv[1:]

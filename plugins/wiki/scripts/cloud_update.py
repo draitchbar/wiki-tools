@@ -47,7 +47,7 @@ def _git_env() -> dict[str, str]:
     return env
 
 
-def update(root: str) -> str | None:
+def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
     """Fast-forward the clone whose plugins/wiki is root: the line to
     print, or None."""
     root = os.path.abspath(root)
@@ -121,6 +121,6 @@ def main(argv: list[str]) -> int:
             sys.stdout.flush()
             sys.stdout.buffer.write(line.encode() + b"\n")
             sys.stdout.buffer.flush()
-    except Exception:  # noqa: BLE001 - a hook that fails open (docs/adr.md, 19)
+    except Exception:  # a hook that fails open (docs/adr.md, 19)
         pass
     return 0

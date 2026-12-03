@@ -67,8 +67,8 @@ from typing import BinaryIO
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
+import contract
+import sourcelib
 
 _FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
 
@@ -129,7 +129,7 @@ def _normal(data: bytes) -> bytes:
     return data
 
 
-def check(target_arg: str, scratch: str, plugin: str) -> int:
+def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     target, kind, tk, name = parse_target(target_arg, plugin)
     root = wiki_root()
     sw = scratch + "/wiki"
@@ -214,7 +214,7 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:
     return 0
 
 
-def write(target_arg: str, scratch: str, plugin: str) -> int:
+def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # docs/adr.md, 22
     target = parse_target(target_arg, plugin)[0]
     root = wiki_root()
     dest = "%s/.claude/sources/%s" % (root, target)
@@ -332,7 +332,7 @@ def _shown(scratch: str, target: str) -> None:
         _w("".join("  " + ln for ln in _lines(new)))
 
 
-def terminal(target_arg: str, file: str | None, plugin: str) -> int:
+def terminal(target_arg: str, file: str | None, plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     """The whole flow for `wiki.py install-source-file` (see the docstring)."""
     if any(os.environ.get(v) for v in SESSION_VARS):
         raise Die("run this in a terminal outside Claude Code and Copilot CLI; it writes "

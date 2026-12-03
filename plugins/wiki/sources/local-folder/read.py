@@ -93,7 +93,7 @@ def below(base: str, name: str) -> str:
     return name if base == "." else base + "/" + name
 
 
-def new(roots: list[Root], arg: str, several: bool) -> None:
+def new(roots: list[Root], arg: str, several: bool) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
     if arg == "never":
         since: float | None = None
     else:
@@ -142,7 +142,7 @@ def main(argv: list[str]) -> int:
     return wrapperlib.main("local-folder", _main, argv)
 
 
-def _main(argv: list[str]) -> int:
+def _main(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     pick = None
     if len(argv) == 4:
         m = _ROOT_OPT.fullmatch(argv[2])

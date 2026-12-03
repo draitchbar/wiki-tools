@@ -25,6 +25,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 | 19 | The plugin updates itself at the start of a cloud session | A `SessionStart` hook fast-forwards the cloud clone to `main`; the guard protects the clone. |
 | 20 | A cloud session gets the plugin from its environment | The environment's setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads it; nothing is vendored into a wiki. |
 | 21 | Unattended Copilot runs are out of scope; no start command | Wikis start with plain `claude` or `copilot`; Copilot is supported interactively, unattended runs use Claude Code. |
+| 22 | Size and complexity limits | ruff's per-function limits at their defaults and a 600-line cap per module; older code carries a `noqa` or a ceiling. |
 
 ## 1. One plugin, enabled per wiki, runnable from any clone
 **Decision.** wiki-tools is a local-directory marketplace with one plugin, `wiki`, enabled in each wiki's `.claude/settings.json`, never at user scope; everything the wikis need lives under `plugins/wiki/`, and nothing names a fixed clone path.
@@ -285,3 +286,10 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - `--allow-all` or `--autopilot` in an interactive Copilot session is allowed, with one caveat until L4 runs: save a change that needs your permission without those options.
 - The guard's rules are unchanged; `wiki.py preflight` is now an unknown command, refused from a tool call like any other (3).
 - A future unattended Copilot design comes back as its own plan.
+
+## 22. Size and complexity limits
+**Decision.** In the Python under `plugins/` and `scripts/`, ruff enforces pylint's and McCabe's defaults per function: complexity 10 (`C901`), 6 returns, 12 branches, 5 arguments, 50 statements (`PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`), and `RUF100` flags a `noqa` no longer needed. A test (`tests/test_code_size.py`) caps a module at 600 lines. A function over a limit carries a `noqa` on its `def` line naming this decision, with a reason where it is kept for good; a module over the cap has a ceiling in the test, at its size within 20 lines, raised only by a pull request that says why. The guard's modules meet the limits in new code only: their existing `noqa`s stay, and `guard.py`'s ceiling shows growth without forcing a split, since it is one file by design. `tests/` is exempt.
+
+**Why.** By 2026-11-27 one module, `sourcelib.py`, held six concerns in 1215 lines (1229 by 2026-11-28), and 30 functions were over a default limit, the largest at 263 lines and complexity 57; nothing in the lint stopped either from growing. When the limits landed (2026-12-03), 47 functions in 17 files took a `noqa` and five modules a ceiling (`guard.py` 2638 lines, `sourcelib.py` 1293, `save.py` 1005, `sources.py` 746, `wiki_check.py` 642). The numbers are conventions (PEP 8 sets none): pylint's and McCabe's defaults are the ones most Python tools ship and readers know, and complexity predicts defects better than length. Per-function `noqa`s rather than per-file ignores, so a file with one old offender still checks its new code; ceilings that follow a file down, so the backlog can shrink but not grow back unseen. The guard keeps its shape for the reasons in 3 and 16. Splitting for a number alone was rejected: where a whole reads better than its pieces, the `noqa` stays with its reason. The plan and its measurements: `docs/plans/code-size.md` (deleted when done).
+
+**Consequences.** Extends 16 from style to size. A new function over a limit fails the lint; the author splits it or writes the reason. A module that passes 600 is split by responsibility, not given a ceiling. Which split reads better stays a judgement for the author and the reviewer, as in 16.

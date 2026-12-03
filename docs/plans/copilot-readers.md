@@ -1,6 +1,6 @@
 # Plan: Copilot readers, source by source
 
-Status: design draft, 2026-12-03, from three competing designs (graded below); reviewed in three rounds; ready; the owner's five decisions taken 2026-12-03, all as recommended (section 9, see [Review outcomes](#review-outcomes)); J1 waits only for the spike. Not started. Replaces phases 3 to 5 of `docs/plans/copilot-wiki-support.md` (its sections 6, 9 and 12 point here) and the approved plan `docs/plans/installed-plugin-readers.md` (absorbed; its decisions and the ADR changes the owner accepted there stand, except where "Changed" below says otherwise). Indexed in [the roadmap](../roadmap.md). Deleted when the codebase step is done.
+Status: design draft, 2026-12-03, from three competing designs (graded below); reviewed in three rounds; ready; the owner's five decisions taken 2026-12-03, all as recommended (section 9, see [Review outcomes](#review-outcomes)); J1 waits only for the spike. C1 done 2026-12-03 (`docs/adr.md`, 22); the rest not started. Replaces phases 3 to 5 of `docs/plans/copilot-wiki-support.md` (its sections 6, 9 and 12 point here) and the approved plan `docs/plans/installed-plugin-readers.md` (absorbed; its decisions and the ADR changes the owner accepted there stand, except where "Changed" below says otherwise). Indexed in [the roadmap](../roadmap.md). Deleted when the codebase step is done.
 
 ## Goal and requirements
 

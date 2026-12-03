@@ -41,10 +41,10 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import contract  # noqa: E402
-import sourcelib  # noqa: E402
-import sync_status  # noqa: E402
-from sourcelib import err, git, out  # noqa: E402
+import contract
+import sourcelib
+import sync_status
+from sourcelib import err, git, out
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -299,7 +299,7 @@ def reader_names(w: Wiki, f: str) -> None:
         out("- %s; cloud: %s" % (it, where))
 
 
-def op_show(w: Wiki, args: list[str]) -> int:
+def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
     if len(args) != 1:
         raise Die("usage: {wiki} sources show <key>")
     k = args[0]
@@ -390,7 +390,7 @@ def _due_skip(w: Wiki, k: str) -> str | None:
     return None
 
 
-def op_due(w: Wiki, args: list[str]) -> int:
+def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     """What /wiki:ingest all ingests: every source last checked before
     today, oldest first; raw only when sync-status doesn't find it
     unchanged. The rest, with the reason, under Not due or Skipped."""
@@ -492,7 +492,7 @@ def json_list(items: Iterable[str]) -> str:
     return ",\n".join(res)
 
 
-def op_settings(w: Wiki, args: list[str]) -> int:
+def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     types, key = "", ""
     i = 0
     while i < len(args):
@@ -599,7 +599,7 @@ def _f(ln: str, n: int) -> str:
     return fs[n] if n < len(fs) else ""
 
 
-def op_check_settings(w: Wiki, args: list[str]) -> int:
+def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     if len(args) != 0:
         raise Die("usage: {wiki} sources check-settings")
     sf = w.root + "/.claude/settings.json"

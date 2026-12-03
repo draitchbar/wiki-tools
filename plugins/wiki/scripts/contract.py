@@ -262,7 +262,7 @@ def _out(lines: list[str]) -> None:
         sys.stdout.buffer.write(s.encode("utf-8", errors="surrogateescape") + b"\n")
 
 
-def _cli(argv: list[str]) -> int:
+def _cli(argv: list[str]) -> int:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md, 22
     plugin: str | None = None
     if argv[:1] == ["--plugin"] and len(argv) > 1:
         plugin, argv = argv[1], argv[2:]
