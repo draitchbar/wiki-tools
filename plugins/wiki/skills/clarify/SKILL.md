@@ -4,9 +4,6 @@ description: Walk the open questions an unattended ingest left in open-questions
 argument-hint: "[question ID, e.g. q-2026-11-20-offer-vat-basis]"
 disable-model-invocation: true
 allowed-tools:
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/decode-download.sh *)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/file-snapshot.sh *)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/ocr.sh *)
   - Bash(pdftotext *)
   - Bash(libreoffice --headless --convert-to *)
   - Bash(git mv *)

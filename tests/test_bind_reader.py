@@ -88,7 +88,7 @@ def test_skill_rules():
 def test_ms_teams_contract():
     """ms-teams (docs/adr.md 10): Check stops for a parameter's unbound
     operation; Bind names the connector's denies (write, Outlook, people)
-    and hands over the snapshot script's allow."""
+    and hands over no snapshot allow (the call form needs none)."""
     text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
     check, bind = _section(text, "Check"), _section(text, "Bind")
     assert "every operation it needs (the table above) must be bound" in check
@@ -96,12 +96,11 @@ def test_ms_teams_contract():
                  "teams_create_chat", "outlook_create_event", "outlook_email_search", "outlook_calendar_search",
                  "outlook_find_available_time", "find_meeting_availability", "search_people", "get_me"):
         assert "`%s`" % tool in bind, tool
-    assert "`Bash(bash */scripts/file-snapshot.sh *)`" in bind
-    assert "reader_allow" in bind
+    assert "scripts/file-snapshot.sh" not in text and "reader_allow" in bind
     assert "can't verify" not in text
     assert "sources/ms-teams/snapshot" not in text
-    assert "${CLAUDE_PLUGIN_ROOT}/scripts/file-snapshot.sh <key> compare" in _section(text, "List new")
-    assert "${CLAUDE_PLUGIN_ROOT}/scripts/file-snapshot.sh <key> save" in _section(text, "Mark ingested")
+    assert "`{wiki} file-snapshot <key> compare`" in _section(text, "List new")
+    assert "`{wiki} file-snapshot <key> save`" in _section(text, "Mark ingested")
 
 
 @pytest.mark.checks("bind-reader/gmail-contract")

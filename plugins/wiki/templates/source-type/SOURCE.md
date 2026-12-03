@@ -37,6 +37,11 @@ How to fill this contract
     guard_words and scripts stay empty, read_tools holds at most Read/Edit
     rules on ~/.cache/wiki-sources/, and read-only rests on the connection's
     scope, which Check should report).
+  - recommended_tools (access tools only, optional): `<rule> (<operation>)`
+    items, a cache rule `Edit(~/.cache/wiki-sources/*/*/<path>)` that spares a
+    prompt for the operation it serves (never one that protects). Not required:
+    wiki-check warns while an instance that binds the operation lacks it, and
+    /wiki:bind-reader drafts it as a `reader_allow` item.
   - platforms: where it works: linux, windows.
   - parameters: one item per instance setting, `name (required|optional): description`.
     A parameter named `roots` holds absolute paths; the guard treats them as

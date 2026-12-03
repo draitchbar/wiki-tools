@@ -4,9 +4,6 @@ description: Ingest new material from one source of the current wiki (an instanc
 argument-hint: "<source key, e.g. gmail, proton, raw; or all> [filter, e.g. a sender name or folder] [--unattended]"
 disable-model-invocation: true
 allowed-tools:
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/decode-download.sh *)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/file-snapshot.sh *)
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/ocr.sh *)
   - Bash(git mv *)
   - Bash(git add *)
   - Bash(git commit *)

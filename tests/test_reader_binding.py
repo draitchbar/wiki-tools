@@ -592,7 +592,7 @@ def test_check_settings_recommended(rw, cli):
     assert '"%s"' % GRULE in _settings(cli, w, env, "gmail", "--key", "gmail")
     write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % GRULE, 1))
     rc, o = _check(cli, w, env)
-    assert rc == 0 and "without the cache rule" not in o, o
+    assert rc == 0 and "`gmail`: without the cache rule" not in o, o
 
 
 @pytest.mark.checks("reader-binding/recommended-info")
@@ -612,7 +612,7 @@ def test_check_settings_recommended_in_user(rw, cli):
     write(w / ".claude/settings.json", sjson)
     write(home / ".claude/settings.json", '{"permissions": {"allow": ["Edit(~/.cache/wiki-sources/**)"]}}\n')
     rc, o = _check(cli, w, env)
-    assert rc == 0 and "without the cache rule" not in o, o
+    assert rc == 0 and "`gmail`: without the cache rule" not in o, o
 
 
 @pytest.mark.checks("reader-binding/recommended-settings-once")
@@ -627,7 +627,7 @@ def test_settings_key_recommended_once(rw, cli):
     assert o.count('"%s"' % GRULE) == 1, o
     write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % GRULE, 1))
     rc, o = _check(cli, w, env)
-    assert rc == 0 and "duplicates: none" in o and "without the cache rule" not in o, o
+    assert rc == 0 and "duplicates: none" in o and "`gmail`: without the cache rule" not in o, o
 
 
 @pytest.mark.checks("reader-binding/recommended-reader-allow")
@@ -638,16 +638,16 @@ def test_recommended_missing_reader_allow(rw):
     f = w / ".claude/sources/instances/gmail.md"
     text = f.read_text(encoding="utf-8")
     got = sourcelib.recommended_missing(posix(w), posix(PLUGIN), [])
-    assert got == [("gmail", "gmail", "Edit(~/.cache/wiki-sources/*/*/**)", True)], got
+    assert ("gmail", "gmail", "Edit(~/.cache/wiki-sources/*/*/**)", True) in got, got
     for item, left in (("Edit(~/.cache/wiki-sources/**)", 0), ("Edit(~/.cache/wiki-sources/*/*/**)", 0),
                        ("Edit(~/.cache/wiki-sources/*/*/att/**)", 1)):
         write(f, text.replace("reader_deny:\n", "reader_allow:\n  - %s\nreader_deny:\n" % item, 1))
         contract._cache.clear()  # the file changed under the same path
-        assert len(sourcelib.recommended_missing(posix(w), posix(PLUGIN), [])) == left, item
+        assert len([r for r in sourcelib.recommended_missing(posix(w), posix(PLUGIN), []) if r[0] == "gmail"]) == left, item
     write(f, text)
     contract._cache.clear()
     assert sourcelib.recommended_missing(posix(w), posix(PLUGIN), ["allow\tEdit(~/.cache/wiki-sources/**)"]) == []
-    assert sourcelib.recommended_missing(posix(w), posix(PLUGIN), None, '"%s"' % GRULE) == []
+    assert [r[0] for r in sourcelib.recommended_missing(posix(w), posix(PLUGIN), None, '"%s"' % GRULE)] == ["proton"]
 
 
 @pytest.mark.parametrize("items,want", [
@@ -676,3 +676,23 @@ def test_validate_recommended_not_tools(tmp_path, capsys):
         "\nread_tools:", "\nrecommended_tools:\n  - Edit(~/.cache/wiki-sources/**) (read)\nread_tools:", 1))
     assert sourcelib.validate_contract(posix(c)) is False
     assert "only access: tools lists 'recommended_tools'" in capsys.readouterr().err
+
+
+@pytest.mark.checks("reader-binding/recommended-proton")
+def test_check_settings_recommended_proton(rw, cli):
+    """proton-files recommends the cache rule for its download operation:
+    its contract validates, an unbound instance gets INFO, one binding
+    download WARN."""
+    w, home, env, sjson = rw
+    write(w / ".claude/settings.json", sjson)
+    text = (PLUGIN / "sources/proton-files/SOURCE.md").read_text(encoding="utf-8")
+    assert "  - Edit(~/.cache/wiki-sources/*/*/**) (download)\n" in text
+    assert sourcelib.validate_contract(posix(PLUGIN / "sources/proton-files/SOURCE.md"))
+    rec = "`proton`: without the cache rule"
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "\nINFO " + rec in o and "\nWARN " + rec not in o, o
+    f = w / ".claude/sources/instances/proton.md"
+    write(f, f.read_text(encoding="utf-8").replace("state:\n", "reader:\n  - download: Bash(proton-reader download *)\nstate:\n", 1))
+    contract._cache.clear()
+    rc, o = _check(cli, w, env)
+    assert "\nWARN " + rec in o, o
