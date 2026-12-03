@@ -1,6 +1,6 @@
 # Plan: Copilot readers, source by source
 
-Status: design draft, 2026-12-03, from three competing designs (graded below); reviewed in three rounds; ready; the owner's five decisions taken 2026-12-03, all as recommended (section 9, see [Review outcomes](#review-outcomes)); the design pull request asks them, and J1 doesn't start until they are answered. Not started. Replaces phases 3 to 5 of `docs/plans/copilot-wiki-support.md` (its sections 6, 9 and 12 point here) and the approved plan `docs/plans/installed-plugin-readers.md` (absorbed; its decisions and the ADR changes the owner accepted there stand, except where "Changed" below says otherwise). Indexed in [the roadmap](../roadmap.md). Deleted when the codebase step is done.
+Status: design draft, 2026-12-03, from three competing designs (graded below); reviewed in three rounds; ready; the owner's five decisions taken 2026-12-03, all as recommended (section 9, see [Review outcomes](#review-outcomes)); J1 waits only for the spike. Not started. Replaces phases 3 to 5 of `docs/plans/copilot-wiki-support.md` (its sections 6, 9 and 12 point here) and the approved plan `docs/plans/installed-plugin-readers.md` (absorbed; its decisions and the ADR changes the owner accepted there stand, except where "Changed" below says otherwise). Indexed in [the roadmap](../roadmap.md). Deleted when the codebase step is done.
 
 ## Goal and requirements
 
@@ -282,7 +282,7 @@ The gain is fewer languages and paths (no shims, launchers or bash wrappers in t
 Round 1 (adversarial, against 000e21d):
 - **B1** (stale cloud snapshot runs unguarded after C4): fixed; a `py-launch.sh` tombstone exits 2, with one test; SessionStart lines fail open, stated.
 - **B2** (a partial Teams binding moves the shared cursor past unread messages): fixed for messages; cursor groups in the data model, all or nothing, not tied to `required`; folders in round 2's M1.
-- **M1** (format fixed before facts known): fixed; P0, Copilot's layout and L9 are S9 to S11; J1 waits for the spike and the owner decisions.
+- **M1** (format fixed before facts known): fixed; P0, Copilot's layout and L9 are S9 to S11; J1 waits for the spike (the owner decisions were taken in the design pull request).
 - **M2** (J2's server-prefix rule had gaps): fixed; the exact-name rule, rename before `CHECKS`, `hookjson` fills `inputs`, `github` servers never known, rule change 2 reworded.
 - **M3** (destination names, `wiki-check` red, migration line): fixed; `'@<file>'` for any positional; the new cache rule as `recommended_tools`, INFO until rebound; the migration line corrected; usage strings changed.
 - **M4** (`pii-check.sh` uses `py-run.sh`): fixed; it finds Python itself in C4, owner-reviewed; `py-run.sh` stays trimmed until K; counts corrected.
