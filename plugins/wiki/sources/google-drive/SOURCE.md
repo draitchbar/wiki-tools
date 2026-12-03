@@ -18,6 +18,8 @@ operations:
   - download file (required)
   - list revisions (optional)
   - show scope (optional)
+recommended_tools:
+  - Edit(~/.cache/wiki-sources/*/*/**) (download file)
 read_tools:
 bookkeeping_tools:
 forbidden_tools:

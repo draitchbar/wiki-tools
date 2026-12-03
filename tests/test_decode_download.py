@@ -89,7 +89,8 @@ def dd(dw, cli):
 
 
 WROTE = "decode-download: wrote @TMP@/home/.cache/wiki-sources/iw/gmail/Projects/plan.drawio"
-USAGE = 'usage: decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"'
+USAGE = ("usage: {wiki} decode-download [--raw] <key> '<input file>' '<path below the folder>' "
+         "(any may be '@<file>')")
 TARGET = "the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'."
 DOTS = "'.' and '..' are not allowed in the target path."
 
@@ -190,6 +191,103 @@ def test_decode_relative(where, args, dd, dw):
         assert dd.out.read_text() == (INPUTS["plain.b64"] if args[0] == "--raw" else WANT)
     finally:
         src.unlink()
+
+
+# '@<file>' (sourcelib.at_file): any positional's value is the first line
+# of a file below the wiki or (input and target) the key's cache folder.
+
+@pytest.fixture
+def at(dw):
+    """at(rel, text): a path file written below tmp, removed after."""
+    made = []
+
+    def _at(rel, text):
+        made.append(write(dw / rel, text))
+    yield _at
+    for f in made:
+        f.unlink()
+
+
+@pytest.mark.checks("decode-download/at-file-key", "decode-download/at-file-input",
+                    "decode-download/at-file-target")
+def test_decode_at_file(dd, dw, at):
+    """Key, input (an absolute path, as Claude's saved tool-results/*.bin
+    is) and target (a name the call form can't carry), each from a path
+    file below the wiki; called from a subfolder."""
+    at("iw/_at/key.txt", "gmail\n")
+    at("iw/_at/in.txt", posix(dw / "dd/blob.bin") + "\r\n")
+    at("iw/_at/to.txt", "Projects/a&b (1) 'x'!.bin\n")
+    r = dd("--raw", "@_at/key.txt", "@_at/in.txt", "@./_at/to.txt", cwd="iw/.claude")
+    assert (r.rc, r.err) == (0, b""), r
+    assert (dw / "home/.cache/wiki-sources/iw/gmail/Projects/a&b (1) 'x'!.bin").read_bytes() == bytes(range(256)) * 3
+
+
+@pytest.mark.checks("decode-download/at-file-cache")
+def test_decode_at_file_cache(dd, dw, at):
+    """The input's and the target's path files may be in the key's cache
+    folder."""
+    at("home/.cache/wiki-sources/iw/gmail/p/in.txt", posix(dw / "dd/plain.b64") + "\n")
+    at("home/.cache/wiki-sources/iw/gmail/p/to.txt", "Projects/plan.drawio\n")
+    r = dd("gmail", "@p/in.txt", "@p/to.txt")
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
+AT_REL = "a file argument is a relative path below the wiki%s, without '.' or '..' segments."
+AT_KEY = " or the cache folder of gmail"
+
+
+@pytest.mark.parametrize("args,files,msg", [
+    pytest.param(["@../dd/k.txt", "@D/plain.b64", "a.drawio"], {}, "'@../dd/k.txt': " + AT_REL % "",
+                 id="decode-download/at-file-key-dotdot"),
+    pytest.param(["@k.txt", "@D/plain.b64", "a.drawio"], {"home/.cache/wiki-sources/iw/gmail/k.txt": "gmail\n"},
+                 "'@k.txt': no such file below the wiki.", id="decode-download/at-file-key-not-in-cache"),
+    pytest.param(["@_at/k.txt", "@D/plain.b64", "a.drawio"], {"iw/_at/k.txt": "../x\n"},
+                 "invalid instance key '../x'", id="decode-download/at-file-key-checked"),
+    pytest.param(["gmail", "@/x/in.txt", "a.drawio"], {}, "'@/x/in.txt': " + AT_REL % AT_KEY,
+                 id="decode-download/at-file-input-absolute"),
+    pytest.param(["gmail", "@C:/x/in.txt", "a.drawio"], {}, "'@C:/x/in.txt': " + AT_REL % AT_KEY,
+                 id="decode-download/at-file-input-drive"),
+    pytest.param(["gmail", "@_at/../_at/in.txt", "a.drawio"], {}, "'@_at/../_at/in.txt': " + AT_REL % AT_KEY,
+                 id="decode-download/at-file-input-dotdot"),
+    pytest.param(["gmail", "@_at/nosuch.txt", "a.drawio"], {},
+                 "'@_at/nosuch.txt': no such file below the wiki" + AT_KEY + ".", id="decode-download/at-file-missing"),
+    pytest.param(["gmail", "@_at/in.txt", "a.drawio"], {"iw/_at/in.txt": ""}, "'@_at/in.txt': its first line is empty.",
+                 id="decode-download/at-file-empty"),
+    pytest.param(["gmail", "@_at/in.txt", "a.drawio"], {"iw/_at/in.txt": "\xff\n".encode("latin-1")},
+                 "'@_at/in.txt': can't be read as UTF-8 text.", id="decode-download/at-file-not-utf8"),
+    pytest.param(["gmail", "@D/plain.b64", "@../to.txt"], {}, "'@../to.txt': " + AT_REL % AT_KEY,
+                 id="decode-download/at-file-target-dotdot"),
+    pytest.param(["gmail", "@D/plain.b64", "@_at/to.txt"], {"iw/_at/to.txt": "../../x.drawio\n"}, DOTS,
+                 id="decode-download/at-file-target-checked"),
+    pytest.param(["gmail", "@D/plain.b64", "@_at/to.txt"], {"iw/_at/to.txt": "/tmp/x.drawio\n"}, TARGET,
+                 id="decode-download/at-file-target-absolute"),
+])
+def test_decode_at_file_refused(args, files, msg, dd, dw, at):
+    for rel, text in files.items():
+        at(rel, text)
+    r = dd(*[a.replace("@D", posix(dw / "dd")) for a in args])
+    assert (r.rc, r.out, norm(r.err, dw)) == (1, b"", "decode-download: %s\n" % msg), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/at-file-outside-link")
+def test_core_at_file_link(dw, tmp_path, monkeypatch):
+    """A path file that is a link to a file outside the wiki is refused."""
+    import sourcelib
+    monkeypatch.setenv("HOME", posix(dw / "home"))
+    out = write(tmp_path / "secret.txt", "x\n")
+    link = dw / "iw/_link.txt"
+    try:
+        link.symlink_to(out)
+    except OSError:
+        pytest.skip("no symlinks here")
+    try:
+        with pytest.raises(sourcelib.Die, match="no such file below the wiki"):
+            sourcelib.at_file(posix(dw / "iw"), "", "@_link.txt")
+        assert sourcelib.at_file(posix(dw / "iw"), "", "plain") == "plain"
+    finally:
+        link.unlink()
 
 
 @pytest.mark.checks("decode-download/outside-git")

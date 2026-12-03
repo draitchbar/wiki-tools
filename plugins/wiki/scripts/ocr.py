@@ -10,6 +10,11 @@ dropped. An absolute path (without --key) is still taken as it is: `/x`,
 codes joined by +, e.g. dan+eng; default (or empty) eng. --key= with an
 empty value is no --key.
 
+Either positional may be '@<file>' (sourcelib.at_file): the value is the
+first line of <file>, a relative path below the wiki or, with --key, the
+key's cache folder, for a value the call form can't carry (an absolute
+path, a name with ( ) ' & !); it is then checked as above.
+
 Writes only <wiki>/raw/ocr/<name>.txt (the OCR sidecar text): `ocrmypdf
 --quiet -l <languages> --skip-text --sidecar <sidecar> <pdf> <temp>`, the
 output PDF a temp file, removed on every path. The source PDF is never
@@ -46,7 +51,7 @@ import contract
 import sourcelib
 from sourcelib import Die
 
-USAGE = 'usage: ocr.sh [--key=<key>] "<pdf>" [<languages, e.g. dan+eng>]'
+USAGE = "usage: {wiki} ocr [--key=<key>] '<pdf>' [<languages, e.g. dan+eng>] (either may be '@<file>')"
 NOT_INSTALLED = ("ocrmypdf not installed (Linux: sudo apt install ocrmypdf and the Tesseract language "
                  "packs, e.g. tesseract-ocr-dan). On Windows, read the pages as images instead.")
 _LANGS = re.compile(r"[a-z_]+(\+[a-z_]+)*", re.ASCII)
@@ -187,10 +192,13 @@ def _main(argv: list[str]) -> int:
         key, argv = argv[0][len("--key="):], argv[1:]
     if not 1 <= len(argv) <= 2:
         raise Die(USAGE)
-    langs = (argv[1] if len(argv) > 1 else "") or "eng"
-    if not _LANGS.fullmatch(langs):
-        raise Die("languages must be Tesseract codes joined by +, e.g. dan+eng")
     root = sourcelib.toplevel(None)
+    if root:
+        argv = [sourcelib.at_file(root, key if contract.NAME_RE.fullmatch(key) else "", a) for a in argv]
+    langs = (argv[1] if len(argv) > 1 else "") or "eng"
+    # The arguments' own checks first; an '@<file>' is read only in a wiki.
+    if not _LANGS.fullmatch(langs) and (root or not langs.startswith("@")):
+        raise Die("languages must be Tesseract codes joined by +, e.g. dan+eng")
     if not root:
         raise Die("not inside a git repo; run from a wiki.")
     pdf = pdf_path(root, argv[0], key)

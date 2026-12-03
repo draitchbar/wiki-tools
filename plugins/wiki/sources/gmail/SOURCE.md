@@ -21,6 +21,8 @@ operations:
   - read message (recommended)
   - download attachment (optional)
   - show scope (optional)
+recommended_tools:
+  - Edit(~/.cache/wiki-sources/*/*/**) (download attachment)
 read_tools:
 bookkeeping_tools:
 forbidden_tools:

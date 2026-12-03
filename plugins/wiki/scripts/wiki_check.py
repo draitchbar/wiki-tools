@@ -28,7 +28,10 @@ of the test suite on both), except:
   launcher rule for a wrapper now run in the call form); last, the plugin
   root with its commit, or a FAIL when the root has no call form (a ' in it, or on
   Windows not a drive path: the session context's header says the
-  same).
+  same);
+- a contract's recommended rule missing (recommended_missing): WARN, printed
+  like a FAIL but leaving the exit code alone, when the instance binds the
+  operation it serves, else INFO; a legacy helper `reader_allow` item: INFO.
 
   wiki_check.py --plugin DIR
 
@@ -156,6 +159,10 @@ class Check:
     def info(self, m: str) -> None:
         self.out.append("- INFO %s" % m)
 
+    def warn(self, m: str) -> None:
+        """Printed like a failure; the exit code stays as it is."""
+        self.out.append("- WARN %s" % m)
+
     def hooks_python(self) -> None:
         """The Python the hooks start (hooks.json): `py -3` on Windows,
         `python3` elsewhere, found on PATH as the hook's shell finds it.
@@ -190,9 +197,10 @@ class Check:
             # Its path last: tests normalise "find Python <version> <path>".
             self.ok("the hooks find Python %d.%d.%d %s" % (ver + (m.group(4),)))
 
-    def source_rules(self, root: str, miss_l: list[tuple[str, str]],
-                     blocked_l: list[tuple[str, str]]) -> None:
-        """The source permission rules' result (settings_check)."""
+    def source_rules(self, root: str, miss_l: list[tuple[str, str]], blocked_l: list[tuple[str, str]],
+                     rec_l: list[tuple[str, str, str, bool]]) -> None:
+        """The source permission rules' result (settings_check): a missing
+        recommended rule WARN when its operation is bound, else INFO."""
         miss = "".join(' "%s"' % r for _, r in miss_l)
         blocked = "".join(' "%s" (deny "%s")' % m for m in blocked_l)
         if not miss:
@@ -207,6 +215,8 @@ class Check:
         if blocked:
             self.fail("source permission rules blocked by a deny rule in .claude/settings.json:%s"
                       % blocked, "remove or narrow those deny rules (deny wins over allow)")
+        for k, t, r, bound in rec_l:
+            (self.warn if bound else self.info)(sourcelib.recommended_text(k, t, r))
 
     def marketplace(self, text: str) -> None:
         """INFO when the settings lack the template's marketplace entry: a
@@ -448,14 +458,14 @@ class Check:
                 # A broader Read/Edit rule (e.g. the contract's own form)
                 # covers a per-instance cache rule too.
                 try:
-                    miss_l, blocked_l = sourcelib.settings_check(root, self.plugin, st)
+                    miss_l, blocked_l, rec_l = sourcelib.settings_check(root, self.plugin, st)
                 except sourcelib.ConnectorsError as e:
                     self.fail("source permission rules can't be checked: %s" % e,
                               "update or reinstall the wiki plugin (its sources/connectors.md)")
                 except sourcelib.BindingMixError as e:
                     self.fail(str(e), "bind the instance again locally with /wiki:bind-reader %s" % e.key)
                 else:
-                    self.source_rules(root, miss_l, blocked_l)
+                    self.source_rules(root, miss_l, blocked_l, rec_l)
             self.stale(root, text)
             f = ".claude/settings.json"
             if self.tracked(f) and self.changed(f):
@@ -487,6 +497,10 @@ class Check:
                 if plat not in plats:
                     self.info("source `%s` (type %s) isn't available on %s; it supports %s"
                               % (k, t, plat, " ".join(plats)))
+                legacy = "".join(' "%s"' % r for r in sourcelib.legacy_allow("%s/%s" % (root, f)))
+                if legacy:
+                    self.info("source `%s`: `reader_allow` items no longer needed (a helper run as `{wiki} "
+                              "...` needs no rule):%s; /wiki:bind-reader %s drops them" % (k, legacy, k))
             else:
                 fix = "correct `%s` (you, not Claude)" % f
                 if sourcelib.TABLE_ERR in errs:  # the plugin's pair table, not the file

@@ -523,6 +523,10 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
                     # The cloud names as the whole wiki's settings give them.
                     rules += sourcelib.reader_rules(f, *sourcelib.cloud_setup(w.root, w.plugin))
                     rules += sourcelib.allow_rules(f, basename(w.root), key)
+                    # A recommended rule once, unless a rule above narrows to the same.
+                    have_n = {(_f(ln, 0), _f(ln, 1)) for ln in rules}
+                    rules += [ln for ln, _ in sourcelib.recommended_rules(c, basename(w.root), key)
+                              if (_f(ln, 0), _f(ln, 1)) not in have_n]
             else:
                 rules += ["%s\t%s\t%s" % (ln.split("\t")[0], _f(ln, 1), _f(ln, 1)) for ln in tr]
 
@@ -626,7 +630,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     aux: set[str] = set()
     need = sourcelib.needed_rules(w.root, w.plugin, reader, aux)
     cloud = {(_f(ln, 0), _f(ln, 1)) for ln in _cloud_lines(w, need)}
-    user = sourcelib.user_rules() if reader or cloud else []
+    user = sourcelib.user_rules()  # also for recommended rules (recommended_missing)
     if reader:
         out("reader rules (from the instances' reader bindings) count in your user settings too "
             "(~/.claude/settings.json, %d permission rules)%s" % (len(user), (
@@ -687,6 +691,9 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
             "remove any that nothing else needs):\n" + "\n".join(stale))
     else:
         out("stale: none")
+    # Report only: a recommended rule spares a prompt (WARN when its operation is bound).
+    for k, t, r, bound in sourcelib.recommended_missing(w.root, w.plugin, have, user=user):
+        out("%s %s" % ("WARN" if bound else "INFO", sourcelib.recommended_text(k, t, r)))
     seen: set[str] = set()
     broad: list[str] = []
     for ln in need:
