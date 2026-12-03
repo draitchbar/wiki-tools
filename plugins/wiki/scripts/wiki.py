@@ -5,11 +5,10 @@
 
 <py> is `py -3` on Windows, `python3` elsewhere. Commands:
 
-  sources, lint, wiki-check, save, file-snapshot, sync-status
+  sources, lint, wiki-check, save, file-snapshot, sync-status,
+  decode-download, ocr
                       the module's main(argv), in-process, argv unchanged
                       (a shim's `--plugin <dir>` passes through)
-  decode-download, ocr
-                      their .sh, through run-wrapper.sh
   install-source-file instances/<key>.md | types/<type>/<file> [<file>]
                       the user's installer, in-process
                       (install_source.main(["terminal", ...]), no bash):
@@ -19,7 +18,9 @@
                       a wrapper the type's contract lists in `scripts:`
                       (standard or local type); a .sh through
                       run-wrapper.sh, a .py as `<this Python> -I -S -X utf8
-                      <wrapper>`, never imported
+                      <wrapper>`, never imported; either gets this folder
+                      in WIKI_PLUGIN_SCRIPTS (an inherited value is
+                      overwritten), where a .py wrapper finds wrapperlib
   guard-canary [<nonce>]
                       prints "no guard ran in this session", exit 1: the
                       guard refuses every call of it, so the command runs
@@ -39,14 +40,14 @@ hook) take no options, only operands, so each discards one
 argument is an operand (run's after <wrapper> go to the wrapper as
 given). `-h` or
 `--help` as wiki.py's first argument prints the usage on stdout, exit 0.
-A module or script command's arguments are its own interface, passed on
+A module command's arguments are its own interface, passed on
 unchanged (`wiki.py sources -- list` hands sources `--`).
 
 Bad usage: `wiki: usage ...` on stderr (after `wiki: <command>: unknown
 option '-x'` for an option), exit 2. Otherwise the exit code is the
 module's or the program's (a signal: 128 + its number).
 
-Bash, for the .sh scripts: `bash` on PATH on Linux; on Windows Git Bash,
+Bash, for run's .sh wrappers: `bash` on PATH on Linux; on Windows Git Bash,
 <git install>/bin/bash.exe found from `git` on PATH (never PATH's `bash`,
 which may be WSL's). Their arguments go NUL-separated on stdin to
 run-wrapper.sh, never on bash's command line: Git Bash started from a
@@ -111,15 +112,16 @@ sys.path.insert(0, HERE)
 
 # Command -> the module whose main(argv) it runs.
 MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
-           "file-snapshot": "file_snapshot", "sync-status": "sync_status"}
-# Command -> the bash script behind it, run through run-wrapper.sh.
-BASH_SCRIPTS = {"decode-download": "decode-download.sh", "ocr": "ocr.sh"}
+           "file-snapshot": "file_snapshot", "sync-status": "sync_status",
+           "decode-download": "decode_download", "ocr": "ocr"}
+# The variable `run` sets for every wrapper: this folder (wrapperlib's).
+WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
 
 USAGE = ("usage: wiki.py [--] <command> [<arg>...] | wiki.py -h; commands: %s, "
          "install-source-file <target> [<file>], run <type> <wrapper> [<arg>...], "
          "guard-canary [<nonce>], "
          "hook guard|session-start <part>|cloud-update"
-         % ", ".join(sorted(list(MODULES) + list(BASH_SCRIPTS))))
+         % ", ".join(sorted(MODULES)))
 
 _TARGET = re.compile(r"instances/[a-z0-9][a-z0-9-]*\.md|types/[a-z0-9][a-z0-9-]*/[A-Za-z0-9_.-]+",
                      re.ASCII)
@@ -168,31 +170,33 @@ def find_bash() -> str | None:
     return None
 
 
-def spawn(argv: list[str], stdin: bytes | None = None) -> int:
+def spawn(argv: list[str], stdin: bytes | None = None, env: dict[str, str] | None = None) -> int:
     """Run argv with this process's stdout and stderr; stdin is `stdin`, or
-    this process's own when None. MSYS2_ARG_CONV_EXCL is dropped from its
-    environment. The exit code; a signal is 128 + its number."""
+    this process's own when None. Its environment is this process's, with
+    MSYS2_ARG_CONV_EXCL dropped and `env` set over it. The exit code; a
+    signal is 128 + its number."""
     import subprocess  # not on the guard's path
-    env = dict(os.environ)
-    env.pop("MSYS2_ARG_CONV_EXCL", None)
+    full = dict(os.environ)
+    full.pop("MSYS2_ARG_CONV_EXCL", None)
+    full.update(env or {})
     sys.stdout.flush()
     sys.stderr.flush()
     if stdin is None:
-        rc = subprocess.run(argv, env=env).returncode
+        rc = subprocess.run(argv, env=full).returncode
     else:
-        rc = subprocess.run(argv, env=env, input=stdin).returncode
+        rc = subprocess.run(argv, env=full, input=stdin).returncode
     return 128 - rc if rc < 0 else rc
 
 
-def run_bash(cmd: str, script: str, args: list[str]) -> int:
+def run_bash(cmd: str, script: str, args: list[str], env: dict[str, str] | None = None) -> int:
     """script with args, by bash through run-wrapper.sh: the script's path
-    and args NUL-separated on its stdin."""
+    and args NUL-separated on its stdin; `env` as spawn's."""
     bash = find_bash()
     if bash is None:
         return _fail(cmd, "no bash found (Windows: install Git for Windows, which brings Git Bash, "
                           "and put git on PATH)")
     data = b"".join(a.encode("utf-8", "surrogateescape") + b"\0" for a in [script] + args)
-    return spawn([bash, HERE + "/run-wrapper.sh"], data)
+    return spawn([bash, HERE + "/run-wrapper.sh"], data, env)
 
 
 def _run(args: list[str]) -> int:
@@ -219,9 +223,10 @@ def _run(args: list[str]) -> int:
     path = os.path.dirname(c) + "/" + wrapper
     if not os.path.isfile(path):
         return _fail("run", "no script %s" % path)
+    env = {WRAPPER_ENV: HERE}
     if wrapper.endswith(".py"):
-        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path] + rest)
-    return run_bash("run", path, rest)
+        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path] + rest, env=env)
+    return run_bash("run", path, rest, env)
 
 
 def _install(args: list[str]) -> int:
@@ -291,8 +296,6 @@ def main(argv: list[str]) -> int:
         mod = __import__(MODULES[cmd])
         rc: int = mod.main(args)
         return rc
-    if cmd in BASH_SCRIPTS:
-        return run_bash(cmd, HERE + "/" + BASH_SCRIPTS[cmd], args)
     if cmd == "run":
         return _run(args)
     if cmd == "install-source-file":

@@ -202,12 +202,12 @@ def test_bridge_no_python(run, ls, nopy):
 @pytest.mark.checks("py-run/wrapper-no-python")
 def test_wrapper_no_python(run, tmp_path, nopy):
     """Through a wrapper, which hides the bridge's stderr: "doesn't validate"."""
-    w, scans = tmp_path / "prw", tmp_path / "prw-scans"
-    scans.mkdir()
-    write(w / ".claude/sources/instances/scans.md",
-          "---\nkey: scans\ntype: local-folder\nroots:\n  - %s\n---\n" % posix(scans))
+    w, clone = tmp_path / "prw", tmp_path / "prw-clone"
+    clone.mkdir()
+    write(w / ".claude/sources/instances/code.md",
+          "---\nkey: code\ntype: codebase\nroots:\n  - %s\n---\n" % posix(clone))
     git(w, "init", "-q")
-    r = run(["bash", SCRIPTS_P + "/../sources/local-folder/read.sh", "scans", "list", posix(scans)],
+    r = run(["bash", SCRIPTS_P + "/../sources/codebase/git.sh", "code", "status"],
             cwd=w, env=nopy, merged=True)
     assert r.rc == 1 and b"doesn't validate; run /wiki:init" in r.merged
 

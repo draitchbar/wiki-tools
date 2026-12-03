@@ -178,7 +178,7 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:
         c = "%s/.claude/sources/types/%s/SOURCE.md" % (sw, tk)
         if not os.path.isfile(c):
             add_err("types/%s/SOURCE.md doesn't exist yet; install the contract first." % tk)
-        elif name.endswith(".sh") and name not in contract.list_(c, "scripts"):
+        elif name.endswith((".sh", ".py")) and name not in contract.list_(c, "scripts"):
             add_err("%s isn't listed under scripts: in types/%s/SOURCE.md, so the guard "
                     "won't let Claude run it." % (name, tk))
     # Every instance must still validate (the new file included).

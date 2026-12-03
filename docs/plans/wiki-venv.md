@@ -8,7 +8,7 @@ Nothing from PyPI. The guard and every script are Python 3.11+ standard library 
 
 | Tool | Used by | Today |
 |---|---|---|
-| `ocrmypdf` + Tesseract languages + Ghostscript | `ocr.sh` (scanned PDFs) | Linux: `apt`. Windows: none; pages read as images (`docs/setup.md`, "Known issues"). |
+| `ocrmypdf` + Tesseract languages + Ghostscript | `ocr` (scanned PDFs) | Linux: `apt`. Windows: none; pages read as images (`docs/setup.md`, "Known issues"). |
 | `proton-drive` CLI | `proton-files` | Installed by the user. |
 | `drawio` | `.drawio` rendering | A snap. |
 | Gmail, Drive, Jira, Teams, OneNote | their source types | MCP connectors; nothing local. |

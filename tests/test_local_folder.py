@@ -1,33 +1,38 @@
-"""local-folder's read.py (the call-form wrapper; read.sh, the old form,
-is tested in test_install.py) against a throwaway wiki and folders.
+"""local-folder's read.py (its call-form wrapper) against a throwaway
+wiki and folders.
 
 In-process: read.py's main(argv), loaded from its file as wiki.py never
-does (it runs it as a subprocess): each operation, relative paths below a
-root (literal first, then fnmatch per segment; a leading ./; `.` the root;
+does (it runs it as a subprocess), with WIKI_PLUGIN_SCRIPTS set as
+`wiki.py run` sets it: each operation, relative paths below a root
+(literal first, then fnmatch per segment; a leading ./; `.` the root;
 --root with several roots), an absolute path giving absolute output, and
-every refusal. The guard allows the contract's forms (in-process). Through
-wiki.main(["run", ...]): the subprocess with -I -S importing the plugin's
-modules. End to end: one call-form line with a quoted glob through bash
-(Git Bash on Windows), and pwsh with --e2e."""
+every refusal; without the variable it exits with a message. The guard
+allows the contract's forms (in-process). Through wiki.main(["run", ...]):
+the subprocess with -I -S importing wrapperlib from the folder the
+variable names. End to end: one call-form line with a quoted glob through
+bash (Git Bash on Windows), and pwsh with --e2e."""
 
 import importlib.util
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import time
+from unittest.mock import patch
 
 import pytest
 
 import wiki
-from conftest import BASH, IS_WIN, PLUGIN, PLUGIN_P, call_main, git, norm, posix, write
+from conftest import BASH, IS_WIN, PLUGIN, PLUGIN_P, SCRIPTS_P, call_main, git, norm, posix, write
 from test_call_form import _cf_root, _guard
 from test_guard import gw  # noqa: F401
 
 READ_PY = PLUGIN / "sources" / "local-folder" / "read.py"
 _spec = importlib.util.spec_from_file_location("lf_read", READ_PY)
 lf_read = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(lf_read)
+with patch.dict(os.environ, {"WIKI_PLUGIN_SCRIPTS": SCRIPTS_P}):
+    _spec.loader.exec_module(lf_read)
 
 LINE = re.compile(r"[fd] [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} [0-9]+ (.*)")
 
@@ -224,6 +229,16 @@ def test_copy(args, dest, content, lf):
                  id="local-folder-py/refuse-dotdot-lead"),
     pytest.param(["one", "info", "2026/./old.pdf"], "'.' and '..' are not allowed", id="local-folder-py/refuse-dot"),
     pytest.param(["one", "list", ""], "the path is empty", id="local-folder-py/refuse-empty"),
+    pytest.param(["one", "list", "\\2026"], "is not a relative path", id="local-folder-py/refuse-backslash-lead"),
+    pytest.param(["one", "list", "\\\\srv\\share"], "is not a relative path", id="local-folder-py/refuse-unc"),
+    pytest.param(["one", "list", "~\\2026"], "is not a relative path", id="local-folder-py/refuse-home-backslash"),
+    pytest.param(["one", "info", "C:x"], "names a drive or a stream", id="local-folder-py/refuse-windows-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
+    pytest.param(["one", "info", "./C:/x"], "names a drive or a stream",
+                 id="local-folder-py/refuse-windows-dot-drive", marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
+    pytest.param(["one", "info", "2026/C:/x"], "names a drive or a stream",
+                 id="local-folder-py/refuse-windows-inner-drive",
+                 marks=pytest.mark.skipif(not IS_WIN, reason="Windows only")),
     pytest.param(["one", "list", "@T"], "outside the roots", id="local-folder-py/refuse-outside"),
     pytest.param(["one", "list", "@T/scans-old"], "outside the roots", id="local-folder-py/refuse-sibling"),
     pytest.param(["one", "list", "@T/scans/../scans-old"], "'.' and '..' are not allowed",
@@ -264,6 +279,27 @@ def test_invalid_instance(tmp_path):
     assert r.rc == 1 and b"doesn't validate; run /wiki:init" in r.err
 
 
+@pytest.mark.skipif(IS_WIN, reason="POSIX only: NTFS names have no ':'")
+@pytest.mark.checks("local-folder-py/colon-name")
+def test_colon_name(tmp_path):
+    """A name with a colon (a:b.txt, C:x) is a plain name on POSIX: info
+    and copy reach it."""
+    w = tmp_path / "cn"
+    git(tmp_path, "init", "-q", "cn")
+    write(w / ".claude/sources/instances/cn.md",
+          "---\nkey: cn\ntype: local-folder\nroots:\n  - %s/r\n---\n" % posix(tmp_path))
+    write(tmp_path / "r/a:b.txt", "colon\n")
+    write(tmp_path / "r/C:x", "drive-like\n")
+    env = {"HOME": posix(tmp_path / "home")}
+    r = call_main(lf_read.main, ["cn", "info", "a:b.txt"], cwd=w, env=env)
+    assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["a:b.txt"], r
+    r = call_main(lf_read.main, ["cn", "info", "C:x"], cwd=w, env=env)
+    assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["C:x"], r
+    r = call_main(lf_read.main, ["cn", "copy", "a:b.txt"], cwd=w, env=env)
+    assert r.rc == 0, r
+    assert (tmp_path / "home/.cache/wiki-sources/cn/cn/a:b.txt").read_text() == "colon\n"
+
+
 @pytest.mark.checks("local-folder-py/missing-root")
 def test_missing_root(tmp_path):
     """`new` reports a root that doesn't exist and goes on; a path below it
@@ -295,6 +331,15 @@ def test_windows_mount_root(tmp_path):
     assert r.rc == 0 and paths(norm(r.out, tmp_path)) == ["a.txt"]
 
 
+@pytest.mark.checks("local-folder-py/no-plugin-scripts-variable")
+def test_no_variable():
+    """Started other than by `wiki.py run` (no WIKI_PLUGIN_SCRIPTS): it
+    exits with a message before importing anything of the plugin's."""
+    r = call_main(lambda: runpy.run_path(str(READ_PY), run_name="__main__"), None,
+                  env={"WIKI_PLUGIN_SCRIPTS": None})
+    assert r.rc == "local-folder: run it as {wiki} run local-folder read.py ...", r
+
+
 # --- the guard allows the contract's forms ----------------------------------------
 
 @pytest.mark.parametrize("args", [
@@ -314,8 +359,9 @@ def test_guard_allows(args, gw):  # noqa: F811
 @pytest.mark.checks("local-folder-py/wiki-run")
 def test_wiki_run(lf):
     """wiki.py run local-folder read.py: the contract lists it, and the
-    subprocess imports the plugin's modules though -I leaves them off
-    sys.path."""
+    subprocess imports wrapperlib though -I leaves the plugin's scripts
+    off sys.path: WIKI_PLUGIN_SCRIPTS reaches it (without it read.py
+    exits 1 before copying)."""
     _, t = lf
     r = call_main(wiki.main, ["run", "local-folder", "read.py", "one", "copy", "2026/it?s.pdf"],
                   cwd=t / "lfw", env={"HOME": posix(t / "home")})

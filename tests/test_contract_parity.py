@@ -4,7 +4,7 @@ has-fm and the values of every frontmatter key (and one absent key) must
 match byte for byte, for every instance file in the tests (and the local
 types' contracts beside them), a CRLF copy of one, and edge cases. The
 plugin's contracts aren't compared: only contract.py reads them; the bash
-readers read instances (local-folder/read.sh, a local type's wrapper).
+readers read instances (codebase/git.sh, a local type's wrapper).
 Then contract.py's lookups and path helpers (formerly the contract-parity
 section of run-tests.sh).
 
