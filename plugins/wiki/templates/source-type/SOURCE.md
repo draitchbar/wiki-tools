@@ -66,7 +66,7 @@ How to fill this contract
     lets through: `{wiki} run <type> <script> <args>` (a `.py` runs with the
     plugin's Python; `plugins/wiki/sources/local-folder/read.py` is the worked
     example), or for a `.sh` also a plain `bash <path>/<script> <args>` call
-    (existing bash wrappers stay accepted: `codebase`'s until phase 4, the old form until phase 5; new wrappers are Python).
+    (existing bash wrappers stay accepted in their plain form: `codebase`'s until its step in the Copilot readers plan, a wiki's local ones beyond it; new wrappers are Python).
   - mode (optional): `ingest` (default) or `research`. A research type is
     not ingested: `/wiki:research <key> "<question>"` researches it on
     demand and needs a `## Research` section; List new, Fetch and Mark
