@@ -237,6 +237,35 @@ def rule_ok(r: str) -> bool:
     return bool(_MCP_TOOL.match(r) or _SHELL_RULE.match(r))
 
 
+def shell_deny_parts(rule: str) -> list[str]:
+    """A Bash(...) or PowerShell(...) deny item's literal parts, as the
+    guard matches them (guard.deny_pattern; whitespace already one space
+    there). With no * but at its end: [its prefix], a trailing space or :
+    dropped. Otherwise the text before its first * ("" for a leading *),
+    then each non-empty text after a *, a space or : before a final *
+    dropped (x.sh signin:* ends in signin)."""
+    pieces = rule[rule.index("(") + 1:-1].split("*")
+    rest = [p for p in pieces[1:] if p]
+    if rest and not pieces[-1]:
+        rest[-1] = rest[-1].rstrip(" :")
+    rest = [p for p in rest if p]
+    if not rest:
+        return [pieces[0].rstrip(" :")]
+    return [pieces[0]] + rest
+
+
+def shell_deny_blank(rule: str) -> bool:
+    """True for a Bash(...) or PowerShell(...) deny item with a * inside
+    and a blank part after one (Bash(x * ), Bash( * )): the guard would
+    match that part on a space alone, so the item refuses almost nothing
+    it means to (install-source-file refuses it; check-settings and
+    wiki-check warn)."""
+    if not _SHELL_RULE.match(rule):
+        return False
+    parts = shell_deny_parts(re.sub(r"\s+", " ", rule))
+    return len(parts) > 1 and any(not p.strip() for p in parts[1:])
+
+
 def reader_item(item: str) -> tuple[str, str, str, str] | None:
     """A `reader` item as (operation, rule, limit field, limit value), the
     limit ("", "") when there is none; None if it doesn't parse."""

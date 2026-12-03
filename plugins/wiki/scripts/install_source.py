@@ -181,6 +181,13 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:
         elif name.endswith((".sh", ".py")) and name not in contract.list_(c, "scripts"):
             add_err("%s isn't listed under scripts: in types/%s/SOURCE.md, so the guard "
                     "won't let Claude run it." % (name, tk))
+    # A new deny item with a blank part after a * matches almost nothing:
+    # refused here; an installed one is a warning (check-settings,
+    # wiki-check), so no wiki that has one turns broken.
+    field = "reader_deny" if kind == "instance" else "forbidden_tools" if name == "SOURCE.md" else ""
+    if field:
+        for m in sourcelib.blank_deny_items(new, field):
+            add_err(".claude/sources/%s: %s" % (target, m))
     # Every instance must still validate (the new file included).
     idir = contract.instance_dir(sw)
     for k in sourcelib.words(contract.instances(sw)):

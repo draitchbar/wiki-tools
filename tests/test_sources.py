@@ -436,3 +436,27 @@ def test_sources(name, story):
 @pytest.mark.checks("sources/every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == sorted(NAMES)
+
+
+def test_blank_deny_part_warned(cli, tmp_path):
+    """An installed deny item with a * inside and a blank part after one
+    (the guard would match it on any space): check-settings and
+    wiki-check warn, and the instance still validates; a whole pattern
+    gets no warning."""
+    w = copytree(TESTS / "guard-wiki", tmp_path / "bw")
+    git(w, "init", "-q")
+    write(w / ".claude/settings.json", "{}\n")
+    env = {"HOME": posix(tmp_path / "home")}
+    on = w / ".claude/sources/instances/on.md"
+    head = "---\nkey: on\ntype: onenote\nsections:\n  - N > S\nreader_deny:\n  - Bash(bash */x/onenote.sh signin*)\n"
+    write(on, head + "  - Bash(onenote.sh * )\n---\n")
+    msg = ".claude/sources/instances/on.md: reader_deny item 'Bash(onenote.sh * )' has a * inside"
+    o = cli("sources", "check-settings", cwd=w, env=env).merged.decode("utf-8", "surrogateescape")
+    assert "warning: deny items that match almost nothing:\n  " + msg in o, o
+    assert "item 'Bash(bash */x/onenote.sh signin*)'" not in o, o
+    o = cli("wiki-check", cwd=w, env=env).merged.decode("utf-8", "surrogateescape")
+    assert "- INFO warning: " + msg in o, o
+    assert "source `on` (type onenote) is valid" in o, o
+    write(on, head + "---\n")
+    o = cli("sources", "check-settings", cwd=w, env=env).merged.decode("utf-8", "surrogateescape")
+    assert "match almost nothing" not in o, o
