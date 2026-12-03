@@ -68,7 +68,7 @@ No CLI library. `argparse` is in the standard library, but its own usage and err
 - `decode_download.decode()` is the model today: core only, with `main` as the adapter.
 - Converted in this phase: the commands whose bodies are small or new (`file_snapshot`, `sync_status`, and from #183 `ocr`, `decode_download` and `wrapperlib`'s helpers). The long ones are split along this boundary in phase 3, as they are taken apart anyway; `sources` and `sourcelib`'s CLI in phase 4.
 - Shared core helpers beside `run_main`: `home()`, the home folder or `Die("HOME is not set.")`, and `cache_dir(root, key)`, `<home>/.cache/wiki-sources/<wiki>/<key>`. The four modules that build it by hand use them. The guard keeps its own (`contract._home`), since it stays off `sourcelib`.
-- `wrapperlib` keeps its public names, an interface wikis depend on: `Refused` and `main` stay, built on the shared ones where its documented behaviour allows (its refusals exit 1 with the wrapper's label).
+- `wrapperlib` keeps its public names, an interface wikis depend on: `Refused` and `main` stay, built on the shared ones where its documented behaviour allows (its refusals exit 1 with the wrapper's label). `wrapperlib` imports `Die`, `home` and `cache_dir` from `sourcelib` itself, as it already imports `sourcelib` and `contract` inside the plugin; wrappers still import only `wrapperlib`, so `sourcelib`'s names never become an interface wikis depend on.
 
 The shared `main`:
 - `sourcelib.run_main(prog, fn, argv, *, refusals=())`: the shared wrapper, with `Die` defined once beside it. It maps `Die` and each of `refusals` to 1, `GitBashPath` to 3, anything else to 3 with "internal error", and flushes `stdout` and `stdout.buffer`. Each script binds the shared `Die` (`from sourcelib import Die`), so the tests' `lint.Die`, `install_source.Die` and the others still resolve; `wiki_check` catches `lint.Die` only around lint's own calls, which a shared class doesn't change. `sources.py` and `sourcelib` pass `BindingMixError` as a refusal.
@@ -79,9 +79,9 @@ The shared `main`:
 
 ### 3. The long functions outside `sourcelib.py`
 
-In this order, one pull request each or a few together:
 Each split follows phase 2's boundary: the pieces are core functions that return findings, and the report wording stays in the command's output layer.
 
+In this order, one pull request each or a few together:
 1. `wiki_check.py` `Check.run`: one method per numbered step; `run` calls them in order. The numbering stays in the method names or their docstrings.
 2. `lint.py` `report`: one function per report section.
 3. `sources.py` `op_settings`, `op_check_settings`; `install_source.py` `check`; `save.py` `run`; `file_snapshot.py` `run`.
