@@ -275,7 +275,7 @@ def test_empty_prefix_refuses_every_shell_call(dw, guard_run):
     pytest.param("Bash(bash */x.sh signin:*)", ("", "x.sh signin"), id="inner-and-colon-star"),
     pytest.param("Bash(pwsh*/x.ps1 -Wipe*)", ("", "x.ps1 -wipe"), id="shell-without-space"),
     pytest.param("Bash(python3 * -m tool wipe)", ("", " -m tool wipe"), id="interpreter"),
-    pytest.param("Bash(bashful */x.sh go)", ("bashful ", "x.sh go"), id="not-a-shell-name"),
+    pytest.param("Bash(/bin/bash */x/onenote.sh signin*)", ("", "onenote.sh signin"), id="shell-as-path"),    pytest.param("Bash(bashful */x.sh go)", ("bashful ", "x.sh go"), id="not-a-shell-name"),
     pytest.param("Bash(tasker * --dir /a/b purge)", ("tasker ", " --dir /a/b purge"), id="path-not-first-word"),
     pytest.param("Bash(tasker */bin/ *)", ("tasker ", "/bin/"), id="path-ends-in-slash"),
     pytest.param("PowerShell(*Remove-Notes  -Force)", ("", "remove-notes -force"), id="leading-star"),
@@ -310,6 +310,20 @@ def test_whole_pattern_hit(cmd, hit):
     pats = {guard.deny_pattern("Bash(bash */plugins/onenote/scripts/onenote.sh signin*)"): "a",
             guard.deny_pattern("Bash(tasker * purge*)"): "b",
             guard.deny_pattern("PowerShell(*Remove-Notes -Force*)"): "c"}
+    assert (guard.Sources.shell_hit(cmd, pats) is not None) == hit
+
+
+@pytest.mark.parametrize("cmd,hit", [
+    pytest.param("/bin/bash /home/u/x/onenote.sh signin", True, id="as-written"),
+    pytest.param("sh onenote.sh signin", True, id="other-shell"),
+    pytest.param("bash<&0 onenote.sh signin", True, id="no-space-after-bash"),
+    pytest.param("/bin/bash /home/u/x/onenote.sh page 1", False, id="read"),
+    pytest.param("/bin/bash --version", False, id="shell-alone"),
+])
+def test_shell_as_path_dropped(cmd, hit):
+    """A first part that is a shell given as a path (/bin/bash) is dropped
+    as bash is."""
+    pats = {guard.deny_pattern("Bash(/bin/bash */x/onenote.sh signin*)"): "a"}
     assert (guard.Sources.shell_hit(cmd, pats) is not None) == hit
 
 
