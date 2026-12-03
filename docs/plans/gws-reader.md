@@ -35,7 +35,7 @@ Read Google Drive and Gmail into wikis through `gws` (the Google Workspace CLI, 
 *Self-contained: an agent session in aitchbar-ai-tools builds this from Part 1 alone, under that repo's `CLAUDE.md` (stdlib Python 3.9+, a launcher that fails closed, tests with fakes only, LF, ruff, shellcheck, never push `main`). "The wiki" below means wiki-tools, which starts the reader as described in 1.3; nothing else of wiki-tools is needed.*
 
 ### 1.1 What it is
-A plugin `google` (`google@aitchbar-ai-tools`): read-only Google Drive and Gmail through `gws`. It knows nothing of wikis. Three parts:
+A plugin `google` (`google@aitchbar-ai-tools`): read-only Google Drive and Gmail through `gws`. It knows nothing of wikis. Its parts:
 - `scripts/google.py`, the **reader**: one entry with the shared core (the gws runner, the gate, paths, errors) and one module per service, `drive.py` and `gmail.py`, task-level commands, fixed JSON.
 - `scripts/hook.py` with `hooks/hooks.json`, the **hook**: keeps `gws` itself, its config folder and scripts around it out of the model's hands in every session where the plugin is enabled.
 - **One skill per service**, `skills/drive/SKILL.md` (`google:drive`, "what's new in my Drive folder X") and `skills/gmail/SKILL.md` (`google:gmail`, "find the mail from Y about Z"), so each triggers on its own service.
