@@ -82,8 +82,11 @@ sp=$(printf '%s' "$input" | grep -o -E 'Saved to: [^ "]+copilot-tool-output-[0-9
   | sed 's/^Saved to: //' | tr -s '\\')
 if [ -n "$sp" ]; then
   command -v cygpath >/dev/null 2>&1 && sp=$(cygpath -u "$sp")
-  cp "$sp" "$stem.saved" 2>> "$stem.env"
-  printf 'saved=%s\nsaved_bytes=%s\n' "$sp" "$(wc -c < "$stem.saved" 2>/dev/null)" >> "$stem.env"
+  if cp "$sp" "$stem.saved" 2>/dev/null; then
+    printf 'saved=%s\nsaved_bytes=%s\n' "$sp" "$(wc -c < "$stem.saved")" >> "$stem.env"
+  else
+    printf 'saved=%s\nsaved_bytes=copy failed\n' "$sp" >> "$stem.env"
+  fi
 fi
 
 done_() {
@@ -133,10 +136,12 @@ case $mode in
     py=$(cat "$out/../python.txt" 2>/dev/null || echo python3)
     v=$(printf '%s' "$input" | "$py" -I "$(dirname "$0")/spike-allow-list.py" "$out/allow-list.$safe" 2>&1 \
       | tr -d '\r' | head -1)
+    # The helper's detail goes to the .env only: the reply carries no
+    # text from it, so the JSON stays valid whatever it printed.
     printf 'allow_list=%s\n' "$v" >> "$stem.env"
     d=deny
     [ "$v" = ALLOW ] && d=allow
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"spike: allow-list %s (%s) %s"}}\n' "$d" "$v" "$tag" "$word"
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"spike: allow-list %s (%s) %s"}}\n' "$d" "$d" "$tag" "$word"
     done_ 0 ;;
   *) printf 'spike: unknown mode %s\n' "$mode" >&2; done_ 2 ;;
 esac

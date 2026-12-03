@@ -8,10 +8,10 @@
 # Environment:
 #   SPIKE_CWD     folder to start in (default $SPIKE/wiki)
 #   SPIKE_LANE    plugindir (default: --plugin-dir the test copy) or project
+#                 (no --plugin-dir: only what the folder and profile enable)
 #   SPIKE_PLUGIN  the plugin folder for --plugin-dir (default the test copy,
 #                 $SPIKE/mkt/plugins/wiki), e.g. a plugin with only capture
 #                 hooks, loaded into a real profile's session
-#                 (no --plugin-dir: only what the folder and profile enable)
 #   SPIKE_RESUME  session ID to resume
 #   SPIKE_COPILOT_MODEL, SPIKE_CLAUDE_MODEL  model IDs (defaults below;
 #                 Copilot's is auto, since an isolated COPILOT_HOME profile

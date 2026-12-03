@@ -10,7 +10,8 @@ Prints ALLOW, or DENY:<reason>. The list file holds one rule per line,
 call is allowed only when, for every field the file names, the input's
 `tool_input` (or Copilot's `toolArgs`) has that field, and each of its
 values (a string, a list of strings, or a JSON string holding either)
-fully matches one of that field's regexes and holds no `..`. Fields the
+fully matches one of that field's regexes and holds no `..` and no
+`%2e` (any case; a server may decode it into a dot). Fields the
 file doesn't name aren't checked. Standard library only.
 """
 
@@ -31,6 +32,12 @@ def values(v: Any) -> list[Any]:
     return v if isinstance(v, list) else [v]
 
 
+def dotted(v: str) -> bool:
+    """`..`, or a percent-encoded dot (`%2e`, any case), which a server
+    may decode into one."""
+    return ".." in v or "%2e" in v.lower()
+
+
 def check(rules: dict[str, list[str]], event: Any) -> str:
     args = event.get("tool_input", event.get("toolArgs")) if isinstance(event, dict) else None
     if isinstance(args, str):
@@ -47,7 +54,7 @@ def check(rules: dict[str, list[str]], event: Any) -> str:
         if not found:
             return "DENY:field %s is empty" % field
         for v in found:
-            if not isinstance(v, str) or ".." in v or not any(re.fullmatch(p, v) for p in patterns):
+            if not isinstance(v, str) or dotted(v) or not any(re.fullmatch(p, v) for p in patterns):
                 return "DENY:field %s outside the allow-list" % field
     return "ALLOW"
 

@@ -11,11 +11,13 @@ stdio: newline-delimited JSON-RPC 2.0 on stdin and stdout (MCP's stdio
 transport). HTTP: a minimal streamable-HTTP server on 127.0.0.1:<port>
 (POST /mcp, JSON replies only) that logs, per request, the Authorization
 and X-Spike headers it received (S6: was "${VAR}" in a project .mcp.json's
-headers expanded? Made-up values only).
+headers expanded?). The log keeps the header values as received: give it
+made-up values only, never a real token.
 
-Two tools: `probe` (required string `op`, optional string `nonce`) and
-`executeRead` (`name`, `cloudId`, `inputs`), shaped like the Atlassian
-dispatcher, so a capture shows where a dispatcher's `name` sits (S2).
+Two tools, always both in tools/list (L1's `spikemcp` included): `probe`
+(required string `op`, optional string `nonce`) and `executeRead`
+(`name`, `cloudId`, `inputs`), shaped like the Atlassian dispatcher, so a
+capture shows where a dispatcher's `name` sits (S2).
 Each tools/call appends one line to the log (argv, else $SPIKE_MCP_LOG,
 else fake-mcp.log beside this file): a UTC timestamp, the tool name and
 the arguments as JSON, tab-separated. That log is the side effect a deny
