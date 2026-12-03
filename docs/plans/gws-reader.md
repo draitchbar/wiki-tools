@@ -19,7 +19,7 @@ Read Google Drive and Gmail into wikis through `gws` (the Google Workspace CLI, 
 
 ## The design in eight lines
 
-1. **A generic reader plugin `google`** in aitchbar-ai-tools (not named `gws`, so its own paths never contain the word its hook and the wiki guard refuse): `scripts/google.py`, 14 **task-level commands** (`signin`, `status`, six for Drive, six for Gmail), each printing fixed, compact JSON pinned by a golden transcript.
+1. **A generic reader plugin `google`** in aitchbar-ai-tools (not named `gws`, so its own paths never contain the word its hook and the wiki guard refuse): `scripts/google.py`, 13 **task-level commands** (`signin`, `status`, six for Drive, five for Gmail), each printing fixed, compact JSON pinned by a golden transcript.
 2. **Read-only rests on three things:** a granted-scope allowlist checked before every command (`gws auth status` reads Google's tokeninfo), a fixed table of GET methods with reader-built parameters, and the plugin's hook.
 3. **The reader pages itself** to the end (never `--page-all`, which stops at 10 pages) and says `"complete": true`, or fails: J1's "complete walks only" holds on this route.
 4. **Downloads and non-text reads land in the cwd** (the wiki's instance cache), relative paths, so the wiki's `decode-download` isn't needed on this route.
