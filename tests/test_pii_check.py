@@ -311,7 +311,9 @@ def test_git_error_exits_2(pii, repo):
 @pytest.mark.checks("pii/old-python")
 def test_old_python_exits_2_and_runs_nothing(run, tmp_path):
     """python, python3 and py are the real Python reporting 3.10 to the
-    probe; any other call would leave a mark. Exit 2, nothing run."""
+    probe. Exit 2 with the message proves pii_check.py wasn't run (the
+    script would exec the reported interpreter, not the fake); the mark
+    only shows no fake was called other than as the probe."""
     mark = tmp_path / "ran"
     fake = ('#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != -c ]; do shift; done\n'
             '[ $# -gt 1 ] || { echo ran > "%s"; exit 0; }\n'
@@ -323,6 +325,18 @@ def test_old_python_exits_2_and_runs_nothing(run, tmp_path):
     r = run(["bash", posix(REPO / "scripts" / "pii-check.sh"), "text", "t"], env=env, input=b"x\n")
     assert r.rc == 2 and b"no Python 3.11 or later found" in r.err, r.merged
     assert not mark.exists()
+
+
+@pytest.mark.checks("pii/missing-interpreter")
+def test_reported_interpreter_missing_is_skipped(run, tmp_path):
+    """python reports a 3.11 interpreter that doesn't exist; python3 and py
+    fail. The missing path is skipped, not run: exit 2 with the message."""
+    write(tmp_path / "bin" / "python", "#!/bin/sh\necho 'ok /no/such/python'\n").chmod(0o755)
+    for c in ("python3", "py"):
+        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
+    env = {"PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")}
+    r = run(["bash", posix(REPO / "scripts" / "pii-check.sh"), "text", "t"], env=env, input=b"x\n")
+    assert r.rc == 2 and b"no Python 3.11 or later found" in r.err, r.merged
 
 
 @pytest.mark.checks("pii/no-python")

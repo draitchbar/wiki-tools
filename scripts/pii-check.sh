@@ -13,13 +13,16 @@
 
 here=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 probe='import sys; print(("ok " if sys.version_info >= (3, 11) else "old ") + sys.executable.replace(chr(92), "/"))'
+py=
 for c in python python3 "py -3"; do
   # shellcheck disable=SC2086 # "py -3" is two words
-  py=$($c -I -S -c "$probe" 2>/dev/null </dev/null) || continue
-  py=${py%$'\r'}
-  case $py in
-    "ok "?*) MSYS2_ARG_CONV_EXCL='*' exec "${py#ok }" -I -S -X utf8 "$here/pii_check.py" "$@" ;;
-  esac
+  out=$($c -I -S -c "$probe" 2>/dev/null </dev/null) || continue
+  out=${out%$'\r'}
+  case $out in "ok "?*) ;; *) continue ;; esac
+  [ -f "${out#ok }" ] && [ -x "${out#ok }" ] && { py=${out#ok }; break; }
 done
-echo 'pii-check: no Python 3.11 or later found (tried python, python3, py -3)' >&2
-exit 2
+[ -n "$py" ] || {
+  echo 'pii-check: no Python 3.11 or later found (tried python, python3, py -3)' >&2
+  exit 2
+}
+MSYS2_ARG_CONV_EXCL='*' exec "$py" -I -S -X utf8 "$here/pii_check.py" "$@"
