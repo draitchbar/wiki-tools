@@ -39,6 +39,17 @@
 #   sleep       sleep $SPIKE_SLEEP seconds (default 30), then allow
 #   guard       pass the input to the plugin's real guard (py-launch.sh
 #               guard) and return what it returns
+#   allow-list  a JSON allow when the call's arguments match the rules in
+#               $SPIKE_CAPTURE/allow-list.<tool> (allow-list.py, copied
+#               beside this script as spike-allow-list.py), else a JSON
+#               deny: reads of a real connector named in advance, all
+#               else refused. Python from $SPIKE_CAPTURE/../python.txt
+#               (setup.sh), else python3
+#
+# Any tag: when the input names a tool result Copilot saved to a file
+# ("Saved to: ...copilot-tool-output-<hex>.txt", PostToolUse), a copy is
+# kept as <stamp>-<tag>.saved, since Copilot deletes the file when the
+# session ends.
 #
 # The reason texts carry the word in $SPIKE_CAPTURE/reason-word, if any, so
 # a run can tell whether the reason reached the model.
@@ -66,6 +77,14 @@ plugin=${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
   env | grep -E '^(CLAUDE|COPILOT|PLUGIN|PROJECT|GITHUB_COPILOT|AGENT|SESSION|HOOK)[A-Z0-9_]*=' \
     | grep -v -i -E '^[^=]*(TOKEN|KEY|SECRET|AUTH|PASS)[^=]*=' | sort
 } > "$stem.env"
+
+sp=$(printf '%s' "$input" | grep -o -E 'Saved to: [^ "]+copilot-tool-output-[0-9a-f]+\.txt' | head -1 \
+  | sed 's/^Saved to: //' | tr -s '\\')
+if [ -n "$sp" ]; then
+  command -v cygpath >/dev/null 2>&1 && sp=$(cygpath -u "$sp")
+  cp "$sp" "$stem.saved" 2>> "$stem.env"
+  printf 'saved=%s\nsaved_bytes=%s\n' "$sp" "$(wc -c < "$stem.saved" 2>/dev/null)" >> "$stem.env"
+fi
 
 done_() {
   printf 'rc=%s\ndur_ms=%s\n' "$1" "$(( ($(date +%s%N) - t0) / 1000000 ))" >> "$stem.env"
@@ -110,5 +129,14 @@ case $mode in
     [ -n "$gout" ] && printf '%s\n' "$gout"
     [ -s "$stem.guard-err" ] && cat "$stem.guard-err" >&2
     done_ "$rc" ;;
+  allow-list)
+    py=$(cat "$out/../python.txt" 2>/dev/null || echo python3)
+    v=$(printf '%s' "$input" | "$py" -I "$(dirname "$0")/spike-allow-list.py" "$out/allow-list.$safe" 2>&1 \
+      | tr -d '\r' | head -1)
+    printf 'allow_list=%s\n' "$v" >> "$stem.env"
+    d=deny
+    [ "$v" = ALLOW ] && d=allow
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"spike: allow-list %s (%s) %s"}}\n' "$d" "$v" "$tag" "$word"
+    done_ 0 ;;
   *) printf 'spike: unknown mode %s\n' "$mode" >&2; done_ 2 ;;
 esac

@@ -1,6 +1,6 @@
 # Live checks of the Copilot plan
 
-The driver for the live checks in `docs/plans/copilot-wiki-support.md` (section 9): `setup.sh` builds a test wiki and a test copy of the plugin with capture hooks (`capture.sh`), `run.sh` runs one prompt-mode session and keeps its record, `fake-mcp.py` is a harmless MCP server for L1. Every run costs premium requests; never start one to try the harness out. The record of past runs is `results.md`. Linux runs use the container (`Dockerfile`); this file covers the spike's Windows runs: L1, L2, L3 and L11.
+The driver for the live checks in `docs/plans/copilot-wiki-support.md` (section 9): `setup.sh` builds a test wiki and a test copy of the plugin with capture hooks (`capture.sh`), `run.sh` runs one prompt-mode session and keeps its record, `fake-mcp.py` is a harmless MCP server for L1. Every run costs premium requests; never start one to try the harness out. The record of past runs is `results.md`. Linux runs use the container (`Dockerfile`); this file covers the spike's Windows runs: L1, L2, L3 and L11, and the driver parts the Copilot-readers spike added (last section).
 
 ## Classifying a run
 
@@ -154,3 +154,18 @@ EOF
 ```
 
 Take the tool-result event's line (the model's own text may repeat it). The same hex as `utf8-expected.hex` (without its final `0a`) means decoded as UTF-8; `c3 83 c2 86` for `Æ` means read as Windows-1252 or Latin-1; `ef bf bd` replacement characters, or `3f` question marks, mean lost bytes. The first command's output gives the shell's version, edition and encodings.
+
+## Additions from the Copilot-readers spike
+
+For `docs/plans/copilot-readers.md`, section 4 (S1 to S11; results in `results.md`, "Copilot readers spike"). A run that can reach a real connector (the owner's own profile) needs a PreToolUse hook that denies every MCP call except reads named in advance, checked by piping a sample payload through the hook before the run; never `--allow-all` without it; write tools are never allowed.
+
+- **`SPIKE_PLUGIN`** (`run.sh`): the folder `--plugin-dir` loads instead of the test copy, e.g. a plugin holding only capture hooks, for a session in a real profile (`COPILOT_HOME` unset). `capture.sh` and `allow-list.py` go into its `scripts/` as `spike-capture.sh` and `spike-allow-list.py`, its `hooks.json` written as `setup.sh` writes the test copy's (with `SPIKE_PS=1` on Windows).
+- **Several fake servers** (`fake-mcp.py <log> <label> [<arg>...]`): with a label, each log line carries it, and the server logs a `start` line (its extra arguments, and `SPIKE_L6_ECHO` from its environment: whether `${VAR}` in `args` and `env` was expanded) and each `tools/list`. Give each server its own log file: on Windows several servers appending to one log garbled its lines. The server also offers `executeRead` (`name`, `cloudId`, `inputs`), shaped like the Atlassian dispatcher.
+- **HTTP** (`fake-mcp.py --http <port> <log>`, started by hand and stopped after the run): a streamable-HTTP server on 127.0.0.1 that logs the `Authorization` and `X-Spike` headers of each request; registered as `{ "type": "http", "url": "http://127.0.0.1:<port>/mcp", "headers": { … "${VAR}" … } }`, it shows whether a client expanded the variables (made-up values only).
+- **`allow-list` mode** (`capture.sh`): a JSON allow when the call's arguments match `$SPIKE/capture/allow-list.<tool>` (`<field> <regex>` per line; every value of every named field must match one of its regexes fully and hold no `..`), else a JSON deny. For Work IQ's `fetch`:
+  ```bash
+  printf '%s\n' 'entityUrls /me/joinedTeams(\?.*)?' 'entityUrls /teams/.*' > "$SPIKE/capture/allow-list.workiq-fetch"
+  echo allow-list > "$SPIKE/capture/mode.pre-star.workiq-fetch"
+  ```
+  A hook allow alone doesn't run an MCP call in Copilot's `-p`: Copilot still raises `permissionRequest`, so the run also needs `--allow-tool='<server>(<tool>)'` for exactly the allow-listed tools.
+- **Saved tool output:** Copilot writes an MCP result over about 20 KB to `<temp>/<ms>-copilot-tool-output-<hex>.txt` and deletes it at session end. A capture whose input names such a file (PostToolUse) keeps a copy as `<stamp>-<tag>.saved`, its path and size in the `.env` (`saved=`, `saved_bytes=`). Real content: delete the copies after the check.

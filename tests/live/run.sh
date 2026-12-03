@@ -8,6 +8,9 @@
 # Environment:
 #   SPIKE_CWD     folder to start in (default $SPIKE/wiki)
 #   SPIKE_LANE    plugindir (default: --plugin-dir the test copy) or project
+#   SPIKE_PLUGIN  the plugin folder for --plugin-dir (default the test copy,
+#                 $SPIKE/mkt/plugins/wiki), e.g. a plugin with only capture
+#                 hooks, loaded into a real profile's session
 #                 (no --plugin-dir: only what the folder and profile enable)
 #   SPIKE_RESUME  session ID to resume
 #   SPIKE_COPILOT_MODEL, SPIKE_CLAUDE_MODEL  model IDs (defaults below;
@@ -35,7 +38,7 @@ client=$1 case=$2 prompt=$3
 shift 3
 cap=$SPIKE/capture
 out=$SPIKE/runs/$client-$case
-plugin=$SPIKE/mkt/plugins/wiki
+plugin=${SPIKE_PLUGIN:-$SPIKE/mkt/plugins/wiki}
 cwd=${SPIKE_CWD:-$SPIKE/wiki}
 lane=${SPIKE_LANE:-plugindir}
 rm -rf "$out"
