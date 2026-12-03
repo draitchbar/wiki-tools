@@ -61,7 +61,7 @@ import lint
 import save
 import session_start
 import sourcelib
-from sourcelib import git, read_text
+from sourcelib import Die, git, read_text
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -92,10 +92,6 @@ _ROOT_MD = ("CLAUDE.md", "README.md", "open-questions.md")
 FLOOR = (3, 11)
 _PY_PROBE = ("import sys; v = sys.version_info; sys.stdout.buffer.write(('%d.%d.%d %s' % "
              "(v[0], v[1], v[2], sys.executable.replace(chr(92), '/'))).encode('utf-8'))")
-
-
-class Die(Exception):
-    """`wiki-check: <message>` on stderr, exit 1."""
 
 
 def _read_lines(path: str) -> list[str]:
@@ -540,7 +536,7 @@ class Check:
                 hist = lint.log_history(root)
                 _, n = lint.report(root, self.plugin, hist)
                 n -= len(hist)
-            except (lint.Die, sourcelib.GitBashPath) as e:
+            except (Die, sourcelib.GitBashPath) as e:  # a lint refusal (lint.Die is the shared Die)
                 n, why = None, str(e)
             except Exception as e:  # named, so a bug in lint isn't hidden
                 n, why = None, "internal error: %s: %s" % (type(e).__name__, e)
@@ -622,20 +618,7 @@ def _main(argv: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = _main(argv)
-    except Die as e:
-        sourcelib.err("wiki-check: %s" % e)
-        rc = 1
-    except sourcelib.GitBashPath as e:
-        sourcelib.err("wiki-check: %s" % e)
-        rc = 3
-    except Exception as e:  # an internal error is never a pass
-        sourcelib.err("wiki-check: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 3
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+    return sourcelib.run_main("wiki-check", _main, argv)  # an internal error is never a pass
 
 
 if __name__ == "__main__":

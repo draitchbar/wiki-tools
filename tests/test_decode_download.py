@@ -247,3 +247,43 @@ def test_decode_home_unset(args, dd, dw):
     """Neither HOME nor USERPROFILE: refused, never /.cache."""
     r = dd(*[a.replace("@D", posix(dw / "dd")) for a in args], env={"HOME": None, "USERPROFILE": None})
     assert (r.rc, r.out, r.err) == (1, b"", b"decode-download: HOME is not set.\n"), r
+
+
+# The core, with plain values (docs/adr.md, 22).
+
+@pytest.mark.checks("decode-download/core-input-file")
+def test_core_input_file(dw, monkeypatch):
+    home, w, d = posix(dw / "home"), posix(dw / "iw"), posix(dw / "dd")
+    monkeypatch.setenv("HOME", home)
+    cache = dw / "home/.cache/wiki-sources/iw/gmail"
+    write(dw / "iw/in/a.b64", "QQ==")
+    write(cache / "c.b64", "QQ==")
+    assert decode_download.input_file(w, "gmail", "./in/a.b64") == w + "/in/a.b64"
+    assert decode_download.input_file(w, "gmail", "c.b64") == home + "/.cache/wiki-sources/iw/gmail/c.b64"
+    assert decode_download.input_file(w, "gmail", d + "/plain.b64") == d + "/plain.b64"
+    for inp, msg in [("in/../in/a.b64", "the input file must be a path below the wiki or the cache folder of "
+                                        "gmail, without '.' or '..' segments."),
+                     ("nosuch.b64", "no input file 'nosuch.b64' below the wiki or the cache folder of gmail"),
+                     (d + "/nosuch.b64", "no input file '%s/nosuch.b64'" % d)]:
+        with pytest.raises(decode_download.Die) as e:
+            decode_download.input_file(w, "gmail", inp)
+        assert str(e.value) == msg
+
+
+@pytest.mark.checks("decode-download/core-target-store")
+def test_core_target_store(dw, monkeypatch):
+    home, w, d = posix(dw / "home"), posix(dw / "iw"), posix(dw / "dd")
+    monkeypatch.setenv("HOME", home)
+    dest = decode_download.target(w, "gmail", ".\\core//one/plan.drawio")
+    assert dest == home + "/.cache/wiki-sources/iw/gmail/core/one/plan.drawio"
+    assert (dw / "home/.cache/wiki-sources/iw/gmail/core/one").is_dir()
+    for rel, msg in [("/x", TARGET), ("C:x", TARGET), ("", TARGET), ("a/../b", DOTS)]:
+        with pytest.raises(decode_download.Die) as e:
+            decode_download.target(w, "gmail", rel)
+        assert str(e.value) == msg
+    assert decode_download.store(d + "/plain.b64", dest, False) == len(WANT)
+    assert (dw / "home/.cache/wiki-sources/iw/gmail/core/one/plan.drawio").read_text() == WANT
+    assert decode_download.store(d + "/blob.bin", dest, True) == 768
+    with pytest.raises(decode_download.Die, match="^base64 decoding failed for '.*/stray.b64'.$"):
+        decode_download.store(d + "/stray.b64", dest, False)
+    assert not (dw / "home/.cache/wiki-sources/iw/gmail/core/one/plan.drawio").exists()

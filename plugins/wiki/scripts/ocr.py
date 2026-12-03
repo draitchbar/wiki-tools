@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
+from sourcelib import Die
 
 USAGE = 'usage: ocr.sh [--key=<key>] "<pdf>" [<languages, e.g. dan+eng>]'
 NOT_INSTALLED = ("ocrmypdf not installed (Linux: sudo apt install ocrmypdf and the Tesseract language "
@@ -51,10 +52,6 @@ NOT_INSTALLED = ("ocrmypdf not installed (Linux: sudo apt install ocrmypdf and t
 _LANGS = re.compile(r"[a-z_]+(\+[a-z_]+)*", re.ASCII)
 _SEP = re.compile(r"[/\\]")
 _CMD_META = re.compile(r'[&|<>^%!"()\r\n]')
-
-
-class Die(Exception):
-    pass
 
 
 def ocrmypdf() -> str | None:
@@ -85,26 +82,6 @@ def _batch_safe(exe: str, shown: str, *args: str) -> None:
                   "interpret; rename or move the file." % (exe, shown))
 
 
-def _home() -> str:
-    """The home folder (HOME, else USERPROFILE, slashes); Die if unset."""
-    h = contract._home()
-    if not h:
-        raise Die("HOME is not set.")
-    return h
-
-
-def _emit(stream: str, s: str) -> None:
-    """One line as bytes, LF only; stdout flushed before stderr."""
-    data = s.encode("utf-8", errors="surrogateescape") + b"\n"
-    if stream == "out":
-        sys.stdout.buffer.write(data)
-        return
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    sys.stderr.buffer.write(data)
-    sys.stderr.buffer.flush()
-
-
 def _isfile(p: str) -> bool:
     try:
         return os.path.isfile(sourcelib.native(p))
@@ -112,20 +89,23 @@ def _isfile(p: str) -> bool:
         raise Die(str(e)) from None
 
 
-def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
-    key = ""
-    if argv[:1] and argv[0].startswith("--key="):
-        key, argv = argv[0][len("--key="):], argv[1:]
-    if not 1 <= len(argv) <= 2:
-        raise Die(USAGE)
-    pdf = given = argv[0]
-    langs = (argv[1] if len(argv) > 1 else "") or "eng"
-    if not _LANGS.fullmatch(langs):
-        raise Die("languages must be Tesseract codes joined by +, e.g. dan+eng")
-    root = sourcelib.toplevel(None)
-    if not root:
-        raise Die("not inside a git repo; run from a wiki.")
-    absolute = contract.is_abs(pdf)
+def _relative(given: str, where: str) -> str:
+    """given as a path below where: `\\` -> `/`, leading ./ dropped; Die
+    on an empty path or a `.` or `..` segment."""
+    rel = given.replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    s = "/%s/" % rel
+    if s == "//" or "/./" in s or "/../" in s:
+        raise Die("the pdf must be a path below the %s, without '.' or '..' segments." % where)
+    return rel
+
+
+def pdf_path(root: str, given: str, key: str = "") -> str:
+    """The pdf given: below the wiki at root, or with key below the key's
+    cache folder; an absolute one (without key) as it is. Die if refused
+    or not a file."""
+    absolute = contract.is_abs(given)
     if key:
         if not contract.NAME_RE.fullmatch(key):
             raise Die("invalid instance key '%s'" % key)
@@ -133,27 +113,45 @@ def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md,
             raise Die("no instance '%s' in this wiki." % key)
         if absolute:
             raise Die("with --key the pdf is a path below the key's cache folder, not an absolute path.")
+    pdf = given
     if not absolute:
-        rel = pdf.replace("\\", "/")
-        while rel.startswith("./"):
-            rel = rel[2:]
-        where = "cache folder of %s" % key if key else "wiki"
-        s = "/%s/" % rel
-        if s == "//" or "/./" in s or "/../" in s:
-            raise Die("the pdf must be a path below the %s, without '.' or '..' segments." % where)
-        if key:
-            pdf = "%s/.cache/wiki-sources/%s/%s/%s" % (_home(), root.rsplit("/", 1)[-1], key, rel)
-        else:
-            pdf = "%s/%s" % (root, rel)
+        rel = _relative(given, "cache folder of %s" % key if key else "wiki")
+        pdf = "%s/%s" % (sourcelib.cache_dir(root, key) if key else root, rel)
     if not _isfile(pdf):
         raise Die("no such file: %s%s" % (given, " (below the cache folder of %s)" % key if key else ""))
+    return pdf
+
+
+def _program() -> tuple[str, bool]:
+    """ocrmypdf on PATH, and whether it is a batch file; Die if missing or
+    found only in the current folder."""
     exe = ocrmypdf()
     if not exe:
         raise Die(NOT_INSTALLED)
     if _from_cwd(exe):
         raise Die("ocrmypdf was found only in the current folder (%s); it must be on PATH." % exe)
-    batch = exe.lower().endswith((".cmd", ".bat"))
+    return exe, exe.lower().endswith((".cmd", ".bat"))
 
+
+def _ocrmypdf(exe: str, langs: str, sidecar: str, pdf: str, tmp: str) -> int:
+    """ocrmypdf's exit code (1 if it can't be started), stdin empty."""
+    env = dict(os.environ)
+    env.pop("MSYS2_ARG_CONV_EXCL", None)
+    sys.stdout.flush()
+    sys.stdout.buffer.flush()
+    sys.stderr.flush()
+    # --skip-text leaves pages that already have text alone.
+    try:
+        return subprocess.run([exe, "--quiet", "-l", langs, "--skip-text", "--sidecar", sidecar,
+                               sourcelib.native(pdf), tmp], stdin=subprocess.DEVNULL, env=env).returncode
+    except OSError:
+        return 1
+
+
+def make_sidecar(root: str, pdf: str, given: str, langs: str) -> str:
+    """Run ocrmypdf on pdf (given: as the caller named it) with langs;
+    the sidecar written below the wiki at root. Die on a failure."""
+    exe, batch = _program()
     name = _SEP.split(pdf)[-1]
     name = name.rsplit(".", 1)[0] if "." in name else name
     out_dir = root + "/raw/ocr"
@@ -173,40 +171,35 @@ def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md,
     try:
         if batch:
             _batch_safe(exe, tmp, tmp)
-        env = dict(os.environ)
-        env.pop("MSYS2_ARG_CONV_EXCL", None)
-        sys.stdout.flush()
-        sys.stdout.buffer.flush()
-        sys.stderr.flush()
-        # --skip-text leaves pages that already have text alone.
-        try:
-            rc = subprocess.run([exe, "--quiet", "-l", langs, "--skip-text", "--sidecar", sidecar,
-                                 sourcelib.native(pdf), tmp], stdin=subprocess.DEVNULL, env=env).returncode
-        except OSError:
-            rc = 1
-        if rc != 0:
+        if _ocrmypdf(exe, langs, sidecar, pdf, tmp) != 0:
             raise Die("ocrmypdf failed on %s" % pdf)
     finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-    _emit("out", "ocr: wrote %s" % sidecar)
+    return sidecar
+
+
+def _main(argv: list[str]) -> int:
+    key = ""
+    if argv[:1] and argv[0].startswith("--key="):
+        key, argv = argv[0][len("--key="):], argv[1:]
+    if not 1 <= len(argv) <= 2:
+        raise Die(USAGE)
+    langs = (argv[1] if len(argv) > 1 else "") or "eng"
+    if not _LANGS.fullmatch(langs):
+        raise Die("languages must be Tesseract codes joined by +, e.g. dan+eng")
+    root = sourcelib.toplevel(None)
+    if not root:
+        raise Die("not inside a git repo; run from a wiki.")
+    pdf = pdf_path(root, argv[0], key)
+    sourcelib.out("ocr: wrote %s" % make_sidecar(root, pdf, argv[0], langs))
     return 0
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = run(argv)
-    except Die as e:
-        _emit("err", "ocr: %s" % e)
-        rc = 1
-    except Exception as e:  # never a half-told failure
-        _emit("err", "ocr: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 1
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+    return sourcelib.run_main("ocr", _main, argv, internal=1)  # never a half-told failure
 
 
 if __name__ == "__main__":
