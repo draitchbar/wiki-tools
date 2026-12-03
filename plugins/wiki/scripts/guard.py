@@ -50,12 +50,9 @@ broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
 refuses as unknown); a rule naming a server alone covers its every tool.
 A Bash(...) or PowerShell(...) item is one prefix (its text up to the
 first *, a trailing space or colon dropped) if its only * is at its end;
-with a * inside, its literal parts in order, any text for a *, found
-anywhere in the text with word boundaries (unlike Claude's rule, which
-is anchored on the whole command); a first part that is only a shell
-name is dropped, a path kept from its last segment on (deny_pattern,
-_deny_regexes; bash */x/x.sh signin* is *x.sh signin*, never the
-prefix bash). Either is checked
+with a * inside, its whole pattern, as Claude's settings match it: its
+literal parts in order, any text for a * (deny_pattern, _deny_regex;
+bash */x.sh signin* is never the prefix bash). Either is checked
 against every shell call whatever its tool (Claude's Bash and
 PowerShell, Copilot's shell carrying either text): found in the command's text (normalised, runs of
 whitespace as one space, .exe/.cmd/.ps1 dropped at a word's end), and in
@@ -361,19 +358,16 @@ _UNESCAPE = {ord(c): None for c in "\"'\\`"}
 _EXE = re.compile(r"\.(?:exe|cmd|ps1)(?=[ ;&|<>(){}`$'\"]|\Z)")
 # Source denies (Sources.shell_hit): runs of ASCII whitespace as one space,
 # and the characters that end a prefix's match on each side; between a
-# prefix's words, options with an optional value (gh -R o/r auth); the
-# same gap, lazy, in a part a later part follows (Sources.shell_hit).
+# prefix's words, options with an optional value (gh -R o/r auth). A
+# pattern's * (_DENY_STAR) is any text, line breaks included.
 _WS_RUN = re.compile(WS + "+")
 _DENY_LEFT = " ;&|<>(){}`$'\"=!/"
 _DENY_RIGHT = " ;&|<>(){}`$'\""
 _DENY_GAP = r" (?:-[^ ]* (?:[^- ][^ ]* )?){0,6}"
-_DENY_GAP_LAZY = _DENY_GAP + "?"
+_DENY_STAR = "(?s:.*?)"
 _DENY_AT_LEFT = "(?:\\A|(?<=[" + re.escape(_DENY_LEFT) + "]))"
 _DENY_AT_RIGHT = "(?=[" + re.escape(_DENY_RIGHT) + "]|\\Z)"
 _WORD_START = re.compile(r"\w")
-# A shell or interpreter name a pattern's first part may be alone
-# (deny_pattern drops it: bash */x.sh signin* is *x.sh signin*).
-_DENY_SHELLS = frozenset(("bash", "sh", "pwsh", "powershell", "py", "python", "python3", "cmd"))
 # The second reading's bash spellings: $ before a quote ($'auth'), and
 # ${IFS}, $IFS, { , } as word breaks.
 _DOLLAR_QUOTE = re.compile(r"\$(?=['\"])")
@@ -391,41 +385,29 @@ def _deny_view(t: str) -> str:
     if "  " in t or "\v" in t or "\f" in t:
         t = _WS_RUN.sub(" ", t)
     return t
-_DENY_PATTERNS: dict[tuple[str, ...], list[re.Pattern[str]]] = {}
+_DENY_PATTERNS: dict[tuple[str, ...], re.Pattern[str]] = {}
 
 
 def deny_pattern(rule: str) -> tuple[str, ...]:
-    """A Bash(...) or PowerShell(...) deny item as its literal parts
-    (contract.shell_deny_parts), each normalised (norm, runs of
-    whitespace as one space). With no * but at its end, one part: the
-    prefix (notes-cli move:* is notes-cli move; Bash(*) the empty prefix,
-    every command), so such a rule matches as it always did, Bash(bash *)
-    every bash call. Otherwise the parts between its *s, in order, a
-    first "" for a leading *; spaces inside the rule are kept, as they
-    are part of it. Two spellings the rule's text doesn't hold are still
-    caught: a first part that is only a shell or interpreter name
-    (_DENY_SHELLS) is dropped, as "" (sh x.sh, bash<&0 x.sh); a part whose
-    first word is a path keeps it from its last segment on (cd .../scripts
-    && bash ./x.sh, a relative path, //, /./). So
-    bash */plugins/x/x.sh signin* is ("", "x.sh signin"), never the
-    prefix bash."""
-    parts = C.shell_deny_parts(_WS_RUN.sub(" ", norm(rule)))
-    if len(parts) == 1:
-        return (parts[0],)
-    first = parts[0].lstrip(" ")
-    if first.strip(" ") in _DENY_SHELLS:
-        first = ""
-    return tuple(_path_tail(p) for p in [first] + parts[1:])
-
-
-def _path_tail(part: str) -> str:
-    """A pattern part from its first word's last path segment on
-    (/plugins/x/x.sh signin: x.sh signin); the part itself if its first
-    word holds no / or ends in one."""
-    s = part.lstrip(" ")
-    word = s.split(" ", 1)[0]
-    cut = word.rfind("/")
-    return s[cut + 1:] if 0 <= cut < len(word) - 1 else part
+    """A Bash(...) or PowerShell(...) deny item as its literal parts, each
+    normalised (norm, runs of whitespace as one space). With no * but at
+    its end, one part: the prefix, a trailing space or : dropped
+    (notes-cli move:* is notes-cli move; Bash(*) the empty prefix, every
+    command), so such a rule matches as it always did. Otherwise the
+    parts between its *s, in order, empty ones dropped but a first one,
+    which stands for a leading * (*x.sh signin* is ("", "x.sh signin"));
+    spaces inside the rule are kept, as they are part of it (bash */x.sh
+    is bash then a space), but before a trailing * a space or : is
+    dropped as in a prefix (x.sh signin:* ends in signin). So
+    bash */x.sh signin* is never the prefix bash."""
+    pieces = _WS_RUN.sub(" ", norm(rule[rule.index("(") + 1:-1])).split("*")
+    rest = [p for p in pieces[1:] if p]
+    if rest and not pieces[-1]:
+        rest[-1] = rest[-1].rstrip(" :")
+    rest = [p for p in rest if p]
+    if not rest:
+        return (pieces[0].rstrip(" :"),)
+    return (pieces[0].lstrip(" "),) + tuple(rest)
 
 
 def deny_shown(parts: tuple[str, ...]) -> str:
@@ -433,26 +415,24 @@ def deny_shown(parts: tuple[str, ...]) -> str:
     return "*".join(parts)
 
 
-def _deny_regexes(parts: tuple[str, ...]) -> list[re.Pattern[str]]:
-    """A deny pattern's regexes, one per non-empty part (Sources.shell_hit
-    finds them in order). A prefix: at a boundary on each side, up to six
-    options between its words. With inner *s: options between a part's
-    words as in a prefix, lazily but in the last part (a part's earliest
-    end leaves the most text for the next); a boundary on the left of the
-    first part, and of a later part that starts with a word character
-    (*onenote.sh: not myonenote.sh, but /x/onenote.sh, \\x\\onenote.sh,
-    onenote.sh); a boundary on the right of the last part, as a prefix
-    has."""
-    words = [(i, p) for i, p in enumerate(parts) if p]
-    out: list[re.Pattern[str]] = []
-    for n, (i, part) in enumerate(words):
-        last = n == len(words) - 1
-        rx = _DENY_AT_LEFT if not i or _WORD_START.match(part) else ""
-        rx += (_DENY_GAP if last else _DENY_GAP_LAZY).join(re.escape(w) for w in part.split(" "))
-        out.append(re.compile(rx + _DENY_AT_RIGHT if last else rx))
-    return out
-
-
+def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
+    """A deny pattern's regex (Sources.shell_hit). A prefix: at a boundary
+    on each side, up to six options between its words. A pattern with
+    inner *s: each part in order with any text (_DENY_STAR) between them,
+    options between a part's words as in a prefix; a boundary on the left
+    of the first part, and of a later part that starts with a word
+    character (*onenote.sh: not myonenote.sh); a boundary on the right of
+    the last part, as a prefix has."""
+    rx = ""
+    for i, part in enumerate(parts):
+        if not part:
+            continue
+        if rx:
+            rx += _DENY_STAR
+        if not i or _WORD_START.match(part):
+            rx += _DENY_AT_LEFT
+        rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
+    return re.compile(rx + _DENY_AT_RIGHT)
 # sources/connectors.md: a claude.ai connector's local and cloud server names.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_CONN_SERVER, _CONN_SERVER), re.ASCII)
@@ -1539,18 +1519,6 @@ class Context:
         return None
 
 
-def _in_order(pats: list[re.Pattern[str]], v: str) -> bool:
-    """True if each of pats is found in v after the one before it (a
-    prefix: one search, as always)."""
-    pos = 0
-    for pat in pats:
-        m = pat.search(v, pos)
-        if m is None:
-            return False
-        pos = m.end()
-    return True
-
-
 class Sources:
     """Every source file, read once per call: the contracts' guard words,
     the roots of filesystem instances (and of agent_only ones among them),
@@ -1724,11 +1692,9 @@ class Sources:
         end. A prefix is found at a boundary on each side, with up to six
         options (and their values) between its words (gh -R o/r auth); an
         empty prefix in any text. A pattern with inner *s is found when
-        its parts are, in order, with any text between them: each part
-        searched from where the one before it ended, earliest first, so a
-        long text is read once per part (_deny_regexes). A pattern whose
-        parts' first words a reading doesn't hold is not searched for
-        there."""
+        its parts are, in order, with any text between them (_deny_regex).
+        A pattern whose parts' first words a reading doesn't hold is not
+        searched for there."""
         second = _BASH_SPACE.sub(" ", _DOLLAR_QUOTE.sub("", raw)) if "$" in raw else raw
         views = {_deny_view(t) for t in (raw, second.translate(_UNESCAPE_BRACES))}
         for p, why in patterns.items():
@@ -1738,10 +1704,10 @@ class Sources:
             views_p = [v for v in views if all(f in v for f in firsts)]
             if not views_p:
                 continue
-            pats = _DENY_PATTERNS.get(p)
-            if pats is None:
-                pats = _DENY_PATTERNS[p] = _deny_regexes(p)
-            if any(_in_order(pats, v) for v in views_p):
+            pat = _DENY_PATTERNS.get(p)
+            if pat is None:
+                pat = _DENY_PATTERNS[p] = _deny_regex(p)
+            if any(pat.search(v) for v in views_p):
                 return deny_shown(p), why
         return None
 

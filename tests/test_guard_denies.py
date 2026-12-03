@@ -260,24 +260,16 @@ def test_empty_prefix_refuses_every_shell_call(dw, guard_run):
 # --- whole patterns: a * inside a shell item (issue 187) ---------------------
 
 @pytest.mark.parametrize("rule,want", [
-    # No * but at the end: today's prefix (Bash(bash * *) every bash call).
+    # No * but at the end: today's prefix.
     pytest.param("Bash(notes-cli delete *)", ("notes-cli delete",), id="trailing-star"),
     pytest.param("Bash(notes-cli move:*)", ("notes-cli move",), id="colon-star"),
     pytest.param("Bash(Gh  Auth)", ("gh auth",), id="no-star"),
     pytest.param("Bash(*)", ("",), id="star"),
-    pytest.param("Bash(bash *)", ("bash",), id="shell-prefix"),
     pytest.param("Bash(bash * *)", ("bash",), id="only-blank-between"),
-    pytest.param("Bash(/opt/x/notes-cli wipe *)", ("/opt/x/notes-cli wipe",), id="prefix-path-kept"),
-    # Inner stars: every literal part, spaces kept but before a final *; a
-    # lone shell name first dropped, a path from its last segment on.
-    pytest.param("Bash(bash */plugins/onenote/scripts/onenote.sh signin*)", ("", "onenote.sh signin"),
-                 id="onenote"),
-    pytest.param("Bash(bash */x.sh signin:*)", ("", "x.sh signin"), id="inner-and-colon-star"),
-    pytest.param("Bash(pwsh*/x.ps1 -Wipe*)", ("", "x.ps1 -wipe"), id="shell-without-space"),
-    pytest.param("Bash(python3 * -m tool wipe)", ("", " -m tool wipe"), id="interpreter"),
-    pytest.param("Bash(bashful */x.sh go)", ("bashful ", "x.sh go"), id="not-a-shell-name"),
-    pytest.param("Bash(tasker * --dir /a/b purge)", ("tasker ", " --dir /a/b purge"), id="path-not-first-word"),
-    pytest.param("Bash(tasker */bin/ *)", ("tasker ", "/bin/"), id="path-ends-in-slash"),
+    # Inner stars: every literal part, spaces kept but before a final *.
+    pytest.param("Bash(bash */plugins/onenote/scripts/onenote.sh signin*)",
+                 ("bash ", "/plugins/onenote/scripts/onenote.sh signin"), id="onenote"),
+    pytest.param("Bash(bash */x.sh signin:*)", ("bash ", "/x.sh signin"), id="inner-and-colon-star"),
     pytest.param("PowerShell(*Remove-Notes  -Force)", ("", "remove-notes -force"), id="leading-star"),
     pytest.param("Bash(* --help *)", ("", " --help"), id="both-ends"),
     pytest.param("Bash(git ** push)", ("git ", " push"), id="double-star"),
@@ -290,16 +282,14 @@ def test_deny_pattern(rule, want):
     pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh signin", True, id="match"),
     pytest.param("bash C:\\src\\x\\plugins\\onenote\\scripts\\onenote.sh signin --browser", True, id="backslashes"),
     pytest.param("BASH /home/u/x/plugins/onenote/scripts/onenote.sh --verbose signin", True, id="option-gap"),
-    pytest.param("sh onenote.sh signin", True, id="other-shell"),
+    pytest.param("bash x\n/home/u/x/plugins/onenote/scripts/onenote.sh signin", True, id="star-newline"),
+    pytest.param("bash -c 'cd /a b && /home/u/x/plugins/onenote/scripts/onenote.sh signin'", True,
+                 id="star-any-text"),
     pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh page --id 1", False, id="read"),
     pytest.param("bash --version", False, id="bash-alone"),
     pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh signins", False, id="right-boundary"),
-    pytest.param("bash /home/u/x/myonenote.sh signin", False, id="left-boundary"),
-    # Accepted: a script of the same name elsewhere.
-    pytest.param("bash /home/u/other/onenote.sh signin", True, id="same-name-elsewhere"),
-    pytest.param("tasker -b\nMain purge", True, id="star-newline"),
-    pytest.param("tasker -c 'cd /a b && x' purge", True, id="star-any-text"),
-    pytest.param("purge; tasker list", False, id="order"),
+    pytest.param("mybash /home/u/x/plugins/onenote/scripts/onenote.sh signin", False, id="left-boundary"),
+    pytest.param("/home/u/x/plugins/onenote/scripts/onenote.sh signin; bash", False, id="order"),
     pytest.param("/opt/remove-notes -force", True, id="after-leading-star"),
     pytest.param("myremove-notes -force", False, id="word-boundary-after-star"),
 ])
@@ -308,49 +298,27 @@ def test_whole_pattern_hit(cmd, hit):
     line breaks); a part after a * that starts with a word character at a
     boundary; never the bash before the first *."""
     pats = {guard.deny_pattern("Bash(bash */plugins/onenote/scripts/onenote.sh signin*)"): "a",
-            guard.deny_pattern("Bash(tasker * purge*)"): "b",
-            guard.deny_pattern("PowerShell(*Remove-Notes -Force*)"): "c"}
+            guard.deny_pattern("PowerShell(*Remove-Notes -Force*)"): "b"}
     assert (guard.Sources.shell_hit(cmd, pats) is not None) == hit
-
-
-def test_whole_pattern_long_text():
-    """A long text with the first part repeated and no match is read once
-    per part, not once per repeat: this returns at once."""
-    pats = {guard.deny_pattern("Bash(tasker * purge*)"): "b"}
-    text = "purge " + "tasker -x y " * 17000
-    assert len(text) > 200_000
-    assert guard.Sources.shell_hit(text, pats) is None
-    assert guard.Sources.shell_hit(text + "purge", pats) == ("tasker * purge", "b")
 
 
 ONENOTE = "C:/src/x/plugins/onenote/scripts/onenote.sh"
 
 
 # The onenote instance binds a reader run through bash, signin and signout
-# in reader_deny (issue 187): those are refused in every shape and
-# spelling; the reader's reads, bash alone and the core helpers' old form
-# pass.
+# in reader_deny (issue 187): those are refused in every shape; the
+# reader's reads, bash alone and the core helpers' old form pass.
 @pytest.mark.parametrize("shape", list(SHAPES))
 @pytest.mark.parametrize("cmd,want", [
     pytest.param("bash %s signin --browser" % ONENOTE, "source_denies", id="signin"),
     pytest.param("& bash '%s' signout | Out-Null" % ONENOTE, "source_denies", id="signout-powershell-text"),
-    pytest.param("cd C:/src/x/plugins/onenote/scripts && bash onenote.sh signin", "source_denies", id="cd-then-name"),
-    pytest.param("bash ./onenote.sh signin", "source_denies", id="dot-slash"),
-    pytest.param("bash plugins/onenote/scripts/onenote.sh signin", "source_denies", id="relative"),
-    pytest.param("bash C:/src/x/plugins/onenote/scripts/./onenote.sh signin", "source_denies", id="dot-segment"),
-    pytest.param("bash C:/src/x/plugins/onenote//scripts/onenote.sh signout", "source_denies", id="double-slash"),
-    pytest.param("bash<&0 %s signin" % ONENOTE, "source_denies", id="no-space-after-bash"),
     pytest.param('bash %s page --id 0-abc --out-dir "~/.cache/wiki-sources/mywiki/onenote/Plans/"' % ONENOTE,
                  "allow", id="page"),
     pytest.param("& bash '%s' pages 'Team notebook > Plans' | Out-Null" % ONENOTE, "allow",
                  id="pages-powershell-text"),
-    pytest.param("bash %s status" % ONENOTE, "allow", id="status"),
     pytest.param("bash --version", "allow", id="bash-alone"),
     pytest.param("bash /home/u/src/x/plugins/onenote/scripts/onenote.sh status; bash --version", "allow",
                  id="chained-reads"),
-    # A known gap (docs/guard.md): a backslash path with the word quoted.
-    pytest.param("bash C:\\src\\x\\plugins\\onenote\\scripts\\onenote.sh 'signin'", "allow",
-                 id="gap-backslash-path-quoted-word"),
 ])
 def test_onenote_reader_deny(shape, cmd, want, dw_read, guard_run):
     check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
@@ -367,11 +335,11 @@ def test_onenote_helper_old_form(shape, dw_read, guard_run):
 def test_onenote_message(dw_read):
     check, reason = decide(bash("bash %s signin" % ONENOTE), str(dw_read))
     assert reason == (
-        "command matches '*onenote.sh signin', denied by "
+        "command matches 'bash */plugins/onenote/scripts/onenote.sh signin', denied by "
         "'Bash(bash */plugins/onenote/scripts/onenote.sh signin*)' in the reader_deny of instance onenote. "
         "The guard matches the command's text whatever the shell, so a commit message naming it is refused "
         "too: leave it out (to search for it, write the pattern without it, e.g. "
-        "'*onenote.sh.signin'). Sources are read only as their SOURCE.md says "
+        "'bash.*/plugins/onenote/scripts/onenote.sh.signin'). Sources are read only as their SOURCE.md says "
         "(a wrapper script, MCP tools or a reader); other commands the user runs in a terminal.")
 
 

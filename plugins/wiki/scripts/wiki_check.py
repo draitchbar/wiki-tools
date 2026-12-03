@@ -479,9 +479,6 @@ class Check:
         # committed.
         if not instances:
             self.info("no sources besides `raw/` (no files in `.claude/sources/instances/`)")
-        # A warning, not a failure: such an item never broke a wiki.
-        for m in sourcelib.wiki_blank_denies(root, self.plugin):
-            self.info("warning: %s" % m)
         plat = sourcelib_platform()
         for k in instances:
             f = ".claude/sources/instances/%s.md" % k

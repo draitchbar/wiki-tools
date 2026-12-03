@@ -691,10 +691,6 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:
             "remove any that nothing else needs):\n" + "\n".join(stale))
     else:
         out("stale: none")
-    # Report only: a deny item the guard matches on a lone space.
-    blank = sourcelib.wiki_blank_denies(w.root, w.plugin)
-    if blank:
-        out("warning: deny items that match almost nothing:\n" + "\n".join("  " + m for m in blank))
     seen: set[str] = set()
     broad: list[str] = []
     for ln in need:

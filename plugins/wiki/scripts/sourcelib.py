@@ -746,37 +746,6 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
     return res
 
 
-def blank_deny_items(f: str, field: str) -> list[str]:
-    """The Bash(...) or PowerShell(...) items of file f's list field
-    (reader_deny or forbidden_tools) with a blank part after a * inside
-    (contract.shell_deny_blank), each as a message."""
-    return ["%s item '%s' has a * inside and only spaces after it (or between two *s): the guard "
-            "would match that part on any space, so it refuses almost nothing it is meant to; write "
-            "the command's text there, or end the item with the *" % (field, r)
-            for r in map(_unquoted, contract.list_(f, field)) if contract.shell_deny_blank(r)]
-
-
-def wiki_blank_denies(root: str, plugin: str | None) -> list[str]:
-    """blank_deny_items for every instance's reader_deny and each
-    instance's contract's forbidden_tools (once per contract), each message
-    with the file it is in. A warning for check-settings and wiki-check:
-    install-source-file refuses a new file with one."""
-    d = contract.instance_dir(root)
-    res: list[str] = []
-    seen: set[str] = set()
-    for k in words(contract.instances(root)):
-        f = "%s/%s.md" % (d, k)
-        res += [".claude/sources/instances/%s.md: %s" % (k, m) for m in blank_deny_items(f, "reader_deny")]
-        try:
-            c = contract.contract(root, contract.field(f, "type"), plugin)
-        except contract.ContractError:
-            continue
-        if c not in seen:
-            seen.add(c)
-            res += ["%s: %s" % (c, m) for m in blank_deny_items(c, "forbidden_tools")]
-    return res
-
-
 def has_body_section(f: str, name: str) -> bool:
     """True if file f has a `## <name>` heading in its body: after the
     frontmatter (when it has one) and outside fenced code blocks."""
