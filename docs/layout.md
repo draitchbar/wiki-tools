@@ -43,7 +43,7 @@ plugins/wiki/
     py_version.py                 prints the interpreter py-launch.sh found; no longer used by wiki-check since phase 1b
     lib-source.sh                 jq-free instance reading for the source wrappers and the wikis' local types; validation runs in sourcelib.py
     py-run.sh                     what the .sh shims use to find Python and run wiki.py with their arguments and exit code; sourced, the bridge lib-source.sh calls
-    sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh
+    sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
     sources.sh                    read-only view of a wiki's sources (list, show, due, catalog, contract, settings, check-settings); a shim for `wiki.py sources`
     sources.py                    the work of sources.sh
     install-source-file.sh        the old bash installer, kept in full until phase 5 (it keeps the terminal itself: paste, diff, prompt, and calls install_source.py for the rest)

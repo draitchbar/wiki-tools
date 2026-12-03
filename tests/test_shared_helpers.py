@@ -1,18 +1,26 @@
 """The helpers the scripts share: lower() in hookjson.py (the
-guard's lean import), read_text(), git(), git_out() and toplevel() in
-sourcelib.py; and a check that no script defines its own copy again."""
+guard's lean import), read_text(), git(), git_out(), toplevel(), and the
+one main (run_main, Die, home, cache_dir) in sourcelib.py; and a check
+that no script defines its own copy again."""
 
 import ast
 import os
 import subprocess
+import sys
 
 import pytest
 
+import decode_download
+import file_snapshot
 import hookjson
 import install_source
 import lint
+import ocr
 import sourcelib
-from conftest import SCRIPTS, git, posix, write
+import sources
+import wiki_check
+from conftest import SCRIPTS, call_main, git, posix, write
+from sourcelib import home
 
 
 @pytest.fixture
@@ -113,13 +121,104 @@ def test_wiki_root(repo, outside, monkeypatch):
 @pytest.mark.checks("shared/no-copies")
 def test_no_copies():
     """The shared helpers are defined once; the guard stays off sourcelib."""
-    own = {"hookjson.py": {"lower"}, "sourcelib.py": {"read_text", "git", "git_out", "toplevel"}}
-    shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel"}
+    own = {"hookjson.py": {"lower"},
+           "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}}
+    shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}
     for f in sorted(SCRIPTS.glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
-        defs = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+        defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
         assert defs & shared == own.get(f.name, set()), f.name
     guard = ast.parse((SCRIPTS / "guard.py").read_text(encoding="utf-8"))
     mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
     assert "sourcelib" not in mods and not {"lint", "sources", "sync_status"} & mods
+
+
+@pytest.mark.checks("shared/die-bound")
+def test_die_bound():
+    """Each script binds the one Die, so lint.Die and the others resolve."""
+    for mod in (lint, install_source, wiki_check, sources, file_snapshot, ocr, decode_download):
+        assert mod.Die is sourcelib.Die, mod.__name__
+
+
+def _fails(exc):
+    def fn(argv):
+        sourcelib.out("before")
+        raise exc
+    return fn
+
+
+class _Refusal(Exception):
+    pass
+
+
+@pytest.mark.parametrize("fn, kw, rc, err", [
+    pytest.param(_fails(sourcelib.Die("no such key")), {}, 1, b"p: no such key\n", id="shared/run-main-die"),
+    pytest.param(_fails(_Refusal("mixed")), {"refusals": (_Refusal,)}, 1, b"p: mixed\n",
+                 id="shared/run-main-refusal"),
+    pytest.param(_fails(sourcelib.GitBashPath("/tmp/x is a Git Bash path")), {}, 3,
+                 b"p: /tmp/x is a Git Bash path\n", id="shared/run-main-git-bash-path"),
+    pytest.param(_fails(_Refusal("mixed")), {}, 3, b"p: internal error: _Refusal: mixed\n",
+                 id="shared/run-main-internal"),
+    pytest.param(_fails(KeyError("k")), {"internal": 1}, 1, b"p: internal error: KeyError: 'k'\n",
+                 id="shared/run-main-internal-code"),
+])
+def test_run_main_errors(fn, kw, rc, err):
+    """Each exit code and the prefix; stdout flushed before stderr."""
+    r = call_main(lambda argv: sourcelib.run_main("p", fn, argv, **kw), ["a"])
+    assert (r.rc, r.out, r.err) == (rc, b"before\n", err), r
+    assert r.merged == b"before\n" + err, r
+
+
+@pytest.mark.checks("shared/run-main-rc")
+def test_run_main_rc():
+    """fn's own exit code, with its argv."""
+    def fn(argv):
+        sourcelib.out(" ".join(argv))
+        return 5
+    r = call_main(lambda argv: sourcelib.run_main("p", fn, argv), ["a", "b"])
+    assert (r.rc, r.out, r.err) == (5, b"a b\n", b""), r
+
+
+@pytest.mark.checks("shared/run-main-flushes")
+def test_run_main_flushes(monkeypatch):
+    """stdout and its buffer are flushed at the end, also after a refusal."""
+    flushed = []
+
+    class Stdout:
+        def __init__(self, name, buffer=None):
+            self.name, self.buffer = name, buffer
+
+        def flush(self):
+            flushed.append(self.name)
+    monkeypatch.setattr(sys, "stdout", Stdout("stdout", Stdout("stdout.buffer")))
+    assert sourcelib.run_main("p", lambda argv: 0, []) == 0
+    assert flushed == ["stdout", "stdout.buffer"]
+    flushed.clear()
+    monkeypatch.setattr(sourcelib, "err", lambda s: flushed.append("err: " + s))
+    monkeypatch.setattr(sourcelib, "out", lambda s: None)
+    assert sourcelib.run_main("p", _fails(sourcelib.Die("x")), []) == 1
+    assert flushed == ["err: p: x", "stdout", "stdout.buffer"]
+
+
+@pytest.mark.checks("shared/home")
+def test_home(monkeypatch):
+    monkeypatch.setenv("HOME", "C:\\Users\\u")
+    assert home() == "C:/Users/u"
+    monkeypatch.delenv("HOME")
+    monkeypatch.setenv("USERPROFILE", "/home/u")
+    assert home() == "/home/u"
+    monkeypatch.delenv("USERPROFILE")
+    with pytest.raises(sourcelib.Die, match="^HOME is not set.$"):
+        home()
+
+
+@pytest.mark.checks("shared/cache-dir")
+def test_cache_dir(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/u")
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    assert sourcelib.cache_dir("/w/my wiki", "notes") == "/home/u/.cache/wiki-sources/my wiki/notes"
+    assert sourcelib.cache_dir("C:/w/wiki/", "k") == "/home/u/.cache/wiki-sources/wiki/k"
+    monkeypatch.delenv("HOME")
+    with pytest.raises(sourcelib.Die, match="^HOME is not set.$"):
+        sourcelib.cache_dir("/w/wiki", "k")

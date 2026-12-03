@@ -52,16 +52,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
+from sourcelib import Die
 
 USAGE = 'usage: decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"'
 _B64 = re.compile(r"[A-Za-z0-9+/]*=*", re.ASCII)
 _SPACE = re.compile(r"\s+")
 _CONTENT = re.compile(r'content\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
-
-
-class Die(Exception):
-    pass
 
 
 def _contents(v: object, out: list[str]) -> None:
@@ -124,18 +121,6 @@ def decode(src: str, dest: str) -> tuple[int, int]:
     return 0, len(raw)
 
 
-def _emit(stream: str, s: str) -> None:
-    """One line as bytes, LF only; stdout flushed before stderr."""
-    data = s.encode("utf-8", errors="surrogateescape") + b"\n"
-    if stream == "out":
-        sys.stdout.buffer.write(data)
-        return
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    sys.stderr.buffer.write(data)
-    sys.stderr.buffer.flush()
-
-
 def _nat(p: str) -> str:
     """p as Python opens it; Die on a Git Bash mount path (Windows)."""
     try:
@@ -149,7 +134,67 @@ def _segments_ok(rel: str) -> bool:
     return s != "//" and "/./" not in s and "/../" not in s
 
 
-def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
+def input_file(root: str, key: str, inp: str) -> str:
+    """The input file: a relative inp below the wiki at root, else below
+    key's cache folder; an absolute one as it is. Die if refused or not a
+    file."""
+    if not contract.is_abs(inp):
+        irel = inp.replace("\\", "/")
+        while irel.startswith("./"):
+            irel = irel[2:]
+        if not _segments_ok(irel):
+            raise Die("the input file must be a path below the wiki or the cache folder of %s, "
+                      "without '.' or '..' segments." % key)
+        inp = "%s/%s" % (root, irel)
+        if not os.path.isfile(_nat(inp)):
+            inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
+        if not os.path.isfile(_nat(inp)):
+            raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
+    if not os.path.isfile(_nat(inp)):
+        raise Die("no input file '%s'" % inp)
+    return inp
+
+
+def target(root: str, key: str, rel: str) -> str:
+    """rel's path below key's cache folder, its folder made; Die if rel
+    isn't a relative path without `.` or `..` segments."""
+    rel = re.sub("/+", "/", rel.replace("\\", "/"))
+    if rel.startswith("./"):
+        rel = rel[2:]
+    if not rel or rel.startswith("/") or _DRIVE.match(rel):
+        raise Die("the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'.")
+    if contract.has_dots("/" + rel):
+        raise Die("'.' and '..' are not allowed in the target path.")
+    dest = "%s/%s" % (sourcelib.cache_dir(root, key), rel)
+    d = dest.rsplit("/", 1)[0]
+    try:
+        os.makedirs(_nat(d), exist_ok=True)
+    except OSError:
+        raise Die("cannot create %s" % d) from None
+    return dest
+
+
+def store(inp: str, dest: str, raw: bool) -> int:
+    """Write inp to dest, decoded or (raw) copied: the bytes written. Die
+    on a failure."""
+    if raw:
+        try:
+            shutil.copyfile(_nat(inp), _nat(dest))
+            return os.path.getsize(_nat(dest))
+        except OSError:
+            raise Die("cannot copy '%s' to %s" % (inp, dest)) from None
+    rc, n = decode(_nat(inp), _nat(dest))
+    if rc == 4:
+        raise Die("no base64 content found in '%s'." % inp)
+    if rc == 5:
+        raise Die("'%s' isn't base64 (or a saved result with a \"content\" field); if it is the file "
+                  "itself (raw bytes, e.g. a .bin tool result), use --raw." % inp)
+    if rc == 6:
+        raise Die("base64 decoding failed for '%s'." % inp)
+    return n
+
+
+def _main(argv: list[str]) -> int:
     raw = argv[:1] == ["--raw"]
     if raw:
         argv = argv[1:]
@@ -163,72 +208,15 @@ def run(argv: list[str]) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md,
         raise Die("invalid instance key '%s'" % key)
     if not os.path.isfile("%s/%s.md" % (contract.instance_dir(root), key)):
         raise Die("no instance '%s' in this wiki." % key)
-    def cache() -> str:
-        h = contract._home()
-        if not h:
-            raise Die("HOME is not set.")
-        return "%s/.cache/wiki-sources/%s/%s" % (h, root.rsplit("/", 1)[-1], key)
-    if not contract.is_abs(inp):
-        irel = inp.replace("\\", "/")
-        while irel.startswith("./"):
-            irel = irel[2:]
-        if not _segments_ok(irel):
-            raise Die("the input file must be a path below the wiki or the cache folder of %s, "
-                      "without '.' or '..' segments." % key)
-        inp = "%s/%s" % (root, irel)
-        if not os.path.isfile(_nat(inp)):
-            inp = "%s/%s" % (cache(), irel)
-        if not os.path.isfile(_nat(inp)):
-            raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
-    if not os.path.isfile(_nat(inp)):
-        raise Die("no input file '%s'" % inp)
-
-    rel = re.sub("/+", "/", rel.replace("\\", "/"))
-    if rel.startswith("./"):
-        rel = rel[2:]
-    if not rel or rel.startswith("/") or _DRIVE.match(rel):
-        raise Die("the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'.")
-    if contract.has_dots("/" + rel):
-        raise Die("'.' and '..' are not allowed in the target path.")
-
-    dest = "%s/%s" % (cache(), rel)
-    d = dest.rsplit("/", 1)[0]
-    try:
-        os.makedirs(_nat(d), exist_ok=True)
-    except OSError:
-        raise Die("cannot create %s" % d) from None
-    if raw:
-        try:
-            shutil.copyfile(_nat(inp), _nat(dest))
-            n = os.path.getsize(_nat(dest))
-        except OSError:
-            raise Die("cannot copy '%s' to %s" % (inp, dest)) from None
-        _emit("out", "decode-download: wrote %s (%d bytes, copied as is)" % (dest, n))
-        return 0
-    rc, n = decode(_nat(inp), _nat(dest))
-    if rc == 4:
-        raise Die("no base64 content found in '%s'." % inp)
-    if rc == 5:
-        raise Die("'%s' isn't base64 (or a saved result with a \"content\" field); if it is the file "
-                  "itself (raw bytes, e.g. a .bin tool result), use --raw." % inp)
-    if rc == 6:
-        raise Die("base64 decoding failed for '%s'." % inp)
-    _emit("out", "decode-download: wrote %s (%d bytes)" % (dest, n))
+    inp = input_file(root, key, inp)
+    dest = target(root, key, rel)
+    n = store(inp, dest, raw)
+    sourcelib.out("decode-download: wrote %s (%d bytes%s)" % (dest, n, ", copied as is" if raw else ""))
     return 0
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = run(argv)
-    except Die as e:
-        _emit("err", "decode-download: %s" % e)
-        rc = 1
-    except Exception as e:  # never a half-told failure
-        _emit("err", "decode-download: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 1
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+    return sourcelib.run_main("decode-download", _main, argv, internal=1)  # never a half-told failure
 
 
 if __name__ == "__main__":

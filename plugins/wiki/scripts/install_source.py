@@ -69,12 +69,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
+from sourcelib import Die
 
 _FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
-
-
-class Die(Exception):
-    """`install-source-file: <message>` on stderr, exit 1."""
 
 
 def _grep(rx: re.Pattern[str], s: str) -> bool:
@@ -416,24 +413,16 @@ def _main(argv: list[str]) -> int:
     return 3
 
 
-def main(argv: list[str]) -> int:
+def _interruptible(argv: list[str]) -> int:
     try:
-        rc = _main(argv)
-    except Die as e:
-        sourcelib.err("install-source-file: %s" % e)
-        rc = 1
-    except sourcelib.GitBashPath as e:
-        sourcelib.err("install-source-file: %s" % e)
-        rc = 3
+        return _main(argv)
     except KeyboardInterrupt:  # Ctrl-C at the paste or the prompt
         sourcelib.err("\ninstall-source-file: interrupted.")
-        rc = 130
-    except Exception as e:
-        sourcelib.err("install-source-file: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 3
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+        return 130
+
+
+def main(argv: list[str]) -> int:
+    return sourcelib.run_main("install-source-file", _interruptible, argv)
 
 
 if __name__ == "__main__":

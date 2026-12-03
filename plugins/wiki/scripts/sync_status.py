@@ -190,6 +190,14 @@ def questions_line(root: str, today: datetime.date) -> str | None:
     return line + ". Answer them with /wiki:clarify."
 
 
+def project_root(project_dir: str, cwd: str) -> str:
+    """The wiki: project_dir (CLAUDE_PROJECT_DIR) if it is a folder, else
+    the work tree holding cwd; "" if neither."""
+    if project_dir and os.path.isdir(project_dir):
+        return project_dir
+    return sourcelib.toplevel(cwd)
+
+
 def _main(argv: list[str]) -> int:
     plugin = contract.PLUGIN
     if argv[:1] == ["--plugin"] and len(argv) > 1:
@@ -197,11 +205,9 @@ def _main(argv: list[str]) -> int:
     note = plugin_note(plugin)
     if note:
         sourcelib.out(note)
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or ""
-    if not (root and os.path.isdir(root)):
-        root = sourcelib.toplevel(os.getcwd())
-        if not root:
-            return 0
+    root = project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
+    if not root:
+        return 0
     r = report(root, plugin, datetime.date.today())
     if r:
         sourcelib.out(r)

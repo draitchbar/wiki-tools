@@ -217,6 +217,49 @@ def toplevel(root: str | None) -> str:
     return git_out(root, "rev-parse", "--show-toplevel") or ""
 
 
+# One main for the scripts (docs/adr.md, 22): a command's core raises Die
+# or returns; main(argv) is run_main around its parse.
+
+class Die(Exception):
+    """A refusal: run_main prints `<prog>: <message>` on stderr, exit 1."""
+
+
+def home() -> str:
+    """The home folder (HOME, else USERPROFILE, slashes); Die if unset."""
+    h = contract._home()
+    if not h:
+        raise Die("HOME is not set.")
+    return h
+
+
+def cache_dir(root: str, key: str) -> str:
+    """The key's cache folder, <home>/.cache/wiki-sources/<wiki>/<key>
+    (the wiki: root's last part), as built, not native; Die without home."""
+    return "%s/.cache/wiki-sources/%s/%s" % (home(), root.rstrip("/").rsplit("/", 1)[-1], key)
+
+
+def run_main(prog: str, fn: Callable[[list[str]], int], argv: list[str], *,
+             refusals: tuple[type[Exception], ...] = (), internal: int = 3) -> int:
+    """fn(argv)'s exit code; on Die or one of refusals `<prog>: <message>`
+    on stderr, 1; on GitBashPath the same, 3; on anything else `<prog>:
+    internal error: <type>: <message>`, internal. stdout flushed after."""
+    refused: tuple[type[Exception], ...] = (Die, *refusals)
+    try:
+        rc = fn(argv)
+    except refused as e:
+        err("%s: %s" % (prog, e))
+        rc = 1
+    except GitBashPath as e:
+        err("%s: %s" % (prog, e))
+        rc = 3
+    except Exception as e:
+        err("%s: internal error: %s: %s" % (prog, type(e).__name__, e))
+        rc = internal
+    sys.stdout.flush()
+    sys.stdout.buffer.flush()
+    return rc
+
+
 # Deferred questions (open-questions.md at the wiki root), shared by
 # sync_status.py and lint.py. Written by /wiki:ingest --unattended, answered
 # with /wiki:clarify; the format is in schema/wiki-layout.md.
@@ -1274,19 +1317,8 @@ def _main(argv: list[str]) -> int:  # noqa: C901, PLR0911  # docs/adr.md, 22
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = _main(argv)
-    except BindingMixError as e:  # the wiki's bindings, not a bug
-        err("sourcelib: %s" % e)
-        rc = 1
-    except GitBashPath as e:
-        err("sourcelib: %s" % e)
-        rc = 3
-    except Exception as e:  # an internal error is never "invalid"
-        err("sourcelib: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 3
-    sys.stdout.flush()
-    return rc
+    # BindingMixError: the wiki's bindings, not a bug; an internal error is never "invalid".
+    return run_main("sourcelib", _main, argv, refusals=(BindingMixError,))
 
 
 if __name__ == "__main__":

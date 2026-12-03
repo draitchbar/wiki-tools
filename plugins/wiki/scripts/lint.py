@@ -73,7 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 from hookjson import lower
-from sourcelib import git, read_text
+from sourcelib import Die, git, read_text
 
 STALE_DAYS = 90
 QUESTION_DAYS = 30
@@ -97,10 +97,6 @@ _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _LOG_OLD = re.compile(r"--- (a/|/dev/null)")
 _SKIP_SRC = ("raw/", "raw:", "Local file: raw/", "local file: raw/", "User statement",
              "http://", "https://")
-
-
-class Die(Exception):
-    """lint.sh's die: `lint: <message>` on stderr, exit 1."""
 
 
 def _key(s: str) -> bytes:
@@ -563,20 +559,7 @@ def _main(argv: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = _main(argv)
-    except Die as e:
-        sourcelib.err("lint: %s" % e)
-        rc = 1
-    except sourcelib.GitBashPath as e:
-        sourcelib.err("lint: %s" % e)
-        rc = 3
-    except Exception as e:  # an internal error is never a finding
-        sourcelib.err("lint: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 3
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+    return sourcelib.run_main("lint", _main, argv)  # an internal error is never a finding
 
 
 if __name__ == "__main__":

@@ -114,6 +114,7 @@ from collections.abc import Callable
 
 import contract
 import sourcelib
+from sourcelib import home
 
 ENV = "WIKI_PLUGIN_SCRIPTS"
 
@@ -175,10 +176,10 @@ def _is_abs(p: str) -> bool:
 
 def _home() -> str:
     """The home folder (HOME, else USERPROFILE, slashes); Refused if unset."""
-    h = contract._home()
-    if not h:
-        raise Refused("HOME is not set.")
-    return h
+    try:
+        return home()
+    except sourcelib.Die as e:
+        raise Refused(str(e)) from None
 
 
 def _expand(p: str) -> str:
@@ -371,8 +372,8 @@ def cache_path(inst: Instance, rel: str) -> str:
     _relative_only(p, rel, "the cache folder")
     if has_dots(p):
         raise Refused("'.' and '..' are not allowed in paths.")
-    home = native(_home())
-    dest = "%s/.cache/wiki-sources/%s/%s/%s" % (home, inst.wiki, inst.key, p)
+    native(_home())  # a Git Bash mount path is refused, named as the home folder
+    dest = "%s/%s" % (native(sourcelib.cache_dir(inst.root, inst.key)), p)
     try:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
     except OSError:

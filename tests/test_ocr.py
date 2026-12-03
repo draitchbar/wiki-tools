@@ -365,3 +365,39 @@ def test_ocr_cwd_seam(run_ocr, ow, monkeypatch):
     assert (r.rc, r.out, norm(r.err, t)) == (1, b"", "ocr: ocrmypdf was found only in the current folder "
                                              "(@TMP@/ocrw/sub/ocrmypdf); it must be on PATH.\n"), r
     assert side == {}
+
+
+# The core, with plain values (docs/adr.md, 22).
+
+@pytest.mark.checks("ocr/core-pdf-path")
+def test_core_pdf_path(ow, monkeypatch):
+    t, env = ow
+    w = posix(t / "ocrw")
+    monkeypatch.setenv("HOME", env["HOME"])
+    assert ocr.pdf_path(w, ".\\./scan.pdf") == w + "/scan.pdf"
+    assert ocr.pdf_path(w, "2026/cached.pdf", "scans") == env["HOME"] + "/.cache/wiki-sources/ocrw/scans/2026/cached.pdf"
+    assert ocr.pdf_path(w, w + "/scan.pdf") == w + "/scan.pdf"
+    for args, msg in [((w, "a/../scan.pdf"), "the pdf must be a path below the wiki, without '.' or '..' segments."),
+                      ((w, "", "scans"), "the pdf must be a path below the cache folder of scans, without "),
+                      ((w, "scan.pdf", "nosuch"), "no instance 'nosuch' in this wiki."),
+                      ((w, w + "/scan.pdf", "scans"), "with --key the pdf is a path below the key's cache folder"),
+                      ((w, "scan.pdf", "scans"), "no such file: scan.pdf (below the cache folder of scans)")]:
+        with pytest.raises(ocr.Die) as e:
+            ocr.pdf_path(*args)
+        assert str(e.value).startswith(msg), (args, e.value)
+
+
+@pytest.mark.checks("ocr/core-make-sidecar")
+def test_core_make_sidecar(ow, monkeypatch):
+    t, env = ow
+    w = posix(t / "ocrw")
+    monkeypatch.setenv("PATH", env["PATH"])
+    side = ocr.make_sidecar(w, w + "/a.b.pdf", "a.b.pdf", "dan+eng")
+    try:
+        assert side == w + "/raw/ocr/a.b.txt"
+        assert (t / "ocrw/raw/ocr/a.b.txt").read_text(encoding="utf-8").startswith("langs=dan+eng\n")
+    finally:
+        (t / "ocrw/raw/ocr/a.b.txt").unlink()
+    monkeypatch.setenv("FAKE_OCR_EXIT", "2")
+    with pytest.raises(ocr.Die, match="^ocrmypdf failed on .*/ocrw/scan.pdf$"):
+        ocr.make_sidecar(w, w + "/scan.pdf", "scan.pdf", "eng")

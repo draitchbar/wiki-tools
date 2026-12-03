@@ -8,6 +8,7 @@ import datetime
 import shutil
 
 import pytest
+import sync_status
 
 from conftest import SCRIPTS, git, posix, write
 
@@ -269,3 +270,18 @@ def test_questions_future(tmp_path, cli):
     w = _qwiki(tmp_path, "### q-2026-01-01-x\n- raised: 2999-01-01, raw\n")
     assert "Open questions (open-questions.md): 1. Answer them with /wiki:clarify." in \
         text(cli("sync-status", cwd=w, env=ENV))
+
+
+@pytest.mark.checks("sync-status/core-project-root")
+def test_core_project_root(tmp_path, monkeypatch):
+    """The wiki: CLAUDE_PROJECT_DIR when it is a folder, else the work tree
+    around the current folder, else none."""
+    git(tmp_path, "init", "-q", "w")
+    (tmp_path / "w/sub").mkdir()
+    (tmp_path / "plain").mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    other = posix(tmp_path / "plain")
+    assert sync_status.project_root(other, posix(tmp_path / "w/sub")) == other
+    for given in ("", posix(tmp_path / "missing")):
+        assert sync_status.project_root(given, posix(tmp_path / "w/sub")) == posix(tmp_path / "w")
+    assert sync_status.project_root("", other) == ""

@@ -198,3 +198,64 @@ def test_story(fs):
     write(cache / "files.tsv", "garbage\n")
     walk("file:///b!d/1\tFiles/a.pdf\t10\n")
     assert fss("teams", "compare")[1] == 1
+
+
+# The core, with plain values (docs/adr.md, 22).
+
+@pytest.mark.checks("file-snapshot/core-clean")
+def test_core_clean(tmp_path):
+    p = write(tmp_path / "walk.tsv", "u1\tF/a\t1\r\n\r\nu2\tF/b\nu1\tF/c\t2\n \n")
+    rows, lines, bad = file_snapshot.clean("walk.tsv", str(p))
+    assert rows == [("u1", "F/a", "1"), ("u1", "F/c", "2")]
+    assert lines == ["u1\tF/a\t1", "u2\tF/b", "u1\tF/c\t2"]
+    assert bad == ["walk.tsv line 2 is not URI<TAB>path<TAB>size: u2\tF/b", "walk.tsv line 3 repeats URI u1"]
+
+
+@pytest.mark.checks("file-snapshot/core-compare")
+def test_core_compare():
+    snap = [("u1", "F/a", "10"), ("u2", "F/b", "20"), ("u3", "F/c", "5"), ("u4", "F/d", "1")]
+    walk = [("u1", "F/a", "010"), ("u2", "F/B", "20"), ("u3", "F/c", "6"), ("u5", "F/e", "3")]
+    res, counts = file_snapshot.compare(walk, snap)
+    assert res == ["moved\tF/B\tfrom F/b", "changed\tF/c\t6 (was 5)", "removed\tF/d\t1", "new\tF/e\t3"]
+    assert counts == (1, 1, 1, 1, 1)
+    assert file_snapshot.compare([], []) == ([], (0, 0, 0, 0, 0))
+
+
+@pytest.mark.checks("file-snapshot/core-save")
+def test_core_save(tmp_path):
+    snap = tmp_path / "files.tsv"
+    file_snapshot.save(str(snap), ["u1\tF/a\t1", "u2\tF/ø\t2"])
+    assert snap.read_bytes() == "u1\tF/a\t1\nu2\tF/ø\t2\n".encode("utf-8")
+    assert not (tmp_path / "files.tsv.new").exists()
+    with pytest.raises(file_snapshot.Die, match="^cannot write .*/missing/files.tsv$"):
+        file_snapshot.save(posix(tmp_path / "missing/files.tsv"), [])
+
+
+@pytest.mark.checks("file-snapshot/core-snapshot-dir")
+def test_core_snapshot_dir(fs, monkeypatch):
+    t = fs[0]
+    monkeypatch.setenv("HOME", posix(t / "fshome"))
+    want = posix(t / "fshome/.cache/wiki-sources/fsw/teams")
+    assert file_snapshot.snapshot_dir(posix(t / "fsw"), "teams") == want
+    with pytest.raises(file_snapshot.Die, match="^no instance 'nosuch' "):
+        file_snapshot.snapshot_dir(posix(t / "fsw"), "nosuch")
+
+
+@pytest.mark.checks("file-snapshot/git-bash-path")
+def test_git_bash_path(fs, monkeypatch):
+    """A Git Bash path Python can't open: its message as it is, exit 3; not
+    an internal error (`internal error: GitBashPath: ...` before run_main)."""
+    msg = "/tmp/x is a Git Bash path, which Python on Windows can't use"
+
+    def mount(root, key):
+        raise file_snapshot.sourcelib.GitBashPath(msg)
+    monkeypatch.setattr(file_snapshot, "snapshot_dir", mount)
+    r = fs[3]("teams", "compare")
+    assert (r.rc, r.out, r.err) == (3, b"", ("file-snapshot: %s\n" % msg).encode()), r
+
+
+@pytest.mark.checks("file-snapshot/home-unset")
+def test_home_unset(fs):
+    """Neither HOME nor USERPROFILE: refused, never /.cache."""
+    r = fs[3]("teams", "compare", env={"HOME": None, "USERPROFILE": None})
+    assert (r.rc, r.out, r.err) == (1, b"", b"file-snapshot: HOME is not set.\n"), r

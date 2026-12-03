@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 import sync_status
-from sourcelib import err, git, out
+from sourcelib import Die, err, git, out
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -55,10 +55,6 @@ USAGE = ("usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
-
-
-class Die(Exception):
-    """sources.sh's die: message on stderr, exit 1."""
 
 
 def raw(b: bytes) -> None:
@@ -726,20 +722,8 @@ def _main(argv: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    try:
-        rc = _main(argv)
-    except (Die, sourcelib.BindingMixError) as e:
-        err("sources: %s" % e)
-        rc = 1
-    except sourcelib.GitBashPath as e:
-        err("sources: %s" % e)
-        rc = 3
-    except Exception as e:  # an internal error is never a refusal
-        err("sources: internal error: %s: %s" % (type(e).__name__, e))
-        rc = 3
-    sys.stdout.flush()
-    sys.stdout.buffer.flush()
-    return rc
+    # An internal error is never a refusal.
+    return sourcelib.run_main("sources", _main, argv, refusals=(sourcelib.BindingMixError,))
 
 
 if __name__ == "__main__":
