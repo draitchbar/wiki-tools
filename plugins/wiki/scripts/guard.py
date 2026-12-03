@@ -48,27 +48,30 @@ local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
 refuses as unknown); a rule naming a server alone covers its every tool.
-A Bash(...) or PowerShell(...) item is one prefix (its text up to the
-first *, a trailing space or colon dropped) if its only * is at its end;
-with a * inside, its whole pattern, as Claude's settings match it: its
-literal parts in order, any text for a * (deny_pattern, _deny_regex;
-bash */x.sh signin* is never the prefix bash). Either is checked
-against every shell call whatever its tool (Claude's Bash and
-PowerShell, Copilot's shell carrying either text): found in the command's text (normalised, runs of
-whitespace as one space, .exe/.cmd/.ps1 dropped at a word's end), and in
-it again with quotes and escapes dropped (gh au''th, 'gh' auth), at a
-boundary on each side (left: the start, whitespace, a shell character, a
-quote or "/"; right: the end, whitespace, a shell character or a quote),
-so "through api" is not "gh api"; options with their values may stand
-between its words (gh -R o/r auth, notes-cli --verbose delete). The
-arguments of a plain call of an allowed script or of a valid wiki.py call
-are data, not matched (unless PowerShell would run something in them);
-an empty prefix (Bash(*)) refuses every shell call, those too.
-forbidden_tools prefixes are matched the same way in non-Markdown write
-content (guard_words_write). Known false positive: a command naming a
-denied prefix as text, e.g. in a commit message or an echo. Known gaps:
-a denied command built at run time (a variable, iex ('a' + 'b'),
-Start-Process -ArgumentList, an alias).
+A Bash(...) or PowerShell(...) item is one pattern (deny_pattern): a
+prefix (its text up to the first *, a trailing space or colon dropped)
+if its only * is at its end; with a * inside, its literal parts, found
+anywhere in the command's text, in order, with word boundaries and any
+text for a * (_deny_regex), unlike Claude's settings rules, which are
+anchored on the whole command (bash */x.sh signin* is never the prefix
+bash). A pattern is checked against every shell call whatever its tool
+(Claude's Bash and PowerShell, Copilot's shell carrying either text):
+found in the command's text (normalised, runs of whitespace as one
+space, .exe/.cmd/.ps1 dropped at a word's end), and in it again with
+quotes and escapes dropped (gh au''th, 'gh' auth), at a boundary on each
+side (left: the start, whitespace, a shell character, a quote or "/";
+right: the end, whitespace, a shell character or a quote), so "through
+api" is not "gh api"; options with their values may stand between its
+words (gh -R o/r auth, notes-cli --verbose delete). The arguments of a
+plain call of an allowed script or of a valid wiki.py call are data, not
+matched (unless PowerShell would run something in them); an empty prefix
+(Bash(*)) refuses every shell call, those too. forbidden_tools patterns
+are matched the same way in non-Markdown write content
+(guard_words_write). Known false positive: a command naming a denied
+pattern as text, e.g. in a commit message or an echo. Known gaps: a
+denied command built at run time (a variable, iex ('a' + 'b'),
+Start-Process -ArgumentList, an alias); other spellings of a pattern's
+command (docs/guard.md, Known gaps).
 
 Shell tools (Bash, PowerShell, Monitor's command):
 - git push, checked first so no exception below can let one through. The
