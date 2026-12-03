@@ -18,7 +18,9 @@ CEILINGS = {
     # One file by design (docs/adr.md, 3 and 16): the ceiling shows growth.
     "plugins/wiki/scripts/guard.py": 2638,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
-    "plugins/wiki/scripts/sourcelib.py": 1325,
+    # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
+    # recommended_tools rules and settings_check's third list, the legacy helper shape.
+    "plugins/wiki/scripts/sourcelib.py": 1419,
     "plugins/wiki/scripts/save.py": 1005,
     "plugins/wiki/scripts/sources.py": 746,
     "plugins/wiki/scripts/wiki_check.py": 642,

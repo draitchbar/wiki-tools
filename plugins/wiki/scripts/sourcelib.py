@@ -238,6 +238,40 @@ def cache_dir(root: str, key: str) -> str:
     return "%s/.cache/wiki-sources/%s/%s" % (home(), root.rstrip("/").rsplit("/", 1)[-1], key)
 
 
+def at_file(root: str, key: str, arg: str) -> str:
+    """An argument as a command takes it: '@<file>' is the first line of
+    <file>, a relative path below the wiki at root or else (with key)
+    below the key's cache folder, read as data, never expanded again;
+    any other arg as it is. The caller checks the value as it checks a
+    plain one. Die on an absolute path, a `.` or `..` segment, a file
+    outside its folder (a link), a missing or unreadable file or an empty
+    first line."""
+    if not arg.startswith("@"):
+        return arg
+    rel = arg[1:].replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    where = "the wiki" + (" or the cache folder of %s" % key if key else "")
+    if not rel or contract.is_abs(rel) or rel[1:2] == ":" or contract.has_dots(rel):
+        raise Die("'%s': a file argument is a relative path below %s, without '.' or '..' segments."
+                  % (arg, where))
+    for base in [root] + ([cache_dir(root, key)] if key else []):
+        f = native("%s/%s" % (base, rel))
+        real, top = os.path.realpath(f), os.path.realpath(native(base))
+        if os.path.isfile(f) and os.path.normcase(real).startswith(os.path.normcase(top) + os.sep):
+            break
+    else:
+        raise Die("'%s': no such file below %s." % (arg, where))
+    try:
+        with open(f, encoding="utf-8-sig") as fh:
+            v = fh.readline().rstrip("\r\n")
+    except (OSError, UnicodeError):
+        raise Die("'%s': can't be read as UTF-8 text." % arg) from None
+    if not v:
+        raise Die("'%s': its first line is empty." % arg)
+    return v
+
+
 def run_main(prog: str, fn: Callable[[list[str]], int], argv: list[str], *,
              refusals: tuple[type[Exception], ...] = (), internal: int = 3) -> int:
     """fn(argv)'s exit code; on Die or one of refusals `<prog>: <message>`
@@ -580,6 +614,7 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
     access = fld("access")
     if access not in ("mcp", "script", "filesystem", "tools", ""):
         ce("access must be mcp, script, filesystem or tools")
+    rec = lst("recommended_tools")
     if access == "tools":
         for k in ("bookkeeping_tools", "scripts"):
             if lst(k):
@@ -598,8 +633,17 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
                 ce("operation '%s' is listed twice" % p[0])
             else:
                 seen.add(p[0])
+        for it in rec:
+            q = contract.recommended_item(it)
+            if q is None or not cache_allow_ok(q[0]):
+                ce("recommended_tools item '%s' must be '<rule> (<operation>)', the rule "
+                   "Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)" % it)
+            elif q[1] not in seen:
+                ce("recommended_tools item '%s' serves '%s', which isn't an operation of the contract" % (it, q[1]))
     elif lst("operations"):
         ce("only access: tools lists 'operations'")
+    if rec and access != "tools":
+        ce("only access: tools lists 'recommended_tools'")
     plats = lst("platforms")
     if not plats:
         ce("no platforms listed")
@@ -700,21 +744,30 @@ def _quoted(s: str) -> bool:
     return len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'"
 
 
-# The shapes a reader_allow item may have (docs/adr.md, 11): a core helper
-# script a contract's body runs with an instance key, or an Edit rule on the
-# source cache, narrowed like the contracts' cache rules (narrow_rules).
+# The shapes a reader_allow item may have (docs/adr.md, 11): an Edit rule on
+# the source cache, narrowed like the contracts' cache rules (narrow_rules),
+# or (legacy: still valid, never rendered, as the call form needs no rule)
+# a core helper script.
 _HELPER_ALLOW = re.compile(r"Bash\(bash \*/scripts/(file-snapshot|decode-download|ocr)\.sh \*\)\Z", re.ASCII)
 _CACHE_ALLOW = re.compile(r"Edit\(~/\.cache/wiki-sources/(\*\*|\*/\*/[A-Za-z0-9._*-]+(?:/[A-Za-z0-9._*-]+)*)\)\Z",
                           re.ASCII)
 
 
-def allow_ok(r: str) -> bool:
-    """A reader_allow item has one of the accepted shapes: no cache path
-    segment made only of dots and stars with a dot in it (., .., .*)."""
-    if _HELPER_ALLOW.match(r):
-        return True
+def cache_allow_ok(r: str) -> bool:
+    """r is a cache Edit rule a reader_allow item may be: no path segment
+    made only of dots and stars with a dot in it (., .., .*)."""
     m = _CACHE_ALLOW.match(r)
     return m is not None and not any("." in s and not s.strip(".*") for s in m.group(1).split("/"))
+
+
+def allow_ok(r: str) -> bool:
+    """A reader_allow item has one of the accepted shapes."""
+    return bool(_HELPER_ALLOW.match(r)) or cache_allow_ok(r)
+
+
+def legacy_allow(f: str) -> list[str]:
+    """An instance's reader_allow items naming a core helper script."""
+    return [r for r in contract.list_(f, "reader_allow") if _HELPER_ALLOW.match(r)]
 
 
 def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
@@ -773,8 +826,7 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
                        "YAML: quotes become part of the item)" % r)
             r = r[1:-1]
         if not allow_ok(r):
-            res.append("reader_allow item '%s' must be Bash(bash */scripts/<script>.sh *) with <script> "
-                       "file-snapshot, decode-download or ocr, or Edit(~/.cache/wiki-sources/**) or "
+            res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
                        "Edit(~/.cache/wiki-sources/*/*/<path>)" % r)
         elif r in seen:
             res.append("reader_allow lists %s twice" % r)
@@ -836,10 +888,10 @@ def reader_rules(f: str, pairs: dict[str, str] | None = None, free: Container[st
 
 
 def allow_rules(f: str, w: str, k: str) -> list[str]:
-    """An instance's `reader_allow` rules as needed_rules lines (allow),
-    cache rules narrowed to wiki w and key k; quoted or invalid items
-    skipped (reader_errors reports them)."""
-    return narrow_rules(["allow\t" + r for r in contract.list_(f, "reader_allow") if allow_ok(r)], w, k)
+    """An instance's `reader_allow` cache rules as needed_rules lines
+    (allow), narrowed to wiki w and key k; quoted, invalid (reader_errors
+    reports them) and legacy helper items (legacy_allow) skipped."""
+    return narrow_rules(["allow\t" + r for r in contract.list_(f, "reader_allow") if cache_allow_ok(r)], w, k)
 
 
 FIELD_ARG_RE = re.compile(r"([a-z_]+)(\[\])?", re.ASCII)
@@ -1073,23 +1125,65 @@ def blocked_rules(need: Iterable[str], have: Iterable[str]) -> list[tuple[str, s
     return res
 
 
-def settings_check(root: str, plugin: str | None,
-                   sf: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """(missing, blocked) for the wiki and its settings file sf, from one read:
-    missing_rules (src_missing_rules; all needed rules when sf doesn't exist;
-    for a settings.json that isn't valid JSON, reported elsewhere, a rule
-    counts if it is quoted in it) and blocked_rules ([] when sf is missing or
-    invalid)."""
+def recommended_rules(c: str, w: str, k: str) -> list[str]:
+    """Contract c's `recommended_tools` rules as needed_rules lines (allow),
+    narrowed to wiki w and key k; items that don't parse skipped."""
+    return narrow_rules(["allow\t" + p[0] for p in map(contract.recommended_item,
+                                                       contract.list_(c, "recommended_tools")) if p], w, k)
+
+
+def recommended_missing(root: str, plugin: str | None, have: list[str] | None,
+                        text: str = "") -> list[tuple[str, str, str, bool]]:
+    """(key, type, rule as in the contract, bound) for each recommended rule
+    (a contract's `recommended_tools`) of an instance that neither an allow
+    rule in have (settings_rules; None for settings that aren't valid JSON:
+    a rule counts if quoted in text) nor one of the instance's reader_allow
+    items covers; bound: the instance binds the operation it serves."""
+    w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
+    res: list[tuple[str, str, str, bool]] = []
+    for k in words(contract.instances(root)):
+        f = "%s/%s.md" % (contract.instance_dir(root), k)
+        t = contract.field(f, "type")
+        try:
+            c = contract.contract(root, t, plugin)
+        except contract.ContractError:
+            continue
+        own = [_fields(ln)[1] for ln in allow_rules(f, w, k)]
+        ops = {p[0] for p in map(contract.reader_item, contract.list_(f, "reader")) if p}
+        serves = dict(p for p in map(contract.recommended_item, contract.list_(c, "recommended_tools")) if p)
+        for ln in recommended_rules(c, w, k):
+            _, r, orig = _fields(ln)
+            met = (not missing_rules([ln], have) if have is not None
+                   else '"%s"' % r in text or '"%s"' % orig in text)
+            if not met and not any(covers(a, r) for a in own):
+                res.append((k, t, orig, serves[orig] in ops))
+    return res
+
+
+def recommended_text(k: str, t: str, rule: str) -> str:
+    """What wiki-check and check-settings say for a recommended_missing item."""
+    return ("`%s`: without the cache rule a download whose path needs a path file prompts, and an unattended "
+            "run is denied it; rebind with `/wiki:bind-reader %s` (its `reader_allow` item: `%s`), or add the "
+            "settings line `{wiki} sources settings %s --key %s` prints" % (k, k, rule, t, k))
+
+
+def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
+        list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, str, str, bool]]]:
+    """(missing, blocked, recommended) for the wiki and its settings file sf,
+    from one read: missing_rules (src_missing_rules; all needed rules when sf
+    doesn't exist; for a settings.json that isn't valid JSON, reported
+    elsewhere, a rule counts if it is quoted in it), blocked_rules ([] when
+    sf is missing or invalid) and recommended_missing (never a failure)."""
     reader: set[str] = set()
     need = needed_rules(root, plugin, reader)
     user = user_rules() if reader else []
     if not os.path.isfile(sf):
-        return rules_check(need, reader, [], user)[0], []
+        return rules_check(need, reader, [], user)[0], [], recommended_missing(root, plugin, [])
     with open(sf, "rb") as fh:
         text = fh.read().decode("utf-8", errors="surrogateescape")
     have, e = settings_rules(text)
     if e is None:
-        return rules_check(need, reader, have, user)
+        return (*rules_check(need, reader, have, user), recommended_missing(root, plugin, have))
     missing: list[tuple[str, str]] = []
     for ln in need:
         lst, r, orig = _fields(ln)
@@ -1098,7 +1192,7 @@ def settings_check(root: str, plugin: str | None,
         if ln in reader and "%s\t%s" % (lst, r) in user:
             continue
         missing.append((lst, r))
-    return missing, []
+    return missing, [], recommended_missing(root, plugin, None, text)
 
 
 # Settings keys a wiki's settings.json uses, at the top level and under

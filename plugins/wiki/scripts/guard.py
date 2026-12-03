@@ -668,8 +668,8 @@ def first_line(path: str) -> str:
 #   : but a leading drive's, every = followed by a letter, digit or "."
 #   (Git Bash drops a leading run of _ + % # , = @ and rewrites the path
 #   behind it: '#/x' arrives as #X:/; also k=_/etc and path lists such as
-#   a/b:.md). One exception: '@<path>', a pattern file, with a relative
-#   path that meets the rules (checked without the @).
+#   a/b:.md). One exception: '@<path>', a file argument (the value is
+#   its first line), with a relative path that meets the rules.
 # Tokens are separated by ASCII spaces, nothing else; the command as
 # hookjson hands it (a newline is ";" by then, refused).
 
@@ -711,8 +711,8 @@ def _cf_text_char(c: str) -> bool:
 
 
 def _cf_value_problem(a: str, v: str) -> str:
-    """What keeps v (a word, an option's value, a text or a pattern file's
-    path; a the argument as written) out of the call form, or ""."""
+    """What keeps v (a word, an option's value, a text or a file
+    argument's path; a the argument as written) out of the call form, or ""."""
     if v[:1] in ("-", "@", "~", "/"):
         return "'%s' starts with '%s'" % (a, v[0])
     s = v[3:] if _CF_DRIVE.match(v) else v
@@ -759,7 +759,7 @@ def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: PLR0911  # docs/adr.m
         if a.startswith("@"):
             p = a[1:]
             if not p or _CF_DRIVE.match(p):
-                return "the pattern file '%s' needs a relative path" % a
+                return "the file argument '%s' needs a relative path" % a
             return _cf_value_problem(a, p)
         return _cf_value_problem(a, a)
     if a.startswith("-"):

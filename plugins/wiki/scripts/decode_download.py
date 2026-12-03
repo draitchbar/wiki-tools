@@ -9,6 +9,12 @@ reader's binary download as raw bytes, e.g. tool-results/*.bin) and is
 copied unchanged; nothing is decoded. Without it, the input is base64.
 There is no guessing: a raw text file can be valid base64.
 
+Any positional may be '@<file>' (sourcelib.at_file): the value is the
+first line of <file>, a relative path below the wiki or the key's cache
+folder (for <key>: below the wiki), for a value the call form can't carry
+(Claude's absolute tool-results/*.bin path, a name with ( ) ' & !, a
+leading /); it is then checked as below.
+
 A relative <input file> is a path below the wiki's top folder or, if no
 such file is there, below the key's cache folder
 (~/.cache/wiki-sources/<wiki>/<key>/); `.` and `..` segments are refused,
@@ -54,7 +60,8 @@ import contract
 import sourcelib
 from sourcelib import Die
 
-USAGE = 'usage: decode-download.sh [--raw] <key> "<input file>" "<path below the folder>"'
+USAGE = ("usage: {wiki} decode-download [--raw] <key> '<input file>' '<path below the folder>' "
+         "(any may be '@<file>')")
 _B64 = re.compile(r"[A-Za-z0-9+/]*=*", re.ASCII)
 _SPACE = re.compile(r"\s+")
 _CONTENT = re.compile(r'content\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
@@ -200,14 +207,15 @@ def _main(argv: list[str]) -> int:
         argv = argv[1:]
     if len(argv) != 3:
         raise Die(USAGE)
-    key, inp, rel = argv
     root = sourcelib.toplevel(None)
     if not root:
         raise Die("not inside a git repo; run from a wiki.")
+    key = sourcelib.at_file(root, "", argv[0])
     if not contract.NAME_RE.fullmatch(key):
         raise Die("invalid instance key '%s'" % key)
     if not os.path.isfile("%s/%s.md" % (contract.instance_dir(root), key)):
         raise Die("no instance '%s' in this wiki." % key)
+    inp, rel = (sourcelib.at_file(root, key, a) for a in argv[1:])
     inp = input_file(root, key, inp)
     dest = target(root, key, rel)
     n = store(inp, dest, raw)

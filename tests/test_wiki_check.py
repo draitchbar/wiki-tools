@@ -630,6 +630,104 @@ def test_plugin_root_not_drive(root, good, monkeypatch):
     assert c.fails == 1
 
 
+# A contract's recommended_tools (gmail: the cache Edit rule for its
+# download attachment operation): WARN when the instance binds the
+# operation, INFO otherwise, never a failure; met by the wiki's settings
+# or by the instance's reader_allow (then a required rule).
+
+REC = ("`gmail`: without the cache rule a download whose path needs a path file prompts, and an unattended run "
+       "is denied it; rebind with `/wiki:bind-reader gmail` (its `reader_allow` item: "
+       "`Edit(~/.cache/wiki-sources/*/*/**)`), or add the settings line `{wiki} sources settings gmail --key "
+       "gmail` prints\n")
+GMAIL_INST = ".claude/sources/instances/gmail.md"
+
+
+def _commit(w, msg):
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", msg)
+
+
+@pytest.mark.checks("wiki-check/recommended-warn", "wiki-check/warn-exit-unchanged")
+def test_recommended_warn(mk, cli, tmp_path):
+    """The good wiki binds download attachment: a WARN, exit 0; with a
+    planted failure too, exit 1 as before."""
+    env = _empty_home(tmp_path)
+    w = mk("r1")
+    r = wc(cli, w, env)
+    out = text(r)
+    assert r.rc == 0 and "Failures: 0." in out and "- WARN " + REC in out, out
+    FAULTS[0][1](w)
+    r = wc(cli, w, env)
+    assert r.rc == 1 and "- WARN " + REC in text(r), text(r)
+
+
+@pytest.mark.checks("wiki-check/recommended-info")
+def test_recommended_info(mk, cli, tmp_path):
+    """An instance that doesn't bind the operation: INFO, not WARN."""
+    w = mk("r2")
+    f = w / GMAIL_INST
+    write(f, f.read_text(encoding="utf-8").replace(
+        "  - download attachment: mcp__claude_ai_Gmail__download_gmail_attachment\n", ""))
+    _commit(w, "unbind download")
+    r = wc(cli, w, _empty_home(tmp_path))
+    out = text(r)
+    assert r.rc == 0 and "- INFO " + REC in out and "WARN" not in out, out
+
+
+@pytest.mark.checks("wiki-check/recommended-in-settings")
+def test_recommended_in_settings(mk, cli, tmp_path):
+    """The line `sources settings gmail --key gmail` prints, in the wiki's
+    settings: nothing reported."""
+    w = mk("r3")
+    rule = '"Edit(~/.cache/wiki-sources/r3/gmail/**)"'
+    assert rule in _rules(text(cli("sources", "settings", "gmail", "--key", "gmail", cwd=w)), "allow")
+    s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": [%s, ' % rule, 1)
+    write(w / SETTINGS, s)
+    _commit(w, "cache rule")
+    r = wc(cli, w, _empty_home(tmp_path))
+    out = text(r)
+    assert r.rc == 0 and "without the cache rule" not in out, out
+
+
+@pytest.mark.checks("wiki-check/recommended-in-reader-allow")
+def test_recommended_in_reader_allow(mk, cli, tmp_path):
+    """Rebound with the rule as a reader_allow item: no WARN, and the rule
+    is then required like every reader_allow rule."""
+    w = mk("r4")
+    f = w / GMAIL_INST
+    write(f, f.read_text(encoding="utf-8").replace(
+        "reader_deny:\n", "reader_allow:\n  - Edit(~/.cache/wiki-sources/*/*/**)\nreader_deny:\n", 1))
+    _commit(w, "rebind")
+    env = _empty_home(tmp_path)
+    out = text(wc(cli, w, env))
+    assert ('FAIL source permission rules missing from .claude/settings.json: '
+            '"Edit(~/.cache/wiki-sources/r4/gmail/**)"') in out and "without the cache rule" not in out, out
+    s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["Edit(~/.cache/wiki-sources/r4/gmail/**)", ', 1)
+    write(w / SETTINGS, s)
+    _commit(w, "cache rule")
+    r = wc(cli, w, env)
+    assert r.rc == 0 and "without the cache rule" not in text(r), text(r)
+
+
+@pytest.mark.checks("wiki-check/legacy-helper-item", "wiki-check/legacy-helper-rule")
+def test_legacy_helper(mk, cli, tmp_path):
+    """A reader_allow item for a helper script (and its settings rule): valid,
+    INFO no longer needed, the wiki still passes."""
+    w = mk("l1")
+    snap = "Bash(bash */scripts/file-snapshot.sh *)"
+    f = w / GMAIL_INST
+    write(f, f.read_text(encoding="utf-8").replace("reader_deny:\n", "reader_allow:\n  - %s\nreader_deny:\n" % snap, 1))
+    write(w / SETTINGS, (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["%s", ' % snap, 1))
+    _commit(w, "legacy")
+    r = wc(cli, w, _empty_home(tmp_path))
+    out = text(r)
+    assert r.rc == 0, out
+    assert ('- INFO source `gmail`: `reader_allow` items no longer needed (a helper run as `{wiki} ...` needs no '
+            'rule): "%s"; /wiki:bind-reader gmail drops them\n' % snap) in out, out
+    assert ('- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run '
+            'as `{wiki} ...` needs no rule): "%s"' % snap) in out, out
+
+
 @pytest.mark.checks("wiki-check/not-enabled-both-clients")
 def test_not_enabled_fix(mk, cli):
     """The fix for a disabled plugin names both clients."""

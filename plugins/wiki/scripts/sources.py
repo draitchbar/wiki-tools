@@ -523,6 +523,7 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
                     # The cloud names as the whole wiki's settings give them.
                     rules += sourcelib.reader_rules(f, *sourcelib.cloud_setup(w.root, w.plugin))
                     rules += sourcelib.allow_rules(f, basename(w.root), key)
+                    rules += [ln for ln in sourcelib.recommended_rules(c, basename(w.root), key) if ln not in rules]
             else:
                 rules += ["%s\t%s\t%s" % (ln.split("\t")[0], _f(ln, 1), _f(ln, 1)) for ln in tr]
 
@@ -687,6 +688,9 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
             "remove any that nothing else needs):\n" + "\n".join(stale))
     else:
         out("stale: none")
+    # Report only: a recommended rule spares a prompt (WARN when its operation is bound).
+    for k, t, r, bound in sourcelib.recommended_missing(w.root, w.plugin, have):
+        out("%s %s" % ("WARN" if bound else "INFO", sourcelib.recommended_text(k, t, r)))
     seen: set[str] = set()
     broad: list[str] = []
     for ln in need:

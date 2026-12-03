@@ -277,8 +277,11 @@ def test_teams_one_operation_valid(tmp_path):
 # reader_allow (docs/adr.md, 11): a binding's extra allow rules, only in
 # named shapes.
 
-SNAP = "Bash(bash */scripts/file-snapshot.sh *)"
-SHAPE = "must be Bash(bash */scripts/<script>.sh *) with <script> file-snapshot, decode-download or ocr"
+SNAP = "Bash(bash */scripts/file-snapshot.sh *)"  # a legacy shape: valid, never rendered
+SHAPE = "must be Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)"
+# The rule rwa's Teams instance adds, as written and narrowed.
+ALLOW = "Edit(~/.cache/wiki-sources/*/*/snap/**)"
+ALLOW_N = "Edit(~/.cache/wiki-sources/rw/teams/snap/**)"
 
 
 @pytest.mark.parametrize("allow,want", [
@@ -335,14 +338,14 @@ def test_reader_allow_needed_rules(tmp_path):
     need, reader, aux = _allow_wiki(tmp_path, [SNAP, "Edit(~/.cache/wiki-sources/*/*/notes/**)",
                                                "Edit(~/.cache/wiki-sources/**)", '"Bash(bash */scripts/ocr.sh *)"',
                                                "Bash(curl *)"])
-    want = ["allow\t%s\t%s" % (SNAP, SNAP),
-            "allow\tEdit(~/.cache/wiki-sources/w/x/notes/**)\tEdit(~/.cache/wiki-sources/*/*/notes/**)",
+    want = ["allow\tEdit(~/.cache/wiki-sources/w/x/notes/**)\tEdit(~/.cache/wiki-sources/*/*/notes/**)",
             "allow\tEdit(~/.cache/wiki-sources/w/x/**)\tEdit(~/.cache/wiki-sources/**)"]
     for ln in want:
         assert ln in need and ln in reader and ln in aux, (ln, need)
     walk = "allow\tEdit(~/.cache/wiki-sources/w/x/walk.tsv)\tEdit(~/.cache/wiki-sources/*/*/walk.tsv)"
     assert walk in need and walk not in reader and walk not in aux, need
-    assert not [ln for ln in need if "ocr.sh" in ln or "curl" in ln], need
+    # A legacy helper item is never rendered (the call form needs no rule).
+    assert not [ln for ln in need if ".sh" in ln or "curl" in ln], need
     assert aux == set(want), aux
 
 
@@ -362,14 +365,18 @@ def test_reader_allow_dup_of_contract(tmp_path):
     assert need.count(walk) == 1 and walk not in reader and walk not in aux, need
 
 
-@pytest.fixture
-def rwa(rw):
-    """rw with the Teams instance's folder snapshot in reader_allow."""
-    w, home, env, _ = rw
+def _add_allow(w, item):
     f = w / ".claude/sources/instances/teams.md"
     text = f.read_text(encoding="utf-8")
     end = text.index("\n---\n") + 1
-    write(f, text[:end] + "reader_allow:\n  - %s\n" % SNAP + text[end:])
+    write(f, text[:end] + "reader_allow:\n  - %s\n" % item + text[end:])
+
+
+@pytest.fixture
+def rwa(rw):
+    """rw with a cache rule in the Teams instance's reader_allow."""
+    w, home, env, _ = rw
+    _add_allow(w, ALLOW)
     return w, home, env
 
 
@@ -388,7 +395,7 @@ LOCAL = ("only in your user settings (enough locally; a cloud session or routine
 def test_check_settings_allow_ok(rwa, cli):
     w, home, env = rwa
     sjson = _sjson(_settings(cli, w, env))
-    assert '"%s"' % SNAP in sjson
+    assert '"%s"' % ALLOW_N in sjson
     write(w / ".claude/settings.json", sjson)
     rc, o = _check(cli, w, env)
     assert rc == 0 and "missing: none" in o and "stale: none" in o and "only in your user settings" not in o, o
@@ -396,21 +403,34 @@ def test_check_settings_allow_ok(rwa, cli):
 
 def test_check_settings_allow_missing(rwa, cli):
     w, home, env = rwa
-    write(w / ".claude/settings.json", _drop(_sjson(_settings(cli, w, env)), SNAP))
+    write(w / ".claude/settings.json", _drop(_sjson(_settings(cli, w, env)), ALLOW_N))
     rc, o = _check(cli, w, env)
-    assert rc == 1 and "  allow: %s\n" % SNAP in o, o
+    assert rc == 1 and "  allow: %s\n" % ALLOW_N in o, o
 
 
 def test_check_settings_allow_only_in_user(rwa, cli):
     w, home, env = rwa
-    write(w / ".claude/settings.json", _drop(_sjson(_settings(cli, w, env)), SNAP))
-    write(home / ".claude/settings.json", '{"permissions": {"allow": ["%s"]}}\n' % SNAP)
+    write(w / ".claude/settings.json", _drop(_sjson(_settings(cli, w, env)), ALLOW_N))
+    write(home / ".claude/settings.json", '{"permissions": {"allow": ["%s"]}}\n' % ALLOW_N)
     rc, o = _check(cli, w, env)
-    assert rc == 0 and "missing: none" in o and LOCAL + "  allow: %s\n" % SNAP in o, o
+    assert rc == 0 and "missing: none" in o and LOCAL + "  allow: %s\n" % ALLOW_N in o, o
+
+
+@pytest.mark.checks("reader-binding/legacy-helper-item")
+def test_check_settings_allow_legacy(rw, cli):
+    """A legacy helper item stays valid but isn't rendered; its settings
+    rule is no longer needed: stale, report only."""
+    w, home, env, sjson = rw
+    _add_allow(w, SNAP)
+    assert sourcelib.reader_errors(posix(w / ".claude/sources/instances/teams.md"), TEAMS) == []
+    assert SNAP not in _settings(cli, w, env) and SNAP not in _settings(cli, w, env, "ms-teams", "--key", "teams")
+    write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % SNAP, 1))
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "missing: none" in o and "\n  allow: %s\n" % SNAP in o[o.index("stale"):], o
 
 
 def test_check_settings_allow_removed_stale(rw, cli):
-    """The last binding that needs the helper rule is gone: it is stale."""
+    """No binding names the helper rule: it is stale."""
     w, home, env, sjson = rw
     assert SNAP not in sjson
     write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % SNAP, 1))
@@ -450,8 +470,8 @@ def test_check_settings_allow_cache_only_in_user(rwa, cli):
 
 def test_settings_key_allow(rwa, cli):
     w, home, env = rwa
-    assert '"%s"' % SNAP in _settings(cli, w, env, "ms-teams", "--key", "teams")
-    assert SNAP not in _settings(cli, w, env, "ms-teams")
+    assert '"%s"' % ALLOW_N in _settings(cli, w, env, "ms-teams", "--key", "teams")
+    assert ALLOW_N not in _settings(cli, w, env, "ms-teams")
     f = w / ".claude/sources/instances/teams.md"
     write(f, f.read_text(encoding="utf-8").replace(
         "reader_allow:\n", "reader_allow:\n  - Edit(~/.cache/wiki-sources/*/*/notes/**)\n", 1))
@@ -551,3 +571,83 @@ def test_check_settings_gmail_label_deny_missing(rw, cli):
     write(w / ".claude/settings.json", sjson.replace("      %s,\n" % rule, "").replace("      %s\n" % rule, ""))
     rc, o = _check(cli, w, env)
     assert rc == 1 and "deny: %slabel_thread" % GMAIL_T in o, o
+
+
+# recommended_tools (gmail: the cache rule for download attachment):
+# check-settings reports it, WARN when bound, INFO otherwise; never a failure.
+
+REC = ("`gmail`: without the cache rule a download whose path needs a path file prompts, and an unattended run "
+       "is denied it; rebind with `/wiki:bind-reader gmail` (its `reader_allow` item: "
+       "`Edit(~/.cache/wiki-sources/*/*/**)`), or add the settings line `{wiki} sources settings gmail --key "
+       "gmail` prints\n")
+GRULE = "Edit(~/.cache/wiki-sources/rw/gmail/**)"
+
+
+@pytest.mark.checks("reader-binding/recommended-warn", "reader-binding/recommended-settings")
+def test_check_settings_recommended(rw, cli):
+    w, home, env, sjson = rw
+    write(w / ".claude/settings.json", sjson)
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "\nWARN " + REC in o, o
+    assert '"%s"' % GRULE in _settings(cli, w, env, "gmail", "--key", "gmail")
+    write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % GRULE, 1))
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "without the cache rule" not in o, o
+
+
+@pytest.mark.checks("reader-binding/recommended-info")
+def test_check_settings_recommended_unbound(rw, cli):
+    w, home, env, sjson = rw
+    f = w / ".claude/sources/instances/gmail.md"
+    write(f, f.read_text(encoding="utf-8").replace("  - download attachment: %sdownload_gmail_attachment\n" % GMAIL_T, ""))
+    write(w / ".claude/settings.json", _sjson(_settings(cli, w, env)))
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "\nINFO " + REC in o and "WARN" not in o, o
+
+
+@pytest.mark.checks("reader-binding/recommended-reader-allow")
+def test_recommended_missing_reader_allow(rw):
+    """A reader_allow item covering the rule meets it (then it is a needed
+    rule); a narrower one doesn't."""
+    w = rw[0]
+    f = w / ".claude/sources/instances/gmail.md"
+    text = f.read_text(encoding="utf-8")
+    got = sourcelib.recommended_missing(posix(w), posix(PLUGIN), [])
+    assert got == [("gmail", "gmail", "Edit(~/.cache/wiki-sources/*/*/**)", True)], got
+    for item, left in (("Edit(~/.cache/wiki-sources/**)", 0), ("Edit(~/.cache/wiki-sources/*/*/**)", 0),
+                       ("Edit(~/.cache/wiki-sources/*/*/att/**)", 1)):
+        write(f, text.replace("reader_deny:\n", "reader_allow:\n  - %s\nreader_deny:\n" % item, 1))
+        contract._cache.clear()  # the file changed under the same path
+        assert len(sourcelib.recommended_missing(posix(w), posix(PLUGIN), [])) == left, item
+    write(f, text)
+    contract._cache.clear()
+    assert sourcelib.recommended_missing(posix(w), posix(PLUGIN), ["allow\tEdit(~/.cache/wiki-sources/**)"]) == []
+    assert sourcelib.recommended_missing(posix(w), posix(PLUGIN), None, '"%s"' % GRULE) == []
+
+
+@pytest.mark.parametrize("items,want", [
+    pytest.param(["Edit(~/.cache/wiki-sources/*/*/**) (read thread)"], [], id="recommended-ok"),
+    pytest.param(["Edit(~/.cache/wiki-sources/*/*/**) (no such op)"], ["serves 'no such op', which isn't"],
+                 id="recommended-unknown-op"),
+    pytest.param(["Edit(~/.cache/wiki-sources/*/*/**)"], ["must be '<rule> (<operation>)'"], id="recommended-no-op"),
+    pytest.param(["Bash(curl *) (read thread)"], ["must be '<rule> (<operation>)'"], id="recommended-not-cache"),
+    pytest.param(["Bash(bash */scripts/ocr.sh *) (read thread)"], ["must be '<rule> (<operation>)'"],
+                 id="recommended-helper"),
+])
+def test_validate_recommended(items, want, tmp_path, capsys):
+    text = (PLUGIN / "sources" / "gmail" / "SOURCE.md").read_text(encoding="utf-8")
+    start = text.index("recommended_tools:\n")
+    end = text.index("read_tools:\n")
+    c = write(tmp_path / "gmail" / "SOURCE.md",
+              text[:start] + "recommended_tools:\n" + "".join("  - %s\n" % i for i in items) + text[end:])
+    assert sourcelib.validate_contract(posix(c)) is (not want)
+    err = capsys.readouterr().err
+    assert all(w in err for w in want), err
+
+
+def test_validate_recommended_not_tools(tmp_path, capsys):
+    text = (PLUGIN / "sources" / "local-folder" / "SOURCE.md").read_text(encoding="utf-8")
+    c = write(tmp_path / "local-folder" / "SOURCE.md", text.replace(
+        "\nread_tools:", "\nrecommended_tools:\n  - Edit(~/.cache/wiki-sources/**) (read)\nread_tools:", 1))
+    assert sourcelib.validate_contract(posix(c)) is False
+    assert "only access: tools lists 'recommended_tools'" in capsys.readouterr().err
