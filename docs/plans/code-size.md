@@ -1,10 +1,12 @@
 # Plan: size and complexity limits for the Python
 
-Status: proposal, 2026-11-27, reviewed the same day (one round, folded in); sizes, names and ADR numbers brought up to date 2026-11-28 (after #118 and #120). Not started. The draft decision is at the end: ADR N (the next free number when phase 1 lands; `tests/test_adr_refs.py` refuses a reference to a decision that doesn't exist yet) goes into `docs/adr.md` with phase 1, covering the limits only, and is amended when phase 4 lands. This file is deleted when the last phase is done.
+Status: proposal, 2026-11-27, reviewed the same day (one round, folded in); sizes, names and ADR numbers brought up to date 2026-11-28 (after #118 and #120); 2026-12-03: each command split into a core and a thin `main` (phase 2, the draft ADR), and the copies that Copilot phase 2 (#183) adds. Not started. The draft decision is at the end: ADR N (the next free number when phase 1 lands; `tests/test_adr_refs.py` refuses a reference to a decision that doesn't exist yet) goes into `docs/adr.md` with phase 1, covering the limits only, and is amended when phase 4 lands. This file is deleted when the last phase is done.
 
 ## Why
 
 Some modules have grown past what one reader holds in mind: `sourcelib.py` (1229 lines) mixes six concerns, and a few functions do a whole script's work in one body (`wiki_check.py`'s `Check.run`, 263 lines). Nothing in the lint stops either from growing further. The goal is single responsibility, separation of concerns and no repeated code, enforced where a tool can do it and left to review where it can't.
+
+One mix runs through every script: a command's work and its command line are interleaved. Parsing `argv`, checking, doing the work, wording the messages and choosing the exit code happen in one body. So another module can't reuse the work without its messages (`ocr`, `decode_download` and `wrapperlib` each build the cache folder and look up the home folder themselves), and a test of the work must read stderr.
 
 ## What the guidance says
 
@@ -36,7 +38,9 @@ Python under `plugins/` and `scripts/`, tests excluded: 322 functions, median 9.
 - `sources`: as those, and `BindingMixError` → 1.
 - `sourcelib`: no `Die`; `BindingMixError` → 1; flushes `stdout` but not `stdout.buffer`.
 - `file_snapshot`: no `GitBashPath` clause, so a Git Bash path prints `file-snapshot: internal error: GitBashPath: …` (exit 3).
-- `sync_status` (a hook that never fails the session start), `save` and `decode_download` (their own exit codes) differ on purpose and stay out.
+- `sync_status` (a hook that never fails the session start) and `save` (its own exit codes) differ on purpose and stay out.
+
+Copilot phase 2 (#183) adds more of the same: `ocr` and `decode_download` (now exit 1 for every failure, internal errors included) each define `Die`, a `main` of this pattern, a byte writer (`_emit`) and a home lookup that refuses an unset home (`_home`); `wrapperlib` has its own `Refused`, `main`, `out`/`note` and `_home`. The cache folder `<home>/.cache/wiki-sources/<wiki>/<key>` is built by hand in four modules (`file_snapshot`, `ocr`, `decode_download`, `wrapperlib`).
 
 **Not repeated code, left alone:** `save.Git` beside `sourcelib.git` (a cleaned environment and an empty hooks folder, `docs/adr.md`, 18); the two `wiki_root()` (different messages, tested in `test_shared_helpers.py`); `native()` in `guard.py` and `sourcelib.py` (the guard stays off `sourcelib`, checked by `test_no_copies`).
 
@@ -53,16 +57,31 @@ Each phase is its own pull request and changes no behaviour unless it says so; t
 - `AGENTS.md`: one line beside the Python style rule naming the limits and ADR N.
 - Tests: the new test; the `noqa` changes are comments only and need none (as for annotations only, AGENTS.md).
 
-### 2. One `main` for the scripts
+### 2. One `main` for the scripts, and each command's core apart from it
 
+**The boundary.** A script command has two layers:
+- **Core functions:** typed arguments; they return a result or raise an error that carries its data (a path, a key). No `argv`, no printing, no exit codes. Another module or a test calls them directly.
+- **A thin `main(argv)`:** parses the arguments, calls the core, and turns results and errors into the command's messages and exit code. The texts stay unchanged: they are an interface that callers, skills and tests read, and the exact-message tests guard against an accidental change.
+
+No CLI library. `argparse` is in the standard library, but its own usage and error output and its exit code 2 would change messages callers read, and by default it accepts abbreviated long options, which the guard's call-form grammar doesn't expect. Each `main` keeps its short hand-written parse, as `wiki.py` does (POSIX utility conventions), and `wiki.py` stays the dispatcher. The guard is outside this phase (3, 16).
+
+- `decode_download.decode()` is the model today: core only, with `main` as the adapter.
+- Converted in this phase: the commands whose bodies are small or new (`file_snapshot`, `sync_status`, and from #183 `ocr`, `decode_download` and `wrapperlib`'s helpers). The long ones are split along this boundary in phase 3, as they are taken apart anyway; `sources` and `sourcelib`'s CLI in phase 4.
+- Shared core helpers beside `run_main`: `home()`, the home folder or `Die("HOME is not set.")`, and `cache_dir(root, key)`, `<home>/.cache/wiki-sources/<wiki>/<key>`. The four modules that build it by hand use them. The guard keeps its own (`contract._home`), since it stays off `sourcelib`.
+- `wrapperlib` keeps its public names, an interface wikis depend on: `Refused` and `main` stay, built on the shared ones where its documented behaviour allows (its refusals exit 1 with the wrapper's label).
+
+The shared `main`:
 - `sourcelib.run_main(prog, fn, argv, *, refusals=())`: the shared wrapper, with `Die` defined once beside it. It maps `Die` and each of `refusals` to 1, `GitBashPath` to 3, anything else to 3 with "internal error", and flushes `stdout` and `stdout.buffer`. Each script binds the shared `Die` (`from sourcelib import Die`), so the tests' `lint.Die`, `install_source.Die` and the others still resolve; `wiki_check` catches `lint.Die` only around lint's own calls, which a shared class doesn't change. `sources.py` and `sourcelib` pass `BindingMixError` as a refusal.
 - `Die` and `run_main` stay in `sourcelib.py` through phase 4 (the helpers don't move), so these imports are written once.
 - The one output change, deliberate: `file_snapshot` reports a Git Bash path as `file-snapshot: <message>` (exit 3, as before) instead of an internal error. A test covers it. The extra `stdout.buffer` flush in `sourcelib` writes nothing new.
-- Tests: a unit test of `run_main` (each exit code, the prefix, the flushes); `test_no_copies` adds `run_main` and `Die` to the shared names.
+- `ocr` and `decode_download` keep exit 1 for an internal error (their callers know only 0 and 1); `run_main` takes that as a parameter rather than leaving them out.
+- Tests: a unit test of `run_main` (each exit code, the prefix, the flushes); `test_no_copies` adds `run_main`, `Die`, `home` and `cache_dir` to the shared names; each converted command gets tests of its core with plain values and keeps its message tests.
 
 ### 3. The long functions outside `sourcelib.py`
 
 In this order, one pull request each or a few together:
+Each split follows phase 2's boundary: the pieces are core functions that return findings, and the report wording stays in the command's output layer.
+
 1. `wiki_check.py` `Check.run`: one method per numbered step; `run` calls them in order. The numbering stays in the method names or their docstrings.
 2. `lint.py` `report`: one function per report section.
 3. `sources.py` `op_settings`, `op_check_settings`; `install_source.py` `check`; `save.py` `run`; `file_snapshot.py` `run`.
@@ -79,7 +98,7 @@ First a pure move, reviewed as one: names move, bodies don't. Then, in their own
 
 | Module | Holds | About |
 |---|---|---|
-| `sourcelib.py` | The helpers: `native`, `show`, `_shown`, `out`, `err`, `_sink`, `_b`, `quietly`, `words`, `names`, `_IFS`, `_NAME_CUT`, `_grep_file`, `read_text`, `git`, `git_out`, `toplevel`, `GitBashPath`; `run_main`, `Die` (2) | 150 lines |
+| `sourcelib.py` | The helpers: `native`, `show`, `_shown`, `out`, `err`, `_sink`, `_b`, `quietly`, `words`, `names`, `_IFS`, `_NAME_CUT`, `_grep_file`, `read_text`, `git`, `git_out`, `toplevel`, `GitBashPath`; `run_main`, `Die`, `home`, `cache_dir` (2) | 160 lines |
 | `questions.py` | Deferred questions: `Question`, `QID`, `QUESTIONS`, `KINDS`, `MARKER`, `MARKER_ANY`, the `_Q_*` patterns, `_q_date`, `open_questions`, `read_questions` | 90 |
 | `settings_json.py` | The settings.json parser: `_ParseState`, `settings_rules`, `settings_key_typos`, `SETTINGS_KEYS`, `PERMISSION_KEYS` | 170 |
 | `connectors.py` | The pair table (17): `CONNECTORS`, `_PAIR`, `_SERVER`, `_SERVERS_KEY`, `_pairs`, `TABLE_ERR`, `CLOUD_NOTE`, `SETTINGS_CLOUD`, `ConnectorsError`, `BindingMixError`, `connector_pairs`, `server_of`, `cloud_name`, `is_cloud`, `_quoted`, `_unquoted`, `binding_rules`, `_has_mcp`, `_both_forms`, `tools_instances`, `wiki_pairs` | 150 |
@@ -112,10 +131,10 @@ Open: whether `connectors.py` and `permissions.py` are one module (connector nam
 Added to `docs/adr.md` with phase 1 as `## N.` (shown one level down here); the paragraph marked *phase 4* is added by the amendment when phase 4 lands.
 
 ### N. Size and complexity limits
-**Decision.** In the Python under `plugins/` and `scripts/`, ruff enforces pylint's and McCabe's defaults per function: complexity 10 (`C901`), 6 returns, 12 branches, 5 arguments, 50 statements (`PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`), and `RUF100` flags a `noqa` no longer needed. A test (`tests/test_code_size.py`) caps a module at 600 lines. A function over a limit carries a `noqa` on its `def` line naming this decision, with a reason where it is kept for good; a module over the cap has a ceiling in the test, at its size within 20 lines, raised only by a pull request that says why. The guard's modules meet the limits in new code only: their existing `noqa`s stay, and `guard.py`'s ceiling shows growth without forcing a split, since it is one file by design. `tests/` is exempt. The scripts share one `main` wrapper (`sourcelib.run_main`) and one `Die`, defined once (`test_no_copies`); code that only looks alike and changes for different reasons stays separate.
+**Decision.** In the Python under `plugins/` and `scripts/`, ruff enforces pylint's and McCabe's defaults per function: complexity 10 (`C901`), 6 returns, 12 branches, 5 arguments, 50 statements (`PLR0911`, `PLR0912`, `PLR0913`, `PLR0915`), and `RUF100` flags a `noqa` no longer needed. A test (`tests/test_code_size.py`) caps a module at 600 lines. A function over a limit carries a `noqa` on its `def` line naming this decision, with a reason where it is kept for good; a module over the cap has a ceiling in the test, at its size within 20 lines, raised only by a pull request that says why. The guard's modules meet the limits in new code only: their existing `noqa`s stay, and `guard.py`'s ceiling shows growth without forcing a split, since it is one file by design. `tests/` is exempt. The scripts share one `main` wrapper (`sourcelib.run_main`) and one `Die`, defined once (`test_no_copies`); code that only looks alike and changes for different reasons stays separate. A script command is a core and a thin `main`: the core takes typed arguments and returns results or raises errors carrying their data, with no `argv`, printing or exit codes; `main` parses, calls the core, and words the messages and exit code, which are an interface and don't change with the split. No CLI library: each `main` parses by hand.
 
-**Why.** By 2026-11-27 one module, `sourcelib.py`, held six concerns in 1215 lines (1229 by 2026-11-28), and 30 functions were over a default limit, the largest at 263 lines and complexity 57; nothing in the lint stopped either from growing. The numbers are conventions (PEP 8 sets none): pylint's and McCabe's defaults are the ones most Python tools ship and readers know, and complexity predicts defects better than length. Per-function `noqa`s rather than per-file ignores, so a file with one old offender still checks its new code; ceilings that follow a file down, so the backlog can shrink but not grow back unseen. The guard keeps its shape for the reasons in 3 and 16. Splitting for a number alone was rejected: where a whole reads better than its pieces, the `noqa` stays with its reason. The plan and its measurements: `docs/plans/code-size.md` (deleted when done).
+**Why.** By 2026-11-27 one module, `sourcelib.py`, held six concerns in 1215 lines (1229 by 2026-11-28), and 30 functions were over a default limit, the largest at 263 lines and complexity 57; nothing in the lint stopped either from growing. The numbers are conventions (PEP 8 sets none): pylint's and McCabe's defaults are the ones most Python tools ship and readers know, and complexity predicts defects better than length. Per-function `noqa`s rather than per-file ignores, so a file with one old offender still checks its new code; ceilings that follow a file down, so the backlog can shrink but not grow back unseen. The guard keeps its shape for the reasons in 3 and 16. Splitting for a number alone was rejected: where a whole reads better than its pieces, the `noqa` stays with its reason. The core-and-`main` boundary because the scripts mixed the two: another module couldn't reuse a command's work without its messages (by #183 the cache folder was built by hand in four modules), and testing the work meant reading stderr. `argparse` was rejected: its own usage and error output, exit code 2 and abbreviated long options would change interfaces that callers and the guard's call-form grammar rely on. The plan and its measurements: `docs/plans/code-size.md` (deleted when done).
 
-**Consequences.** Extends 16 from style to size. A new function over a limit fails the lint; the author splits it or writes the reason. A module that passes 600 is split by responsibility, not given a ceiling. Which split reads better stays a judgement for the author and the reviewer, as in 16.
+**Consequences.** Extends 16 from style to size. A new function over a limit fails the lint; the author splits it or writes the reason. A module that passes 600 is split by responsibility, not given a ceiling. Which split reads better stays a judgement for the author and the reviewer, as in 16. A new command is written as a core and a thin `main` from the start; its tests call the core with plain values and keep a few message tests for `main`.
 
 *Phase 4:* Amends 12 and 17: `sourcelib.py` keeps the scripts' shared helpers; `questions.py`, `settings_json.py`, `connectors.py`, `permissions.py` and `validation.py` take its other concerns, each in `mypy.ini` and AGENTS.md's list, imports going one way (checked by a test). `connectors.py` is now the only reader of the pair table (17), `questions.py` parses the deferred questions (12), and `lib-source.sh` calls `validation.py`.
