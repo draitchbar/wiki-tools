@@ -48,24 +48,30 @@ local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
 refuses as unknown); a rule naming a server alone covers its every tool.
-A Bash(...) or PowerShell(...) item is one prefix (its text up to the
-first *, a trailing space or colon dropped), checked against every shell
-call whatever its tool (Claude's Bash and PowerShell, Copilot's shell
-carrying either text): found in the command's text (normalised, runs of
-whitespace as one space, .exe/.cmd/.ps1 dropped at a word's end), and in
-it again with quotes and escapes dropped (gh au''th, 'gh' auth), at a
-boundary on each side (left: the start, whitespace, a shell character, a
-quote or "/"; right: the end, whitespace, a shell character or a quote),
-so "through api" is not "gh api"; options with their values may stand
-between its words (gh -R o/r auth, notes-cli --verbose delete). The
-arguments of a plain call of an allowed script or of a valid wiki.py call
-are data, not matched (unless PowerShell would run something in them);
-an empty prefix (Bash(*)) refuses every shell call, those too.
-forbidden_tools prefixes are matched the same way in non-Markdown write
-content (guard_words_write). Known false positive: a command naming a
-denied prefix as text, e.g. in a commit message or an echo. Known gaps:
-a denied command built at run time (a variable, iex ('a' + 'b'),
-Start-Process -ArgumentList, an alias).
+A Bash(...) or PowerShell(...) item is one pattern (deny_pattern): a
+prefix (its text up to the first *, a trailing space or colon dropped)
+if its only * is at its end; with a * inside, its literal parts, found
+anywhere in the command's text, in order, with word boundaries and any
+text for a * (_deny_regex), unlike Claude's settings rules, which are
+anchored on the whole command (bash */x.sh signin* is never the prefix
+bash). A pattern is checked against every shell call whatever its tool
+(Claude's Bash and PowerShell, Copilot's shell carrying either text):
+found in the command's text (normalised, runs of whitespace as one
+space, .exe/.cmd/.ps1 dropped at a word's end), and in it again with
+quotes and escapes dropped (gh au''th, 'gh' auth), at a boundary on each
+side (left: the start, whitespace, a shell character, a quote or "/";
+right: the end, whitespace, a shell character or a quote), so "through
+api" is not "gh api"; options with their values may stand between its
+words (gh -R o/r auth, notes-cli --verbose delete). The arguments of a
+plain call of an allowed script or of a valid wiki.py call are data, not
+matched (unless PowerShell would run something in them); an empty prefix
+(Bash(*)) refuses every shell call, those too. forbidden_tools patterns
+are matched the same way in non-Markdown write content
+(guard_words_write). Known false positive: a command naming a denied
+pattern as text, e.g. in a commit message or an echo. Known gaps: a
+denied command built at run time (a variable, iex ('a' + 'b'),
+Start-Process -ArgumentList, an alias); other spellings of a pattern's
+command (docs/guard.md, Known gaps).
 
 Shell tools (Bash, PowerShell, Monitor's command):
 - git push, checked first so no exception below can let one through. The
@@ -355,11 +361,16 @@ _UNESCAPE = {ord(c): None for c in "\"'\\`"}
 _EXE = re.compile(r"\.(?:exe|cmd|ps1)(?=[ ;&|<>(){}`$'\"]|\Z)")
 # Source denies (Sources.shell_hit): runs of ASCII whitespace as one space,
 # and the characters that end a prefix's match on each side; between a
-# prefix's words, options with an optional value (gh -R o/r auth).
+# prefix's words, options with an optional value (gh -R o/r auth). A
+# pattern's * (_DENY_STAR) is any text, line breaks included.
 _WS_RUN = re.compile(WS + "+")
 _DENY_LEFT = " ;&|<>(){}`$'\"=!/"
 _DENY_RIGHT = " ;&|<>(){}`$'\""
 _DENY_GAP = r" (?:-[^ ]* (?:[^- ][^ ]* )?){0,6}"
+_DENY_STAR = "(?s:.*?)"
+_DENY_AT_LEFT = "(?:\\A|(?<=[" + re.escape(_DENY_LEFT) + "]))"
+_DENY_AT_RIGHT = "(?=[" + re.escape(_DENY_RIGHT) + "]|\\Z)"
+_WORD_START = re.compile(r"\w")
 # The second reading's bash spellings: $ before a quote ($'auth'), and
 # ${IFS}, $IFS, { , } as word breaks.
 _DOLLAR_QUOTE = re.compile(r"\$(?=['\"])")
@@ -377,7 +388,54 @@ def _deny_view(t: str) -> str:
     if "  " in t or "\v" in t or "\f" in t:
         t = _WS_RUN.sub(" ", t)
     return t
-_DENY_PATTERNS: dict[str, re.Pattern[str]] = {}
+_DENY_PATTERNS: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def deny_pattern(rule: str) -> tuple[str, ...]:
+    """A Bash(...) or PowerShell(...) deny item as its literal parts, each
+    normalised (norm, runs of whitespace as one space). With no * but at
+    its end, one part: the prefix, a trailing space or : dropped
+    (notes-cli move:* is notes-cli move; Bash(*) the empty prefix, every
+    command), so such a rule matches as it always did. Otherwise the
+    parts between its *s, in order, empty ones dropped but a first one,
+    which stands for a leading * (*x.sh signin* is ("", "x.sh signin"));
+    spaces inside the rule are kept, as they are part of it (bash */x.sh
+    is bash then a space), but before a trailing * a space or : is
+    dropped as in a prefix (x.sh signin:* ends in signin). So
+    bash */x.sh signin* is never the prefix bash."""
+    pieces = _WS_RUN.sub(" ", norm(rule[rule.index("(") + 1:-1])).split("*")
+    rest = [p for p in pieces[1:] if p]
+    if rest and not pieces[-1]:
+        rest[-1] = rest[-1].rstrip(" :")
+    rest = [p for p in rest if p]
+    if not rest:
+        return (pieces[0].rstrip(" :"),)
+    return (pieces[0].lstrip(" "),) + tuple(rest)
+
+
+def deny_shown(parts: tuple[str, ...]) -> str:
+    """A deny pattern as the messages show it: its parts joined by *."""
+    return "*".join(parts)
+
+
+def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
+    """A deny pattern's regex (Sources.shell_hit). A prefix: at a boundary
+    on each side, up to six options between its words. A pattern with
+    inner *s: each part in order with any text (_DENY_STAR) between them,
+    options between a part's words as in a prefix; a boundary on the left
+    of the first part, and of a later part that starts with a word
+    character (*onenote.sh: not myonenote.sh); a boundary on the right of
+    the last part, as a prefix has."""
+    rx = ""
+    for i, part in enumerate(parts):
+        if not part:
+            continue
+        if rx:
+            rx += _DENY_STAR
+        if not i or _WORD_START.match(part):
+            rx += _DENY_AT_LEFT
+        rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
+    return re.compile(rx + _DENY_AT_RIGHT)
 # sources/connectors.md: a claude.ai connector's local and cloud server names.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_CONN_SERVER, _CONN_SERVER), re.ASCII)
@@ -1472,15 +1530,15 @@ class Sources:
     bindings (limits: {tool: {(field, value): [keys]}}, free:
     tools bound without a limit, named: every MCP tool a reader list names,
     even in an item that doesn't parse), the source denies
-    (deny_prefixes: {prefix: what denies it} from every shell item of
-    reader_deny and forbidden_tools, forbidden_prefixes: those of
-    forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
+    (deny_patterns: {pattern: what denies it} from every shell item of
+    reader_deny and forbidden_tools, a pattern its literal parts
+    (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
     tool in every name; deny_servers: {name prefix: what denies it} for a
     rule naming a server alone), and broken, the message for the first
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named",
-                 "deny_prefixes", "forbidden_prefixes", "deny_tools", "deny_servers")
+                 "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1490,8 +1548,8 @@ class Sources:
     limits: dict[str, dict[tuple[str, str], list[str]]]
     free: set[str]
     named: set[str]
-    deny_prefixes: dict[str, str]
-    forbidden_prefixes: dict[str, str]
+    deny_patterns: dict[tuple[str, ...], str]
+    forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
     deny_servers: dict[str, str]
 
@@ -1504,8 +1562,8 @@ class Sources:
         self.limits = {}
         self.free = set()
         self.named = set()
-        self.deny_prefixes = {}
-        self.forbidden_prefixes = {}
+        self.deny_patterns = {}
+        self.forbidden_patterns = {}
         self.deny_tools = {}
         self.deny_servers = {}
         mcp: dict[str, str] = {}  # MCP rules denied, as written: what denies each
@@ -1570,19 +1628,18 @@ class Sources:
 
     def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
         """A reader_deny or forbidden_tools item: a Bash(...) or
-        PowerShell(...) item as a prefix (deny_prefixes, and for
-        forbidden_tools forbidden_prefixes too); every MCP tool name in it
+        PowerShell(...) item as a pattern (deny_pattern; deny_patterns,
+        and for forbidden_tools forbidden_patterns too); every MCP tool name in it
         into mcp, for add_tool_names. Any other item (Read(...), Edit(...))
         is the settings' alone."""
         for name in C.MCP_NAME.findall(rule):
             mcp.setdefault(name, why)
         if not C._SHELL_RULE.match(rule):
             return
-        inner = rule[rule.index("(") + 1:-1]
-        p = _WS_RUN.sub(" ", norm(inner.split("*", 1)[0])).rstrip(" :")
-        self.deny_prefixes.setdefault(p, why)
+        p = deny_pattern(rule)
+        self.deny_patterns.setdefault(p, why)
         if forbidden:
-            self.forbidden_prefixes.setdefault(p, why)
+            self.forbidden_patterns.setdefault(p, why)
 
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> None:
         """The denied MCP rules under every name a tool can have: Claude's
@@ -1626,8 +1683,9 @@ class Sources:
         return pairs
 
     @staticmethod
-    def shell_hit(raw: str, prefixes: dict[str, str]) -> tuple[str, str] | None:
-        """(prefix, what denies it) for the first of prefixes found in raw
+    def shell_hit(raw: str, patterns: dict[tuple[str, ...], str]) -> tuple[str, str] | None:
+        """(the pattern as shown, what denies it) for the first of patterns
+        (deny_pattern) found in raw
         (a command or content as written), or None. Read twice: normalised,
         and normalised with quotes and escapes dropped (_UNESCAPE: gh
         au''th, 'notes-cli' delete), bash's $ before a quote dropped
@@ -1636,25 +1694,24 @@ class Sources:
         whitespace as one space and .exe, .cmd or .ps1 dropped at a word's
         end. A prefix is found at a boundary on each side, with up to six
         options (and their values) between its words (gh -R o/r auth); an
-        empty prefix in any text. A prefix whose first word a reading
-        doesn't hold is not searched for there."""
+        empty prefix in any text. A pattern with inner *s is found when
+        its parts are, in order, with any text between them (_deny_regex).
+        A pattern whose parts' first words a reading doesn't hold is not
+        searched for there."""
         second = _BASH_SPACE.sub(" ", _DOLLAR_QUOTE.sub("", raw)) if "$" in raw else raw
         views = {_deny_view(t) for t in (raw, second.translate(_UNESCAPE_BRACES))}
-        for p, why in prefixes.items():
-            if not p:
-                return p, why
-            first = p.split(" ", 1)[0]
-            views_p = [v for v in views if first in v]
+        for p, why in patterns.items():
+            if p == ("",):
+                return "", why
+            firsts = [part.split(" ", 1)[0] for part in p if part]
+            views_p = [v for v in views if all(f in v for f in firsts)]
             if not views_p:
                 continue
             pat = _DENY_PATTERNS.get(p)
             if pat is None:
-                pat = _DENY_PATTERNS[p] = re.compile(
-                    "(?:\\A|(?<=[" + re.escape(_DENY_LEFT) + "]))"
-                    + _DENY_GAP.join(re.escape(w) for w in p.split(" "))
-                    + "(?=[" + re.escape(_DENY_RIGHT) + "]|\\Z)")
+                pat = _DENY_PATTERNS[p] = _deny_regex(p)
             if any(pat.search(v) for v in views_p):
-                return p, why
+                return deny_shown(p), why
         return None
 
     def tool_hit(self, tool: str) -> str | None:
@@ -1839,10 +1896,10 @@ def source_denies(call: HookCall, ctx: Context) -> str | None:
         return None
     s = ctx.sources
     if call.kind == "shell":
-        prefixes = s.deny_prefixes
+        patterns = s.deny_patterns
         if args_are_data(call, ctx):
-            prefixes = {p: w for p, w in prefixes.items() if not p}
-        got = next((g for g in (s.shell_hit(t, prefixes) for t in texts(call)) if g), None)
+            patterns = {p: w for p, w in patterns.items() if p == ("",)}
+        got = next((g for g in (s.shell_hit(t, patterns) for t in texts(call)) if g), None)
         if got is None:
             return None
         return ("command matches '%s', denied by %s. The guard matches the command's text "
@@ -2480,7 +2537,8 @@ def guard_words_write(call: HookCall, ctx: Context) -> str | None:
     raw = " ".join(call.contents)
     hit = contains_any(norm(raw), ctx.sources.guard_words)
     if not hit:
-        got = ctx.sources.shell_hit(raw, {p: w for p, w in ctx.sources.forbidden_prefixes.items() if p})
+        got = ctx.sources.shell_hit(raw, {p: w for p, w in ctx.sources.forbidden_patterns.items()
+                                          if p != ("",)})
         hit = got[0] if got else ""
     if hit:
         return ("non-Markdown content calling '%s' is not allowed; read the source as "
