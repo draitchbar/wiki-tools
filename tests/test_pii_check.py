@@ -4,12 +4,13 @@ in-process in both modes; the tests marked boundary also run through
 pii-check.sh, in both modes (docs/adr.md, 6). It is the pre-push hook, on
 Git Bash too, so it keeps more of them than the plugin's scripts."""
 
+import os
 import subprocess
 import sys
 
 import pytest
 
-from conftest import TESTS, boundary_run, call_main, git, posix
+from conftest import TESTS, boundary_run, call_main, git, posix, write
 
 REPO = TESTS.parent
 sys.path.insert(0, str(REPO / "scripts"))
@@ -303,6 +304,31 @@ def test_usage(pii):
 @pytest.mark.checks("pii/git-error")
 def test_git_error_exits_2(pii, repo):
     assert pii("range", "no-such-rev..HEAD", cwd=repo).rc == 2
+
+
+# --- finding Python (pii-check.sh itself, so through bash) ---------------------
+
+@pytest.mark.checks("pii/old-python")
+def test_old_python_exits_2_and_runs_nothing(run, tmp_path):
+    """python, python3 and py are the real Python reporting 3.10 to the
+    probe; any other call would leave a mark. Exit 2, nothing run."""
+    mark = tmp_path / "ran"
+    fake = ('#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != -c ]; do shift; done\n'
+            '[ $# -gt 1 ] || { echo ran > "%s"; exit 0; }\n'
+            'exec "%s" -I -S -c "import sys; sys.version_info = (3, 10, 0, \'final\', 0); '
+            'exec(sys.argv[1])" "$2"\n' % (posix(mark), posix(sys.executable)))
+    for c in ("python", "python3", "py"):
+        write(tmp_path / "bin" / c, fake).chmod(0o755)
+    env = {"PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")}
+    r = run(["bash", posix(REPO / "scripts" / "pii-check.sh"), "text", "t"], env=env, input=b"x\n")
+    assert r.rc == 2 and b"no Python 3.11 or later found" in r.err, r.merged
+    assert not mark.exists()
+
+
+@pytest.mark.checks("pii/no-python")
+def test_no_python_exits_2(run, nopy):
+    r = run(["bash", posix(REPO / "scripts" / "pii-check.sh"), "text", "t"], env=nopy, input=b"x\n")
+    assert r.rc == 2 and b"no Python 3.11 or later found" in r.err, r.merged
 
 
 # --- the repo itself -----------------------------------------------------------
