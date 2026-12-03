@@ -243,9 +243,9 @@ def at_file(root: str, key: str, arg: str) -> str:
     <file>, a relative path below the wiki at root or else (with key)
     below the key's cache folder, read as data, never expanded again;
     any other arg as it is. The caller checks the value as it checks a
-    plain one. Die on an absolute path, a `.` or `..` segment, a file
-    outside its folder (a link), a missing or unreadable file or an empty
-    first line."""
+    plain one. A leading `./` is dropped; Die on an absolute path, any
+    other `.` or a `..` segment, a file outside its folder (a link), a
+    missing or unreadable file or an empty first line."""
     if not arg.startswith("@"):
         return arg
     rel = arg[1:].replace("\\", "/")
@@ -1125,20 +1125,20 @@ def blocked_rules(need: Iterable[str], have: Iterable[str]) -> list[tuple[str, s
     return res
 
 
-def recommended_rules(c: str, w: str, k: str) -> list[str]:
-    """Contract c's `recommended_tools` rules as needed_rules lines (allow),
-    narrowed to wiki w and key k; items that don't parse skipped."""
-    return narrow_rules(["allow\t" + p[0] for p in map(contract.recommended_item,
-                                                       contract.list_(c, "recommended_tools")) if p], w, k)
+def recommended_rules(c: str, w: str, k: str) -> list[tuple[str, str]]:
+    """Contract c's `recommended_tools` as (needed_rules line, operation):
+    allow, narrowed to wiki w and key k; items that don't parse skipped."""
+    recs = [p for p in map(contract.recommended_item, contract.list_(c, "recommended_tools")) if p]
+    return list(zip(narrow_rules(["allow\t" + p[0] for p in recs], w, k), (p[1] for p in recs), strict=True))
 
 
-def recommended_missing(root: str, plugin: str | None, have: list[str] | None,
-                        text: str = "") -> list[tuple[str, str, str, bool]]:
+def recommended_missing(root: str, plugin: str | None, have: list[str] | None, text: str = "",
+                        user: list[str] | None = None) -> list[tuple[str, str, str, bool]]:
     """(key, type, rule as in the contract, bound) for each recommended rule
-    (a contract's `recommended_tools`) of an instance that neither an allow
-    rule in have (settings_rules; None for settings that aren't valid JSON:
-    a rule counts if quoted in text) nor one of the instance's reader_allow
-    items covers; bound: the instance binds the operation it serves."""
+    (`recommended_tools`) of an instance that no allow rule in have
+    (settings_rules; None for invalid JSON: quoted in text counts) or in
+    user (the user's settings, as for binding rules) covers, nor one of its
+    reader_allow items; bound: the instance binds the operation it serves."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
     res: list[tuple[str, str, str, bool]] = []
     for k in words(contract.instances(root)):
@@ -1150,13 +1150,12 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None,
             continue
         own = [_fields(ln)[1] for ln in allow_rules(f, w, k)]
         ops = {p[0] for p in map(contract.reader_item, contract.list_(f, "reader")) if p}
-        serves = dict(p for p in map(contract.recommended_item, contract.list_(c, "recommended_tools")) if p)
-        for ln in recommended_rules(c, w, k):
+        for ln, op in recommended_rules(c, w, k):
             _, r, orig = _fields(ln)
             met = (not missing_rules([ln], have) if have is not None
                    else '"%s"' % r in text or '"%s"' % orig in text)
-            if not met and not any(covers(a, r) for a in own):
-                res.append((k, t, orig, serves[orig] in ops))
+            if not (met or not missing_rules([ln], user or []) or any(covers(a, r) for a in own)):
+                res.append((k, t, orig, op in ops))
     return res
 
 
@@ -1176,14 +1175,14 @@ def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
     sf is missing or invalid) and recommended_missing (never a failure)."""
     reader: set[str] = set()
     need = needed_rules(root, plugin, reader)
-    user = user_rules() if reader else []
+    user = user_rules()
     if not os.path.isfile(sf):
-        return rules_check(need, reader, [], user)[0], [], recommended_missing(root, plugin, [])
+        return rules_check(need, reader, [], user)[0], [], recommended_missing(root, plugin, [], user=user)
     with open(sf, "rb") as fh:
         text = fh.read().decode("utf-8", errors="surrogateescape")
     have, e = settings_rules(text)
     if e is None:
-        return (*rules_check(need, reader, have, user), recommended_missing(root, plugin, have))
+        return (*rules_check(need, reader, have, user), recommended_missing(root, plugin, have, user=user))
     missing: list[tuple[str, str]] = []
     for ln in need:
         lst, r, orig = _fields(ln)
@@ -1192,7 +1191,7 @@ def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
         if ln in reader and "%s\t%s" % (lst, r) in user:
             continue
         missing.append((lst, r))
-    return missing, [], recommended_missing(root, plugin, None, text)
+    return missing, [], recommended_missing(root, plugin, None, text, user)
 
 
 # Settings keys a wiki's settings.json uses, at the top level and under

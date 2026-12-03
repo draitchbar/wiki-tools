@@ -689,6 +689,15 @@ def test_recommended_in_settings(mk, cli, tmp_path):
     assert r.rc == 0 and "without the cache rule" not in out, out
 
 
+@pytest.mark.checks("wiki-check/recommended-in-user")
+def test_recommended_in_user(mk, cli, tmp_path):
+    """The rule in the user's settings counts, as every binding rule does."""
+    env = _empty_home(tmp_path)
+    write(tmp_path / "home/.claude/settings.json", '{"permissions": {"allow": ["Edit(~/.cache/wiki-sources/**)"]}}\n')
+    r = wc(cli, mk("r5"), env)
+    assert r.rc == 0 and "without the cache rule" not in text(r), text(r)
+
+
 @pytest.mark.checks("wiki-check/recommended-in-reader-allow")
 def test_recommended_in_reader_allow(mk, cli, tmp_path):
     """Rebound with the rule as a reader_allow item: no WARN, and the rule

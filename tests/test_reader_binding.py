@@ -605,6 +605,31 @@ def test_check_settings_recommended_unbound(rw, cli):
     assert rc == 0 and "\nINFO " + REC in o and "WARN" not in o, o
 
 
+@pytest.mark.checks("reader-binding/recommended-in-user")
+def test_check_settings_recommended_in_user(rw, cli):
+    """The rule in the user's settings counts, as every binding rule does."""
+    w, home, env, sjson = rw
+    write(w / ".claude/settings.json", sjson)
+    write(home / ".claude/settings.json", '{"permissions": {"allow": ["Edit(~/.cache/wiki-sources/**)"]}}\n')
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "without the cache rule" not in o, o
+
+
+@pytest.mark.checks("reader-binding/recommended-settings-once")
+def test_settings_key_recommended_once(rw, cli):
+    """A reader_allow item that narrows to the recommended rule: the rule is
+    printed once, so pasted settings have no duplicate."""
+    w, home, env, sjson = rw
+    f = w / ".claude/sources/instances/gmail.md"
+    write(f, f.read_text(encoding="utf-8").replace(
+        "reader_deny:\n", "reader_allow:\n  - Edit(~/.cache/wiki-sources/**)\nreader_deny:\n", 1))
+    o = _settings(cli, w, env, "gmail", "--key", "gmail")
+    assert o.count('"%s"' % GRULE) == 1, o
+    write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % GRULE, 1))
+    rc, o = _check(cli, w, env)
+    assert rc == 0 and "duplicates: none" in o and "without the cache rule" not in o, o
+
+
 @pytest.mark.checks("reader-binding/recommended-reader-allow")
 def test_recommended_missing_reader_allow(rw):
     """A reader_allow item covering the rule meets it (then it is a needed
