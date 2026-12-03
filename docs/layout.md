@@ -39,32 +39,22 @@ plugins/wiki/
     guard.py                      the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unknown tools refused), source denies, the wiki.py call form, rules from the contracts
     hookjson.py                   hook-input parsing and tool classification for guard.py (fails closed)
     contract.py                   parsing of source contracts and instances for guard.py (the Python side of lib-source.sh)
-    py-launch.sh                  the old hook launcher (cached interpreter, probe, fails closed): no hook runs it since phase 1b; kept unchanged for a cloud snapshot's older hooks.json until phase 5 (docs/adr.md, 19)
-    py_version.py                 prints the interpreter py-launch.sh found; no longer used by wiki-check since phase 1b
+    py-launch.sh                  a tombstone, kept for good: a cloud snapshot's older hooks.json guard line reaches it, and it refuses every call, exit 2 (docs/adr.md, 19)
     lib-source.sh                 jq-free instance reading for the source wrappers and the wikis' local types; validation runs in sourcelib.py
-    py-run.sh                     what the .sh shims use to find Python and run wiki.py with their arguments and exit code; sourced, the bridge lib-source.sh calls
+    py-run.sh                     finds Python for the bridge lib-source.sh calls (`_pr_find`, `_pr_call`); sourced only
     sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
-    sources.sh                    read-only view of a wiki's sources (list, show, due, catalog, contract, settings, check-settings); a shim for `wiki.py sources`
-    sources.py                    the work of sources.sh
-    install-source-file.sh        the old bash installer, kept in full until phase 5 (it keeps the terminal itself: paste, diff, prompt, and calls install_source.py for the rest)
+    sources.py                    read-only view of a wiki's sources (`wiki.py sources` list, show, due, catalog, contract, settings, check-settings)
     install_source.py             the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing
-    decode-download.sh            shim for `wiki.py decode-download` (base64 download, e.g. Google Drive, into the source cache); removed in phase 5
-    decode_download.py            the checks and paths of decode-download; finds the base64 (plain, or a saved tool result's "content") and decodes it
-    file-snapshot.sh              folder-walk snapshot for readers without modified times (any access: tools type); work in file_snapshot.py
+    decode_download.py            `wiki.py decode-download`: a base64 download (e.g. Google Drive) into the source cache; finds the base64 (plain, or a saved tool result's "content") and decodes it
+    file_snapshot.py              `wiki.py file-snapshot`: folder-walk snapshot for readers without modified times (any access: tools type)
     session_start.py              the SessionStart context hooks (wiki.py hook session-start): one schema file or the status (every start, resume, /clear, compaction), each as one JSON object with the same text under Copilot's key and Claude's; the first part opens with the context header: the guard marker, the plugin root and the `{wiki}` call line (`{wiki}` and `{plugin}` in skills and the schema)
     cloud_update.py               SessionStart (startup, resume): in a cloud session, fast-forwards the setup script's wiki-tools clone the plugin runs from, when it is on a branch (wiki.py hook cloud-update; cloud/SETUP.md, "Keeping the plugin current")
-    schema.sh, cloud-update.sh    shims for an older hooks.json line (a cloud snapshot's): they run the two hooks above through py-run.sh; removed in phase 5
-    sync-status.sh                staleness report from raw/sync-log.md, and the open questions' count; a shim for sync_status.py (the SessionStart status hook runs it through wiki.py)
-    sync_status.py                the work of sync-status.sh
-    ocr.sh                        shim for `wiki.py ocr`; removed in phase 5
-    ocr.py                        the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
+    sync_status.py                `wiki.py sync-status`: staleness report from raw/sync-log.md, and the open questions' count (also the SessionStart status hook)
+    ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
-    lint.sh                       deterministic wiki checks for /wiki:lint (read-only); a shim for lint.py
-    lint.py                       the work of lint.sh
-    wiki-check.sh                 setup check for /wiki:init check mode (read-only); also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere); a shim for wiki_check.py
-    wiki_check.py                 the work of wiki-check.sh, lint in-process
-    save.sh                       saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push); a shim for save.py
-    save.py                       the work of save.sh: the pin and URL checks, the merge, the path tiers, the host's protection (gh api on GitHub), the push or the holding branch
+    lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only)
+    wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
+    save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge, the path tiers, the host's protection (gh api on GitHub), the push or the holding branch
 scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/development.md, "Personal data")
 scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv
