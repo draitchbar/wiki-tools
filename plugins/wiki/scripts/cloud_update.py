@@ -22,8 +22,6 @@ plugin's empty git-hooks-off as hooks, TLS checked.
 
 Standalone (neither sourcelib nor contract): everything it needs is
 imported before the merge, which may replace this file and wiki.py.
-cloud-update.sh is now a shim that runs this (an old hooks.json line keeps
-working).
 """
 
 from __future__ import annotations

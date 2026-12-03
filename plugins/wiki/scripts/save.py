@@ -1,24 +1,24 @@
 """save.py: save a wiki's commits to its own remote.
 
-The body of save.sh, which is its launcher (docs/adr.md, 4). The model
+`wiki.py save` (docs/adr.md, 4; {wiki} save in the skills). The model
 never gets a push: this script does it, to the URL and branch pinned in
 the `save` section of the wiki's committed settings file,
 `.claude/settings.wiki.json`, read from HEAD (never from the working tree,
 which must match it).
 
-  save.sh                       integrate the remote's base, then push HEAD to it
-  save.sh --check               everything but the merge and the push (a dry run)
-  save.sh --update              fetch the base from the pinned URL and merge it, no push
-  save.sh --unattended          as save.sh; paths that need permission go to a
-                                holding branch (+ a draft pull request on GitHub)
-  save.sh --update --unattended as --update; refused while a holding branch
-                                (refs/heads/claude/wiki-<12 hex>) not yet in the
-                                remote's base is on the remote
-  save.sh --allow <path>...     push with these paths, which need permission;
-                                the list must be exactly the paths that do
+  save                       integrate the remote's base, then push HEAD to it
+  save --check               everything but the merge and the push (a dry run)
+  save --update              fetch the base from the pinned URL and merge it, no push
+  save --unattended          as save; paths that need permission go to a
+                             holding branch (+ a draft pull request on GitHub)
+  save --update --unattended as --update; refused while a holding branch
+                             (refs/heads/claude/wiki-<12 hex>) not yet in the
+                             remote's base is on the remote
+  save --allow <path>...     push with these paths, which need permission;
+                             the list must be exactly the paths that do
 
-Any other argument list is refused. The launcher puts `--plugin DIR` (the
-plugin folder as bash spells it) first. The `--allow` call this prints is
+Any other argument list is refused. `--plugin DIR` first (the tests')
+names the plugin folder; the call form never passes it. The `--allow` call this prints is
 in the wiki.py call form, the context's {wiki} line with the root filled
 in: <py> -I -S -X utf8 '<root>/scripts/wiki.py' save --allow '<path>'...
 (<py> `py -3` on Windows, `python3` elsewhere; <root> the plugin folder
@@ -84,7 +84,7 @@ KEYS = ("enabled", "url", "base", "content_paths")
 # written before the `save` section existed.
 FLAT_KEYS = ("enabled", "url", "base")
 HOLD_PREFIX = "claude/wiki-"
-# A holding branch: exactly the name save.sh gives one; other claude/wiki-*
+# A holding branch: exactly the name save gives one; other claude/wiki-*
 # branches are not its business.
 _HOLD_REF = re.compile(r"refs/heads/claude/wiki-[0-9a-f]{12}")
 # The guard's limits for an --allow call (guard.py's SAVE_MAX_PATHS and
@@ -267,7 +267,7 @@ def clean_env() -> dict[str, str]:
     """The environment for git and gh: no inherited GIT_* but the TLS ones
     (the cloud proxy's CA bundle), no prompts. Proxy and GH_* variables
     stay (the cloud proxy needs them). MSYS2_ARG_CONV_EXCL goes too: on
-    Windows py-run.sh sets it to * for this Python's own arguments, and
+    Windows a caller may set it to * for this Python's own arguments, and
     left in place it would also stop Git Bash's sh, which git runs for a
     local remote's `git-upload-pack '/C:/x'`, from turning /C:/x into
     C:/x, and the upload-pack would find no repository there."""

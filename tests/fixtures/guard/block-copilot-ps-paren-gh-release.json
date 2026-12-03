@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000602",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list (gh release delete v1 -y)",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list (gh release delete v1 -y)",
     "description": "<description>"
   }
 }

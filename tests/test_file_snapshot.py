@@ -1,19 +1,19 @@
-"""scripts/file-snapshot.sh (file_snapshot.py) against a throwaway wiki and
+"""`wiki.py file-snapshot` (file_snapshot.py) against a throwaway wiki and
 cache. Every case runs in-process through file_snapshot.main, in both
 modes (docs/adr.md, 6). One story: each walk builds on the snapshot the
 step before saved. Then the types it accepts (any access: tools type,
-standard or local) and refuses. A few chosen cases (BOUNDARY, and the
-missing Python) run through the launcher, in both modes."""
+standard or local) and refuses. A few chosen cases (BOUNDARY) run
+through the call form, in both modes."""
 
-import os
 import re
+import sys
 
 import file_snapshot
 import pytest
 
 from conftest import PLUGIN, call_main, git, norm, posix, write
 
-FSS = posix(PLUGIN / "scripts/file-snapshot.sh")
+FSS = [sys.executable, "-I", "-S", "-X", "utf8", posix(PLUGIN / "scripts/wiki.py"), "file-snapshot"]
 
 
 def _local_type(w, name, access):
@@ -50,10 +50,10 @@ def fs(tmp_path_factory, run):
 
     def fss(*args, cwd=w, env=None, launcher=False):
         """Result: file_snapshot.main in-process, or with launcher=True
-        through bash file-snapshot.sh."""
+        through the call form."""
         env = dict({"HOME": posix(home)}, **(env or {}))
         if launcher:
-            return run(["bash", FSS] + list(args), cwd=cwd, env=env)
+            return run(FSS + list(args), cwd=cwd, env=env)
         return call_main(file_snapshot.main, list(args), cwd=cwd, env=env)
 
     def merged(*args, **kw):
@@ -103,8 +103,8 @@ def test_outside_git(fs):
     assert fss("teams", "compare", cwd=t)[1] == 1
 
 
-# The cases that also cross the process boundary (bash, file-snapshot.sh,
-# py-run.sh, Python's stdout and stderr), in both modes: each covers
+# The cases that also cross the process boundary (the call form, Python's
+# stdout and stderr), in both modes: each covers
 # something the boundary can break that the in-process run can't see.
 BOUNDARY = [
     # A refusal: exit 1, the message on stderr, nothing on stdout.
@@ -112,7 +112,7 @@ BOUNDARY = [
     # Success, with non-ASCII text and a space in a path: stdout's encoding.
     ("non-ascii", "notes", "compare", "u1\tFiles/Økonomi plan.pdf\t7\n", 0, "out",
      "new\tFiles/Økonomi plan.pdf\t7\n"),
-    # HOME passed through bash, and the cache path in the message spelled
+    # HOME passed to the process, and the cache path in the message spelled
     # as Python spells it (Windows: C:/..., not Git Bash's /c/...).
     ("home-path", "chats", "compare", None, 1, "err",
      "file-snapshot: no walk file @TMP@/fshome/.cache/wiki-sources/fsw/chats/walk.tsv;"),
@@ -122,7 +122,7 @@ BOUNDARY = [
 @pytest.mark.parametrize("key,op,walk,rc,stream,text", [pytest.param(*b[1:], id="file-snapshot/boundary-" + b[0])
                                                          for b in BOUNDARY])
 def test_boundary(key, op, walk, rc, stream, text, fs):
-    """Through file-snapshot.sh, whatever --e2e says: the exit code, the
+    """Through the call form, whatever --e2e says: the exit code, the
     text on its stream and nothing on the other; the same as in-process."""
     t, _, _, fss = fs
     if walk is not None:
@@ -132,16 +132,6 @@ def test_boundary(key, op, walk, rc, stream, text, fs):
     assert got.rc == rc and text in streams.pop(stream) and list(streams.values()) == [""], got
     assert (got.rc, norm(got.out, t), norm(got.err, t)) == (want.rc, norm(want.out, t), norm(want.err, t)), got
 
-
-@pytest.mark.checks("file-snapshot/no-python")
-def test_no_python(fs, tmp_path):
-    """The launcher's own refusal (py-run.sh): a boundary case by nature."""
-    for c in ("python", "python3", "py"):
-        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    env = {"CLAUDE_PLUGIN_DATA": posix(tmp_path / "data"), "CLAUDE_CONFIG_DIR": posix(tmp_path / "cfg"),
-           "PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")}
-    out, rc = fs[2]("teams", "compare", env=env, launcher=True)
-    assert rc == 1 and out.startswith("file-snapshot: no Python 3.11 or later found"), out
 
 
 NAMES = ["file-snapshot/refuse-no-walk", "file-snapshot/refuse-two-fields", "file-snapshot/refuse-bad-size",

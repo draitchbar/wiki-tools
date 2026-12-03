@@ -157,7 +157,7 @@ def _check(t):
 
 
 TOOL_NAMED = ["gmail", "jira", "ms-teams", "google-drive"]
-# What a contract or the skill quotes from `sources.sh show`, with the contracts that quote it.
+# What a contract or the skill quotes from `sources show`, with the contracts that quote it.
 QUOTED = {
     "this session: cloud": TOOL_NAMED,
     "Reader tools and their cloud names": TOOL_NAMED,
@@ -168,7 +168,7 @@ QUOTED = {
 
 
 def _show_cloud(tmp_path):
-    """`sources.sh show` of a gmail, a jira and a google-drive instance in a cloud session."""
+    """`sources show` of a gmail, a jira and a google-drive instance in a cloud session."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     git(w, "init", "-q")
     g = "mcp__claude_ai_Google_Drive__"
@@ -183,7 +183,7 @@ def _show_cloud(tmp_path):
 
 
 def test_contracts_quote_show_output(tmp_path, cli):
-    """Each string the contracts and the skill quote from `sources.sh show`
+    """Each string the contracts and the skill quote from `sources show`
     in a cloud session is in its real output, and in the contracts."""
     w = _show_cloud(tmp_path)
     out, heads = "", []

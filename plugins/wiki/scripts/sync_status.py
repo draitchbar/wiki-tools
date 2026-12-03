@@ -1,6 +1,6 @@
 """sync_status.py: how long ago each source in raw/sync-log.md was checked.
 
-The body of sync-status.sh, which is its launcher (docs/adr.md, 4). Runs as a SessionStart hook
+`wiki.py sync-status` (docs/adr.md, 4). Runs as a SessionStart hook
 (stdout becomes session context) and from the /wiki:sync-status skill.
 Prints nothing when the wiki has no sync-log. Read-only, always exit 0.
 

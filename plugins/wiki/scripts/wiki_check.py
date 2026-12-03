@@ -1,7 +1,7 @@
 """wiki_check.py: read-only setup check for a raw/wiki-layout wiki.
 
-The body of wiki-check.sh, which is its launcher (docs/adr.md, 4). Same checks, report and exit
-codes as the bash version, byte for byte (checked by recording every call
+`wiki.py wiki-check` (docs/adr.md, 4). Same checks, report and exit
+codes as the bash wiki-check.sh it replaced, byte for byte (checked by recording every call
 of the test suite on both), except:
 
 - lint runs in-process (lint.report), not as a second script;
@@ -10,11 +10,9 @@ of the test suite on both), except:
 - the source permission rules are checked by sourcelib.settings_check
   directly, so a failure there is an internal error (exit 3), not "all
   present";
-- the Python check names the interpreter running this check (bash probed
-  one like py-launch.sh does), and the one the hooks start (`py -3` on
-  Windows, `python3` elsewhere), failing when that is missing or older
-  than 3.11. Without Python the launcher prints its own message and exits
-  1 instead of a report;
+- the Python check names the interpreter running this check, and the
+  one the hooks start (`py -3` on Windows, `python3` elsewhere), failing
+  when that is missing or older than 3.11;
 - two checks the bash version never had: Markdown files outside the
   layout (INFO), and, outside a git repo, a pointer to /wiki:init when
   the folder's settings enable the plugin;
@@ -35,8 +33,8 @@ of the test suite on both), except:
 
   wiki_check.py --plugin DIR
 
---plugin is the plugin folder as bash spells it (the launcher passes it):
-messages use that spelling, files are opened through its native form. Run
+--plugin names the plugin folder (the tests'; the call form never passes
+it, so it is wiki.py's own): messages use that spelling, files are opened through its native form. Run
 it from inside a wiki. Prints a Markdown pass/fail list with a fix for
 each failure and writes nothing. Makes no calls to any source; sources are
 checked at their first ingest. Exit 0 when every check passes, 1 when any
@@ -477,7 +475,7 @@ class Check:
                 self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
                           "(you, not Claude)" % f)
 
-        # 5b. Saving to the wiki's remote (save.sh): opt-in, so only a
+        # 5b. Saving to the wiki's remote (save): opt-in, so only a
         # config that is there can fail.
         self.save_config(root)
 

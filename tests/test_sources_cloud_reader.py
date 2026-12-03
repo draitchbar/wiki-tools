@@ -1,4 +1,4 @@
-"""A reader that is a local command, in a cloud session: `sources.sh list`,
+"""A reader that is a local command, in a cloud session: `sources list`,
 `show` and `due` report an access: tools instance whose `reader` items are
 all shell rules (`Bash(...)`, `PowerShell(...)`) as not available there; one bound to connector
 tools (`mcp__...`) only, or to both kinds, stays available (Check names

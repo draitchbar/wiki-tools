@@ -1,1 +1,1 @@
-wiki guard: {wiki} save with an argument other than --check, --update or --unattended (--allow <paths>) runs only from the Bash tool, which asks the user. Run it as a Bash call.
+wiki guard: the plugin's scripts run only in the call form: {wiki} save <arguments>, {wiki} as the session context names it; save.sh is no longer one of them.

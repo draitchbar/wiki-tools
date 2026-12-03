@@ -1,4 +1,4 @@
-"""The shared setup of the save.sh tests (test_save*.py), split into
+"""The shared setup of the save tests (test_save*.py), split into
 modules so they run on separate workers (xdist --dist loadfile, #115).
 
 Each test gets a wiki whose remote is a local bare repository, reached
@@ -13,12 +13,12 @@ each kind is built once per module (`built`) and copied for every test,
 always to the same folder (`cur`): the committed pin and the other
 clone's origin name that folder, so a copy needs no rewiring.
 
-`Wiki.save` runs save.py in-process, also with --e2e (a launcher start
+`Wiki.save` runs save.py in-process, also with --e2e (a process start
 is slow on Windows, #123); only `save(..., launcher=True)` goes through
-`cli`, so --e2e runs it through bash save.sh: a save (test_push), a
-refusal (test_permission_refused, one unknown-arguments case) and a
-conflict, exit 3 (test_non_ff_conflict). test_launcher and
-test_non_utf8_path always run bash.
+`cli`, so --e2e runs it in the call form: a save (test_push), a refusal
+(test_permission_refused, one unknown-arguments case) and a conflict,
+exit 3 (test_non_ff_conflict). test_call_form and test_non_utf8_path
+always run the call form.
 """
 
 import itertools
@@ -124,8 +124,8 @@ class Wiki:
         git(self.other, "push", "-q", "origin", "HEAD:main")
 
     def save(self, *args, env=None, cwd=None, launcher=False):
-        """save.sh in the wiki (or cwd): save.main in-process; launcher:
-        through cli, so --e2e runs bash save.sh."""
+        """save in the wiki (or cwd): save.main in-process; launcher:
+        through cli, so --e2e runs the call form."""
         env, cwd = dict(self.env, **(env or {})), cwd or self.w
         if launcher:
             return self.cli("save", *args, cwd=cwd, env=env, launcher="e2e")

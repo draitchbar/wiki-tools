@@ -1,8 +1,8 @@
-"""py-run.sh (docs/adr.md, 4): the launcher for scripts and the bridge
+"""py-run.sh (docs/adr.md, 4): _pr_find and _pr_call, the bridge
 lib-source.sh calls (formerly the py-run section of run-tests.sh). End to
-end by nature: a copy of py-run.sh beside a test script that echoes what it
-got, and lib-source.sh's bridge through bash. Also the argument round trip
-from Python to bash (step 6's first Windows check)."""
+end by nature: a copy of py-run.sh, sourced, beside a test script that
+echoes what it got, and lib-source.sh's bridge through bash. Also the
+argument round trip from Python to bash (step 6's first Windows check)."""
 
 import os
 import re
@@ -31,7 +31,9 @@ def prt(tmp_path_factory):
 
 
 def prx(run, prt, *args, env=None, input=b""):
-    return run(["bash", prt + "/py-run.sh"] + list(args), env=env, input=input, merged=True)
+    """_pr_call ARGS... with the copy sourced, as lib-source.sh sources it."""
+    return run(["bash", "-c", '. "$1/py-run.sh"; shift; _pr_call "$@"', "_", prt] + list(args), env=env,
+               input=input, merged=True)
 
 
 ODD = ["a b", "æøå", "/c/x", "C:/y", "/tmp/z", "*", "lib/*", "@p.txt", "-e @x", '"q"', "back\\",
@@ -66,11 +68,6 @@ def test_exit_code(run, prt):
 def test_stdin(run, prt):
     assert b"stdin=hello\n" in prx(run, prt, "echo_args", input=b"hello").merged
 
-
-@pytest.mark.parametrize("name", [pytest.param("../echo_args", id="py-run/bad-name"),
-                                  pytest.param("nosuch", id="py-run/missing-script")])
-def test_bad_script(name, run, prt):
-    assert prx(run, prt, name).rc == 2
 
 
 # The interpreter: CLAUDE_PLUGIN_DATA's cache first, then the hooks' cache
@@ -116,7 +113,7 @@ def test_old_cache_never_read(run, prt, caches):
 @pytest.mark.checks("py-run/below-floor-rejected")
 def test_below_floor_rejected(run, prt, tmp_path):
     """The probe's floor: the real Python with its version set back to just
-    under the floor is rejected, as in py-launch.sh."""
+    under the floor is rejected."""
     for c in ("python3", "py"):
         write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
     write(tmp_path / "bin" / "python", '#!/bin/sh\nexec "%s" -I -S -c "import sys; sys.version_info = '
@@ -144,17 +141,12 @@ def test_no_python(run, prt, nopy):
     assert r.merged.startswith(b"echo_args: no Python 3.11 or later found")
 
 
-@pytest.mark.checks("py-run/same-candidates", "py-run/same-floor")
-def test_same_candidates():
-    """The same probe as py-launch.sh: same candidates, same order, the same
-    floor (and the one the tests and wiki_check.py's hooks check assume)."""
-    pl, pr = (SCRIPTS / "py-launch.sh").read_text(), (SCRIPTS / "py-run.sh").read_text()
-    a = re.search(r"^ *for _pl_c in (.*); do$", pl, re.M).group(1)
-    b = re.search(r"^ *for c in (.*); do$", pr, re.M).group(1)
-    assert a == b
-    fa = re.findall(r"^_pl_floor=(.*)$", pl, re.M)
-    fb = re.findall(r"^_pr_floor=(.*)$", pr, re.M)
-    assert fa == fb == [FLOOR]
+@pytest.mark.checks("py-run/same-floor")
+def test_same_floor():
+    """The probe's floor is the one the tests, wiki_check.py's hooks check
+    and the guard assume."""
+    pr = (SCRIPTS / "py-run.sh").read_text()
+    assert re.findall(r"^_pr_floor=(.*)$", pr, re.M) == [FLOOR]
     assert "\nFLOOR = (%s)\n" % FLOOR.replace(".", ", ") in (SCRIPTS / "wiki_check.py").read_text()
     assert "sys.version_info < (%s)" % FLOOR.replace(".", ", ") in (SCRIPTS / "guard.py").read_text()
 
