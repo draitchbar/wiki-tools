@@ -404,8 +404,7 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     first "" for a leading *; spaces inside the rule are kept, as they
     are part of it. Two spellings the rule's text doesn't hold are still
     caught: a first part that is only a shell or interpreter name
-    (_DENY_SHELLS), or one given as a path (/bin/bash), is dropped, as ""
-    (sh x.sh, bash<&0 x.sh); a part whose
+    (_DENY_SHELLS) is dropped, as "" (sh x.sh, bash<&0 x.sh); a part whose
     first word is a path keeps it from its last segment on (cd .../scripts
     && bash ./x.sh, a relative path, //, /./). So
     bash */plugins/x/x.sh signin* is ("", "x.sh signin"), never the
@@ -414,7 +413,7 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     if len(parts) == 1:
         return (parts[0],)
     first = parts[0].lstrip(" ")
-    if _path_tail(first).strip(" ") in _DENY_SHELLS:  # bash, or /bin/bash
+    if first.strip(" ") in _DENY_SHELLS:
         first = ""
     return tuple(_path_tail(p) for p in [first] + parts[1:])
 
