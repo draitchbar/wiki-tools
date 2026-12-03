@@ -192,7 +192,7 @@ def test_ocr_not_installed(run_ocr, monkeypatch):
     assert r.err == b"ocr: no such file: nosuch.pdf\n", r
 
 
-USAGE = 'ocr: usage: ocr.sh [--key=<key>] "<pdf>" [<languages, e.g. dan+eng>]\n'
+USAGE = "ocr: usage: {wiki} ocr [--key=<key>] '<pdf>' [<languages, e.g. dan+eng>] (either may be '@<file>')\n"
 
 
 @pytest.mark.parametrize("args,msg", [
@@ -401,3 +401,84 @@ def test_core_make_sidecar(ow, monkeypatch):
     monkeypatch.setenv("FAKE_OCR_EXIT", "2")
     with pytest.raises(ocr.Die, match="^ocrmypdf failed on .*/ocrw/scan.pdf$"):
         ocr.make_sidecar(w, w + "/scan.pdf", "scan.pdf", "eng")
+
+
+# '@<file>' (sourcelib.at_file): either positional's value is the first
+# line of a file below the wiki or, with --key, the key's cache folder.
+
+@pytest.fixture
+def at(ow):
+    """at(rel, text): a path file written below tmp, removed after."""
+    made = []
+
+    def _at(rel, text):
+        made.append(write(ow[0] / rel, text))
+    yield _at
+    for f in made:
+        f.unlink()
+
+
+@pytest.mark.checks("ocr/at-file-pdf", "ocr/at-file-languages")
+def test_ocr_at_file(run_ocr, ow, at):
+    """The pdf (an absolute path, a CRLF line end) and the languages, each
+    from a path file below the wiki, called from a subfolder."""
+    at("ocrw/_at/pdf.txt", posix(ow[0] / "ocrw/scan.pdf") + "\r\nignored\n")
+    at("ocrw/_at/langs.txt", "dan+eng\n")
+    r, side = run_ocr("@_at/pdf.txt", "@./_at/langs.txt", cwd="ocrw/sub")
+    assert (r.rc, r.err) == (0, b""), r
+    assert list(side) == ["scan.txt"] and langs(side) == "langs=dan+eng"
+
+
+@pytest.mark.checks("ocr/at-file-name-chars")
+def test_ocr_at_file_name_chars(run_ocr, ow, at):
+    """A name the call form can't carry (&, !, ( ), ') arrives as written:
+    on Windows the fake is a .cmd, which refuses it naming it."""
+    name = "a&b (1) 'x'!.pdf"
+    at("ocrw/" + name, "pdf")
+    at("ocrw/_at/p.txt", name + "\n")
+    r, side = run_ocr("@_at/p.txt")
+    if IS_WIN:
+        assert r.rc == 1 and ("the path '%s' has a character" % name).encode() in r.err, r
+    else:
+        assert r.rc == 0 and list(side) == ["a&b (1) 'x'!.txt"], r
+
+
+@pytest.mark.checks("ocr/at-file-key-cache")
+def test_ocr_at_file_key_cache(run_ocr, at):
+    """With --key the path file may be in the key's cache folder; its value
+    is still a path below that folder."""
+    at("home/.cache/wiki-sources/ocrw/scans/p.txt", "2026/cached.pdf\n")
+    r, side = run_ocr("--key=scans", "@p.txt")
+    assert r.rc == 0 and list(side) == ["cached.txt"], r
+
+
+AT_REL = "a file argument is a relative path below the wiki%s, without '.' or '..' segments."
+
+
+@pytest.mark.parametrize("args,files,msg", [
+    pytest.param(["@../ocrw/_at/p.txt"], {}, "'@../ocrw/_at/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-dotdot"),
+    pytest.param(["@/x/p.txt"], {}, "'@/x/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-absolute"),
+    pytest.param(["@C:/x/p.txt"], {}, "'@C:/x/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-drive"),
+    pytest.param(["@~/p.txt"], {}, "'@~/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-home"),
+    pytest.param(["@"], {}, "'@': " + AT_REL % "", id="ocr/at-file-refuse-empty"),
+    pytest.param(["@_at/nosuch.txt"], {}, "'@_at/nosuch.txt': no such file below the wiki.",
+                 id="ocr/at-file-refuse-missing"),
+    pytest.param(["--key=scans", "@../p.txt"], {}, "'@../p.txt': " + AT_REL % " or the cache folder of scans",
+                 id="ocr/at-file-refuse-key-dotdot"),
+    pytest.param(["@_at/p.txt"], {"ocrw/_at/p.txt": "\nscan.pdf\n"}, "'@_at/p.txt': its first line is empty.",
+                 id="ocr/at-file-refuse-empty-line"),
+    pytest.param(["@_at/p.txt"], {"ocrw/_at/p.txt": "../x.pdf\n"},
+                 "the pdf must be a path below the wiki, without '.' or '..' segments.",
+                 id="ocr/at-file-value-checked"),
+    pytest.param(["scan.pdf", "@_at/l.txt"], {"ocrw/_at/l.txt": "dan;rm\n"},
+                 "languages must be Tesseract codes joined by +, e.g. dan+eng", id="ocr/at-file-languages-checked"),
+    pytest.param(["--key=scans", "@_at/p.txt"], {"ocrw/_at/p.txt": "/x/cached.pdf\n"},
+                 "with --key the pdf is a path below the key's cache folder, not an absolute path.",
+                 id="ocr/at-file-key-absolute"),
+])
+def test_ocr_at_file_refused(args, files, msg, run_ocr, at):
+    for rel, text in files.items():
+        at(rel, text)
+    r, side = run_ocr(*args)
+    assert (r.rc, r.out, r.err.decode("utf-8")) == (1, b"", "ocr: %s\n" % msg), r
+    assert side == {}

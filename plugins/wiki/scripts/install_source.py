@@ -234,7 +234,7 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # d
     rc = 0
     try:
         miss: list[tuple[str, str]] | None
-        miss, blocked = sourcelib.settings_check(root, plugin, sf)
+        miss, blocked, _ = sourcelib.settings_check(root, plugin, sf)
     except sourcelib.BindingMixError as e:  # the wiki's bindings, not a bug
         sourcelib.err("install-source-file: %s" % e)
         miss, blocked, rc = None, [], 1

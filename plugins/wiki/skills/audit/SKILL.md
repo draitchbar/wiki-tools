@@ -4,7 +4,6 @@ description: Fact-check one wiki page against its sources. Each figure, date and
 argument-hint: "<page slug or path>"
 disable-model-invocation: true
 allowed-tools:
-  - Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/decode-download.sh *)
   - Bash(pdftotext *)
   - Bash(libreoffice --headless --convert-to *)
   - Bash(git add *)

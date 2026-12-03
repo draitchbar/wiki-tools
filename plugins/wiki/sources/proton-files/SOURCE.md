@@ -17,6 +17,8 @@ operations:
   - size (required)
   - download (required)
   - status (recommended)
+recommended_tools:
+  - Edit(~/.cache/wiki-sources/*/*/**) (download)
 read_tools:
 bookkeeping_tools:
 forbidden_tools:
@@ -56,7 +58,7 @@ The reader must refuse a path outside the roots: try **info** on the parent of a
 
 ## Check
 1. **Reader.** If the instance has no `reader` list, or a tool it names isn't available, stop the ingest and start `/wiki:bind-reader <key>`; the ingest resumes with a new `/wiki:ingest <key>` once the user has installed the instance file it drafts. Otherwise name the tool that does each operation above, as the `reader` list says (the `proton` plugin's skill maps them to its commands); **status** if it has one. If none can do **changed since** and **download**, stop: the prerequisite is missing (see **Caveats**).
-2. **Roots.** **changed since** `never` (one call: every file below the roots) and **size** on each root folder. Report the main subfolders, file counts, the newest modification date and the size. If a root is wrong, propose the corrected instance file for the user to install (`install-source-file.sh`).
+2. **Roots.** **changed since** `never` (one call: every file below the roots) and **size** on each root folder. Report the main subfolders, file counts, the newest modification date and the size. If a root is wrong, propose the corrected instance file for the user to install (`{wiki} install-source-file`).
 
 ## List new
 One call: **changed since** `"<last_checked_<key>>"` (at a first ingest: `"<starting point>"`, or `never` for everything). It includes files from the `last_checked` day itself, because that day may not have been read in full; skip files that the `raw/sync-log.md` history or a page's `sources:` already names with the same modification time. Apply the user's filter to the printed paths. Use **list folder** only to look at one folder in detail.
@@ -79,7 +81,7 @@ For an audit, fetch the cited files once in the main session (into `<cache>`) an
 
 ## Caveats
 - **Prerequisite, per machine** (bound to the instance by `/wiki:bind-reader`): a Proton Drive reader available to Claude that does the operations above, read-only, e.g. the `proton` plugin (skill `proton:drive`) from `draitchbar/aitchbar-ai-tools`, loaded from a local clone (its README: the guard refuses commands naming `.claude/plugins/`). Its command must not contain `proton-drive`, or the guard refuses it. The reader needs the CLI on PATH and `proton-drive auth login` done by hand in a terminal (the session lives in the OS keychain).
-- **Settings:** `{wiki} sources settings` gives only the deny rule for the CLI; the wiki's `Read(~/.cache/wiki-sources/**)` rule (settings template) covers the downloads. Allow the reader's command yourself, once per machine in your user settings (`~/.claude/settings.json`), as its README says. Don't allow `proton-drive` itself.
+- **Settings:** `{wiki} sources settings` gives only the deny rule for the CLI; the wiki's `Read(~/.cache/wiki-sources/**)` rule (settings template) covers the downloads; the instance's `reader_allow` cache rule (`recommended_tools`) spares the prompt for a path file written below the cache. Allow the reader's command yourself, once per machine in your user settings (`~/.claude/settings.json`), as its README says. Don't allow `proton-drive` itself.
 - **Roots** are kept by passing them on every call; the reader refuses paths outside the roots it is given. That stops mistakes; it doesn't stop a call that leaves them out. Keep to the roots.
 - **Proton Docs and Sheets are skipped by the CLI's download.** If CLAUDE.md says only exported copies are ingested (Docs → .md, Sheets → .csv, uploaded next to the originals), skip `.protondoc`/`.protonsheet` files and list them for the user.
 - If the reader refuses (outside the roots, CLI syntax changed, not signed in, unknown operation), stop and show the user the message. Don't try another route to Proton Drive. A syntax refusal is fixed where the reader is maintained.

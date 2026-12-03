@@ -98,12 +98,11 @@ def test_frontmatter_plain_scalars():
 
 
 PLUGIN_MD = sorted(REPO.glob("plugins/*/skills/**/*.md")) + sorted(REPO.glob("plugins/*/agents/*.md"))
-# Old-form core scripts that a standard source contract still names (until
-# phase 3 switches those contracts to the call form), and ocr.sh: the one
-# allowed-tools shape a plugin skill may keep, because the guard is silent
-# on the old form and only the skill's allow spares Claude a prompt.
-KEPT_SCRIPTS = ("decode-download.sh", "file-snapshot.sh", "ocr.sh")
-KEPT_FORM = "Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/%s *)"
+# The core scripts a skill or contract may no longer name by path: the call
+# form (`{wiki} <command>`) replaced them all (the plan's C3). Wrappers under
+# sources/<type>/ and the sourced libraries are not core helpers.
+CORE_SH = ("schema.sh", "cloud-update.sh", "sync-status.sh", "sources.sh", "lint.sh", "wiki-check.sh", "save.sh",
+           "ocr.sh", "decode-download.sh", "file-snapshot.sh", "install-source-file.sh", "py-launch.sh")
 
 
 def allowed_tools(path):
@@ -156,10 +155,8 @@ def test_plugin_skills_are_client_neutral():
     """No skill, sub-file or agent of a plugin uses a Claude-only pattern: a
     `!` command line, `${CLAUDE_PLUGIN_ROOT}` in the text (skills write
     `{plugin}` and `{wiki}`, which the session context defines), or an
-    allowed-tools item naming a plugin script or source wrapper, except the
-    old-form core scripts kept for the contracts that still name them."""
+    allowed-tools item naming a plugin script or source wrapper."""
     assert PLUGIN_MD
-    kept = [KEPT_FORM % s for s in KEPT_SCRIPTS]
     bad = []
     for path in PLUGIN_MD:
         head, body = split_md(path)
@@ -169,40 +166,30 @@ def test_plugin_skills_are_client_neutral():
             bad.append("%s: ${CLAUDE_PLUGIN_ROOT}" % rel)
         if path.name == "SKILL.md":
             bad += ["%s: allowed-tools: %s" % (rel, i) for i in allowed_tools(path)
-                    if re.search(r"scripts/|sources/|\.sh", i) and i not in kept]
+                    if re.search(r"scripts/|sources/|\.sh", i)]
     assert bad == []
 
 
-def _contract_scripts():
-    """The core scripts (old form) each standard contract's body names."""
-    found = {}
-    for path in sorted(REPO.glob("plugins/wiki/sources/*/SOURCE.md")):
-        _, body = split_md(path)
-        names = set(re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([a-z-]+\.sh)", body))
-        if names:
-            found[path.parent.name] = names
-    return found
+def _named_core_scripts():
+    """Where a skill, a sub-file, an agent, a standard contract, the schema or
+    a template names a core `.sh` script, as a word anywhere (`ocr.sh`, not
+    only `scripts/ocr.sh`): a list of "file: name". Allowed: `save.sh` in
+    skills/save/SKILL.md, which explains the guard's text rule."""
+    plugin = REPO / "plugins" / "wiki"
+    names = set(CORE_SH) | {p.name for p in (plugin / "scripts").glob("*.sh")
+                            if p.name not in ("lib-source.sh", "run-wrapper.sh", "py-run.sh")}
+    word = re.compile(r"(?<![\w.-])(%s)(?![\w-])" % "|".join(re.escape(n) for n in sorted(names)))
+    paths = sorted(plugin.glob("skills/**/*.md")) + sorted(plugin.glob("agents/*.md")) +         sorted(plugin.glob("sources/*/SOURCE.md")) + sorted(plugin.glob("schema/*.md")) +         sorted(plugin.glob("templates/**/*.md"))
+    return ["%s: %s" % (path.relative_to(REPO), name)
+            for path in paths
+            for name in sorted(set(word.findall(path.read_text(encoding="utf-8"))))
+            if (path.relative_to(plugin).as_posix(), name) != ("skills/save/SKILL.md", "save.sh")]
 
 
-@pytest.mark.checks("agents/contract-calls-approved")
-def test_contract_old_form_calls_are_preapproved():
-    """A standard contract that still names an old-form core script (which
-    runs without a prompt only through a skill's allowed-tools: the guard is
-    silent on that form) is covered by every skill that fetches with a
-    contract: ingest and clarify, and audit too for the download decoder.
-    Calls in the call form (`{wiki} ...`) need nothing here. Nothing is kept
-    without a reason: each kept script is named by a contract, or is ocr.sh."""
-    scripts = _contract_scripts()
-    assert scripts, "the standard contracts name old-form scripts until phase 3"
-    skills = REPO / "plugins" / "wiki" / "skills"
-    for source, names in scripts.items():
-        assert names <= set(KEPT_SCRIPTS), (source, names)
-        for name in names:
-            readers = ["ingest", "clarify"] + (["audit"] if name == "decode-download.sh" else [])
-            for skill in readers:
-                assert KEPT_FORM % name in allowed_tools(skills / skill / "SKILL.md"), (source, name, skill)
-    named = set().union(*scripts.values()) | {"ocr.sh"}
-    for path in skills.glob("*/SKILL.md"):
-        for item in allowed_tools(path):
-            if "scripts/" in item:
-                assert item[len("Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/"):].split(" ")[0] in named, (path, item)
+@pytest.mark.checks("agents/no-core-sh-named")
+def test_no_skill_or_contract_names_a_core_sh_script():
+    """Every skill, contract and schema file reaches a core script through
+    the call form (`{wiki} <command>`), which the guard allows without a
+    skill's allowed-tools: none names a core `.sh` script (the guard-text mention of `save.sh` in the save skill aside), and no
+    skill's allowed-tools item names a script (test_plugin_skills_are_client_neutral)."""
+    assert _named_core_scripts() == []

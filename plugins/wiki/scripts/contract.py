@@ -237,6 +237,18 @@ def rule_ok(r: str) -> bool:
     return bool(_MCP_TOOL.match(r) or _SHELL_RULE.match(r))
 
 
+# A tool-neutral contract's `recommended_tools:` items, `<rule> (<operation>)`:
+# a rule that spares a prompt for the operation it serves, never one that
+# protects; an instance's binding takes it up as a `reader_allow` item.
+_RECOMMENDED = re.compile(r"(\S+\)) \(([a-z][a-z0-9 ]*[a-z0-9])\)\Z", re.ASCII)
+
+
+def recommended_item(item: str) -> tuple[str, str] | None:
+    """A `recommended_tools` item as (rule, operation), or None."""
+    m = _RECOMMENDED.fullmatch(item.strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
 def reader_item(item: str) -> tuple[str, str, str, str] | None:
     """A `reader` item as (operation, rule, limit field, limit value), the
     limit ("", "") when there is none; None if it doesn't parse."""

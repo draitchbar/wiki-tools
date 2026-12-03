@@ -736,7 +736,7 @@ def wiki_call(root: str) -> str:
 
 def call_arg_ok(p: str) -> bool:  # noqa: PLR0911  # docs/adr.md, 22
     """True if p can be written as '<p>' in the call form: the guard's
-    _cf_arg_problem finds nothing in it (a leading @, a pattern file's
+    _cf_arg_problem finds nothing in it (a leading @, a file argument's
     mark there, is checked as the guard does: the rest as a relative path;
     wiki.py hands save the argument as it is)."""
     if not p or not all(c in _CF_TEXT_ASCII or (c >= "\x80" and not _CF_INVISIBLE.match(c)
