@@ -6,7 +6,7 @@ argument-hint: "<key>, e.g. jira"
 
 # Bind reader: $ARGUMENTS
 
-A **tool-neutral** source type (`access: tools`) lists the operations it needs and names no tools. This skill binds one instance of such a type to the tools this machine has. The binding is a `reader` list in the instance file's frontmatter, one item per operation, which every later ingest follows, settings checks and the guard enforces; and a `## Reader` section in its body, with the fixed arguments in words. You **write nothing yourself**: you hand over drafts, and the user installs them.
+A **tool-neutral** source type (`access: tools`) lists the operations it needs and names no tools. This skill binds one instance of such a type to the tools this machine has. The binding is a `reader` list in the instance file's frontmatter, one or more items per operation (alternatives), which every later ingest follows, settings checks and the guard enforces; and a `## Reader` section in its body, with the fixed arguments in words. You **write nothing yourself**: you hand over drafts, and the user installs them.
 
 **Hard rules**
 - `$ARGUMENTS` must be one instance key. If it is empty, or the instance's type isn't `access: tools`, say so and stop.

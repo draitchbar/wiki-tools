@@ -16,7 +16,7 @@ How it is used (`docs/adr.md`, 17):
 - `{wiki} sources show <key>` prints each bound tool with its cloud name, and whether this session is local or cloud.
 - Read by `scripts/sourcelib.py` and by the guard. The guard's source denies (`docs/adr.md`, 3) refuse a denied MCP tool under its local name, its cloud name (from this table) and Copilot's `<server>-<tool>`, so a table it can't read makes the wiki broken: every shell and write call is refused until it is fixed. This file is not a source type.
 
-A pair is added by pull request to wiki-tools, only after the connector was seen live on both surfaces with the same short tool names, compared in both directions. The first three pairs were added before the local side of that comparison (check 11 in `docs/plans/cloud-wikis.md`), on the cloud side's match and the documented local names; a mismatch found there is fixed by pull request. A connector not listed keeps one name, as bound.
+A pair is added by pull request to wiki-tools, only after the connector was seen live on both surfaces with the same short tool names, compared in both directions. The first three pairs were added before the local side of that comparison (check 11 in `docs/plans/cloud-wikis.md`), on the cloud side's match and the documented local names; a mismatch found there is fixed by pull request. A connector not listed keeps one name, as bound. An `mcp:<server>/<tool>` item renders through this table like a literal; `@copilot` marks a server only Copilot has, which has no row here.
 
 ## Sightings
 

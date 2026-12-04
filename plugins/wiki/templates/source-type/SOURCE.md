@@ -42,6 +42,13 @@ How to fill this contract
     prompt for the operation it serves (never one that protects). Not required:
     wiki-check warns while an instance that binds the operation lacks it, and
     /wiki:bind-reader drafts it as a `reader_allow` item.
+  - probe (access tools only, optional): one line, `<operation>, <operation>...`
+    (the last a required one): what a session tests first to find a usable
+    reader item.
+  - cursor_groups (access tools only, optional): `<name>: <operation>, ...
+    (<state field>)` items, operations that stand or fall together (all bound
+    and usable, or the instance has no reader); the state field is its own,
+    never last_checked.
   - platforms: where it works: linux, windows.
   - parameters: one item per instance setting, `name (required|optional): description`.
     A parameter named `roots` holds absolute paths; the guard treats them as

@@ -43,6 +43,8 @@ plugins/wiki/
     lib-source.sh                 jq-free instance reading for the source wrappers and the wikis' local types; validation runs in sourcelib.py
     py-run.sh                     finds Python for the bridge lib-source.sh calls (`_pr_find`, `_pr_call`); sourced only
     sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
+    readers.py                    the session surface (claude-local, claude-cloud, copilot) and what each reader item is there: states, "no reader in this session", `sources show`'s reader lines (no command line)
+    reader_checks.py              validation of the reader forms: contract `probe:` and `cursor_groups:`, `reader_plugin`/`reader_script`, Copilot-name collisions, the GitHub refusal at install, newer-form notes
     sources.py                    read-only view of a wiki's sources (`wiki.py sources` list, show, due, catalog, contract, settings, check-settings)
     install_source.py             the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing
     decode_download.py            `wiki.py decode-download`: a base64 download (e.g. Google Drive) into the source cache; finds the base64 (plain, or a saved tool result's "content") and decodes it
