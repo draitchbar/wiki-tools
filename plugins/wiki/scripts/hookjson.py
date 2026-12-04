@@ -425,3 +425,12 @@ def lower(s: str) -> str:
 def norm(s: str) -> str:
     """Lowercase (ASCII), backslashes to slashes, for path matching."""
     return lower(s.replace("\\", "/"))
+
+
+def as_given(raw: str, hit: str) -> str:
+    """hit, a piece of norm(raw), as raw first spells it: the guard matches
+    without case, its messages name a path in the call's own case (slashes
+    for backslashes, as norm). hit itself if raw doesn't hold it."""
+    s = raw.replace("\\", "/")
+    i = lower(s).find(hit)
+    return s[i:i + len(hit)] if i >= 0 else hit

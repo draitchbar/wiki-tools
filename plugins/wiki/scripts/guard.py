@@ -203,7 +203,7 @@ import re
 
 import contract as C
 import hookjson
-from hookjson import lower, norm
+from hookjson import as_given, lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
 TYPE_CHECKING = False
@@ -2355,7 +2355,7 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
                 "be plain." % s.rsplit("/", 1)[-1])
     if s is not None and source_script(s):
         return ("'%s' is not this plugin's copy or not a script its contract lists. "
-                "Run the wiki's scripts from the plugin folder the skills name." % s)
+                "Run the wiki's scripts from the plugin folder the skills name." % as_given(call.command, s))
     return None
 
 
@@ -2470,7 +2470,7 @@ def protected_shell(call: HookCall, ctx: Context) -> str | None:
                "word out, or the user runs the command in a terminal")
     return ("command touches protected '%s'. The guard matches the command's text, so %s. "
             "Sources are read only as their SOURCE.md says (a wrapper script, MCP tools or a "
-            "reader); guard and source files are edited by the user.%s" % (hit or word, how, ps))
+            "reader); guard and source files are edited by the user.%s" % (as_given("\n".join(texts(call)), hit or word), how, ps))
 
 
 def roots_shell(call: HookCall, ctx: Context) -> str | None:
