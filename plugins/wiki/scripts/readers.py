@@ -190,7 +190,16 @@ def _why(c: str, sess: Session, items: list[Item], usable: set[str],
     if sess.name == CLAUDE_CLOUD and all(_shell(v.entry) for v in items):
         return LOCAL_READER
     if not usable - {o for g in groups for o in g.ops}:
-        return "%s (%s): none of its reader items can be used here" % (NO_READER, sess.name)
+        held = [g for g in groups if usable & set(g.ops)]
+        if not held:
+            why = "none of its reader items can be used here"
+        elif len(held) > 1:
+            why = "the cursor groups %s are out and hold every usable operation" % ", ".join(
+                "'%s'" % g.name for g in held)
+        else:
+            why = ("the cursor group '%s' is out ('%s' has no usable reader item) and holds every usable "
+                   "operation" % (held[0].name, held[0].op))
+        return "%s (%s): %s" % (NO_READER, sess.name, why)
     for o, lvl in filter(None, map(contract.operation, contract.list_(c, "operations"))):
         if lvl != "required" or o not in {v.entry[0] for v in items}:
             continue

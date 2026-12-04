@@ -235,14 +235,20 @@ def test_view_required_unbound(wiki):
 
 def test_view_none_usable_after_groups_out(tmp_path):
     """A group that is out uses none of its operations, so they don't count
-    as usable for "none of its reader items"."""
-    w = Wiki(tmp_path, contract_text(ops=("aa (optional)", "bb (optional)"),
-                                     extra="cursor_groups:\n  - g: aa, bb (cursor)\n"))
+    as usable; the reason names the group (or groups) holding them."""
+    w = Wiki(tmp_path, contract_text(ops=("aa (optional)", "bb (optional)", "cc (optional)", "dd (optional)"),
+                                     extra="cursor_groups:\n  - g: aa, bb (cursor)\n  - h: cc, dd (cursor)\n"))
     f = w.inst("k", ["aa: Bash(ex list)", "bb: Bash(bash x.sh)"])
     v = w.view(f, sess("copilot", windows=True))
-    assert v.out == NO % "copilot" + "none of its reader items can be used here"
+    assert v.out == NO % "copilot" + ("the cursor group 'g' is out ('bb' has no usable reader item) and holds "
+                                      "every usable operation")
     assert [g.name for g in v.groups_out] == ["g"]
     assert out(w.view(f, sess("copilot", windows=False))) is None
+    f = w.inst("k", ["aa: Bash(ex list)", "bb: Bash(bash x.sh)", "cc: Bash(ex list)", "dd: Bash(bash y.sh)"])
+    assert out(w.view(f, sess("copilot", windows=True))) == (
+        NO % "copilot" + "the cursor groups 'g', 'h' are out and hold every usable operation")
+    f = w.inst("k", ["aa: Bash(bash x.sh)", "cc: Bash(bash y.sh)"])
+    assert out(w.view(f, sess("copilot", windows=True))) == NO % "copilot" + "none of its reader items can be used here"
 
 
 def test_view_unbound_invalid_and_other_access(tmp_path, wiki):
