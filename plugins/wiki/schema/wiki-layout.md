@@ -49,7 +49,7 @@ as_of: YYYY-MM-DD          # dated analyses only (see below)
 
 Page types that hold decisions or statuses carry `status_as_of`, so a superseded decision doesn't read as current. CLAUDE.md names those types, and their templates (`templates/<type>.md`) include the field; lint reads the templates to know which types need it.
 
-An analysis or research page written at a point in time (e.g. before a contract was signed) can carry `as_of:` instead of being rewritten when events overtake it. It then opens with a banner, `> Written YYYY-MM-DD, before <event>. Since then: <one line, with a [[link]] to the current page>.` Lint treats such pages as historical: no stale or superseded findings.
+An analysis or research page written at a point in time (e.g. before a contract was signed) can carry `as_of:` instead of being rewritten when events overtake it. It then opens with a banner, `> Written YYYY-MM-DD, before <event>. Since then: <one line, with a [[link]] to the current page>.` Lint treats such pages as historical: no stale, superseded or contradiction findings; when a newer page overtakes one, lint suggests naming it in the banner.
 
 ## Ingest workflow
 Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest all` for every source last checked before today (`{wiki} sources due` lists them). Add sources with `/wiki:add-source <type>`. Ingest:
