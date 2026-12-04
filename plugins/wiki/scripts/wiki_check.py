@@ -62,6 +62,7 @@ import lint
 import save
 import session_start
 import sourcelib
+import sources
 from sourcelib import Die, git, read_text
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
@@ -483,7 +484,7 @@ class Check:
         # committed.
         if not instances:
             self.info("no sources besides `raw/` (no files in `.claude/sources/instances/`)")
-        plat = sourcelib_platform()
+        plat = sources.platform()
         for k in instances:
             f = ".claude/sources/instances/%s.md" % k
             t = contract.field("%s/%s" % (root, f), "type")
@@ -495,6 +496,9 @@ class Check:
                 if plat not in plats:
                     self.info("source `%s` (type %s) isn't available on %s; it supports %s"
                               % (k, t, plat, " ".join(plats)))
+                if sources.local_reader(c, "%s/%s" % (root, f)):
+                    self.info("source `%s` (type %s) isn't available in this session: %s"
+                              % (k, t, sources.LOCAL_READER))
                 legacy = "".join(' "%s"' % r for r in sourcelib.legacy_allow("%s/%s" % (root, f)))
                 if legacy:
                     self.info("source `%s`: `reader_allow` items no longer needed (a helper run as `{wiki} "
@@ -607,19 +611,6 @@ class Check:
                       % (root.rstrip("/").rsplit("/", 1)[-1], self.fails, "\n".join(self.out[:shown])))
         sys.stdout.buffer.write("".join(ln + "\n" for ln in self.out[shown:]).encode("utf-8", "surrogateescape"))
         return 0 if self.fails == 0 else 1
-
-
-def sourcelib_platform() -> str:
-    """src_platform (as sources.py has it)."""
-    p = sys.platform
-    if p.startswith("linux"):
-        return "linux"
-    if p in ("win32", "cygwin", "msys"):
-        return "windows"
-    if p == "darwin":
-        return "macos"
-    import platform as pf
-    return pf.system().lower()
 
 
 def _main(argv: list[str]) -> int:
