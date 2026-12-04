@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000605",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list \"(a note)\"",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list \"(a note)\"",
     "description": "<description>"
   }
 }

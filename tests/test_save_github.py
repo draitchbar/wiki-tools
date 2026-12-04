@@ -1,11 +1,12 @@
-"""save.sh (save.py): GitHub's protection check, unattended saves and
-holding branches, the launcher, the helpers.
+"""save (save.py): GitHub's protection check, unattended saves and
+holding branches, the call form, the helpers.
 
 The setup is in save_wiki.py."""
 
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 import save
@@ -113,7 +114,7 @@ def test_file_url_forms(url, monkeypatch):
 def test_git_hardening(wk, monkeypatch):
     monkeypatch.setenv("GIT_NO_REPLACE_OBJECTS", "0")
     assert save.clean_env()["GIT_NO_REPLACE_OBJECTS"] == "1"
-    # py-run.sh's MSYS2_ARG_CONV_EXCL='*' is for Python's own arguments: git's
+    # A caller's MSYS2_ARG_CONV_EXCL='*' is for Python's own arguments: git's
     # helpers run by Git Bash's sh need the conversion (Windows: a local
     # remote's /C:/... path for git-upload-pack).
     monkeypatch.setenv("MSYS2_ARG_CONV_EXCL", "*")
@@ -255,7 +256,7 @@ def test_non_utf8_path(wk, run):
     subprocess.run([b"git", b"-C", str(wk.w).encode(), b"update-index", b"--add", b"--cacheinfo",
                     b"100644," + blob.encode() + b",bad\xff.md"], check=True)
     git(wk.w, "commit", "-qm", "odd name")
-    r = run(["bash", SCRIPTS_P + "/save.sh"], cwd=wk.w, env=wk.env)
+    r = run(SAVE, cwd=wk.w, env=wk.env)
     assert r.rc == 1
     assert r.err.startswith(b"save: refused: these changes need your permission: bad\xff.md\n"), r
 
@@ -289,17 +290,21 @@ def test_unattended_other_host(wk):
     assert wk.gh_calls() == []
 
 
-# --- the launcher --------------------------------------------------------------
+# --- the call form -------------------------------------------------------------
 
-@pytest.mark.checks("save/launcher-call-path")
-def test_launcher(wk, run):
-    """Through save.sh (the plugin as bash spells it) the printed call is the
-    call form, its root as the context names it (C:/... on Windows)."""
+# save in the call form, as a session runs it (no --plugin).
+SAVE = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "save"]
+
+
+@pytest.mark.checks("save/call-form-call-path")
+def test_call_form(wk, run):
+    """Through the call form the printed call is the call form, its root as
+    the context names it (C:/... on Windows)."""
     wk.commit("rules", "CLAUDE.md")
-    r = run(["bash", SCRIPTS_P + "/save.sh"], cwd=wk.w, env=wk.env)
+    r = run(SAVE, cwd=wk.w, env=wk.env)
     assert r.rc == 1
     assert "run: %s -I -S -X utf8 '%s/scripts/wiki.py' save --allow 'CLAUDE.md'\n" % (PY, PLUGIN_P) in r.err.decode()
-    r = run(["bash", SCRIPTS_P + "/save.sh", "--allow", "CLAUDE.md"], cwd=wk.w, env=wk.env)
+    r = run(SAVE + ["--allow", "CLAUDE.md"], cwd=wk.w, env=wk.env)
     assert r.rc == 0, r
     assert r.out.decode() == "saved %s to main\n" % wk.short()
 

@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 import session_start
 
-from conftest import (BASH, IS_WIN, PLUGIN_BASH, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
+from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
                       hooks_guard_command, hooks_powershell_command, posix, write)
 
 # The tails' message (M3), as hooks.json prints it on a failure.
@@ -131,11 +131,18 @@ def test_guard_hook(kind, name, exe, run, wiki, hook_python):
     call = "%s -I -S -X utf8 '%s/scripts/wiki.py' sources list" % (INTERP, PLUGIN_P)
     r = _hook(run, kind, exe, line, env, _input(call, wiki))
     assert guard_verdict(r)[0] == "allow" and r.out, r
-    # Non-ASCII through stdin and back in the reply (UTF-8 both ways).
-    path = "templates/Æble-€-中文-😀.md"
-    r = _hook(run, kind, exe, line, env, _input("bash %s/scripts/save.sh --allow %s" % (PLUGIN_BASH, path), wiki))
+    # Non-ASCII through stdin and back in the reply (UTF-8 both ways): the
+    # ask names the path; a symbol and an emoji (outside the BMP) the call
+    # form can't carry come back in the refusal.
+    path = "templates/Æble-中文.md"
+    save = "%s -I -S -X utf8 '%s/scripts/wiki.py' save --allow '%%s'" % (INTERP, PLUGIN_P)
+    r = _hook(run, kind, exe, line, env, _input(save % path, wiki))
     decision, reason = guard_verdict(r)
     assert decision == "ask" and "push changes to: %s." % path in reason, r
+    path = "templates/Æble-€-中文-😀.md"
+    r = _hook(run, kind, exe, line, env, _input(save % path, wiki))
+    decision, reason = guard_verdict(r)
+    assert decision == "deny" and "'%s'" % path in reason, r
 
 
 @pytest.mark.parametrize("kind,name,exe", shells("old-python"))

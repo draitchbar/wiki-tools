@@ -8,7 +8,7 @@
 # NUL-separated on stdin, never on bash's command line, where Git Bash,
 # started from a native program, would glob them and read an @file
 # argument as the file's contents. They reach the script unchanged; its own
-# stdin is then empty. Never in the guard's CORE_SCRIPTS: it runs any
+# stdin is then empty. Never in the guard's rules: it runs any
 # script it is given.
 #
 # Fails closed, exit 2: a bash whose mapfile can't split on NUL (before

@@ -1,4 +1,4 @@
-"""wiki.py ocr (ocr.py; ocr.sh is a shim) against a throwaway wiki, with a
+"""wiki.py ocr (ocr.py) against a throwaway wiki, with a
 fake ocrmypdf first on PATH (tests/sources/ocr/fake_ocrmypdf.py): never a
 real one. Every case runs in-process through `cli`, in both modes
 (docs/adr.md, 6); the boundary cases (BOUNDARY below) cross the process
@@ -15,14 +15,12 @@ import pytest
 from conftest import IS_WIN, SCRIPTS_P, TESTS, git, norm, posix, write
 
 FAKE = TESTS / "sources" / "ocr" / "fake_ocrmypdf.py"
-OCR_SH = SCRIPTS_P + "/ocr.sh"
 NAME = "scan æø 1.pdf"  # a space and non-ASCII text; nothing cmd.exe treats specially
 
 # The cases that cross the process boundary, and the risk each covers.
 BOUNDARY = {
-    "ocr/boundary-shim": "the old form, bash ocr.sh through py-run.sh: its argument with a space and "
-                         "non-ASCII text, PATH reaching ocrmypdf, the wrote line on stdout",
-    "ocr/boundary-no-python": "the shim's own refusal (py-run.sh) when no Python is found",
+    "ocr/boundary-call-form": "the call form: its argument with a space and non-ASCII text, PATH "
+                              "reaching ocrmypdf, the wrote line on stdout",
     "ocr/boundary-wiki-py": "the module command through a real wiki.py process: an argument with a glob "
                             "character, the refusal on stderr and its exit code",
 }
@@ -247,23 +245,14 @@ def test_ocr_outside_git(run_ocr):
 
 
 @pytest.mark.checks("ocr/non-ascii-name")
-@pytest.mark.boundary("ocr/boundary-shim", BOUNDARY["ocr/boundary-shim"])
-def test_ocr_shim(run_ocr, ow):
-    """A name with a space and non-ASCII text, in-process and through
-    ocr.sh: the wrote line, the sidecar from the right file."""
+@pytest.mark.boundary("ocr/boundary-call-form", BOUNDARY["ocr/boundary-call-form"])
+def test_ocr_non_ascii(run_ocr, ow):
+    """A name with a space and non-ASCII text, in-process and through the
+    call form: the wrote line, the sidecar from the right file."""
     r, side = run_ocr(NAME)
     assert (r.rc, norm(r.out, ow[0]), r.err) == (0, "ocr: wrote @TMP@/ocrw/raw/ocr/scan æø 1.txt\n", b""), r
     assert list(side) == ["scan æø 1.txt"] and side["scan æø 1.txt"].endswith("\nin=pdf æ\n")
 
-
-@pytest.mark.checks("ocr/boundary-no-python")
-def test_ocr_no_python(run_ocr, nopy, ow):
-    """No Python for the shim: py-run.sh's message, labelled ocr. The
-    fake stays first on PATH, so no real ocrmypdf can be reached."""
-    env = dict(nopy, PATH=str(ow[0] / "bin") + os.pathsep + nopy["PATH"])
-    r, side = run_ocr("scan.pdf", env=env, launcher=True)
-    assert r.rc == 1 and r.err.startswith(b"ocr: no Python 3.11 or later found"), r
-    assert side == {}
 
 
 @pytest.mark.checks("ocr/boundary-wiki-py")

@@ -137,13 +137,13 @@ BOUNDARY = [
     # An allow: exit 0, nothing on stdout or stderr.
     ("allow", "guard/pass-ordinary-bash"),
     # Non-ASCII in the command and in the reply: stdin and stdout encodings.
-    ("non-ascii", "guard/ask-save-sh-allow-non-ascii"),
+    ("non-ascii", "guard/ask-wiki-save-allow-non-ascii"),
     # Quotes, $( ) and a subshell word in the command: no shell expands the input.
     ("quoting", "guard/block-claude-subst"),
     # A PowerShell form: & "$env:..." with backslashes, the Windows tool.
     ("powershell", "guard/pass-powershell-user-skill-env"),
     # The longest input (over 2,000 characters), read whole from stdin.
-    ("long-input", "guard/block-save-sh-allow-too-long"),
+    ("long-input", "guard/block-wiki-save-allow-too-long"),
     # A path rule: Write under a protected root, HOME passed through bash.
     ("path-rule", "guard/block-write-into-root"),
     # An MCP tool, refused, with its message.
@@ -176,12 +176,16 @@ def test_no_push_first():
 
 @pytest.mark.checks("guard/model-callable")
 def test_model_callable():
-    """The wiki.py commands a tool call may run: the core scripts by name
-    (as CORE_SCRIPTS lists them) and run; never install-source-file,
-    hook or guard-canary."""
+    """The wiki.py commands a tool call may run, and run; never
+    install-source-file, hook or guard-canary. Each but run names a former
+    .sh script the guard refuses with the call form (old_script)."""
     assert guard.MODEL_CALLABLE == {"ocr", "sync-status", "lint", "wiki-check", "sources",
                                     "decode-download", "file-snapshot", "save", "run"}
-    assert {"scripts/%s.sh" % c for c in guard.MODEL_CALLABLE - {"run"}} == set(guard.CORE_SCRIPTS)
+    assert [guard.old_script("/x/scripts/%s.sh" % c) for c in sorted(guard.MODEL_CALLABLE)] == [
+        "" if c == "run" else c for c in sorted(guard.MODEL_CALLABLE)]
+    assert [guard.old_script(s) for s in ("scripts/lint.sh", "/x/myscripts/lint.sh", "/x/scripts/lint.py",
+                                          "/x/scripts/run.sh", "/x/scripts/hook.sh", None)] == [
+        "lint", "", "", "", "", ""]
 
 
 # Saving on (.claude/settings.wiki.json in the working tree, "save":
@@ -485,7 +489,7 @@ def _clone_cases():
                                      "new_string": "b"}, "deny"),
         ("read-git-head", True, "Read", {"file_path": top + "/.git/HEAD"}, "allow"),
         ("ordinary", True, "Bash", {"command": "git status"}, "allow"),
-        ("core-script", True, "Bash", {"command": "bash %s/scripts/sources.sh list" % plug}, "allow"),
+        ("wrapper", True, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % plug}, "allow"),
         ("no-git", False, "Bash", {"command": "git -C %s checkout x" % top}, "allow"),
     ]
 
@@ -961,9 +965,11 @@ DIAG = [
     ("git-diff-sources", "allow", "Bash", {"command": "git diff .claude/sources/instances/x.md"}),
     ("git-log", "allow", "Bash", {"command": "git log --oneline -5 -- .claude/sources"}),
     ("git-show", "allow", "Bash", {"command": "git show HEAD:.claude/sources/instances/x.md"}),
-    ("sources-show", "allow", "Bash", {"command": "bash %s/scripts/sources.sh show x" % P}),
-    ("sources-list", "allow", "Bash", {"command": "bash %s/scripts/sources.sh list" % P}),
-    ("sources-contract", "allow", "Bash", {"command": "bash %s/scripts/sources.sh contract gmail" % P}),
+    # The old form is no diagnostic (call-form/broken-sources-diagnostic
+    # tests the call form's).
+    ("old-sources-show", "deny", "Bash", {"command": "bash %s/scripts/sources.sh show x" % P}),
+    ("old-sources-list", "deny", "Bash", {"command": "bash %s/scripts/sources.sh list" % P}),
+    ("old-sources-contract", "deny", "Bash", {"command": "bash %s/scripts/sources.sh contract gmail" % P}),
     ("sources-contract-chain", "deny", "Bash", {"command": "bash %s/scripts/sources.sh contract gmail && rm -rf wiki" % P}),
     ("sources-list-other-clone", "deny", "Bash", {"command": "bash ~/src/wiki-tools/plugins/wiki/scripts/sources.sh list"}),
     ("sources-settings", "deny", "Bash", {"command": "bash %s/scripts/sources.sh settings" % P}),
@@ -998,18 +1004,19 @@ def test_broken_message(gb, guard_run):
 
 # How the plugin folder is written in a command: with ~ when it is under
 # HOME, and with Windows backslashes (JSON-escaped).
-@pytest.mark.checks("guard/pass-lint-tilde-form")
+@pytest.mark.checks("guard/pass-wrapper-tilde-form")
 def test_tilde_form(guard_run, tmp_path):
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
-    cmd = json.dumps({"tool_name": "Bash", "tool_input": {"command": "bash ~/%s/scripts/lint.sh" % PLUGIN.name}})
+    cmd = json.dumps({"tool_name": "Bash", "tool_input": {
+        "command": "bash ~/%s/sources/codebase/git.sh code status" % PLUGIN.name}})
     assert guard_verdict(guard_run(cmd, str(gw), home=posix(PLUGIN.parent)))[0] == "allow"
 
 
-@pytest.mark.checks("guard/pass-lint-backslash-form")
+@pytest.mark.checks("guard/pass-wrapper-backslash-form")
 def test_backslash_form(guard_run, tmp_path):
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
-    cmd = json.dumps({"tool_name": "Bash",
-                      "tool_input": {"command": "bash %s\\scripts\\lint.sh" % PLUGIN_P.replace("/", "\\")}})
+    cmd = json.dumps({"tool_name": "Bash", "tool_input": {
+        "command": "bash %s\\sources\\codebase\\git.sh code status" % PLUGIN_P.replace("/", "\\")}})
     assert guard_verdict(guard_run(cmd, str(gw)))[0] == "allow"
 
 
@@ -1110,7 +1117,8 @@ CASES = [
     ("unicode-space-agent-only", "deny", _cb_type,
      _bash_input("Read", {"file_path": "/home/u/cbsrc/A.java"}), None),
     # Unicode whitespace in a command: the guard takes ASCII whitespace only.
-    ("unicode-space-command", "deny", None, gbash("bash" + EM + PLUGIN_BASH + "/scripts/lint.sh"), None),
+    ("unicode-space-command", "deny", None, gbash("bash" + EM + PLUGIN_BASH + "/sources/codebase/git.sh code status"),
+     None),
     # Lowercasing is ASCII only: messages keep non-ASCII letters, and the
     # Kelvin sign is not a k.
     ("non-ascii-root", "deny", lambda w: inst(w, "ae", "local-folder", "roots:", "  - /home/u/Æble"),
@@ -1317,11 +1325,11 @@ def _link_cases():
     # forms (that would loosen lookalike_script): today's verdicts.
     def script_real(t, gw):
         real, link = _real_plugin(t)
-        return link, "Bash", {"command": "bash %s/scripts/lint.sh" % real}, ""
+        return link, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % real}, ""
 
     def script_given(t, gw):
         real, link = _real_plugin(t)
-        return link, "Bash", {"command": "bash %s/scripts/lint.sh" % link}, ""
+        return link, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % link}, ""
 
     return [
         ("wiki-link-git-hooks", git_hooks, "deny", "protected ('.git/hooks')"),
@@ -1402,11 +1410,11 @@ def _short_cases():
 
     def script_long(t):
         lp, sp = plugin(t)
-        return sp, "Bash", {"command": 'bash "%s/scripts/lint.sh"' % lp}, {}
+        return sp, "Bash", {"command": 'bash "%s/sources/codebase/git.sh" code status' % lp}, {}
 
     def script_short(t):
         lp, sp = plugin(t)
-        return sp, "Bash", {"command": "bash %s/scripts/lint.sh" % sp}, {}
+        return sp, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % sp}, {}
 
     return [
         ("plugin-short-write-long", plugin_short_write_long, "deny", "protected"),

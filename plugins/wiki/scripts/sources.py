@@ -1,6 +1,6 @@
 """sources.py: read-only view of a wiki's sources for the wiki skills.
 
-The body of sources.sh, which is its launcher (docs/adr.md, 4). Same operations, arguments, output
+`wiki.py sources` (docs/adr.md, 4). Same operations, arguments, output
 byte for byte, messages (`sources: ...`) and exit codes as the bash version
 (checked by a dual run and real use on both machines, then deleted; the
 dual run's edge cases are kept in tests/fixtures/sources/edge.out):
@@ -13,8 +13,8 @@ dual run's edge cases are kept in tests/fixtures/sources/edge.out):
   sources.py [--plugin DIR] settings [<type>... [--key <key>]]
   sources.py [--plugin DIR] check-settings
 
---plugin is the plugin folder as bash spells it (the launcher passes it):
-messages and filled-in contracts use that spelling, files are opened
+--plugin names the plugin folder (the tests'; the call form never passes
+it, so it is wiki.py's own): messages and filled-in contracts use that spelling, files are opened
 through its native form (sourcelib.native). Run it from inside a wiki.
 `show` also says whether this session is local or cloud
 (CLAUDE_CODE_REMOTE) and lists a reader binding's tools with their cloud

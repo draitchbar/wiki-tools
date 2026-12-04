@@ -2,8 +2,8 @@
 each command's dispatch, usage errors, the canary, `run` and its refusals
 with the bash runner faked, and the replies on a Python older than the
 floor. The process boundary (run-wrapper.sh, Git
-Bash, real arguments) is in test_run_wrapper.py; the shims' boundary runs
-are each script's own BOUNDARY cases, which go through wiki.py now."""
+Bash, real arguments) is in test_run_wrapper.py; the call form's boundary
+runs are each command's own BOUNDARY cases."""
 
 import ast
 import json
@@ -39,7 +39,7 @@ def wk(*argv, cwd=None, env=None, input=b""):
                                         for c, m in sorted(wiki.MODULES.items())])
 def test_dispatch(cmd, module, monkeypatch):
     """Each module command calls its module's main with argv unchanged
-    (a shim's --plugin included) and returns its exit code."""
+    (a --plugin included) and returns its exit code."""
     mod = __import__(module)
     seen = []
     monkeypatch.setattr(mod, "main", lambda argv: seen.append(argv) or 7)
@@ -50,7 +50,7 @@ def test_dispatch(cmd, module, monkeypatch):
 
 @pytest.mark.checks("wiki/plugin-passthrough")
 def test_plugin_passthrough(tmp_path):
-    """--plugin from a shim reaches the module: sources contract looks for
+    """--plugin (the tests') reaches the module: sources contract looks for
     the type in the plugin folder as given."""
     git(tmp_path, "init", "-q", "w")
     r = wk("sources", "--plugin", "/c/given/plugin", "contract", STD_TYPE, cwd=tmp_path / "w")
@@ -189,11 +189,12 @@ def test_canary(args):
 
 @pytest.mark.parametrize("fixture", [pytest.param(f, id="wiki/hook-guard-" + f.split("/")[1]) for f in
                                      ("push/block-git-push", "guard/pass-ordinary-bash",
-                                      "guard/ask-save-sh-allow-non-ascii", "push/block-truncated-json")])
+                                      "guard/ask-wiki-save-allow-non-ascii", "push/block-truncated-json")])
 def test_hook_guard(fixture, tmp_path):
     """hook guard is guard.main: the same reply and exit code."""
     import guard
     gw = posix(copytree(TESTS / "guard-wiki", tmp_path / "gw"))
+    git(gw, "init", "-q")  # a wiki.py call (ask-wiki-...) runs only in the wiki
     data = ((TESTS / "fixtures" / (fixture + ".json")).read_text(encoding="utf-8")
             .replace("@PLUGIN_DRIVE@", PLUGIN_P).replace("@PLUGIN@", PLUGIN_BASH).replace("@WIKI@", gw)
             .encode("utf-8"))

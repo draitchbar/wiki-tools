@@ -49,7 +49,7 @@ def test_helper(snippet, want, ls):
     assert ls(snippet) == want
 
 
-# --- the plugin's files (schema.sh's output: test_session_start.py) ----------
+# --- the plugin's files (the schema hook's output: test_session_start.py) ---
 
 @pytest.mark.checks("plugin/no-conflict-markers")
 def test_no_conflict_markers():

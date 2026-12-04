@@ -2,7 +2,7 @@
 
 Contract and instance validation, the rules a wiki's sources need, and
 settings parsing, each one call of this script through py-run.sh (the
-bridge lib-source.sh's wrappers use). Edge cases are recorded in
+bridge lib-source.sh's bash wrappers use), and imported by the commands. Edge cases are recorded in
 tests/fixtures/lib-source/ (tests/test_lib_source_edge.py). Built on
 contract.py, which stays the guard's lean import.
 
@@ -22,8 +22,8 @@ first one (empty if none), read as src_values reads it. Values are
 printed as read, without the path mapping. A FIELD that isn't [a-z_]+
 (with an optional []) is a usage error, exit 2.
 
-missing-rules is the one coverage check for sources.sh
-check-settings, wiki-check.sh and install-source-file.sh: a needed rule is
+missing-rules is the one coverage check for sources check-settings,
+wiki-check and install-source-file: a needed rule is
 covered by its narrowed or contract form, or by a broader Read/Edit rule
 on a folder (<prefix>/**) that holds its path. A reader binding's rules
 may be met in the user's settings too, except their cloud names.

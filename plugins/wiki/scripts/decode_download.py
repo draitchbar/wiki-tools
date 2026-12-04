@@ -2,7 +2,6 @@
 wiki's source cache (docs/adr.md, 4).
 
   wiki.py decode-download [--raw] <key> "<input file>" "<path below the folder>"
-                                         (decode-download.sh is a shim)
 
 With --raw, <input file> is already the file itself (Claude Code saves a
 reader's binary download as raw bytes, e.g. tool-results/*.bin) and is

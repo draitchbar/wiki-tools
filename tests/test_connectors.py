@@ -2,12 +2,14 @@
 plugins/wiki/sources/connectors.md, each binding rule under its cloud name
 in the settings rules (a tool bound with a limit denied there), the
 refusal of a binding that names one connector under both names, a broken
-table, and `sources.sh show`'s cloud names. check-settings' cloud-name
+table, and `sources show`'s cloud names. check-settings' cloud-name
 lines on the test wiki are in test_reader_binding.py. Every case runs
-in-process in both modes; the tests marked boundary also run through the
-launchers, and test_boundary_internal_error and the install tests always do
+in-process in both modes; the tests marked boundary also run in the call
+form, and test_boundary_internal_error and the install tests always do
 (docs/adr.md, 6)."""
 
+
+import sys
 
 import pytest
 
@@ -24,6 +26,8 @@ GD = "mcp__claude_ai_Google_Drive__"
 GMAIL = posix(PLUGIN / "sources/gmail/SOURCE.md")
 JIRA_OK = ["search: %ssearchJiraIssuesUsingJql", "read issue: %sgetJiraIssue", "list comments: %slistJiraIssueComments"]
 BOTH = "name one connector under both its local name"
+# The user's installer in the call form, the content on stdin.
+ISF = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "install-source-file"]
 SHELL = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
 
 
@@ -206,7 +210,7 @@ def test_install_refuses_both_forms(tmp_path, run):
     w = tmp_path / "iw"
     write(w / "CLAUDE.md", "# W\n")
     text = gmail(GMAIL_T).replace("  - %ssend_message\n" % GMAIL_T, "  - %ssend_message\n" % GC)
-    r = run(["bash", SCRIPTS_P + "/install-source-file.sh", "instances/gmail.md"], cwd=w, input=text.encode(),
+    r = run(ISF + ["instances/gmail.md"], cwd=w, input=text.encode(),
             merged=True, env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
     o = r.merged.decode("utf-8", "surrogateescape")
     assert r.rc == 1 and BOTH in o and not (w / ".claude/sources/instances/gmail.md").exists(), o
@@ -220,7 +224,7 @@ def _mix_msg(who):
 
 @pytest.mark.checks("across")
 @pytest.mark.boundary("connectors/boundary-refusal",
-                      "a user's error: exit 1, its one line on stderr only, from sources.sh and the bridge")
+                      "a user's error: exit 1, its one line on stderr only, from sources and the bridge")
 def test_mixed_forms_across_wiki(tmp_path, cli):
     """One instance in local names, another in cloud names: refused, since a
     cloud name's allow or deny would depend on which binding wins."""
@@ -270,7 +274,7 @@ def test_install_mixed_forms(tmp_path, run):
     w = tmp_path / "iw"
     write(w / "CLAUDE.md", "# W\n")
     write(w / ".claude/sources/instances/tracker.md", jira("tracker", AT))
-    r = run(["bash", SCRIPTS_P + "/install-source-file.sh", "instances/b.md"], cwd=w, input=jira("b", AC).encode(),
+    r = run(ISF + ["instances/b.md"], cwd=w, input=jira("b", AC).encode(),
             env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
     err = r.err.decode("utf-8", "surrogateescape")
     assert r.rc == 1 and (w / ".claude/sources/instances/b.md").is_file(), r
@@ -283,15 +287,16 @@ def test_install_mixed_forms(tmp_path, run):
 @pytest.fixture
 def broken(tmp_path, run, pydata):
     """A copy of the plugin whose connectors.md doesn't parse, and a runner
-    for its scripts (in-process with --plugin in both modes, or with
-    launcher=True its launchers in both modes)."""
+    for its commands (in-process with --plugin in both modes, or with
+    launcher=True the copy's wiki.py in the call form, in both modes)."""
     p = copytree(PLUGIN, tmp_path / "plugin")
     write(p / "sources/connectors.md", "---\nservers:\n  - local=claude_ai_Gmail\n---\n")
     mods = {"sources": sources, "wiki-check": wiki_check}
 
     def _run(name, *args, cwd, env=None, launcher=False):
         if launcher:
-            return run(["bash", posix(p / "scripts" / (name + ".sh"))] + list(args), cwd=cwd, env=env)
+            return run([sys.executable, "-I", "-S", "-X", "utf8", posix(p / "scripts/wiki.py"), name] + list(args),
+                       cwd=cwd, env=env)
         return call_main(mods[name].main, ["--plugin", posix(p)] + list(args), cwd=cwd,
                          env=dict(env or {}, CLAUDE_PLUGIN_DATA=pydata))
     return p, _run
@@ -339,7 +344,7 @@ def test_broken_table(tmp_path, broken):
     assert r.rc == 0 and "- list folder: %s; cloud: the same" % SHELL in o(r), o(r)
 
 
-# --- sources.sh show ---------------------------------------------------------------
+# --- sources show ------------------------------------------------------------------
 
 def test_show_cloud_names(tmp_path, cli):
     w = gw(tmp_path)
@@ -403,7 +408,7 @@ MISSING = "Check needed: cloud rules missing from .claude/settings.json:"
 @pytest.fixture
 def gated(tmp_path, cli):
     """A committed test wiki with gmail last checked 2026-10-01, and the
-    settings `sources.sh settings` prints (not committed: no matter here)."""
+    settings `sources settings` prints (not committed: no matter here)."""
     w = gw(tmp_path)
     write(w / "raw/sync-log.md", "last_checked_gmail: 2026-10-01\n")
     git(w, "add", "-A")
@@ -454,8 +459,8 @@ def test_cloud_rules_missing(case, gated, cli):
 
 @pytest.mark.checks("connectors/boundary-internal-error")
 def test_boundary_internal_error(tmp_path, broken):
-    """An internal error through a copied plugin's own sources.sh: exit 3,
-    the message on stderr only, the copy's path as the launcher found it."""
+    """An internal error through a copied plugin's own wiki.py sources:
+    exit 3, the message on stderr only, the copy's path as wiki.py found it."""
     p, prun = broken
     w = gw(tmp_path)
     write(w / ".claude/settings.json", "{}\n")

@@ -29,8 +29,8 @@ A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
 name that isn't a kebab-case key, a folder that can't be listed) blocks
 every shell and write call (fail closed), except read-only diagnostics:
-git status/log/diff/show and sources.sh list/show/contract. The message
-names the first such file.
+git status/log/diff/show and wiki.py sources list/show/contract. The
+message names the first such file.
 
 MCP tools pass, except as the reader bindings say: a tool bound only with
 a limit (`<field>=<value>`, a dispatcher's operation name) runs only with
@@ -40,9 +40,9 @@ MCP tool named in any reader list is refused too, since its limits are
 unknown.
 
 Source denies (source_denies), in both clients, besides the deny rules
-sources.sh settings gives Claude: the shell items and MCP tools of the
-contracts' forbidden_tools (contracts with an instance in this wiki, the
-set sources.sh settings makes rules for) and of every instance's
+wiki.py sources settings gives Claude: the shell items and MCP tools of
+the contracts' forbidden_tools (contracts with an instance in this wiki,
+the set sources settings makes rules for) and of every instance's
 reader_deny. An MCP tool is refused under each of its names: Claude's
 local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
@@ -115,19 +115,21 @@ Shell tools (Bash, PowerShell, Monitor's command):
   Context._plugins_root; Copilot CLI's .github/copilot, hooks, skills,
   agents and mcp.json, and its plugins, settings, hooks and MCP
   configuration under ~/.copilot and $COPILOT_HOME), a guard word or a
-  filesystem root. Exceptions (Bash and Monitor, since the
-  scripts run in Git Bash): a plain call of one of the plugin's core
-  scripts, or of a script a contract lists, with no ; & | < > ` $ and no
-  "..". Wrappers outside the plugin don't count: the wikis' settings allow
-  them by wildcard.
-- save.sh: only as a plain call of the plugin's copy. With no arguments
-  but --check, --update and --unattended it passes like any core script.
-  Any other argument is the permission case (save.sh --allow <paths>,
-  saving paths that need the user's permission): only from the Bash tool,
-  only as --allow followed by plain paths, and then, if every other check
-  lets it through, not a plain pass: the guard answers "ask"
-  (hookjson.ask), so the user gets Claude Code's permission prompt. Any
-  other command naming save.sh is refused.
+  filesystem root. Exception (Bash and Monitor, since the scripts run
+  in Git Bash): a plain call of a script a contract lists (the plugin's
+  sources/<type>/*.sh, a wiki's .claude/sources/types/<type>/*.sh), with
+  no ; & | < > ` $ and no "..". Wrappers outside the plugin don't count:
+  the wikis' settings allow them by wildcard. The plugin's own scripts
+  run only in the call form below: a plain call of one of its former .sh
+  scripts (scripts/<command>.sh, anywhere) is refused, naming the call
+  form (old_script).
+- save (wiki.py save, below): with no arguments but --check, --update and
+  --unattended it is allowed like any command. Any other argument is the
+  permission case (--allow <paths>, saving paths that need the user's
+  permission): only from the Bash tool, only as --allow followed by plain
+  paths, and then, if every other check lets it through, not an allow:
+  the guard answers "ask" (hookjson.ask), so the user gets Claude Code's
+  permission prompt. Any command naming save.sh is refused.
 - wiki.py, the plugin's entry point, in the call form (wiki_form; the
   grammar at parse_call_form), from any shell tool:
     <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]
@@ -144,8 +146,8 @@ Shell tools (Bash, PowerShell, Monitor's command):
   Any other command with a token ending in /scripts/wiki.py is refused:
   guard-canary always (its message shows the guard runs), hook,
   install-source-file and unknown commands by name, a lookalike wiki.py, a grammar failure with the
-  reason. save in the call form is save.sh's (save_form, save_ask,
-  quoted paths allowed, no space in a path).
+  reason. save: save_form, save_ask (quoted paths allowed, no space in
+  a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
 Edit): for every path the call names, a patch's every target: no protected
 path, nothing in the plugin folder, nothing inside a filesystem root (the
@@ -183,10 +185,10 @@ from __future__ import annotations
 import os
 import sys
 
-# The Python floor (py-launch.sh's _pl_floor), checked before anything a
-# newer Python may need: exit 2, so py-launch.sh passes this message on
-# instead of a bare "guard.py failed". Up to here this file must parse on
-# an old Python (no match, no except*).
+# The Python floor (wiki.py's FLOOR), checked before anything a newer
+# Python may need: exit 2, a block with this message, when this file runs
+# as a script. Up to here this file must parse on an old Python (no match,
+# no except*).
 if sys.version_info < (3, 11):
     sys.stderr.write("wiki guard: Python 3.11 or later is needed, %s is %d.%d. Install it (Windows: "
                      "from python.org), then start Claude again; refusing (fail closed).\n"
@@ -214,7 +216,7 @@ if TYPE_CHECKING:
     # A check: the reason to refuse the call, or None.
     Check = Callable[[HookCall, "Context"], str | None]
 
-# Whitespace in commands: ASCII only, so `bash<U+2003><plugin>/scripts/lint.sh`
+# Whitespace in commands: ASCII only, so `bash<U+2003><wrapper>.sh`
 # is not a plain script call.
 WS = "[ \t\n\v\f\r]"
 NOCHAIN = "[^;&|<>`$]"
@@ -224,12 +226,10 @@ _STASH_PUSH = re.compile(r"\bgit(\.exe)?\s+stash\s+push\b", re.ASCII)
 _PUSH = re.compile(r"\bgit\b.*\bpush\b", re.ASCII | re.DOTALL)
 
 _PLAIN = re.compile(NOCHAIN + "*")
-_WS_SPLIT = re.compile(WS + "+")
 _CHAIN_CHAR = re.compile("[;&|<>`$]")
 _SCRIPT_QUOTED = re.compile(WS + "*bash" + WS + '+"([^"]+)"(' + WS + ".*)?", re.DOTALL)
 _SCRIPT_BARE = re.compile(WS + "*bash" + WS + '+([^ \t\n\v\f\r"]+)(' + WS + ".*)?", re.DOTALL)
 _DIAG_GIT = re.compile(WS + "*git" + WS + "+(status|log|diff|show)(" + WS + NOCHAIN + "*)?")
-_DIAG_SOURCES = re.compile(r'sources\.sh"?' + WS + "+(list|show|contract)(" + WS + NOCHAIN + r"*)?\Z")
 _OP_PREFIX = re.compile(WS + "*bash" + WS + "+")
 _OP_QUOTED = re.compile(r'"[^"]+"')
 _OP_BARE = re.compile("[^ \t\n\v\f\r]+")
@@ -440,15 +440,12 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_CONN_SERVER, _CONN_SERVER), re.ASCII)
 
-CORE_SCRIPTS = ("scripts/ocr.sh", "scripts/sync-status.sh", "scripts/lint.sh",
-                "scripts/wiki-check.sh", "scripts/sources.sh", "scripts/decode-download.sh",
-                "scripts/file-snapshot.sh", "scripts/save.sh")
-LOOKALIKE_ENDS = tuple("/" + s for s in CORE_SCRIPTS)
-
-# wiki.py's commands a tool call may run: the core scripts by name, and run
-# (a contract's wrapper). install-source-file (the user's), hook (the
-# hooks') and guard-canary (always refused) are not among them.
-MODEL_CALLABLE = frozenset(s[8:-3] for s in CORE_SCRIPTS) | {"run"}
+# wiki.py's commands a tool call may run, and run (a contract's wrapper).
+# install-source-file (the user's), hook (the hooks') and guard-canary
+# (always refused) are not among them. Each but run was once a .sh script
+# of the plugin's (scripts/<command>.sh, old_script).
+MODEL_CALLABLE = frozenset({"ocr", "sync-status", "lint", "wiki-check", "sources", "decode-download",
+                            "file-snapshot", "save", "run"})
 WIKI_PY = "/scripts/wiki.py"
 # A token ending in /scripts/wiki.py (normalised: \scripts\wiki.py too):
 # the command is judged as a wiki.py call (wiki_form).
@@ -478,12 +475,12 @@ _NOT_CALLABLE = {
     "install-source-file": "the user installs source files, in a terminal outside the session",
 }
 
-# save.sh: the arguments that save only free paths; any other argument is
+# save: the arguments that save only free paths; any other argument is
 # the permission case. save.sh named in a command (normalised text), not
-# as part of a longer name (autosave.sh).
+# as part of a longer name (autosave.sh): refused.
 SAVE_FLAGS = frozenset(("--check", "--update", "--unattended"))
 _SAVE_WORD = re.compile(r"(?<![a-z0-9_.-])save\.sh", re.ASCII)
-# A path the permission prompt shows, as save.sh gets it: no character a
+# A path the permission prompt shows, as save gets it: no character a
 # shell expands or a reader could misread (control, invisible and bidi
 # characters, Unicode spaces).
 _SAVE_PATH_BAD = "*?[]{}()~#\\=\"'!"
@@ -1277,8 +1274,8 @@ class Context:
         return s
 
     def allowed_script(self, cmd: str) -> tuple[str, str] | None:
-        """(contract, script name) of a plain call of an allowed script, or
-        None. A core script gives ("", its name). Remembered per command."""
+        """(contract, script name) of a plain call of a script a contract
+        lists, or None. Remembered per command."""
         if cmd not in self._scripts:
             self._scripts[cmd] = self._allowed_script(cmd)
         return self._scripts[cmd]
@@ -1295,8 +1292,6 @@ class Context:
                 rel = s[len(f) + 1:]
                 break
         if rel:
-            if rel in CORE_SCRIPTS:
-                return ("", rel.rsplit("/", 1)[-1])
             if not (rel.startswith("sources/") and rel.endswith(".sh") and "/" in rel[len("sources/"):]):
                 return None
             c = "%s/sources/%s/SOURCE.md" % (self.plugin, rel.split("/")[1])
@@ -1443,13 +1438,8 @@ class Context:
         if _DIAG_GIT.fullmatch(cmd):
             return True
         argv = self.wiki_call()
-        if argv is not None:
-            return len(argv) > 2 and argv[1] == "sources" and argv[2] in ("list", "show", "contract")
-        if self.allowed_script(cmd) is None:
-            return False
-        if not (self.script_path(cmd) or "").endswith("/scripts/sources.sh"):
-            return False
-        return bool(_DIAG_SOURCES.search(cmd))
+        return argv is not None and len(argv) > 2 and argv[1] == "sources" and argv[2] in (
+            "list", "show", "contract")
 
     def shell_exempt(self, cmd: str) -> bool:
         """True for a shell command the checks after agent_only_ops let
@@ -1495,22 +1485,20 @@ class Context:
             return self.chained_part_message(cmd, m.group())
         c, name = got
         ch = "a backtick" if m.group() == "`" else "'%s'" % m.group()
-        how = ""
-        if c:  # a contract's wrapper, not a core script
-            t = c[: -len("/SOURCE.md")].rsplit("/", 1)[-1]
-            if any("pattern file" in ln.lower() for ln in C._lines(c)):
-                how = " For an argument that needs one (e.g. a regex), see %s's SOURCE.md on pattern files." % t
-            else:
-                how = " For an argument that needs one, see %s's SOURCE.md." % t
+        t = c[: -len("/SOURCE.md")].rsplit("/", 1)[-1]
+        if any("pattern file" in ln.lower() for ln in C._lines(c)):
+            how = " For an argument that needs one (e.g. a regex), see %s's SOURCE.md on pattern files." % t
+        else:
+            how = " For an argument that needs one, see %s's SOURCE.md." % t
         return ("the call of %s contains %s. A script call must be plain: no ; & | < > $ or "
                 "backtick, one call per Bash call.%s" % (name, ch, how))
 
     def chained_part_message(self, cmd: str, ch: str) -> str | None:
         """For a command one part of which, between ; & | < > $ or
         backticks, is an allowed script call (`git commit ... && bash
-        <plugin>/scripts/sources.sh due`): a message saying the script needs
-        a call of its own, else None. ch is the command's first such
-        character. Only words the message, as chained_message."""
+        <plugin>/sources/<type>/<wrapper>.sh ...`): a message saying the
+        script needs a call of its own, else None. ch is the command's
+        first such character. Only words the message, as chained_message."""
         for part in _CHAIN_CHAR.split(cmd):
             got = self.allowed_script(part)
             if got is not None:
@@ -1841,7 +1829,7 @@ def save_hint(ctx: Context) -> str:
     .claude/settings.wiki.json in the working tree is a regular file (not a
     FIFO, which open would wait on) that parses as a JSON object whose
     "save" object has "enabled": true. Wording only (the push is refused
-    either way), so the working-tree copy is enough (save.sh reads HEAD's);
+    either way), so the working-tree copy is enough (save reads HEAD's);
     any error gives ""."""
     root = ctx.wiki_root
     if not root:
@@ -2334,53 +2322,59 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
                 tool, " or ".join("%s=%s" % p for p in allowed), ", ".join(keys)))
 
 
+def old_script(s: str | None) -> str:
+    """The wiki.py command a script path names when it ends in
+    /scripts/<command>.sh, one of the plugin's former .sh scripts (any
+    folder: the wikis' settings may still allow them by wildcard), else
+    ""."""
+    if s is None or not s.endswith(".sh"):
+        return ""
+    head, _, name = s[:-3].rpartition("/")
+    name = name if (head == "scripts" or head.endswith("/scripts")) else ""
+    return name if name in MODEL_CALLABLE - {"run"} else ""
+
+
 def lookalike_script(call: HookCall, ctx: Context) -> str | None:
-    """A core-script name or */sources/*/*.sh outside the plugin (Bash): the
-    wikis' settings allow wrappers by wildcard, so a lookalike must not
-    run."""
-    if call.shell != "bash":
-        return None
-    cmd = norm(call.command)
-    if ctx.shell_exempt(cmd):
+    """A plain call of one of the plugin's former .sh scripts (any shell
+    tool; old_script): refused, naming the call form. A */sources/*/*.sh
+    outside the plugin (Bash): the wikis' settings allow wrappers by
+    wildcard, so a lookalike must not run."""
+    cmd = norm(call.command) if call.kind == "shell" else ""
+    if not cmd or ctx.shell_exempt(cmd):
         return None
     s = ctx.script_path(cmd)
+    old = old_script(s)
+    if old:
+        return ("the plugin's scripts run only in the call form: {wiki} %s <arguments>, {wiki} as "
+                "the session context names it; %s.sh is no longer one of them." % (old, old))
+    if call.shell != "bash":
+        return None
     if s is not None and ps_active(cmd) and ctx.allowed_script(_PS_ACTIVE_RE.sub("", cmd)):
         return ("the call of %s holds ( ) { } or a Unicode line break outside quotes, which "
                 "PowerShell runs as a command. Put such an argument in quotes; a script call must "
                 "be plain." % s.rsplit("/", 1)[-1])
-    if s is not None and (s.endswith(LOOKALIKE_ENDS) or source_script(s)):
+    if s is not None and source_script(s):
         return ("'%s' is not this plugin's copy or not a script its contract lists. "
                 "Run the wiki's scripts from the plugin folder the skills name." % s)
     return None
 
 
-def save_words(call: HookCall, ctx: Context) -> list[str] | None:
-    """The argument words of a plain call of the plugin's save.sh (any
-    shell tool), as the command writes them, not lowercased, or of a valid
-    wiki.py save call (its parsed arguments, quoted ones unquoted); None
-    for any other command. norm keeps every character's position, so the
-    words are cut from the command as Claude wrote it."""
+def save_words(ctx: Context) -> list[str] | None:
+    """The arguments of a valid wiki.py save call (parsed, quoted ones
+    unquoted, not lowercased); None for any other command."""
     argv = ctx.wiki_call()
-    if argv is not None:
-        return argv[2:] if argv[1] == "save" else None
-    cmd = norm(call.command)
-    if ctx.allowed_script(cmd) != ("", "save.sh"):
-        return None
-    m = _SCRIPT_QUOTED.fullmatch(cmd) or _SCRIPT_BARE.fullmatch(cmd)
-    if not m or not m.group(2):
-        return []
-    return [w for w in _WS_SPLIT.split(call.command[m.start(2):m.end(2)]) if w]
+    return argv[2:] if argv is not None and argv[1] == "save" else None
 
 
 def save_permission(words: list[str] | None) -> bool:
-    """True for save.sh words with any argument but --check, --update and
+    """True for save words with any argument but --check, --update and
     --unattended: the permission case, whatever the spelling (--al""low,
     --allo, --{allow,check} too)."""
     return words is not None and any(w not in SAVE_FLAGS for w in words)
 
 
 def allow_problem(words: list[str]) -> str:  # noqa: PLR0911  # docs/adr.md, 22
-    """What keeps save.sh's words from being --allow followed by plain
+    """What keeps save's words from being --allow followed by plain
     paths, which the permission prompt can show as they are; "" if
     nothing."""
     if not words or words[0] != "--allow":
@@ -2393,8 +2387,7 @@ def allow_problem(words: list[str]) -> str:  # noqa: PLR0911  # docs/adr.md, 22
     if len(" ".join(words)) > SAVE_MAX_CHARS:
         return "longer than %d characters" % SAVE_MAX_CHARS
     for p in paths:
-        # A space only in the call form's '...' (save.sh's words are split
-        # on whitespace).
+        # A space only in the call form's '...'.
         if _SAVE_PATH_INVISIBLE.search(p) or " " in p:
             return "a path holds a control, invisible or space character"
         bad = contains_any(p, _SAVE_PATH_BAD + _PS_SINGLE + _PS_DOUBLE)
@@ -2408,27 +2401,27 @@ def allow_problem(words: list[str]) -> str:  # noqa: PLR0911  # docs/adr.md, 22
 
 
 def save_form(call: HookCall, ctx: Context) -> str | None:  # noqa: PLR0911  # docs/adr.md, 22
-    """save.sh other than as a plain call of the plugin's copy with plain
-    arguments: any other command naming save.sh (chained, substituted,
-    through a variable, a copy outside the plugin), the permission case
-    from Monitor or PowerShell, or permission-case words that aren't
-    --allow followed by plain paths. Only the plain Bash call gets the
-    permission prompt (save_ask); any other form could save those paths
-    without it. Known false positive: any other command naming save.sh, a
-    commit message too. Also any command naming save.py's test seams
-    (WIKI_SAVE_TEST_*, which point a save at a local test repository): no
-    session sets them, in front of save.sh or as an export of its own."""
+    """wiki.py save other than with plain arguments: any command naming
+    save.sh (the old form, chained, substituted, through a variable, a
+    copy outside the plugin), the permission case from Monitor or
+    PowerShell, or permission-case words that aren't --allow followed by
+    plain paths. Only the Bash call gets the permission prompt (save_ask);
+    any other form could save those paths without it. Known false
+    positive: any command naming save.sh, a commit message too. Also any
+    command naming save.py's test seams (WIKI_SAVE_TEST_*, which point a
+    save at a local test repository): no session sets them, in front of
+    the call or as an export of its own."""
     if call.kind != "shell":
         return None
     if any("wiki_save_test_" in norm(t) for t in texts(call)):
         return ("WIKI_SAVE_TEST_* are save's test settings, not for wiki sessions. Run {wiki} save "
                 "plainly, with its arguments only.")
-    words = save_words(call, ctx)
+    words = save_words(ctx)
     if words is None:
         if not any(_SAVE_WORD.search(norm(t)) for t in texts(call)):
             return None
         return ("save runs only as {wiki} save, one per Bash call, with --check, --update, "
-                "--unattended or --allow <paths> (no ; & | < > $ or backtick, no variable). Any other "
+                "--unattended or --allow <paths> (no ; & | < > $ or backtick, no variable). Any "
                 "command naming save.sh is refused, a commit message too: leave the name out.")
     if not save_permission(words):
         return None
@@ -2571,14 +2564,14 @@ CHECKS: list[Check] = [
 
 
 def save_ask(call: HookCall, ctx: Context) -> str | None:
-    """For a plain Bash call of the plugin's save.sh in the permission case
+    """For a Bash call of wiki.py save in the permission case
     (save_form has let only --allow followed by plain paths through), which
     every check lets through: the reason for the user's permission prompt,
     naming exactly those paths; else None. Not a check: it never refuses,
     and runs only when no check does."""
     if call.tool != "Bash":
         return None
-    words = save_words(call, ctx)
+    words = save_words(ctx)
     if words is None or not save_permission(words) or allow_problem(words):
         return None
     return ("saving will push changes to: %s. These paths can change how Claude, git or the "

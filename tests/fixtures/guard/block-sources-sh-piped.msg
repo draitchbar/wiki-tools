@@ -1,1 +1,1 @@
-wiki guard: the call of sources.sh contains '|'. A script call must be plain: no ; & | < > $ or backtick, one call per Bash call.
+wiki guard: command touches protected '@PLUGIN@/scripts'. The guard matches the command's text, so a command that only reads (cat, git log) is refused too: read such files with Read, Grep or Glob; other commands the user runs in a terminal. Sources are read only as their SOURCE.md says (a wrapper script, MCP tools or a reader); guard and source files are edited by the user.

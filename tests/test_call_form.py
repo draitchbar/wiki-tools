@@ -363,10 +363,13 @@ def test_run_local_shadows(gw):  # noqa: F811
     assert d == "deny" and "shadows the standard type" in why
 
 
-@pytest.mark.checks("call-form/no-allow-for-old-form")
-def test_no_allow_for_old_form(gw):  # noqa: F811
-    """The old .sh call still passes silently: no JSON allow for it."""
-    assert _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P) == ("allow", None)
+@pytest.mark.checks("call-form/no-allow-for-plain-call", "call-form/old-form-refused")
+def test_no_allow_for_plain_call(gw):  # noqa: F811
+    """A plain wrapper call passes silently: no JSON allow for it. The old
+    .sh form of a core script is refused, naming the call form."""
+    assert _guard(gw, "bash %s/sources/codebase/git.sh code status" % PLUGIN_P) == ("allow", None)
+    d, why = _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P)
+    assert d == "deny" and "{wiki} lint <arguments>" in why, why
 
 
 @pytest.mark.checks("call-form/not-triggered")

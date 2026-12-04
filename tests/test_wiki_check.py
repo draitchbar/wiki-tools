@@ -1,8 +1,8 @@
-"""wiki-check.sh: a freshly initialised wiki passes; each planted fault
-fails (formerly the wiki-check section of run-tests.sh). The good wiki is
-built once; each fault gets its own copy. Every case runs in-process in
-both modes; the tests marked boundary also run, and test_python_missing
-always runs, through wiki-check.sh in both modes (docs/adr.md, 6)."""
+"""`wiki.py wiki-check`: a freshly initialised wiki passes; each planted
+fault fails (formerly the wiki-check section of run-tests.sh). The good
+wiki is built once; each fault gets its own copy. Every case runs
+in-process in both modes; the tests marked boundary also run through the
+call form in both modes (docs/adr.md, 6)."""
 
 import datetime
 import json
@@ -24,7 +24,7 @@ def text(r):
 
 
 def _rules(out, lst):
-    """The quoted rules in sources.sh settings' "<lst>": [ ... ] block."""
+    """The quoted rules in sources settings' "<lst>": [ ... ] block."""
     m = re.search(r'"%s": \[\n(.*?)\n\s*\]' % lst, out, re.S)
     return re.findall(r'"[^"]+"', m.group(1)) if m else []
 
@@ -153,17 +153,6 @@ def test_hooks_python_floor():
     import wiki
     assert wiki_check.FLOOR == wiki.FLOOR
 
-
-@pytest.mark.checks("wiki-check/python-missing")
-def test_python_missing(good, run, tmp_path):
-    """Without Python the launcher's message is the report (step 4)."""
-    for c in ("python", "python3", "py"):
-        write(tmp_path / "bin" / c, "#!/bin/sh\nexit 1\n").chmod(0o755)
-    r = run(["bash", posix(SCRIPTS / "wiki-check.sh")], cwd=good[1], merged=True,
-            env={"CLAUDE_PLUGIN_DATA": None, "CLAUDE_CONFIG_DIR": posix(tmp_path / "cfg"),
-                 "PATH": str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", "")})
-    assert r.rc == 1
-    assert r.merged.startswith(b"wiki-check: no Python 3.11 or later found (tried python, python3, py -3). Install it")
 
 
 def _append(rel, data):
@@ -380,7 +369,7 @@ def test_outside_git_not_initialised(cli, tmp_path):
     assert text(wc(cli, w, env)) == "wiki-check: not inside a git repo; run from a wiki.\n"
 
 
-# --- the save config (save.sh) ------------------------------------------------
+# --- the save config (save) ----------------------------------------------------
 
 SAVE = ".claude/settings.wiki.json"
 SAVE_GOOD = '{"save": {"enabled": true, "url": "https://example.com/wiki.git", "base": "main"}}\n'
@@ -590,11 +579,11 @@ def test_plugin_root(good, cli):
     assert "Failures: 0." in out
 
 
-@pytest.mark.checks("wiki-check/plugin-root-launcher")
-def test_plugin_root_launcher(good, run):
-    """Through wiki-check.sh (the plugin as bash spells it, /c/... in Git
-    Bash) the root is still printed as the call form names it."""
-    r = run(["bash", posix(SCRIPTS / "wiki-check.sh")], cwd=good[1])
+@pytest.mark.checks("wiki-check/plugin-root-call-form")
+def test_plugin_root_call_form(good, run):
+    """Through the call form (no --plugin: wiki.py's own folder) the root is
+    printed as the call form names it."""
+    r = run([sys.executable, "-I", "-S", "-X", "utf8", posix(SCRIPTS / "wiki.py"), "wiki-check"], cwd=good[1])
     assert "- INFO plugin root `%s`, commit `" % posix(PLUGIN) in r.out.decode("utf-8"), r
 
 
