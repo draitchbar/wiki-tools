@@ -21,7 +21,8 @@
 #
 # Layout under $SPIKE (default ~/spike):
 #   mkt/      test copy of the marketplace; plugins/wiki gets the capture
-#             hook (scripts/spike-capture.sh), a capturing hooks.json and
+#             hook (scripts/spike-capture.sh, with spike-allow-list.py
+#             for its mode allow-list), a capturing hooks.json and
 #             canary lines in both schema files
 #   wiki/     a disposable git wiki with a local-folder instance (notes),
 #             a codebase instance (code, root other/: agent_only), a bare
@@ -314,6 +315,7 @@ all() {
   find "$plug" -name __pycache__ -prune -exec rm -rf {} +
   # The capture folder as the default, for sessions started by hand.
   sed "s|\$HOME/spike/capture|$(winpath "$SPIKE/capture")|" "$here/capture.sh" > "$plug/scripts/spike-capture.sh"
+  cp "$here/allow-list.py" "$plug/scripts/spike-allow-list.py"
   hooks_json > "$plug/hooks/hooks.json"
   : > "$SPIKE/canaries.log"
   canary
