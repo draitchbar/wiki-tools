@@ -44,7 +44,7 @@ lane=${SPIKE_LANE:-plugindir}
 rm -rf "$out"
 mkdir -p "$out/capture" "$cap" "$SPIKE/runs/stray"
 # Leftovers from an earlier run don't belong to this one.
-find "$cap" -maxdepth 1 -type f ! -name 'mode.*' ! -name reason-word -exec mv {} "$SPIKE/runs/stray/" \;
+find "$cap" -maxdepth 1 -type f ! -name 'mode.*' ! -name 'allow-list.*' ! -name reason-word -exec mv {} "$SPIKE/runs/stray/" \;
 [ -f "$SPIKE/mcp.log" ] && : > "$SPIKE/mcp.log"
 
 pd=()
