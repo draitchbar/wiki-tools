@@ -21,7 +21,7 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 | `/wiki:research <key> "<question>" [--critique] [--worktree]` | Researches a question in a research source (e.g. a codebase) with parallel agents and merges the findings into pages. See `docs/sources.md`. | you or Claude |
 | `/wiki:save [--check]` | Saves the wiki's commits to its own remote with `{wiki} save`, the only push: to the default branch at the URL pinned in the committed `.claude/settings.wiki.json`, off until you turn it on (`docs/setup.md`, "Optional: saving from Claude"). It merges the remote's changes first and resolves conflicts by fixed rules, logged as a `merge` entry. Content folders are pushed freely; other paths (`CLAUDE.md`, `.claude/…`, `.gitattributes`, …) only after it shows you the diff and you answer Yes at a permission prompt. `--check` pushes nothing and never goes on to the permission call. See **Saving** below. | you or Claude |
 | `/wiki:lint` | Health-checks the wiki; details below. | you |
-| `/wiki:audit <page>` | Fact-checks one page against its sources; details below. | you |
+| `/wiki:audit <page> …` | Fact-checks pages against their sources, one or more per run; details below. | you |
 | `/wiki:commit-themes` | Commits the wiki's changes as one commit per theme. Never pushes. | you |
 
 ## Lint and audit
@@ -29,7 +29,7 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 `/wiki:lint` and `/wiki:audit` reimplement ideas from [kfchou/wiki-skills](https://github.com/kfchou/wiki-skills) (MIT) on our own schema. That plugin isn't installed: it requires its own wiki layout, and its optional cross-model audit sends wiki content to OpenAI or Google. See `docs/kfchou-security-review.md`.
 
 - **`/wiki:lint`:** `{wiki} lint` runs the structural checks (frontmatter, broken links, orphans, index coverage and index dates, dates, stale pages, `status_as_of`). Then one subagent per `wiki/` folder checks for contradictions, VAT ambiguities, superseded statements and missing cross-references. The report goes to `outputs/lint-YYYY-MM-DD.md` (`-2`, `-3`, … for a later run the same day), and fixes are only offered. Findings the user declined, deferred or judged fine (recorded as lines in the `lint-fix` log entry, written even when every fix is declined) are listed under "Already decided" in later reports and not offered again.
-- **`/wiki:audit <page>`:** extracts every checkable claim, then runs one subagent per cited source (each read as its type's **Resolve citation** says; local files; URLs) to verify it against the source wording. The report goes to `outputs/audit-<slug>-YYYY-MM-DD.md`, and fixes are only offered.
+- **`/wiki:audit <page> …`:** extracts every checkable claim of each page, then runs one subagent per cited source (each read as its type's **Resolve citation** says; local files; URLs) to verify it against the source wording. Each page gets its own report, `outputs/audit-<slug>-YYYY-MM-DD.md`, one commit records them all, and fixes are only offered.
 
 ## Saving
 

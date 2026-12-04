@@ -37,7 +37,7 @@ Then run `/wiki:init <what the wiki is for>`. It agrees the wiki's purpose, page
 | `/wiki:add-source <type> [key]` | Add a source; you install the files it drafts with `wiki.py install-source-file`, in a separate terminal |
 | `/wiki:research <source> "<question>"` | Research a codebase (or another research source) with parallel agents |
 | `/wiki:clarify` | Answer or dismiss the questions an unattended ingest left in `open-questions.md` |
-| `/wiki:lint`, `/wiki:audit <page>` | Check the wiki's health; fact-check a page against its sources |
+| `/wiki:lint`, `/wiki:audit <page>` | Check the wiki's health; fact-check pages against their sources |
 | `/wiki:commit-themes` | Commit the changes as one commit per theme |
 | `/wiki:save` | Save the wiki's commits to its remote, once you have turned saving on (`docs/setup.md`, "Optional: saving from Claude") |
 
