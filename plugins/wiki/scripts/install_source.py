@@ -29,9 +29,10 @@ use them):
       SCRATCH/pasted holds what was given. Checks it in a scratch copy of
       .claude/sources/ (SCRATCH/wiki): frontmatter, key matches the file
       name, the type exists, required parameters, roots of filesystem
-      instances, the contract of a local type; and re-checks every
-      instance, so one file can't break another. Writes SCRATCH/new (the
-      file to install: no CR, a final newline) and, if the file exists,
+      instances, the contract of a local type, no new reader item naming
+      a GitHub server (a Note for one that needs a newer wiki plugin); and
+      re-checks every instance, so one file can't break another. Writes
+      SCRATCH/new (the file to install: no CR, a final newline) and, if the file exists,
       SCRATCH/current (normalised the same way). Exit 0: ready; 1: refused
       (reasons on stderr); 2: already exactly this (said on stdout)
   install_source.py [--plugin DIR] write TARGET SCRATCH
@@ -67,6 +68,7 @@ from typing import BinaryIO
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
+import reader_checks
 import sourcelib
 from sourcelib import Die
 
@@ -166,8 +168,14 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
             first = data.split(b"\n", 1)[0].decode("utf-8", errors="surrogateescape")[:60]
             add_err("no frontmatter: the file must start with a line '---' and close the "
                     "block with another '---' (first line pasted: \"%s\")" % first)
+        dest = "%s/.claude/sources/%s" % (root, target)
+        for m in reader_checks.install_errors(new, dest if os.path.isfile(dest) else None):
+            add_err(m)
+        warns += "".join("\n  - reader item '%s' needs a newer wiki plugin: this copy can't use it, and never "
+                         "uses it (a typo such as 'mpc:' reads the same way)" % it
+                         for it in reader_checks.newer_items(new))
     elif name == "SOURCE.md":
-        ok, lines = sourcelib.quietly(sourcelib.validate_contract, new)
+        ok, lines = sourcelib.quietly(reader_checks.validate_contract, new)
         if not ok:
             add_err(scrubbed(lines))
     else:
@@ -181,7 +189,7 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
     idir = contract.instance_dir(sw)
     for k in sourcelib.words(contract.instances(sw)):
         f = "%s/%s.md" % (idir, k)
-        ok, lines = sourcelib.quietly(sourcelib.validate_instance, sw, k, plugin)
+        ok, lines = sourcelib.quietly(reader_checks.validate_instance, sw, k, plugin)
         if not ok:
             add_err(scrubbed(lines))
             continue

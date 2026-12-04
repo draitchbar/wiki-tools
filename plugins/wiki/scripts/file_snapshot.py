@@ -33,6 +33,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
+import reader_checks
 import sourcelib
 from sourcelib import Die
 
@@ -87,7 +88,7 @@ def snapshot_dir(root: str, key: str) -> str:
         raise Die("instance '%s': %s" % (key, e)) from None
     if contract.field(tc, "access") != "tools":
         raise Die("instance '%s' is not of a tool-neutral type (access: tools)." % key)
-    ok, _ = sourcelib.quietly(sourcelib.validate_instance, root, key, contract.PLUGIN)
+    ok, _ = sourcelib.quietly(reader_checks.validate_instance, root, key, contract.PLUGIN)
     if not ok:
         raise Die("instance file %s doesn't validate; run /wiki:init to check it." % inst)
     return sourcelib.cache_dir(root, key)

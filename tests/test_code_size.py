@@ -24,8 +24,8 @@ CEILINGS = {
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
     "plugins/wiki/scripts/sourcelib.py": 1418,
     "plugins/wiki/scripts/save.py": 1005,
-    "plugins/wiki/scripts/sources.py": 746,
-    "plugins/wiki/scripts/wiki_check.py": 637,
+    "plugins/wiki/scripts/sources.py": 711,
+    "plugins/wiki/scripts/wiki_check.py": 634,
 }
 
 
