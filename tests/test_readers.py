@@ -3,7 +3,7 @@ session can use of each reader item and of an instance ("no reader in this
 session"), cursor groups, a contract's probe, the plugin reader keys, the
 wiki-wide Copilot name collision and @copilot mix, the GitHub refusal at
 install, items that need a newer wiki plugin, and what `sources show`
-prints of a binding. In-process (docs/adr.md, 6); shell items' states use
+prints of a binding; the validation is reader_checks.py's. In-process (docs/adr.md, 6); shell items' states use
 an injected `which`, so nothing here depends on PATH. Made-up servers only
 (`ex_*`, paired in a test plugin's connectors.md); the real plugin only
 where today's output is pinned."""
@@ -11,6 +11,7 @@ where today's output is pinned."""
 import pytest
 
 import contract
+import reader_checks
 import readers
 import sourcelib
 from conftest import PLUGIN, TESTS, posix, write
@@ -134,6 +135,13 @@ def test_item_state_notes():
     pytest.param("Bash(bash ~/x/r.sh *)", True, found, (N, "a bash script; Copilot on Windows runs PowerShell"),
                  id="bash-script-windows"),
     pytest.param("Bash(bash ~/x/r.sh *)", False, found, (A, ""), id="bash-script-linux"),
+    pytest.param("Bash(bash\t~/x/r.sh)", True, found, (N, "a bash script; Copilot on Windows runs PowerShell"),
+                 id="bash-tab-windows"),
+    pytest.param("Bash(bash:*)", True, found, (N, "a bash script; Copilot on Windows runs PowerShell"),
+                 id="bash-colon-windows"),
+    pytest.param("Bash(bash)", True, found, (N, "a bash script; Copilot on Windows runs PowerShell"),
+                 id="bash-bare-windows"),
+    pytest.param("Bash(bashful x)", True, found, (A, ""), id="bash-prefix-windows"),
     pytest.param("PowerShell(ex-reader *)", True, missing, (C, "ex-reader not found on PATH"), id="powershell-windows"),
 ])
 def test_item_state_shell(rule, windows, which, want):
@@ -216,6 +224,26 @@ def test_view_paired_limited_only_cloud(wiki):
     assert out(wiki.view(f, CLOUD)) is None
 
 
+def test_view_required_unbound(wiki):
+    """A required operation the instance doesn't bind (or binds only by an
+    item that doesn't parse) is a validation error, not a session reason."""
+    assert out(wiki.view(wiki.inst("k", ["search: mcp__ex_local__s"]), LOCAL)) is None
+    f = wiki.inst("q", ["search: mcp__ex_local__s", "'read item: mcp__ex_local__r'"])
+    assert out(wiki.view(f, LOCAL)) is None
+
+
+def test_view_none_usable_after_groups_out(tmp_path):
+    """A group that is out uses none of its operations, so they don't count
+    as usable for "none of its reader items"."""
+    w = Wiki(tmp_path, contract_text(ops=("aa (optional)", "bb (optional)"),
+                                     extra="cursor_groups:\n  - g: aa, bb (cursor)\n"))
+    f = w.inst("k", ["aa: Bash(ex list)", "bb: Bash(bash x.sh)"])
+    v = w.view(f, sess("copilot", windows=True))
+    assert v.out == NO % "copilot" + "none of its reader items can be used here"
+    assert [g.name for g in v.groups_out] == ["g"]
+    assert out(w.view(f, sess("copilot", windows=False))) is None
+
+
 def test_view_unbound_invalid_and_other_access(tmp_path, wiki):
     """Review fix 6: never raises; unbound or nothing that parses: None."""
     assert wiki.view(wiki.inst("a"), CLOUD) == readers.View([], None, [], [])
@@ -263,6 +291,8 @@ def test_cursor_group_out_holds_required(tmp_path):
     pytest.param("probe: nope, search\n", OPS, "tools", ["probe 'nope' isn't an operation of the contract"],
                  id="probe-unknown"),
     pytest.param("probe: search, search\n", OPS, "tools", ["probe lists 'search' twice"], id="probe-twice"),
+    pytest.param("probe:\n  - search\n", OPS, "tools", ["probe is one line: 'probe: <operation>, <operation>...'"],
+                 id="probe-list"),
     pytest.param("probe: search\n", (), "script", ["only access: tools lists 'probe'"], id="probe-not-tools"),
     pytest.param(GROUPS, OPS, "tools", [], id="groups-ok"),
     pytest.param(GROUPS, (), "script", ["only access: tools lists 'cursor_groups'"], id="groups-not-tools"),
@@ -284,15 +314,15 @@ def test_cursor_group_out_holds_required(tmp_path):
 ])
 def test_contract_errors(tmp_path, extra, ops, access, want):
     w = Wiki(tmp_path, contract_text(ops=ops, extra=extra, access=access))
-    assert readers.contract_errors(w.c) == want
-    ok, errs = sourcelib.quietly(readers.validate_contract, w.c)
+    assert reader_checks.contract_errors(w.c) == want
+    ok, errs = sourcelib.quietly(reader_checks.validate_contract, w.c)
     assert [e for e in errs if "probe" in e or "cursor" in e] == ["%s: %s" % (w.c, m) for m in want]
     if access == "tools":
         assert ok == (not want)
 
 
 def errors(w, k):
-    return [e.split(": ", 1)[1] for e in readers.instance_errors(w.root, k, w.plugin)]
+    return [e.split(": ", 1)[1] for e in reader_checks.instance_errors(w.root, k, w.plugin)]
 
 
 PKEYS = "reader_plugin: ex-reader@ex-market\nreader_script: scripts/r.py\n"
@@ -346,11 +376,12 @@ def test_collision(wiki):
     wiki.inst("b", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp:ex/a-b-c @copilot"])
     wiki.inst("c", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"])
     assert errors(wiki, "a") == [COLLIDE]
-    assert errors(wiki, "b") == [COLLIDE]
+    assert errors(wiki, "b") == ["mcp:ex/a-b-c and mcp:ex-a/b-c both have the Copilot name ex-a-b-c; rename one "
+                                 "server and bind it again"]          # this instance's item first
     assert errors(wiki, "c") == []
-    ok, errs = sourcelib.quietly(readers.validate_instance, wiki.root, "a", wiki.plugin)
+    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "a", wiki.plugin)
     assert not ok and errs == ["%s/a.md: %s" % (contract.instance_dir(wiki.root), COLLIDE)]
-    ok, errs = sourcelib.quietly(readers.validate_instance, wiki.root, "c", wiki.plugin)
+    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "c", wiki.plugin)
     assert ok and errs == []
 
 
@@ -379,17 +410,17 @@ def test_copilot_marker_mix(wiki):
 
 
 def test_instance_errors_unreadable(wiki):
-    assert readers.instance_errors(wiki.root, "nope", wiki.plugin) == []
+    assert reader_checks.instance_errors(wiki.root, "nope", wiki.plugin) == []
     write("%s/odd.md" % contract.instance_dir(wiki.root), "---\nkey: odd\ntype: no-such-type\n---\n")
-    assert readers.instance_errors(wiki.root, "odd", wiki.plugin) == []
-    ok, errs = sourcelib.quietly(readers.validate_instance, wiki.root, "odd", wiki.plugin)
+    assert reader_checks.instance_errors(wiki.root, "odd", wiki.plugin) == []
+    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "odd", wiki.plugin)
     assert not ok and "unknown source type 'no-such-type'" in errs[0]
 
 
 def test_instance_errors_name_the_contract(tmp_path):
     w = Wiki(tmp_path, contract_text(extra="probe: list posts\n"))
     w.inst("k", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"])
-    assert readers.instance_errors(w.root, "k", w.plugin) == [
+    assert reader_checks.instance_errors(w.root, "k", w.plugin) == [
         "%s: probe must end in a required operation (its last, 'list posts', is optional)" % w.c]
 
 
@@ -409,7 +440,7 @@ def test_instance_errors_name_the_contract(tmp_path):
 def test_install_errors(tmp_path, new, cur, want):
     def f(name, items):
         return posix(write(tmp_path / name, "---\nkey: k\nreader:\n%s---\n" % "".join("  - %s\n" % i for i in items)))
-    got = readers.install_errors(f("new.md", new), f("cur.md", cur) if cur is not None else None)
+    got = reader_checks.install_errors(f("new.md", new), f("cur.md", cur) if cur is not None else None)
     assert got == ["%s names a GitHub server; GitHub tools are refused by the guard and can't be bound" % w
                    for w in want]
 
@@ -417,16 +448,16 @@ def test_install_errors(tmp_path, new, cur, want):
 def test_install_errors_deny(tmp_path):
     new = posix(write(tmp_path / "n.md", "---\nreader_deny:\n  - mcp:ex_GITHUB/push\n  - mcp__ex__w\n---\n"))
     cur = posix(write(tmp_path / "c.md", "---\nreader_deny:\n  - mcp:ex_GITHUB/push\n---\n"))
-    assert readers.install_errors(new, None) == [
+    assert reader_checks.install_errors(new, None) == [
         "reader_deny item 'mcp:ex_GITHUB/push' names a GitHub server; GitHub tools are refused by the guard and "
         "can't be bound"]
-    assert readers.install_errors(new, cur) == []
+    assert reader_checks.install_errors(new, cur) == []
 
 
 def test_newer_items(wiki):
     f = wiki.inst("k", ["search: mcp__ex_local__s", "search: future:x", "read item: mcp:ex_srv/r @later",
                         "read item: plugin:read", "read item: mcp:ex_srv/r @copilot", "bad"])
-    assert readers.newer_items(f) == ["search: future:x", "read item: mcp:ex_srv/r @later"]
+    assert reader_checks.newer_items(f) == ["search: future:x", "read item: mcp:ex_srv/r @later"]
 
 
 GUARD_WIKI = posix(TESTS / "guard-wiki")
