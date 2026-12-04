@@ -1042,6 +1042,41 @@ def test_reader_newer_cloud_free_local(gw, guard_run):
     assert _decide_mcp(gw, guard_run, "mcp__Atlassian_MCP__t", name="x") == "allow"
 
 
+@pytest.mark.checks("guard/reader-newer-limited-elsewhere")
+def test_reader_newer_limited_elsewhere(gw, guard_run):
+    """A newer item's tool bound with a limit elsewhere: its local name
+    takes that limit; its cloud name, which the guard never limits, stays
+    refused."""
+    inst(gw, "x", "jira", "reader:", "  - read page: mcp:claude_ai_Atlassian_MCP/t @future")
+    inst(gw, "y", "jira", "reader:", "  - search: mcp__claude_ai_Atlassian_MCP__t name=ok")
+    local = "mcp__claude_ai_Atlassian_MCP__t"
+    assert _decide_mcp(gw, guard_run, local, name="bad") == "deny"
+    assert _decide_mcp(gw, guard_run, local, name="ok") == "allow"
+    data = _mcp("mcp__Atlassian_MCP__t", name="ok")
+    r = guard_run(data, str(gw))
+    assert guard_verdict(r)[0] == "deny"
+    assert "a form this copy of the wiki plugin can't read" in _message(r, str(gw))
+
+
+@pytest.mark.parametrize("item,want", [
+    pytest.param("  - read page: mcp:example_srv/t @future", "deny", id="guard/reader-newer-reads-connectors"),
+    pytest.param("  - read page: mcp:example_srv/t", "allow", id="guard/reader-plain-skips-connectors"),
+])
+def test_reader_newer_reads_connectors(item, want, tmp_path, gw, monkeypatch):
+    """With no MCP deny in the wiki, a newer reader item alone makes the
+    guard read sources/connectors.md (for its tools' cloud names): a
+    table it can't read breaks the wiki. A plain binding doesn't read it."""
+    for f in (gw / INST).glob("*.md"):
+        f.unlink()
+    inst(gw, "x", "jira", "reader:", item)
+    plug = _place(tmp_path / "plug")
+    write(plug / "sources" / "connectors.md", "# no frontmatter\n")
+    r = _placed_run(tmp_path, gw, monkeypatch, plug, "Bash", {"command": "ls"})
+    assert guard_verdict(r)[0] == want
+    if want == "deny":
+        assert "connectors.md' can't be used" in _message(r, str(gw))
+
+
 @pytest.mark.checks("guard/reader-mcp-copilot-name-unknown")
 def test_reader_mcp_copilot_name_unknown(gw, guard_run):
     """The Copilot name <server>-<tool> of a bound mcp: item stays unknown

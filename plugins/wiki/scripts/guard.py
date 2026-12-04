@@ -1647,11 +1647,11 @@ class Sources:
         <server>-<tool>. A rule with no tool part (mcp__<server>, or
         mcp__<server>__ from mcp__<server>__*) names every tool of the
         server: a prefix in deny_servers. Also the cloud names of the unread
-        tools no other binding lets pass, into unread."""
+        tools no binding frees, into unread (cloud names have no limits)."""
         pairs = self.connector_pairs(plugin)
         for name in list(self.unread):
             server, _, tool = name[len("mcp__"):].partition("__")
-            if server in pairs and tool and name not in self.free and name not in self.limits:
+            if server in pairs and tool and name not in self.free:
                 self.unread.add("mcp__%s__%s" % (pairs[server], tool))
         for name, why in mcp.items():
             server, _, tool = name[len("mcp__"):].partition("__")

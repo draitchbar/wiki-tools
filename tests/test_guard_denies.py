@@ -233,7 +233,9 @@ def _deny_item(dw, item):
     # @copilot gives no Claude rule, but the guard refuses it under every name.
     pytest.param("mcp:only_cp/create @copilot", ["mcp__only_cp__create", "only_cp-create"], id="mcp-item-copilot"),
     # A server ending in '_' is no mcp: item: the wiki is broken (below);
-    # the name the text gives is denied all the same.
+    # the name the text gives is denied all the same, as the item still
+    # reads as an mcp:<server>/<tool> name (mcp:srv/* doesn't, and denies
+    # nothing: test_new_deny_form_broken).
     pytest.param("mcp:trail_/t", ["mcp__trail___t"], id="mcp-item-trailing-underscore"),
 ])
 def test_mcp_item_names(item, tools, dw, guard_run):
@@ -251,6 +253,7 @@ def test_mcp_item_names(item, tools, dw, guard_run):
     pytest.param("'future:x'", id="newer-form-quoted"),
     pytest.param("mcp:a__b/t", id="mcp-double-underscore"),
     pytest.param("mcp:notes_srv/purge @future", id="newer-marker"),
+    pytest.param("mcp:srv/*", id="mcp-unreadable"),
 ])
 def test_new_deny_form_broken(item, dw, guard_run):
     """A reader_deny item of a form this copy can't read makes the wiki
@@ -260,6 +263,18 @@ def test_new_deny_form_broken(item, dw, guard_run):
     assert decide(data, str(dw))[0] == "broken_sources"
     assert "is a form this copy of the wiki plugin can't read" in decide(data, str(dw))[1]
     assert verdict(guard_run, data, dw) == "deny"
+
+
+def test_forbidden_tools_mcp_item(dw, guard_run):
+    """An mcp: item in a contract's forbidden_tools is refused under its
+    local and Copilot names."""
+    c = dw / ".claude/sources/types/tasker/SOURCE.md"
+    text = c.read_text(encoding="utf-8")
+    assert "  - mcp__tasker__close_task\n" in text
+    write(c, text.replace("  - mcp__tasker__close_task\n", "  - mcp__tasker__close_task\n  - mcp:tasker_srv/archive\n"))
+    check_case(guard_run, mcp("mcp__tasker_srv__archive", id="x"), dw, "source_denies")
+    check_case(guard_run, mcp("tasker_srv-archive", id="x"), dw, "source_denies")
+    check_case(guard_run, bash("ls"), dw, "allow")
 
 
 # --- fail closed -----------------------------------------------------------
