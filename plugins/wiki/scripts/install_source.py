@@ -19,9 +19,8 @@ from a terminal outside the agent session, in one of two ways:
       pipe, CONIN$ would be a hidden console nobody can type into. A
       closed stdin is end of input. Exit: 0 installed or already exactly this; 1 refused or
       not installed; `write`'s, 3 an internal error.
-  bash install-source-file.sh TARGET [< FILE]
-      (Git Bash on Windows) keeps the terminal itself (the refusal, the
-      paste, the diff, the prompt) and calls this script for the rest:
+The steps the terminal flow runs, each callable on its own (the tests
+use them):
 
   install_source.py [--plugin DIR] target TARGET
       check TARGET only (run before asking for a paste on a terminal);
@@ -46,12 +45,12 @@ TARGET is instances/<key>.md or types/<type>/<file>, relative to
 .claude/sources/ (a leading ./ or .claude/sources/ is dropped). Run from
 inside the wiki. Never touches git. Exit 3: an internal error.
 
---plugin is the plugin folder as bash spells it (the launcher passes it):
-messages use that spelling, files are opened through its native form.
-SCRATCH is passed in native form (`pwd -W` on Windows).
+--plugin is the plugin folder as messages spell it (default: this file's
+plugin): files are opened through its native form. SCRATCH is passed in
+native form (`pwd -W` on Windows).
 
-Same output as the bash version (checked by recording every call of the
-test suite on both).
+Same output as the bash version it replaced, install-source-file.sh
+(tests/fixtures/install/edge.out was recorded from it).
 """
 
 from __future__ import annotations
@@ -194,7 +193,7 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
     if warns:
         sourcelib.out("Note:" + warns)
 
-    # 2. What the launcher shows: the new file, and the current one
+    # 2. What the terminal flow shows: the new file, and the current one
     # normalised as the pasted one was (a CRLF checkout of the same file is
     # no change).
     with open(scratch + "/new", "wb") as fh:

@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000603",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list (Set-Content .git/hooks/pre-commit 'x')",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list (Set-Content .git/hooks/pre-commit 'x')",
     "description": "<description>"
   }
 }

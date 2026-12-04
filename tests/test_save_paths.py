@@ -1,4 +1,4 @@
-"""save.sh (save.py): which paths need permission, --allow, merging.
+"""save (save.py): which paths need permission, --allow, merging.
 
 The setup is in save_wiki.py."""
 
@@ -157,7 +157,7 @@ def _run(root, *paths, py="python3"):
 def test_call_script_path(plugin, want, linux):
     """The line save.call prints for the plugin save.main passes it, in the
     call form (end to end in test_permission_refused, test_allow_wrong_set
-    and test_launcher)."""
+    and test_call_form)."""
     assert save.call(plugin, ["CLAUDE.md"]) == want
 
 

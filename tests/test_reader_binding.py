@@ -3,7 +3,7 @@ contract, an instance's `reader`, `reader_deny` and `reader_allow` lists, their
 validation, and the settings rules check-settings looks for, which may sit
 in the user's settings. The guard's side is in test_guard.py (fixtures
 *-mcp-reader-*, test_reader_*). Every case runs in-process in both modes;
-the tests marked boundary also run through sources.sh, in both modes
+the tests marked boundary also run through the call form, in both modes
 (docs/adr.md, 6)."""
 
 import json

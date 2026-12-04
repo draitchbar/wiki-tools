@@ -37,8 +37,9 @@
 #               reply (hookSpecificOutput.decision.behavior "deny")
 #   missing     exec a program that doesn't exist (exit 127)
 #   sleep       sleep $SPIKE_SLEEP seconds (default 30), then allow
-#   guard       pass the input to the plugin's real guard (py-launch.sh
-#               guard) and return what it returns
+#   guard       pass the input to the plugin's real guard (wiki.py hook
+#               guard, Python as hooks.json starts it) and return what it
+#               returns
 #
 # The reason texts carry the word in $SPIKE_CAPTURE/reason-word, if any, so
 # a run can tell whether the reason reached the model.
@@ -104,7 +105,10 @@ case $mode in
     exec /nonexistent/spike-interpreter ;;
   sleep) sleep "${SPIKE_SLEEP:-30}"; done_ 0 ;;
   guard)
-    gout=$(printf '%s\n' "$input" | bash "$plugin/scripts/py-launch.sh" guard 2>"$stem.guard-err")
+    py=python3
+    [ "${OS:-}" = Windows_NT ] && py="py -3"
+    # shellcheck disable=SC2086 # "py -3" is two words
+    gout=$(printf '%s\n' "$input" | $py -I -S -X utf8 "$plugin/scripts/wiki.py" hook guard 2>"$stem.guard-err")
     rc=$?
     printf '%s' "$gout" > "$stem.guard-out"
     [ -n "$gout" ] && printf '%s\n' "$gout"

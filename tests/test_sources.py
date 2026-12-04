@@ -1,13 +1,13 @@
-"""sources.sh against a copy of guard-wiki (gmail, scans, teams, local type
+"""wiki.py sources against a copy of guard-wiki (gmail, scans, teams, local type
 books), the standard contracts, and the recorded edge cases in
 fixtures/sources/edge.out (formerly the sources section of run-tests.sh).
 
 The checks replay the old section's steps in order on one wiki (`Story`),
 because the recorded edge cases depend on the state the steps leave.
 
-Only the recorded edge cases run through sources.sh under --e2e (`cli`);
-the other steps call sources.main in-process either way, as the launcher
-does (a launcher call is slow on Windows, #123)."""
+Only the recorded edge cases run through the call form under --e2e
+(`cli`); the other steps call sources.main in-process either way, as
+wiki.py does (a launcher call is slow on Windows, #123)."""
 
 import re
 import sys
@@ -288,12 +288,12 @@ def story(tmp_path_factory, cli, pydata, request):
     inst = sw / ".claude/sources/instances"
 
     def inproc(*args):
-        """sources.sh's Result, in-process: sources.main as the launcher calls it."""
+        """sources' Result, in-process: sources.main as wiki.py calls it."""
         return call_main(sources.main, ["--plugin", PLUGIN_BASH] + list(args), cwd=sw,
                          env={"CLAUDE_PLUGIN_DATA": pydata})
 
     def srun(*args, memo=None):
-        """sources.sh's output; with memo (a dict, for steps on one unchanged
+        """sources' output; with memo (a dict, for steps on one unchanged
         wiki) each argument list runs once."""
         if memo is None or args not in memo:
             o = inproc(*args).merged.decode("utf-8", errors="surrogateescape")

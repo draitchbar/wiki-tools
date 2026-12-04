@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000616",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list @{a= Remove-Item -Recurse /home/u/Scans}",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list @{a= Remove-Item -Recurse /home/u/Scans}",
     "description": "<description>"
   }
 }

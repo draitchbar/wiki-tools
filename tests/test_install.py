@@ -1,45 +1,49 @@
-"""install-source-file.sh (the user's installer) against throwaway wikis
-(formerly the install and install-edge sections of run-tests.sh). What
-install_source.py decides runs in-process through its main, in both modes
-(docs/adr.md, 6); the installer's flow (the refusal inside Claude, the
-paste, the diff, the prompt) and the paths are the launcher's, so a few
-chosen cases (INSTALL_BOUNDARY, install-edge) run through it, in both
-modes. decode-download's tests are in test_decode_download.py."""
+"""`wiki.py install-source-file` (the user's installer) against throwaway
+wikis (formerly the install and install-edge sections of run-tests.sh).
+What install_source.py decides runs in-process through its main, in both
+modes (docs/adr.md, 6); a few chosen cases of the installer's flow (the
+refusal inside Claude, the paste, the diff, the prompt; INSTALL_BOUNDARY)
+run through the call form, in both modes. The flow's whole output for odd
+paths and inputs (install-edge) is test_install_terminal.py's
+edge-parity.
+decode-download's tests are in test_decode_download.py."""
 
 import json
 import re
+import sys
 
 import install_source
 import pytest
 
 from sourcelib import CLOUD_NOTE
 
-from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, git, norm, posix,
-                      recorded, story_assert, write)
+from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, git, posix, story_assert,
+                      write)
 
-ISF = SCRIPTS_P + "/install-source-file.sh"
+# The user's line: the call form, the content on stdin.
+ISF = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "install-source-file"]
 # gmail is access: tools (docs/adr.md 10): its rules come from the
 # instance's reader binding, so the instance is bound.
 GM = "---\nkey: gmail\ntype: gmail\nlabels: Projects\n" + GMAIL_READER + "---\n\nNotes.\n"
 BK = (TESTS / "guard-wiki/.claude/sources/types/bookish/SOURCE.md").read_text(encoding="utf-8")
 
-# The story's steps that run through install-source-file.sh, in both modes:
-# each covers something the launcher does that install_source.main can't show.
+# The story's steps that run through the call form, in both modes: each
+# covers something of the process the in-process check and write can't show.
 INSTALL_BOUNDARY = {
-    # The refusal inside Claude (CLAUDECODE set) is the launcher's.
+    # The refusal inside Claude (CLAUDECODE set), before anything is read.
     "install/refused-in-claude",
-    # A refusal of install_source.py through py-run.sh: exit 1, the reason on stderr.
+    # A refusal of the check: exit 1, the reason on stderr.
     "install/key-mismatch",
     # The prompt answered no: "Not installed.", exit 1, nothing written.
     "install/answer-no",
     # The prompt answered yes: the new file shown, then check and write.
     "install/gmail-new",
-    # The diff of the current and the pasted file, which the launcher prints.
+    # The diff of the current and the pasted file, which the flow prints.
     "install/diff-shown",
 }
 
 # name, text, exit, target, content; the exit is install_source.py's (2:
-# already exactly this), or the launcher's for an INSTALL_BOUNDARY step.
+# already exactly this), or the whole flow's for an INSTALL_BOUNDARY step.
 IEXPECT = [
     ("no-frontmatter", 'first line pasted: "key: gmail"', 1, "instances/gmail.md", "key: gmail\ntype: gmail\n"),
     ("key-mismatch", "key 'mail' doesn't match the file name", 1, "instances/gmail.md",
@@ -92,7 +96,7 @@ def story(tmp_path_factory, run):
     scratches = []
 
     def launched(answer, target, content, env=None):
-        r = run(["bash", ISF, target], cwd=iw, input=content.encode("utf-8"), merged=True,
+        r = run(ISF + [target], cwd=iw, input=content.encode("utf-8"), merged=True,
                 env=dict(dict(home, CLAUDECODE=None, WIKI_INSTALL_ANSWER=answer), **(env or {})))
         return r.merged.decode("utf-8", "surrogateescape"), r.rc
 
@@ -166,7 +170,7 @@ def story(tmp_path_factory, run):
     write(gmail, "---\r\nkey: gmail\r\ntype: gmail\r\nlabels: Y\r\n---")
     o, rc, _ = checked("instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: Y\n---\n")
     st.check("install/crlf-checkout-unchanged", "already exactly this" in o and rc == 2, o)
-    # Changed: the current file, which the launcher diffs, is normalised
+    # Changed: the current file, which the flow diffs, is normalised
     # the same way, so only the changed line differs. Not written.
     o, rc, scratch = checked("instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: Z\n---\n")
     st.check("install/crlf-checkout-diff", rc == 0
@@ -204,52 +208,3 @@ def test_install(name, story):
 def test_every_check_run(story):
     assert sorted(story[0].results) == sorted(NAMES)
 
-
-# --- install-edge: the launcher's whole output, recorded ------------------
-# Through install-source-file.sh, in both modes: the paths it is given, the
-# file or diff it shows, the prompt, the stdout/stderr split.
-
-@pytest.mark.checks("install-edge/recorded", "install-edge/cases")
-def test_install_edge(tmp_path, run, request):
-    t = tmp_path
-    cases = []
-    (t / "ie-home").mkdir()  # empty: reader rules in the user's settings would count
-
-    def ie(name, d, answer, target, content):
-        r = run(["bash", ISF, target], cwd=d, input=content.encode("utf-8"),
-                env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": answer, "HOME": posix(t / "ie-home")})
-        block = "rc=%d\n-- out\n%s-- err\n%s" % (r.rc, r.out.decode("utf-8", "surrogateescape"),
-                                                 r.err.decode("utf-8", "surrogateescape"))
-        cases.append("== %s\n%s\n" % (name, norm(block.rstrip("\n"), t)))
-        return r.out.decode("utf-8", "surrogateescape")
-
-    (t / "ie-plain").mkdir()
-    ie("no-git", t / "ie-plain", "y", "instances/a.md", "---\n")
-    git(t, "init", "-q", "ie-nocm")
-    ie("no-claude-md", t / "ie-nocm", "y", "instances/a.md", "---\n")
-    w = t / "iew"
-    git(t, "init", "-q", "iew")
-    write(w / "CLAUDE.md", "# W\n")
-    (w / "sub").mkdir()
-    gm = "---\nkey: gmail\ntype: gmail\nlabels: X\n" + GMAIL_READER + "---\n"
-    ie("dot-prefix", w, "y", "./instances/gmail.md", gm)
-    ie("claude-prefix", w / "sub", "y", ".claude/sources/instances/gmail.md", gm + "x\n")
-    ie("nested-type", w, "y", "types/a/b/c.sh", "x\n")
-    ie("empty-type", w, "y", "types//c.sh", "x\n")
-    ie("bare-instances", w, "y", "instances/.md", "x\n")
-    ie("upper-key", w, "y", "instances/Gmail.md", gm)
-    ie("only-cr", w, "y", "instances/gmail.md", "\r\r")
-    ie("no-final-newline", w, "n", "instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: Y\n---")
-    ie("utf8-first-line", w, "y", "instances/x.md", "æøå" * 21 + "\n")
-    write(w / ".claude/settings.json", '{"permissions": {"allow": [,]}}')
-    ie("bad-json", w, "y", "instances/gmail.md", gm + "y\n")
-    write(w / ".claude/settings.json", '{"permissions": {"allow": [], "deny": []}}')
-    ie("codebase-all-rules", w, "y", "instances/code.md", "---\nkey: code\ntype: codebase\nroots:\n  - /x\n---\n")
-    lc = ie("local-contract", w, "y", "types/bookish/SOURCE.md", BK.rstrip("\n") + "\n")
-    ie("local-contract-again", w, "y", "types/bookish/SOURCE.md", BK.rstrip("\n") + "\n")
-    ie("local-bad-instance", w, "y", "instances/bk.md", "---\nkey: bk\ntype: bookish\nshelf: TODO\n---\n")
-    write(w / ".claude/settings.json", settings_with(lc))
-    ie("no-rules-missing", w, "y", "instances/gmail.md", gm + "z\n")
-    out = "".join(cases)
-    assert len(cases) == 17
-    recorded(request, TESTS / "fixtures/install/edge.out", out)

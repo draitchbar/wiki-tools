@@ -1,8 +1,8 @@
-"""lint.sh against the fixture wiki in tests/lint-wiki (one planted problem
-per check), and the recorded edge cases of lint.sh and wiki-check.sh
+"""wiki.py lint against the fixture wiki in tests/lint-wiki (one planted
+problem per check), and the recorded edge cases of lint and wiki-check
 (formerly the lint and lint-edge sections of run-tests.sh). Every case
 runs in-process in both modes; the edge cases in BOUNDARY also run through
-lint.sh, in both modes (docs/adr.md, 6)."""
+the call form, in both modes (docs/adr.md, 6)."""
 
 import datetime
 import re
@@ -188,7 +188,7 @@ def test_no_wiki_folder(tmp_path, cli):
 
 
 # --- lint-edge ------------------------------------------------------------
-# Edge cases of lint.sh and wiki-check.sh, checked against the bash versions
+# Edge cases of lint and wiki-check, checked against the bash versions
 # when they moved to Python, and kept as recorded
 # output in fixtures/lint/edge.out (exit code, stdout, stderr). --record
 # rewrites it.
@@ -320,14 +320,14 @@ def edge(tmp_path_factory, cli):
     return "".join(cases), w, through, bad_today
 
 
-# The edge cases that also run through their launcher (bash, py-run.sh,
-# Python's stdout and stderr), at their point in the sequence, in both
+# The edge cases that also run through the call form (a real Python
+# process, its stdout and stderr), at their point in the sequence, in both
 # modes: each covers something the boundary can break that the in-process
-# run can't see. wiki-check.sh's are in test_wiki_check.py.
+# run can't see. wiki-check's are in test_wiki_check.py.
 BOUNDARY = [
     # Success: exit 0, a report with non-ASCII (Økonomi) on stdout, after git history reads.
     ("lint", "success-non-ascii"),
-    # A refusal: exit 1, its line on stderr only, an env value passed through bash.
+    # A refusal: exit 1, its line on stderr only, an env value passed through.
     ("lint-bad-today", "refusal"),
     # Outside a git repo: exit 1 before any check.
     ("lint-no-git", "outside-git"),
@@ -336,7 +336,7 @@ BOUNDARY = [
 
 @pytest.mark.parametrize("name", [pytest.param(n, id="lint-edge/boundary-" + b) for n, b in BOUNDARY])
 def test_edge_boundary(name, edge):
-    """The chosen edge cases through lint.sh, whatever --e2e says: the
+    """The chosen edge cases through the call form, whatever --e2e says: the
     same block as in-process."""
     inproc, launched = edge[2][name]
     assert launched == inproc

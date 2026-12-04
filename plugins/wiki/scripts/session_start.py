@@ -41,8 +41,7 @@ when stdin is not a terminal) with `source` resume or compact prints
 nothing; any other source, none, or no readable input prints it (Copilot
 runs startup hooks on resume too; Claude's matcher already limits it).
 
-schema.sh is a shim that runs this (docs/adr.md, 19: an old hooks.json
-line keeps working), so it prints the JSON too. Read-only.
+Read-only.
 
 Tests set PLUGIN (the root in the header) and SCHEMA (the folder read).
 """

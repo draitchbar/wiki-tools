@@ -1,17 +1,18 @@
 """Shared pytest setup for the wiki plugin's tests (docs/adr.md, 6).
 
 Two layers:
-- in-process: a script's Python module is called through its main(argv),
-  the CLI contract its .sh launcher runs, with stdout and stderr captured
-  in write order (`cli`, `guard_run`);
-- end to end: the .sh launchers and the scripts that are still bash, run by
-  a real bash (Git Bash on Windows) (`run`, `bash_argv`).
-Every case runs in-process, in both modes; a few chosen cases per script
-cross the boundary through its launcher, in both modes: a test marked
+- in-process: a command's Python module is called through wiki.py's
+  dispatcher (its main(argv), the CLI contract the call form runs), with
+  stdout and stderr captured in write order (`cli`, `guard_run`);
+- end to end: the call form (`<python> -I -S -X utf8 <plugin>/scripts/
+  wiki.py <command>`), the hook lines and the scripts that are still bash,
+  run by a real process (bash: Git Bash on Windows) (`run`, `bash_argv`).
+Every case runs in-process, in both modes; a few chosen cases per command
+cross the boundary through the call form, in both modes: a test marked
 `boundary(id, reason)` runs a second time with `cli` going through the
-launcher; cases that are steps of a sequence or data files say so in a
+call form; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
-still send their chosen cases through the launcher only with `--e2e`
+still send their chosen cases through the call form only with `--e2e`
 (`launcher="e2e"`). The process matrices (the hook lines under every
 shell present, the call form's sweeps, a real 15 s timeout) run in full
 only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
@@ -42,7 +43,7 @@ TESTS = Path(__file__).resolve().parent
 PLUGIN = (TESTS.parent / "plugins" / "wiki").resolve()
 SCRIPTS = PLUGIN / "scripts"
 IS_WIN = os.name == "nt"
-# The Python floor, as the launchers' _pl_floor and _pr_floor (a test checks
+# The Python floor, as py-run.sh's _pr_floor (a test checks
 # they agree), and the interpreter cache named after it.
 FLOOR = "3.11"
 CACHE = "python-" + FLOOR
@@ -90,7 +91,7 @@ GMAIL_READER = ("reader:\n" + "".join("  - %s: %s%s\n" % (o, GMAIL_T, t) for o, 
 
 def pytest_addoption(parser):
     parser.addoption("--e2e", action="store_true",
-                     help="also cross the process boundary: save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/development.md, \"Tests\")")
+                     help="also cross the process boundary: save's and sources' chosen cases through the call form, and the e2e_only process matrix (docs/development.md, \"Tests\")")
     parser.addoption("--record", action="store_true",
                      help="rewrite recorded outputs (tests/fixtures/*/*.out) instead of comparing")
     parser.addoption("--check-names", action="store_true",
@@ -99,7 +100,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "checks(*names): the check names (<area>/<case>) this test carries, for --check-names")
-    config.addinivalue_line("markers", "boundary(id, reason): also run this test with `cli` through the launcher, "
+    config.addinivalue_line("markers", "boundary(id, reason): also run this test with `cli` through the call form, "
                             "in both modes, as check `id`; reason: the boundary risk it covers")
     config.addinivalue_line("markers", "e2e_only(reason): a process case beyond the plain run's chosen ones "
                             "(another shell, a sweep, a real timeout): deselected without --e2e")
@@ -300,7 +301,7 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
 @pytest.fixture(scope="session")
 def pydata(tmp_path_factory):
     """A CLAUDE_PLUGIN_DATA whose interpreter cache names the Python running
-    the tests, so launchers run the same one (py-run.sh, py-launch.sh)."""
+    the tests, so py-run.sh (lib-source.sh's bridge) runs the same one."""
     d = tmp_path_factory.mktemp("pydata")
     (d / CACHE).write_bytes((posix(sys.executable) + "\n").encode())
     return posix(d)
@@ -492,7 +493,8 @@ def call_main(fn, argv, cwd=None, env=None, input=b""):
     return Result(rc, out.getvalue(), err.getvalue(), merged.getvalue())
 
 
-# Each script: its module and how its launcher calls main().
+# Each command: its module, and the arguments in-process (the plugin as bash
+# spells it, as the .sh shims passed it before; the call form has none).
 def _launcher_args(name, args):
     if name in ("wiki-check", "sources", "sourcelib", "save"):
         return ["--plugin", PLUGIN_BASH] + list(args)
@@ -510,17 +512,18 @@ _BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
 @pytest.fixture(scope="session")
 def cli(request, run, pydata, hook_python):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
-    the script `name` (lint, wiki-check, ...) in-process through wiki.main
-    (sourcelib: its own main), in both modes; launcher=True through bash
-    <plugin>/scripts/<name>.sh, in both modes, as in a boundary marker's
-    launcher run; launcher="e2e" through it only with --e2e (save's and
-    sources' chosen cases). wiki-check probes the hooks' Python on PATH
+    the command `name` (lint, wiki-check, ...) in-process through wiki.main
+    (sourcelib: its own main), in both modes; launcher=True in the call form
+    (`<python> -I -S -X utf8 <plugin>/scripts/wiki.py <name> <args>`, the
+    tests' Python; sourcelib through lib-source.sh's bridge), in both modes,
+    as in a boundary marker's run; launcher="e2e" so only with --e2e (save's
+    and sources' chosen cases). wiki-check probes the hooks' Python on PATH
     (check 10): it gets hook_python's PATH unless env sets PATH, so its
     report doesn't depend on the machine's `py -3` / `python3`."""
     e2e = request.config.getoption("--e2e")
 
     def _cli(name, *args, cwd, env=None, input=b"", both=False, launcher=False):
-        """both: separate streams and the real merged order (the launcher
+        """both: separate streams and the real merged order (the call
         runs a second time for it, when both streams have output; with one
         empty the merged order is the other stream)."""
         if name == "wiki-check" and "PATH" not in (env or {}):
@@ -529,7 +532,7 @@ def cli(request, run, pydata, hook_python):
             if name == "sourcelib":
                 argv = ["bash", "-c", _BRIDGE, "_", SCRIPTS_P, PLUGIN_BASH] + list(args)
             else:
-                argv = ["bash", SCRIPTS_P + "/%s.sh" % name] + list(args)
+                argv = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", name] + list(args)
             r = run(argv, cwd=cwd, env=env, input=input)
             if both and r.out and r.err:
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
@@ -538,7 +541,7 @@ def cli(request, run, pydata, hook_python):
         if name == "sourcelib":
             mod = __import__(_MODULES[name])
             return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
-        # A shim's command, through wiki.py's dispatcher as the shim runs it.
+        # The command, through wiki.py's dispatcher as the call form runs it.
         import wiki
         return call_main(wiki.main, [name] + _launcher_args(name, args), cwd=cwd, env=env, input=input)
     return _cli
@@ -569,16 +572,12 @@ def hooks_powershell_command():
     return _guard_hook()["powershell"]
 
 
-# hooks.json's lines before phase 1b, which a cloud snapshot may still run
-# (docs/adr.md, 19): py-launch.sh and the bash scripts behind them stay
-# working until phase 5 (test_hooks_skew.py, test_py_launch.py).
+# hooks.json's guard line before phase 1b, which a cloud snapshot may still
+# run (docs/adr.md, 19): it reaches the py-launch.sh tombstone, which
+# refuses every call (test_hooks_skew.py).
 OLD_HOOK_LINES = {
     "guard": 'if [ -n "$BASH_VERSION" ]; then . "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; '
              'else exec bash "${CLAUDE_PLUGIN_ROOT}/scripts/py-launch.sh" guard; fi',
-    "cloud-update": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/cloud-update.sh"',
-    "wiki-conventions": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-conventions',
-    "wiki-layout": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/schema.sh" wiki-layout',
-    "status": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/sync-status.sh"',
 }
 
 

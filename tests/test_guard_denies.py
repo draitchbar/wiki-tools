@@ -303,11 +303,13 @@ def test_whole_pattern_hit(cmd, hit):
 
 
 ONENOTE = "C:/src/x/plugins/onenote/scripts/onenote.sh"
+# The local test type's wrapper, a plain script call.
+FETCH = ".claude/sources/types/tasker/fetch.sh tasks"
 
 
 # The onenote instance binds a reader run through bash, signin and signout
 # in reader_deny (issue 187): those are refused in every shape; the
-# reader's reads, bash alone and the core helpers' old form pass.
+# reader's reads and bash alone pass.
 @pytest.mark.parametrize("shape", list(SHAPES))
 @pytest.mark.parametrize("cmd,want", [
     pytest.param("bash %s signin --browser" % ONENOTE, "source_denies", id="signin"),
@@ -324,12 +326,13 @@ def test_onenote_reader_deny(shape, cmd, want, dw_read, guard_run):
     check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
-# A core helper in its old form runs only through a Bash tool.
-@pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
+# A core helper in its old form (a .sh script, gone) is refused with the
+# call form to use (old_script), from any shell tool.
+@pytest.mark.parametrize("shape", list(SHAPES))
 def test_onenote_helper_old_form(shape, dw_read, guard_run):
     cmd = ('bash %s/scripts/decode-download.sh onenote "/home/u/.claude/projects/x/tool-results/a.json" '
            '"Plans/Kickoff/plan.pdf"' % guard.C.PLUGIN)
-    check_case(guard_run, SHAPES[shape](cmd), dw_read, "allow")
+    check_case(guard_run, SHAPES[shape](cmd), dw_read, "lookalike_script")
 
 
 def test_onenote_message(dw_read):
@@ -412,7 +415,7 @@ def test_connector_pairs(text, pairs, broken, tmp_path):
 @pytest.fixture
 def no_code(tmp_path):
     """guard-wiki without its codebase instance: codebase's forbidden_tools
-    don't apply (as sources.sh settings makes no rules for them)."""
+    don't apply (as sources settings makes no rules for them)."""
     w = copytree(GUARD_WIKI, tmp_path / "nc")
     (w / INST / "code.md").unlink()
     return w
@@ -588,7 +591,7 @@ NL, BT = "\n", "`"
     (CP, "Remove-NotesPage " + BT + NL + "-Id 1", "source_denies"),
     # A continuation never makes a plain call: PowerShell runs the next
     # line as a command of its own.
-    (CP, "bash " + guard.C.PLUGIN + "/scripts/lint.sh \\" + NL + "rm .claude/settings.json", "protected_shell"),
+    (CP, "bash %s x \\" % FETCH + NL + "rm .claude/settings.json", "protected_shell"),
     # Denies: quotes, escapes, .exe, options between the words.
     (B, "gh.exe auth token", "source_denies"),
     (B, "'gh' auth token", "source_denies"),
@@ -793,8 +796,8 @@ def test_search_hint(p, want):
 # --- integration review: readings apart from the command, ( ) in PowerShell ---
 
 @pytest.mark.parametrize("cmd", [
-    "bash %s/scripts/lint.sh x \\\nrm .claude/settings.json" % guard.C.PLUGIN,
-    "bash %s/scripts/lint.sh x `\nrm .claude/settings.json" % guard.C.PLUGIN,
+    "bash %s x \\\nrm .claude/settings.json" % FETCH,
+    "bash %s x `\nrm .claude/settings.json" % FETCH,
 ])
 def test_continued_command_never_plain(cmd, dw_read, guard_run):
     """A command with a line break is never a plain script call, whatever
@@ -807,19 +810,19 @@ def test_continued_command_never_plain(cmd, dw_read, guard_run):
 
 @pytest.mark.parametrize("shape,cmd,want", [
     # Typographic quotes are quotes to PowerShell: ( ) inside them is text.
-    (CP, "bash %s/scripts/sources.sh list ‘(a note)’" % guard.C.PLUGIN, "allow"),
-    (CP, "bash %s/scripts/sources.sh list “(a note)”" % guard.C.PLUGIN, "allow"),
-    (CP, "bash %s/scripts/sources.sh list `(a`)" % guard.C.PLUGIN, "protected_shell"),  # no backtick
-    (CP, "bash %s/scripts/sources.sh list a(b)" % guard.C.PLUGIN, "lookalike_script"),
-    (B, "bash %s/scripts/sources.sh list (x)" % guard.C.PLUGIN, "lookalike_script"),
+    (CP, "bash %s list ‘(a note)’" % FETCH, "allow"),
+    (CP, "bash %s list “(a note)”" % FETCH, "allow"),
+    (CP, "bash %s list `(a`)" % FETCH, "protected_shell"),  # no backtick
+    (CP, "bash %s list a(b)" % FETCH, "lookalike_script"),
+    (B, "bash %s list (x)" % FETCH, "lookalike_script"),
     # The PowerShell reading of a Unicode argument doesn't touch the call.
-    (CP, "bash %s/scripts/ocr.sh \"raw/Referat – marts.pdf\"" % guard.C.PLUGIN, "allow"),
+    (CP, "bash %s show \"raw/Referat – marts.pdf\"" % FETCH, "allow"),
     # ...but is read by the text checks of any other command.
     (CP, "notes-cli delete p", "source_denies"),
     # A script call's arguments are data for nested_claude and git_config.
-    (B, 'bash %s/scripts/sources.sh show "x = git config a b"' % guard.C.PLUGIN, "allow"),
-    (B, 'bash %s/scripts/sources.sh show "x = copilot -p y"' % guard.C.PLUGIN, "allow"),
-    (B, 'bash %s/scripts/sources.sh show x; copilot -p y' % guard.C.PLUGIN, "nested_claude"),
+    (B, 'bash %s show "x = git config a b"' % FETCH, "allow"),
+    (B, 'bash %s show "x = copilot -p y"' % FETCH, "allow"),
+    (B, 'bash %s show x; copilot -p y' % FETCH, "nested_claude"),
 ])
 def test_integration_cases(shape, cmd, want, dw_read, guard_run):
     check_case(guard_run, SHAPES[shape](cmd), dw_read, want)

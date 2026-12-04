@@ -2,9 +2,9 @@
 
 The Python side of the lib-source.sh functions the guard uses (speed plan,
 step 2b): has_fm, field, list_, values, contract, instances, expand,
-is_abs, has_dots. Same rules, same results, same messages; until
-sources.sh, wiki-check, lint and install move here, tests/run-tests.sh
-checks the two parsers against each other ("contract-parity").
+is_abs, has_dots. Same rules, same results, same messages; while
+lib-source.sh's parsers stay (the bash wrappers'), the tests check the
+two against each other ("contract-parity").
 
 The frontmatter of SOURCE.md and instance files is flat `key: value` lines
 and `- item` lists, between a first line `---` and the next `---`. Files
@@ -171,8 +171,8 @@ def contract(root: str, t: str, plugin: str | None = None) -> str:
             "local type '%s' (%s) shadows the standard type of the same name. If the standard "
             "type replaces it, in a terminal outside Claude: 1) delete the folder "
             ".claude/sources/types/%s/; 2) right after, install each instance of type %s "
-            "rewritten to the standard contract's parameters and state (sources.sh contract %s "
-            "shows it); 3) add any new state lines to raw/sync-log.md. Otherwise rename the "
+            "rewritten to the standard contract's parameters and state ({wiki} sources "
+            "contract %s shows it); 3) add any new state lines to raw/sync-log.md. Otherwise rename the "
             "local type" % (t, loc, t, t, t))
     if s:
         return std

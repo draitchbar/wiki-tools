@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000612",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/scripts/sources.sh list x,@{a= git -c a=b log}",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list x,@{a= git -c a=b log}",
     "description": "<description>"
   }
 }

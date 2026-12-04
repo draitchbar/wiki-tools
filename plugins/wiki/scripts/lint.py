@@ -1,7 +1,7 @@
 """lint.py: deterministic health checks for a raw/wiki-layout wiki.
 
-The body of lint.sh, which is its launcher (docs/adr.md, 4). Same checks, report and exit codes as
-the bash version, byte for byte (checked by recording every call of the
+`wiki.py lint` (docs/adr.md, 4). Same checks, report and exit codes as
+the bash lint.sh it replaced, byte for byte (checked by recording every call of the
 test suite and the edge cases in tests/fixtures/lint/ on both), except
 the differences the plan lists:
 
@@ -176,7 +176,7 @@ def _val(s: str) -> str:
 
 def facts(text: str) -> tuple[bool, dict[str, str], int]:
     """has_fm, the frontmatter values and the number of sources (-1: no
-    sources key), as lint.sh's awk read them; one CR stripped per line."""
+    sources key), as the bash lint's awk read them; one CR stripped per line."""
     f = {"title": "", "type": "", "created": "", "updated": "", "status_as_of": "", "as_of": ""}
     ls = [ln[:-1] if ln.endswith("\r") else ln for ln in _lines(text)]
     if not ls or not _FENCE.fullmatch(ls[0]):
@@ -303,7 +303,7 @@ def days_since(v: str, today: datetime.date) -> int | None:
 
 def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
            history: list[LogEdit] | None = None) -> tuple[str, int]:
-    """lint.sh's report for the wiki at root: (text, number of errors).
+    """lint's report for the wiki at root: (text, number of errors).
     history: log_history(root), when the caller already has it.
     Raises Die for a bad WIKI_LINT_TODAY."""
     wiki = root + "/wiki"
