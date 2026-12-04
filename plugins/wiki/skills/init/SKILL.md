@@ -108,7 +108,7 @@ Draft the plan (step 5's content). Then dispatch one reviewer subagent with the 
    raw/**/*.png
    raw/**/*.heic
    ```
-   plus any patterns from the privacy rules. In adopt mode, merge with the existing `.gitignore` and show the diff. And `.gitattributes` with the line `wiki/log.md merge=union` (both sides of a merge prepend to the log; git's union driver keeps both), merged into an existing one in adopt mode.
+   plus any patterns from the privacy rules. In adopt mode, merge with the existing `.gitignore` and show the diff. And `.gitattributes` with the lines `* text=auto eol=lf` (text files stored and checked out with LF on every machine, so Windows commits don't warn about CRLF) and `wiki/log.md merge=union` (both sides of a merge prepend to the log; git's union driver keeps both), merged into an existing one in adopt mode (keep its rules, `binary` ones especially).
 5. **Adopt mode only: the move table**, one row per existing file: `path | action | target | note`. Actions:
    - Markdown notes and reports → `wiki/<folder>/<kebab-name>.md` with `git mv` (plain `mv` if untracked), plus standard frontmatter: `title` from the first heading, `type` from the folder, `sources: []` (or the sources the text names), `related: []`, `created`/`updated` from `git log` (first and last commit dates; today if untracked). The body stays as it is.
    - Source documents (PDF, Office, images) → `raw/<subfolder>/`, keeping the name. Untracked or ignored files stay untracked (plain `mv`; `.gitignore` covers them).
