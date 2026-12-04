@@ -51,7 +51,7 @@ For `/wiki:bind-reader`. The safe item is one small file the user names, below o
 2. **changed since** today's date: a short list (often empty) proves the walk and the roots.
 3. **info** on the safe file.
 4. **list folder** on the safe file's folder.
-5. **size** on the safe file's folder (not a root: a root can be large).
+5. **size** on the safe file's folder (not a root: a root can be large). If the safe file is in the root, run size on the root when it is small, or on another small subfolder; size takes folders only, not a file.
 6. **download** the safe file into `<cache>`. Check that the reported local path is below `<cache>`.
 
 The reader must refuse a path outside the roots: try **info** on the parent of a root once, and expect a refusal. The `proton` plugin's commands are in its skill `proton:drive`; there is no dispatcher.
