@@ -8,9 +8,9 @@ them (nor the guard) imports it. No command line.
 - A contract's `probe:` and `cursor_groups:` (`contract_errors`,
   `validate_contract`).
 - An instance's `reader_plugin` and `reader_script` keys, its contract's
-  probe and groups, mcp: items whose Copilot names collide and a tool bound
-  with and without @copilot, across the wiki (`instance_errors`,
-  `wiki_errors`, `validate_instance`).
+  probe and groups, mcp: items (and denied MCP tools) whose Copilot names
+  collide and a tool bound with and without @copilot, across the wiki
+  (`instance_errors`, `wiki_errors`, `validate_instance`).
 - At install: new items naming a GitHub server (`install_errors`) and items
   that need a newer wiki plugin (`newer_items`).
 """
@@ -124,7 +124,9 @@ def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
 
 def _mcp_items(f: str) -> list[tuple[str, str]]:
     """(canonical rule, marker) of each mcp: item of f's `reader` and
-    `reader_deny` lists."""
+    `reader_deny` lists, and of each literal MCP tool of `reader_deny` (the
+    guard denies it under its Copilot name too; a literal `reader` item has
+    none)."""
     res: list[tuple[str, str]] = []
     for it in map(sourcelib._unquoted, contract.list_(f, "reader")):
         e = contract.reader_entry(it)
@@ -132,7 +134,7 @@ def _mcp_items(f: str) -> list[tuple[str, str]]:
             res.append((e[2], e[5]))
     for it in map(sourcelib._unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
-        if not isinstance(d, str) and d[0] == contract.MCP:
+        if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):
             res.append((d[1], d[2]))
     return res
 
@@ -149,9 +151,10 @@ def _item(rule: str) -> str:
 
 
 def wiki_errors(root: str, plugin: str | None, k: str) -> list[str]:
-    """Instance k's share of the wiki-wide errors: two mcp: items (in any
-    tools instances, bound or denied, @copilot or not) with one Copilot
-    name but different canonical names, k's item named first; one MCP tool
+    """Instance k's share of the wiki-wide errors: two mcp: items or
+    literal MCP reader_deny items (in any tools instances, bound or denied,
+    @copilot or not) with one Copilot name but different canonical names,
+    k's item named first; one MCP tool
     bound both with and without @copilot."""
     insts = sourcelib.tools_instances(root, plugin)
     mine = dict(insts).get(k)

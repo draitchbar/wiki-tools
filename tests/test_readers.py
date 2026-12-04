@@ -394,6 +394,20 @@ def test_collision_within_one_and_same_tool(wiki):
     assert errors(wiki, "b") == []        # one tool in several places is no collision
 
 
+def test_collision_with_denied_literal(wiki):
+    """A literal MCP reader_deny item is denied under its Copilot name too,
+    so a bound mcp: item with that Copilot name is the same collision; a
+    literal reader item has no Copilot name, nor a server-wide deny."""
+    wiki.inst("a", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"],
+              deny=["mcp__a-b__c", "mcp__ex_local", "Bash(ex-reader wipe *)"])
+    wiki.inst("b", ["search: mcp:a/b-c", "read item: mcp__ex_local__r"])
+    want = "both have the Copilot name a-b-c; rename one server and bind it again"
+    assert errors(wiki, "a") == ["mcp:a-b/c and mcp:a/b-c " + want]
+    assert errors(wiki, "b") == ["mcp:a/b-c and mcp:a-b/c " + want]
+    wiki.inst("a", ["search: mcp__a-b__c", "read item: mcp__ex_local__r"])
+    assert errors(wiki, "b") == []
+
+
 def test_copilot_marker_mix(wiki):
     """Review fix 1: one tool bound with @copilot in one instance and
     without it (mcp: or literal) in another is refused on both."""
