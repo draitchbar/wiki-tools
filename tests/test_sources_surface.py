@@ -14,6 +14,7 @@ import pytest
 
 import sources
 import sourcelib
+import wiki as wiki_py
 from conftest import GMAIL_READER, PLUGIN_BASH, call_main, git, posix, write
 
 COPILOT = {"COPILOT_CLI": "1"}
@@ -138,6 +139,52 @@ def test_copilot_marker_required(cli, wiki):
     assert avail(o, "tracker") == "no (%s), last checked: no sync-log" % why, o
     rc, o = src(cli, w, "due")
     assert "- tracker: %s\n" % why in o, o
+    rc, o = src(cli, w, "show", "tracker")
+    assert (rc, o) == (1, "sources: source 'tracker' (type jira) isn't available in this session: %s.\n" % why)
+
+
+def pair_plugin(tmp_path):
+    """A plugin folder whose connectors.md pairs ex_local with ex_cloud."""
+    write(tmp_path / "plug/sources/connectors.md", "---\nservers:\n  - local=ex_local cloud=ex_cloud\n---\n")
+    return posix(tmp_path / "plug")
+
+
+def srcp(w, plug, *args, env=None):
+    """sources in-process with plugin folder plug."""
+    r = call_main(sources.main, ["--plugin", plug, *args], cwd=w, env=env)
+    return r.rc, r.merged.decode("utf-8", "surrogateescape").replace("\r", "")
+
+
+@pytest.mark.checks("sources-surface/paired-limited-only-cloud")
+def test_paired_limited_only_cloud(tmp_path, wiki):
+    """In the cloud, a required operation bound only with a limit on a
+    paired server is not usable (the cloud name is denied): no reader there;
+    locally it is."""
+    plug = pair_plugin(tmp_path)
+    w = wiki({"box": box("box", ["search: mcp:ex_local/run name=search", "read item: mcp:ex_local/read"])})
+    why = "no reader in this session (claude-cloud): 'search' (required) has no reader item usable here"
+    rc, o = srcp(w, plug, "list")
+    assert avail(o, "box").startswith("yes"), o
+    rc, o = srcp(w, plug, "list", env=CLOUD)
+    assert avail(o, "box") == "no (%s), last checked: no sync-log" % why, o
+    rc, o = srcp(w, plug, "due", env=CLOUD)
+    assert "- box: %s\n" % why in o.split("Skipped")[1], o
+    rc, o = srcp(w, plug, "show", "box", env=CLOUD)
+    assert (rc, o) == (1, "sources: source 'box' (type notes-box) isn't available in this session: %s.\n" % why)
+
+
+BAD_PROBE = "probe must end in a required operation (its last, 'list posts', is optional)"
+BAD_GROUP = "cursor group 'posts' names 'nosuch', which isn't an operation of the contract"
+BAD_TYPE = "probe: search, list posts\ncursor_groups:\n  - posts: list posts, nosuch (cursor)\n"
+
+
+@pytest.mark.checks("sources-surface/contract-probe-groups")
+def test_contract_probe_groups(cli, wiki):
+    """`sources contract` reports a bad probe and a bad cursor group."""
+    w = wiki({}, ctype=BAD_TYPE)
+    rc, o = src(cli, w, "contract", "notes-box")
+    assert rc == 0 and "WARNING: contract does not validate:\n" in o, o
+    assert BAD_PROBE in o and BAD_GROUP in o, o
 
 
 @pytest.mark.checks("sources-surface/probe-groups-notes")
@@ -167,12 +214,10 @@ def test_probe_groups_notes(cli, wiki):
 def test_settings_mcp(tmp_path, wiki):
     """`settings --key`: an mcp: item gives its local rule and, for a paired
     server, the cloud one; an @copilot item gives no rule."""
-    plug = posix(tmp_path / "plug")
-    write(tmp_path / "plug/sources/connectors.md", "---\nservers:\n  - local=ex_local cloud=ex_cloud\n---\n")
+    plug = pair_plugin(tmp_path)
     w = wiki({"box": box("box", ["search: mcp:ex_local/search", "read item: mcp:ex_local/read @copilot"])})
-    r = call_main(sources.main, ["--plugin", plug, "settings", "notes-box", "--key", "box"], cwd=w)
-    o = r.merged.decode("utf-8")
-    assert r.rc == 0, o
+    rc, o = srcp(w, plug, "settings", "notes-box", "--key", "box")
+    assert rc == 0, o
     assert '"mcp__ex_local__search"' in o and '"mcp__ex_cloud__search"' in o, o
     assert "__read" not in o, o
     assert sourcelib.SETTINGS_CLOUD in o, o
@@ -231,3 +276,36 @@ def test_install_plugin_key(tmp_path, wiki):
     assert rc == 1 and "reader_plugin 'wiki@example-tools' names the wiki plugin itself" in o, o
     rc, o = check(w, tmp_path, "instances/box.md", text.replace("wiki@", "notes@"))
     assert rc == 0, o
+
+
+@pytest.mark.checks("sources-surface/install-contract-probe-groups")
+def test_install_contract_probe_groups(tmp_path, wiki):
+    """A local type's SOURCE.md with a bad probe and cursor group is refused."""
+    w = wiki({})
+    rc, o = check(w, tmp_path, "types/notes-box/SOURCE.md", box_type(BAD_TYPE))
+    assert rc == 1 and BAD_PROBE in o and BAD_GROUP in o, o
+    rc, o = check(w, tmp_path, "types/notes-box/SOURCE.md",
+                  box_type("probe: list posts, search\ncursor_groups:\n  - posts: list posts, list replies (cursor)\n"))
+    assert rc == 0, o
+
+
+def terminal(w, tmp_path, target, text):
+    """The whole install-source-file flow (wiki.py's dispatcher), answered y."""
+    r = call_main(wiki_py.main, ["install-source-file", target], cwd=w, input=text.encode(),
+                  env={"HOME": posix(tmp_path / "home"), "CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y"})
+    return r.rc, r.merged.decode("utf-8", "surrogateescape").replace("\r", "")
+
+
+@pytest.mark.checks("sources-surface/install-flow")
+def test_install_flow(tmp_path, wiki):
+    """Through the terminal flow: a GitHub item refused, nothing written; a
+    newer-form item installed with its Note."""
+    w = wiki({})
+    dest = w / ".claude/sources/instances/box.md"
+    rc, o = terminal(w, tmp_path, "instances/box.md", box("box", [*BOX_OK, "search: mcp:github_srv/find"]))
+    assert rc == 1 and "reader item 'search: mcp:github_srv/find' names a GitHub server" in o, o
+    assert not dest.exists()
+    rc, o = terminal(w, tmp_path, "instances/box.md", box("box", [*BOX_OK, "search: future:find"]))
+    assert rc == 0 and "Note:\n  - reader item 'search: future:find' needs a newer wiki plugin" in o, o
+    assert "Install it? [y/N] y\n" in o and "Installed .claude/sources/instances/box.md." in o, o
+    assert dest.read_text(encoding="utf-8") == box("box", [*BOX_OK, "search: future:find"])

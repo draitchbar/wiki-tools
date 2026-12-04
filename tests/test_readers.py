@@ -86,6 +86,7 @@ def test_session(env, name):
 
 
 def test_session_reads_environ(monkeypatch):
+    monkeypatch.delenv("COPILOT_CLI", raising=False)  # run from a Copilot session too
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
     assert readers.session().name == "claude-cloud"
     monkeypatch.setenv("COPILOT_CLI", "1")

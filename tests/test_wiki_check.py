@@ -796,6 +796,21 @@ def test_reader_newer_info(mk, cli):
             'plugin): "search: future:find"; update the plugin, or correct a typo') in o, o
 
 
+@pytest.mark.checks("wiki-check/local-type-probe-groups")
+def test_local_type_probe_groups(mk, cli):
+    """A local type with a bad probe and a bad cursor group fails."""
+    w = mk("pg")
+    src = (PLUGIN / "sources/onenote/SOURCE.md").read_text(encoding="utf-8").replace(
+        "type: onenote\n", "type: notes-tool\n", 1)
+    src = src.replace("operations:\n", "probe: show scope\ncursor_groups:\n  - pages: list pages, nosuch (cursor)\n"
+                      "operations:\n", 1)
+    write(w / ".claude/sources/types/notes-tool/SOURCE.md", src)
+    o = text(wc(cli, w))
+    assert "- FAIL local source type `notes-tool` doesn't validate: " in o, o
+    assert "probe must end in a required operation (its last, 'show scope', is optional)" in o, o
+    assert "cursor group 'pages' names 'nosuch', which isn't an operation of the contract" in o, o
+
+
 @pytest.mark.checks("wiki-check/reader-copilot-collision")
 def test_reader_copilot_collision(mk, cli):
     """Two mcp: items whose Copilot names are equal: both instances fail."""
