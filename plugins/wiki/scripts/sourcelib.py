@@ -932,10 +932,10 @@ def manual_keys(root: str) -> list[str]:
 
 
 def type_rules(c: str) -> list[str]:
-    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines."""
+    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines; an mcp: deny as its Claude rule (@copilot: none)."""
     allow = contract.list_(c, "read_tools") + contract.list_(c, "bookkeeping_tools")
-    return (["allow\t" + r for r in allow if r.split()]
-            + ["deny\t" + r for r in contract.list_(c, "forbidden_tools") if r.split()])
+    deny = [contract.deny_rule(r) if r.startswith("mcp:") else r for r in contract.list_(c, "forbidden_tools")]
+    return ["allow\t" + r for r in allow if r.split()] + ["deny\t" + r for r in deny if r and r.split()]
 
 
 def narrow_rules(lines: Iterable[str], w: str, k: str) -> list[str]:

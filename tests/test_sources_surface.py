@@ -223,6 +223,33 @@ def test_settings_mcp(tmp_path, wiki):
     assert sourcelib.SETTINGS_CLOUD in o, o
 
 
+FORBID = ["mcp:ex_srv/purge", "mcp:ex_cp/wipe @copilot", "mcp__ex_lit__drop", NEVER]
+
+
+@pytest.mark.checks("sources-surface/settings-forbidden-mcp")
+def test_settings_forbidden_mcp(tmp_path, wiki):
+    """A contract's forbidden_tools mcp: item gives its Claude rule (none
+    for @copilot); literal and shell items stay as written; check-settings
+    asks for the same rules."""
+    plug = pair_plugin(tmp_path)
+    w = wiki({"box": box("box", ["search: mcp:ex_local/search", "read item: mcp:ex_local/read"])},
+             ctype=items("forbidden_tools", FORBID))
+    for args in (["settings", "notes-box"], ["settings", "notes-box", "--key", "box"], ["settings"]):
+        rc, o = srcp(w, plug, *args)
+        assert rc == 0, o
+        deny = o[o.index('"deny"'):o.index("\n}\n")]
+        for r in ("mcp__ex_srv__purge", "mcp__ex_lit__drop", NEVER):
+            assert '"%s"' % r in deny, (args, o)
+        assert "mcp:" not in o and "wipe" not in o, (args, o)
+    sjson = o[o.index("{"):o.index("\n}\n") + 3]
+    write(w / ".claude/settings.json", sjson)
+    rc, o = srcp(w, plug, "check-settings", env={"HOME": posix(tmp_path / "home")})
+    assert "missing: none" in o, o
+    write(w / ".claude/settings.json", sjson.replace('      "mcp__ex_srv__purge",\n', ""))
+    rc, o = srcp(w, plug, "check-settings", env={"HOME": posix(tmp_path / "home")})
+    assert rc == 1 and "mcp__ex_srv__purge" in o and "missing: none" not in o, o
+
+
 # install-source-file's check step, in-process.
 
 def check(w, tmp_path, target, text):
