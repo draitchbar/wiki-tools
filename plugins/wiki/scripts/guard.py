@@ -27,7 +27,8 @@ this wiki (.claude/sources/types/*/SOURCE.md) and every instance
   denies       reader_deny and forbidden_tools (source denies, below).
 A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
-name that isn't a kebab-case key, a folder that can't be listed) blocks
+reader_deny item of a form this copy can't read, a name that isn't a
+kebab-case key, a folder that can't be listed) blocks
 every shell and write call (fail closed), except read-only diagnostics:
 git status/log/diff/show and wiki.py sources list/show/contract. The
 message names the first such file.
@@ -35,15 +36,19 @@ message names the first such file.
 MCP tools pass, except as the reader bindings say: a tool bound only with
 a limit (`<field>=<value>`, a dispatcher's operation name) runs only with
 one of its bindings' values in that input field, which no settings rule
-can express (docs/adr.md, 3 and 11). While a source file can't be used, an
-MCP tool named in any reader list is refused too, since its limits are
-unknown.
+can express (docs/adr.md, 3 and 11); an mcp:<server>/<tool> item binds
+its mcp__<server>__<tool> as a literal does. While a source file can't be
+used, an MCP tool named in any reader list is refused too, since its
+limits are unknown. A reader item of a form newer than this copy (an
+unknown <word>: or @<word>) is valid but unread: the MCP tools it names
+(local and cloud names) are refused unless another item binds them.
 
 Source denies (source_denies), in both clients, besides the deny rules
 wiki.py sources settings gives Claude: the shell items and MCP tools of
 the contracts' forbidden_tools (contracts with an instance in this wiki,
 the set sources settings makes rules for) and of every instance's
-reader_deny. An MCP tool is refused under each of its names: Claude's
+reader_deny, mcp:<server>/<tool> items (@copilot too) included. An MCP
+tool is refused under each of its names: Claude's
 local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
@@ -1517,7 +1522,8 @@ class Sources:
     agent_only one (for their realpath forms, Context.roots), the reader
     bindings (limits: {tool: {(field, value): [keys]}}, free:
     tools bound without a limit, named: every MCP tool a reader list names,
-    even in an item that doesn't parse), the source denies
+    even in an item that doesn't parse, unread: those of newer-form items,
+    with their cloud names), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
@@ -1525,7 +1531,7 @@ class Sources:
     rule naming a server alone), and broken, the message for the first
     file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named",
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
                  "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
@@ -1536,6 +1542,7 @@ class Sources:
     limits: dict[str, dict[tuple[str, str], list[str]]]
     free: set[str]
     named: set[str]
+    unread: set[str]
     deny_patterns: dict[tuple[str, ...], str]
     forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
@@ -1550,6 +1557,7 @@ class Sources:
         self.limits = {}
         self.free = set()
         self.named = set()
+        self.unread = set()
         self.deny_patterns = {}
         self.forbidden_patterns = {}
         self.deny_tools = {}
@@ -1579,8 +1587,10 @@ class Sources:
             f = d + "/" + k + ".md"
             # reader_deny before anything that can skip the file: a broken
             # instance's denies still hold (fail closed).
-            for r in C.list_(f, "reader_deny"):
-                self.add_deny(_unquoted(r), "'%s' in the reader_deny of instance %s" % (_unquoted(r), k), mcp)
+            for r in map(_unquoted, C.list_(f, "reader_deny")):
+                self.add_deny(r, "'%s' in the reader_deny of instance %s" % (r, k), mcp)
+                if C.is_form(r) and isinstance(C.deny_entry(r), str):
+                    self.set_broken(f, "reader_deny item '%s' is a form this copy of the wiki plugin can't read" % r)
             # Validation requires kebab-case keys anyway.
             if not C.NAME_RE.fullmatch(k):
                 self.set_broken(f, "its name isn't a kebab-case instance key")
@@ -1611,7 +1621,7 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
-        if mcp:
+        if mcp or self.unread:
             self.add_tool_names(plugin, mcp)
 
     def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
@@ -1620,7 +1630,7 @@ class Sources:
         and for forbidden_tools forbidden_patterns too); every MCP tool name in it
         into mcp, for add_tool_names. Any other item (Read(...), Edit(...))
         is the settings' alone."""
-        for name in C.MCP_NAME.findall(rule):
+        for name in C.mcp_names(rule):
             mcp.setdefault(name, why)
         if not C._SHELL_RULE.match(rule):
             return
@@ -1636,8 +1646,13 @@ class Sources:
         wiki broken; the other names still hold), and Copilot's
         <server>-<tool>. A rule with no tool part (mcp__<server>, or
         mcp__<server>__ from mcp__<server>__*) names every tool of the
-        server: a prefix in deny_servers."""
+        server: a prefix in deny_servers. Also the cloud names of the unread
+        tools no other binding lets pass, into unread."""
         pairs = self.connector_pairs(plugin)
+        for name in list(self.unread):
+            server, _, tool = name[len("mcp__"):].partition("__")
+            if server in pairs and tool and name not in self.free and name not in self.limits:
+                self.unread.add("mcp__%s__%s" % (pairs[server], tool))
         for name, why in mcp.items():
             server, _, tool = name[len("mcp__"):].partition("__")
             if not server:
@@ -1711,16 +1726,22 @@ class Sources:
 
     def add_reader(self, f: str, k: str) -> None:
         """An access: tools instance's reader list (reader_deny: add_deny,
-        for source_denies)."""
+        for source_denies): an MCP tool, literal or mcp: (@copilot too),
+        into limits or free under its local name; the MCP tools of an item
+        of a newer form into unread; plugin: and shell items are the
+        settings' alone."""
         items = C.list_(f, "reader")
         for s in items:
-            self.named.update(C.MCP_NAME.findall(s))
+            self.named.update(C.mcp_names(s))
         for s in items:
-            p = C.reader_item(s)
-            if p is None:
+            p = C.reader_entry(s)
+            if isinstance(p, str):
                 self.set_broken(f, "reader item '%s' doesn't parse" % s)
                 continue
-            _, tool, fld, val = p
+            _, kind, tool, fld, val, _ = p
+            if kind == C.NEWER:
+                self.unread.update(C.mcp_names(tool))
+                continue
             if not tool.startswith("mcp__"):
                 continue
             if fld:
@@ -2310,6 +2331,9 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
     s, tool = ctx.sources, call.tool
     if s.broken and tool in s.named:
         return s.broken
+    if tool in s.unread and tool not in s.free and tool not in s.limits:
+        return ("%s is named in a reader binding of a form this copy of the wiki plugin can't read; it "
+                "isn't called until the plugin is updated" % tool)
     lim = s.limits.get(tool)
     if not lim or tool in s.free:
         return None

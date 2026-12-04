@@ -218,6 +218,50 @@ def test_mcp_names(tool, want, dw_read, guard_run):
     check_case(guard_run, mcp(tool, id="x"), dw_read, want)
 
 
+# --- mcp:<server>/<tool> deny items, every name ------------------------------
+
+def _deny_item(dw, item):
+    write(dw / INST / "d.md", "---\nkey: d\ntype: onenote\nreader_deny:\n  - %s\n---\n" % item)
+
+
+@pytest.mark.parametrize("item,tools", [
+    pytest.param("mcp:notes_srv/purge", ["mcp__notes_srv__purge", "notes_srv-purge"], id="mcp-item"),
+    # A paired server: its cloud name too (sources/connectors.md).
+    pytest.param("mcp:claude_ai_Microsoft_365/teams_delete",
+                 ["mcp__claude_ai_Microsoft_365__teams_delete", "mcp__Microsoft_365__teams_delete",
+                  "claude_ai_Microsoft_365-teams_delete"], id="mcp-item-paired"),
+    # @copilot gives no Claude rule, but the guard refuses it under every name.
+    pytest.param("mcp:only_cp/create @copilot", ["mcp__only_cp__create", "only_cp-create"], id="mcp-item-copilot"),
+    # A server ending in '_' is no mcp: item: the wiki is broken (below);
+    # the name the text gives is denied all the same.
+    pytest.param("mcp:trail_/t", ["mcp__trail___t"], id="mcp-item-trailing-underscore"),
+])
+def test_mcp_item_names(item, tools, dw, guard_run):
+    """A reader_deny mcp: item is refused under each of its names; the
+    wiki stays usable for a valid item."""
+    _deny_item(dw, item)
+    for t in tools:
+        check_case(guard_run, mcp(t, id="x"), dw, "source_denies")
+    broken = decide(bash("ls"), str(dw))[0] == "broken_sources"
+    assert broken == item.startswith("mcp:trail_")
+
+
+@pytest.mark.parametrize("item", [
+    pytest.param("future:x", id="newer-form"),
+    pytest.param("'future:x'", id="newer-form-quoted"),
+    pytest.param("mcp:a__b/t", id="mcp-double-underscore"),
+    pytest.param("mcp:notes_srv/purge @future", id="newer-marker"),
+])
+def test_new_deny_form_broken(item, dw, guard_run):
+    """A reader_deny item of a form this copy can't read makes the wiki
+    broken (fail closed), with a message naming it."""
+    _deny_item(dw, item)
+    data = bash("ls")
+    assert decide(data, str(dw))[0] == "broken_sources"
+    assert "is a form this copy of the wiki plugin can't read" in decide(data, str(dw))[1]
+    assert verdict(guard_run, data, dw) == "deny"
+
+
 # --- fail closed -----------------------------------------------------------
 
 @pytest.mark.parametrize("name,text", [
@@ -384,6 +428,7 @@ def _sources():
     s = object.__new__(guard.Sources)
     s.broken = ""
     s.deny_tools, s.deny_servers = {}, {}
+    s.unread = set()
     return s
 
 

@@ -945,6 +945,113 @@ def test_reader_limits(lines, ti, agent, want, gw, guard_run):
     assert guard_verdict(guard_run(data, str(gw)))[0] == want
 
 
+# mcp:<server>/<tool> items bind mcp__<server>__<tool> as a literal does
+# (docs/adr.md, 11); a reader item of a newer form leaves the wiki usable
+# and refuses the MCP tools it names unless another item binds them.
+EX = "mcp__example_srv__executeRead"
+FIND = "  - find project: mcp:example_srv/executeRead name=listProjects"
+
+
+def _decide_mcp(gw, guard_run, tool, **ti):
+    return guard_verdict(guard_run(_mcp(tool, **ti), str(gw)))[0]
+
+
+@pytest.mark.parametrize("lines,ti,want", [
+    pytest.param((FIND,), {"name": "other"}, "deny", id="guard/reader-mcp-limit-other"),
+    pytest.param((FIND,), {"name": "listProjects"}, "allow", id="guard/reader-mcp-limit"),
+    pytest.param(("  - search: mcp:example_srv/executeRead",), {"name": "other"}, "allow",
+                 id="guard/reader-mcp-free"),
+    # @copilot gives no Claude rule, but the guard reads its limit as a
+    # literal's (its tool's local name).
+    pytest.param(("  - find project: mcp:example_srv/executeRead name=listProjects @copilot",),
+                 {"name": "other"}, "deny", id="guard/reader-mcp-copilot-limit"),
+    # A literal's limit and an mcp: item's limit on the same tool add up.
+    pytest.param((FIND, "  - search: mcp__example_srv__executeRead name=search"), {"name": "search"}, "allow",
+                 id="guard/reader-mcp-union-with-literal"),
+    pytest.param((FIND, "  - search: mcp__example_srv__executeRead name=search"), {"name": "other"}, "deny",
+                 id="guard/reader-mcp-union-other"),
+])
+def test_reader_mcp(lines, ti, want, gw, guard_run):
+    inst(gw, "x", "jira", "reader:", *lines)
+    assert _decide_mcp(gw, guard_run, EX, **ti) == want
+    assert guard_verdict(guard_run(ORDINARY, str(gw)))[0] == "allow"
+
+
+@pytest.mark.checks("guard/reader-mcp-copilot-cross-instance")
+def test_reader_mcp_copilot_cross_instance(gw, guard_run):
+    """An unlimited @copilot item in one instance lifts another's Claude
+    limit on the same tool, as an unlimited literal does: the guard reads
+    the marker as no limit. Validation refuses one tool bound both with and
+    without @copilot (readers.instance_errors); the guard doesn't."""
+    inst(gw, "x", "jira", "reader:", FIND)
+    inst(gw, "y", "jira", "reader:", "  - search: mcp:example_srv/executeRead @copilot")
+    assert _decide_mcp(gw, guard_run, EX, name="other") == "allow"
+
+
+@pytest.mark.checks("guard/reader-mcp-broken-named")
+def test_reader_mcp_broken_named(gw, guard_run):
+    """An mcp: item that doesn't parse (a '__' in the server) breaks the
+    wiki, and the tool it names is refused."""
+    inst(gw, "x", "jira", "reader:", "  - search: mcp:a__b/t")
+    data = gbash("ls")
+    r = guard_run(data, str(gw))
+    assert guard_verdict(r)[0] == "deny"
+    assert _deciding_check(data, str(gw)) == "broken_sources"
+    assert _decide_mcp(gw, guard_run, "mcp__a__b__t") == "deny"
+    assert _deciding_check(_mcp("mcp__a__b__t"), str(gw)) == "reader_tools"
+
+
+@pytest.mark.parametrize("item", [
+    pytest.param("  - read page: plugin:page", id="guard/reader-plugin-not-broken"),
+    pytest.param("  - read page: future:page", id="guard/reader-newer-not-broken"),
+    pytest.param("  - read page: mcp:example_srv/t @future", id="guard/reader-newer-marker-not-broken"),
+])
+def test_reader_forms_not_broken(item, gw, guard_run):
+    """plugin: and newer-form reader items leave the wiki usable."""
+    inst(gw, "x", "jira", "reader:", item)
+    assert guard_verdict(guard_run(ORDINARY, str(gw)))[0] == "allow"
+
+
+@pytest.mark.parametrize("item,tool", [
+    pytest.param("  - read page: mcp:example_srv/t @future", "mcp__example_srv__t", id="guard/reader-newer-tool-refused"),
+    pytest.param("  - read page: mcp__example_srv__t name=x @future", "mcp__example_srv__t",
+                 id="guard/reader-newer-literal-refused"),
+    # The cloud name of a paired server too (sources/connectors.md).
+    pytest.param("  - read page: mcp:claude_ai_Atlassian_MCP/t @future", "mcp__Atlassian_MCP__t",
+                 id="guard/reader-newer-cloud-refused"),
+])
+def test_reader_newer_tool(item, tool, gw, guard_run):
+    """The MCP tools of a newer-form item are refused, with a message; bound
+    without a limit by another instance, they pass."""
+    inst(gw, "x", "jira", "reader:", item)
+    data = _mcp(tool, name="x")
+    r = guard_run(data, str(gw))
+    assert guard_verdict(r)[0] == "deny"
+    assert "a form this copy of the wiki plugin can't read" in _message(r, str(gw))
+    assert _deciding_check(data, str(gw)) == "reader_tools"
+    inst(gw, "y", "jira", "reader:", "  - search: " + tool)
+    assert _decide_mcp(gw, guard_run, tool, name="x") == "allow"
+
+
+@pytest.mark.checks("guard/reader-newer-cloud-free-local")
+def test_reader_newer_cloud_free_local(gw, guard_run):
+    """A newer item's tool bound unlimited elsewhere under its local name
+    passes under its cloud name too."""
+    inst(gw, "x", "jira", "reader:", "  - read page: mcp:claude_ai_Atlassian_MCP/t @future")
+    inst(gw, "y", "jira", "reader:", "  - search: mcp__claude_ai_Atlassian_MCP__t")
+    assert _decide_mcp(gw, guard_run, "mcp__Atlassian_MCP__t", name="x") == "allow"
+
+
+@pytest.mark.checks("guard/reader-mcp-copilot-name-unknown")
+def test_reader_mcp_copilot_name_unknown(gw, guard_run):
+    """The Copilot name <server>-<tool> of a bound mcp: item stays unknown
+    in J1 (refused by known_tool); Copilot's exact names come in J2."""
+    inst(gw, "x", "jira", "reader:", "  - search: mcp:example_srv/executeRead")
+    data = _mcp("example_srv-executeRead", name="x")
+    assert guard_verdict(guard_run(data, str(gw)))[0] == "deny"
+    assert _deciding_check(data, str(gw)) == "known_tool"
+
+
 @pytest.mark.checks("guard/reader-outside-wiki")
 def test_reader_outside_wiki(tmp_path, guard_run):
     """Outside a wiki no binding applies."""
