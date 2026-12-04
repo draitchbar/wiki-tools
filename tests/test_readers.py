@@ -402,16 +402,30 @@ def test_collision_within_one_and_same_tool(wiki):
 
 def test_collision_with_denied_literal(wiki):
     """A literal MCP reader_deny item is denied under its Copilot name too,
-    so a bound mcp: item with that Copilot name is the same collision; a
-    literal reader item has no Copilot name, nor a server-wide deny."""
+    so a bound mcp: item with that Copilot name is the same collision (each
+    shown as written); a literal reader item has no Copilot name, nor a
+    server-wide deny."""
     wiki.inst("a", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"],
               deny=["mcp__a-b__c", "mcp__ex_local", "Bash(ex-reader wipe *)"])
-    wiki.inst("b", ["search: mcp:a/b-c", "read item: mcp__ex_local__r"])
+    wiki.inst("b", ["search: mcp:a/b-c @copilot", "read item: mcp__ex_local__r"])
     want = "both have the Copilot name a-b-c; rename one server and bind it again"
-    assert errors(wiki, "a") == ["mcp:a-b/c and mcp:a/b-c " + want]
-    assert errors(wiki, "b") == ["mcp:a/b-c and mcp:a-b/c " + want]
+    assert errors(wiki, "a") == ["mcp__a-b__c and mcp:a/b-c " + want]
+    assert errors(wiki, "b") == ["mcp:a/b-c and mcp__a-b__c " + want]
     wiki.inst("a", ["search: mcp__a-b__c", "read item: mcp__ex_local__r"])
     assert errors(wiki, "b") == []
+
+
+def test_no_collision_deny_vs_deny(wiki):
+    """Two denies with one Copilot name, literal or mcp:: the guard refuses
+    that name for both, so no error (a wiki valid before J1 stays valid)."""
+    wiki.inst("a", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp__a-b__c"])
+    wiki.inst("b", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp__a__b-c"])
+    wiki.inst("c", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp:a-b-c/x @copilot"])
+    wiki.inst("d", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp:a-b/c-x"])
+    for k in "abcd":
+        assert errors(wiki, k) == []
+        ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, k, wiki.plugin)
+        assert ok and errs == [], (k, errs)
 
 
 def test_copilot_marker_mix(wiki):

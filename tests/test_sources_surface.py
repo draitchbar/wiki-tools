@@ -224,23 +224,24 @@ def test_settings_mcp(tmp_path, wiki):
 
 
 FORBID = ["mcp:ex_srv/purge", "mcp:ex_cp/wipe @copilot", "mcp__ex_lit__drop", NEVER]
+ODD = ["mcp:ex_s/t name=x", "mcp:ex_s/u @future", "mcp:ex__b/c", "mcp:ex_srv"]  # don't parse: kept as written
 
 
 @pytest.mark.checks("sources-surface/settings-forbidden-mcp")
 def test_settings_forbidden_mcp(tmp_path, wiki):
     """A contract's forbidden_tools mcp: item gives its Claude rule (none
-    for @copilot); literal and shell items stay as written; check-settings
-    asks for the same rules."""
+    for @copilot); literal and shell items, and an mcp: item that doesn't
+    parse, stay as written; check-settings asks for the same rules."""
     plug = pair_plugin(tmp_path)
     w = wiki({"box": box("box", ["search: mcp:ex_local/search", "read item: mcp:ex_local/read"])},
-             ctype=items("forbidden_tools", FORBID))
+             ctype=items("forbidden_tools", FORBID + ODD))
     for args in (["settings", "notes-box"], ["settings", "notes-box", "--key", "box"], ["settings"]):
         rc, o = srcp(w, plug, *args)
         assert rc == 0, o
         deny = o[o.index('"deny"'):o.index("\n}\n")]
-        for r in ("mcp__ex_srv__purge", "mcp__ex_lit__drop", NEVER):
+        for r in ("mcp__ex_srv__purge", "mcp__ex_lit__drop", NEVER, *ODD):
             assert '"%s"' % r in deny, (args, o)
-        assert "mcp:" not in o and "wipe" not in o, (args, o)
+        assert "mcp:ex_srv/purge" not in o and "wipe" not in o, (args, o)
     sjson = o[o.index("{"):o.index("\n}\n") + 3]
     write(w / ".claude/settings.json", sjson)
     rc, o = srcp(w, plug, "check-settings", env={"HOME": posix(tmp_path / "home")})

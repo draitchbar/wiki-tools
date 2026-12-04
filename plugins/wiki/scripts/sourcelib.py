@@ -932,9 +932,10 @@ def manual_keys(root: str) -> list[str]:
 
 
 def type_rules(c: str) -> list[str]:
-    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines; an mcp: deny as its Claude rule (@copilot: none)."""
+    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines; a well-formed mcp: deny as its Claude rule."""
     allow = contract.list_(c, "read_tools") + contract.list_(c, "bookkeeping_tools")
-    deny = [contract.deny_rule(r) if r.startswith("mcp:") else r for r in contract.list_(c, "forbidden_tools")]
+    fb = [(r, contract.deny_entry(r)) for r in contract.list_(c, "forbidden_tools")]
+    deny = [r if isinstance(e, str) or e[0] != contract.MCP else contract.deny_rule(r) for r, e in fb]
     return ["allow\t" + r for r in allow if r.split()] + ["deny\t" + r for r in deny if r and r.split()]
 
 

@@ -122,20 +122,20 @@ def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
     return res
 
 
-def _mcp_items(f: str) -> list[tuple[str, str]]:
-    """(canonical rule, marker) of each mcp: item of f's `reader` and
-    `reader_deny` lists, and of each literal MCP tool of `reader_deny` (the
-    guard denies it under its Copilot name too; a literal `reader` item has
-    none)."""
-    res: list[tuple[str, str]] = []
+def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
+    """(canonical rule, the tool as written, bound) of each mcp: item of
+    f's `reader` list (bound) and of each mcp: or literal MCP tool of its
+    `reader_deny` (the guard denies it under its Copilot name too; a
+    literal `reader` item has none)."""
+    res: list[tuple[str, str, bool]] = []
     for it in map(sourcelib._unquoted, contract.list_(f, "reader")):
         e = contract.reader_entry(it)
         if not isinstance(e, str) and e[1] == contract.MCP:
-            res.append((e[2], e[5]))
+            res.append((e[2], it.partition(": ")[2].split()[0], True))
     for it in map(sourcelib._unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
         if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):
-            res.append((d[1], d[2]))
+            res.append((d[1], it.split()[0], False))
     return res
 
 
@@ -151,27 +151,34 @@ def _item(rule: str) -> str:
 
 
 def wiki_errors(root: str, plugin: str | None, k: str) -> list[str]:
-    """Instance k's share of the wiki-wide errors: two mcp: items or
-    literal MCP reader_deny items (in any tools instances, bound or denied,
-    @copilot or not) with one Copilot name but different canonical names,
-    k's item named first; one MCP tool
-    bound both with and without @copilot."""
+    """Instance k's share of the wiki-wide errors: two MCP tools with one
+    Copilot name but different canonical names, at least one a bound mcp:
+    item (with @copilot or not; the other bound or denied, mcp: or a
+    literal, in any tools instance; two denies are refused under that name
+    alike), each as written, k's named first; one MCP tool bound both with
+    and without @copilot."""
     insts = sourcelib.tools_instances(root, plugin)
     mine = dict(insts).get(k)
     if mine is None:
         return []
     names: dict[str, set[str]] = {}
+    shown: dict[str, str] = {}
+    bound: set[str] = set()
     for _, f in insts:
-        for rule, _ in _mcp_items(f):
+        for rule, as_written, b in _mcp_items(f):
             names.setdefault(contract.copilot_name(rule) or "", set()).add(rule)
-    own = {r for r, _ in _mcp_items(mine)}
+            shown.setdefault(rule, as_written)
+            if b:
+                bound.add(rule)
+    own = _mcp_items(mine)
+    shown.update((r, w) for r, w, _ in reversed(own))
     res: list[str] = []
     for cn, rules in sorted(names.items()):
-        if len(rules) > 1 and rules & own:
-            a = min(rules & own)
-            b = min(rules - {a})
+        hit = [(a, b) for a in sorted(rules & {r for r, _, _ in own}) for b in sorted(rules - {a})
+               if a in bound or b in bound]
+        if hit:
             res.append("%s and %s both have the Copilot name %s; rename one server and bind it again"
-                       % (_item(a), _item(b), cn))
+                       % (shown[hit[0][0]], shown[hit[0][1]], cn))
     marked: dict[str, str] = {}
     plain: dict[str, str] = {}
     for key, f in insts:
