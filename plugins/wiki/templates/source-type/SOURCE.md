@@ -46,9 +46,13 @@ How to fill this contract
     (the last a required one): what a session tests first to find a usable
     reader item.
   - cursor_groups (access tools only, optional): `<name>: <operation>, ...
-    (<state field>)` items, operations that stand or fall together (all bound
-    and usable, or the instance has no reader); the state field is its own,
-    never last_checked.
+    (<state field>)` items, operations that stand or fall together: if an
+    operation of the group that the instance binds has no usable reader item
+    in a session, none of the group's operations is used there and its state
+    field stays untouched (an operation the instance doesn't bind never puts
+    the group out). The instance has no reader only when that group holds a
+    required operation, or nothing usable is left. The state field is the
+    group's own, never last_checked.
   - platforms: where it works: linux, windows.
   - parameters: one item per instance setting, `name (required|optional): description`.
     A parameter named `roots` holds absolute paths; the guard treats them as
