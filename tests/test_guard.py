@@ -582,6 +582,23 @@ def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
         assert "protected" in reason
 
 
+# The guard matches paths without case, but a message names the path as
+# the call wrote it: a plugin in a folder with capitals (a clone or
+# worktree under such a folder, issue #164) gets the fixtures' exact
+# messages, @PLUGIN@ in its own case, on any system and clone path.
+@pytest.mark.parametrize("case", ["block-old-ms-teams-snapshot", "block-sources-sh-piped"])
+def test_message_case_plugin(case, tmp_path, gw, monkeypatch):
+    plug = _place(tmp_path / "Wiki-Tools" / "plugins" / "wiki")
+    fixture = FIXTURES / "guard" / (case + ".json")
+    shown = msys(posix(plug))
+    data = fixture.read_text(encoding="utf-8").replace("@PLUGIN@", shown)
+    monkeypatch.setattr(contract, "PLUGIN", posix(plug))
+    r = call_main(guard.main, None, input=data.encode("utf-8"),
+                  env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)})
+    want = fixture.with_suffix(".msg").read_text(encoding="utf-8").rstrip("\n").replace("@PLUGIN@", shown)
+    assert guard_verdict(r) == ("deny", want)
+
+
 # A plugin installed in a plugins folder that CLAUDE_CONFIG_DIR or
 # CLAUDE_CODE_PLUGIN_CACHE_DIR moves outside .claude, where the
 # .claude/plugins segment doesn't reach: <X>/plugins/cache/<marketplace>/<plugin>/<version>.
