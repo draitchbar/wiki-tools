@@ -120,7 +120,8 @@ def test_wiki_root(repo, outside, monkeypatch):
 
 @pytest.mark.checks("shared/no-copies")
 def test_no_copies():
-    """The shared helpers are defined once; the guard stays off sourcelib."""
+    """The shared helpers are defined once; the guard stays off sourcelib, and
+    nothing below readers.py imports it."""
     own = {"hookjson.py": {"lower"},
            "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}}
     shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}
@@ -132,6 +133,11 @@ def test_no_copies():
     mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
     assert "sourcelib" not in mods and not {"lint", "sources", "sync_status"} & mods
+    # readers.py imports contract and sourcelib, never the reverse (nor the guard).
+    for name in ("guard.py", "contract.py", "sourcelib.py"):
+        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        mods = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        assert "readers" not in mods | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}, name
 
 
 @pytest.mark.checks("shared/die-bound")
