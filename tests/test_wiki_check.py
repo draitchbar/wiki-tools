@@ -735,3 +735,28 @@ def test_not_enabled_fix(mk, cli):
     assert ("- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
             "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
             "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it") in out, out
+
+
+@pytest.mark.checks("wiki-check/local-reader-cloud", "wiki-check/local-reader-local")
+def test_local_reader_in_cloud(mk, cli):
+    """An access: tools instance whose reader items are all shell rules is
+    valid, and in a cloud session also gets an INFO line (the `sources`
+    wording), no failure; locally nothing is said."""
+    w = mk("lr")
+    shell = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
+    ops = ("changed since", "list folder", "info", "size", "download")
+    write(w / ".claude/sources/instances/drive.md",
+          "---\nkey: drive\ntype: proton-files\nroots:\n  - /my-files/Projects/alpha\nstate:\n  - last_checked\n"
+          "reader:\n%s---\n" % "".join("  - %s: %s\n" % (o, shell) for o in ops))
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "drive")
+    line = ("- INFO source `drive` (type proton-files) isn't available in this session: "
+            "its reader is a local command; not in a cloud session")
+    outs = {r: text(wc(cli, w, env={"CLAUDE_CODE_REMOTE": "true"} if r else None)) for r in (False, True)}
+    for o in outs.values():
+        assert "- PASS source `drive` (type proton-files) is valid" in o, o
+    assert line not in outs[False], outs[False]
+    assert line in outs[True], outs[True]
+    # Only an info line: the failures are the same in both sessions.
+    fails = [re.search(r"Failures: \d+", o).group() for o in outs.values()]
+    assert fails[0] == fails[1], outs[True]
