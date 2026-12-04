@@ -45,7 +45,7 @@ Deduplicate the findings in your own context. Then **spot-check** them before th
 **Finding keys.** Every finding has a key, `<pages> | <kind> | <short text>`, so a later lint can match a decision on it exactly:
 - `<pages>`: the paths under `wiki/` of the pages the finding names, sorted, joined with ` + ` (for a Phase 1 finding without a page, the file it names).
 - `<kind>`: the subagent type (`contradiction`, `vat-ambiguity`, `missing-xref`, `superseded`, `banner`, `privacy`, `note`), or for a Phase 1 finding its section heading as the script prints it, without the count (e.g. `WARN: orphan pages`).
-- `<short text>`: for a contradiction or VAT ambiguity, the two values as quoted (`"<value a>" vs "<value b>"`); for `missing-xref`, `no link`; for `superseded` or `banner`, the overtaken statement as quoted; for `privacy`, the kind of data; for a `note`, a few words naming the problem; for a Phase 1 finding, its line as the script prints it, without the leading `- `.
+- `<short text>`: for a contradiction or VAT ambiguity, the two values as quoted (`"<value a>" vs "<value b>"`); for `missing-xref`, `no link`; for `superseded` or `banner`, the overtaken statement as quoted; for `privacy`, the kind of data; for a `note`, a few words naming the problem; for a Phase 1 finding, its line as the script prints it, without the leading `- ` and without any number that changes from run to run: an age or day count (`updated N days ago`, `is N days old`, `(N days ago)`) or a count of changed log lines (`N line(s)`), keeping the rest of the line.
 
 A grouped missing cross-reference has one key per page pair. Write keys verbatim, and never reword one that is carried forward.
 
