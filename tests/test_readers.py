@@ -534,7 +534,11 @@ def test_show_lines_today(s):
     f = GUARD_WIKI + "/.claude/sources/instances/tracker.md"
     c = contract.contract(GUARD_WIKI, "jira", posix(PLUGIN))
     lines = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s)
-    assert len(lines) == 7 and lines[2] == (
+    # Jira's contract has `probe:` (J3), so `show` adds the surface block and the probe line after the
+    # 7 lines of the cloud-names block.
+    assert len(lines) == 15 and lines[7] == "Reader items in this session (%s):" % s.name
+    assert lines[-1] == "Probe: site access (the contract's probe: site access, search)"
+    assert lines[2] == (
         "- find project: mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects; cloud: denied "
         "(mcp__Atlassian_MCP__executeRead; the limit holds only under the bound name)")
 
