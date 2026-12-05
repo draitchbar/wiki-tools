@@ -89,6 +89,17 @@ def _shell(entry: Entry) -> bool:
     return entry[1] == contract.RULE and not entry[2].startswith("mcp__")
 
 
+def _in_copilot(kind: str, tool: str) -> tuple[str, str]:
+    """An MCP item in a copilot session: the guard knows an mcp: item's
+    exact Copilot name, never a literal's nor one whose possible server
+    holds "github" (any split: the text before its last "-"; guard.py)."""
+    if kind == contract.RULE:
+        return NOT_USABLE, "a Claude tool name"
+    if "github" in (contract.copilot_name(tool) or "").rpartition("-")[0].lower():
+        return NOT_USABLE, "a GitHub server; the guard refuses it"
+    return CONFIGURED, ""
+
+
 def item_state(entry: Entry, sess: Session, pairs: dict[str, str],  # noqa: PLR0911  # docs/adr.md, 22
                free: Container[str]) -> tuple[str, str]:
     """What sess can do with a parsed `reader` item (contract.reader_entry):
@@ -108,7 +119,7 @@ def item_state(entry: Entry, sess: Session, pairs: dict[str, str],  # noqa: PLR0
         word = tool[tool.index("(") + 1:-1].split()[0]
         return (AVAILABLE, "") if sess.which(word) else (CONFIGURED, "%s not found on PATH" % word)
     if sess.name == COPILOT:
-        return (NOT_USABLE, "a Claude tool name") if kind == contract.RULE else (NEWER, "")
+        return _in_copilot(kind, tool)
     if mark:
         return NOT_USABLE, "@copilot: a server only Copilot has"
     cn = sourcelib.cloud_name(tool, pairs) if sess.name == CLAUDE_CLOUD else None

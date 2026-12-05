@@ -75,8 +75,8 @@ def avail(o, k):
 @pytest.mark.checks("sources-surface/mcp-local", "sources-surface/mcp-copilot")
 def test_mcp_items(cli, wiki):
     """mcp: items are configured, unverified in claude-local (show names the
-    canonical tool and its Copilot name); in a J1 copilot session they need
-    a newer wiki plugin: no reader, show refuses, due skips."""
+    canonical tool and its Copilot name) and, since J2 (the guard knows
+    their Copilot names), in a copilot session too."""
     w = wiki({"tracker": jira("tracker", JIRA)})
     rc, o = src(cli, w, "list")
     assert rc == 0 and avail(o, "tracker") == "yes, last checked: no sync-log", o
@@ -90,13 +90,14 @@ def test_mcp_items(cli, wiki):
     assert ("- read issue: mcp:example_srv/get_issue: configured, unverified; Copilot: example_srv-get_issue\n"
             in head), o
 
-    why = NONE_HERE % "copilot"
     rc, o = src(cli, w, "list", env=COPILOT)
-    assert rc == 0 and avail(o, "tracker") == "no (%s), last checked: no sync-log" % why, o
+    assert rc == 0 and avail(o, "tracker") == "yes, last checked: no sync-log", o
     rc, o = src(cli, w, "show", "tracker", env=COPILOT)
-    assert (rc, o) == (1, "sources: source 'tracker' (type jira) isn't available in this session: %s.\n" % why)
+    assert rc == 0 and "Reader items in this session (copilot):\n" in o, o
+    assert "- read issue: mcp:example_srv/get_issue: configured, unverified; Copilot: example_srv-get_issue\n" in o, o
     rc, o = src(cli, w, "due", env=COPILOT)
-    assert rc == 0 and "- tracker: %s\n" % why in o.split("Skipped")[1], o
+    assert rc == 0 and "- tracker: never checked (first ingest: /wiki:ingest tracker)\n" in o, o
+    assert "no reader in this session" not in o, o
 
 
 @pytest.mark.checks("sources-surface/literal-copilot")

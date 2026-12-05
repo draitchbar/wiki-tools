@@ -228,7 +228,8 @@ def test_patch_child():
     ("write_bash", "unknown"), ("write_agent", "unknown"), ("sql", "unknown"), ("store_memory", "unknown"),
     ("list_bash", "unknown"), ("ask_user", "unknown"),
     ("read_agent", "unknown"), ("web_fetch", "unknown"), ("web_search", "unknown"),
-    # Copilot's MCP names (<server>-<tool>) stay unknown until phase 3.
+    # Copilot's MCP names (<server>-<tool>) are unknown to hookjson; the
+    # guard knows those a binding names (guard.decide, J2).
     ("spikemcp-probe", "unknown"),
 ]])
 def test_tool_class(tool, want):

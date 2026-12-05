@@ -124,14 +124,19 @@ def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
 
 def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
     """(canonical rule, the tool as written, bound) of each mcp: item of
-    f's `reader` list (bound) and of each mcp: or literal MCP tool of its
-    `reader_deny` (the guard denies it under its Copilot name too; a
-    literal `reader` item has none)."""
+    f's `reader` list (bound), of its literal MCP items and the MCP tools
+    of its newer-form items (the guard checks them under a Copilot name an
+    mcp: item opens), and of each mcp: or literal MCP tool of its
+    `reader_deny` (the guard denies it under its Copilot name too)."""
     res: list[tuple[str, str, bool]] = []
     for it in map(sourcelib._unquoted, contract.list_(f, "reader")):
         e = contract.reader_entry(it)
         if not isinstance(e, str) and e[1] == contract.MCP:
             res.append((e[2], it.partition(": ")[2].split()[0], True))
+        elif not isinstance(e, str) and e[1] == contract.NEWER:
+            res.extend((t, t if t in e[2] else _item(t), False) for t in contract.mcp_names(e[2]))
+        elif not isinstance(e, str) and e[2].startswith("mcp__"):
+            res.append((e[2], e[2], False))
     for it in map(sourcelib._unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
         if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):
