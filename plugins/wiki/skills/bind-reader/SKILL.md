@@ -1,6 +1,6 @@
 ---
 name: bind-reader
-description: Bind a tool-neutral source instance (a type with access tools) to the reader this session has, in Claude Code or Copilot CLI. Finds the tools that do the contract's operations, drafts the instance file's binding (keeping the other client's items, with the reader's write tools denied) for the user to install, then tests each operation with one small read-only call. Use in a local session (a Claude Code cloud session can't bind) when an ingest's Check finds no binding or a tool it names is gone, when sources select finds no reader in this session, or when the user changes reader or connector.
+description: Bind a tool-neutral source instance (a type with access tools) to the reader this session has, in Claude Code or Copilot CLI. Finds the tools that do the contract's operations, drafts the instance file's binding (keeping the other client's items, with the reader's write tools denied) for the user to install, then tests each operation with one small read-only call. Use in a local session (a Claude Code cloud session can't bind) when an ingest's Check finds no binding; when sources select finds no reader in this session because a bound tool is gone (Claude Code local), or because the instance has no Copilot items (Copilot CLI; a server not configured or not signed in is fixed there instead, with /mcp auth, and in a cloud session the connector is attached instead); or when the user changes reader or connector.
 argument-hint: "<key>, the instance key"
 ---
 

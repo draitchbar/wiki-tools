@@ -355,6 +355,9 @@ def op_select(w: Wiki, args: list[str]) -> int:
                   % (k, t, contract.field(c, "access") or "none"))
     if unbound(c, f):
         raise Die("source '%s' has no reader binding yet; its Check runs /wiki:bind-reader %s." % (k, k))
+    blocked = cloud_blocked(w, c, f)  # show's stop, before any reader call
+    if blocked:
+        raise Die(blocked)
     return readers.select_main(readers.select(w.root, w.plugin, f, c, w.sess, set(args[1:])))
 
 

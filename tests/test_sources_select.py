@@ -6,7 +6,8 @@ first in claude-cloud, <server>-<tool> in Copilot; a shell item when usable
 here), cursor groups that lose an operation, required operations, the
 probe call, exit 4 for no reader in this session and exit 1 for refusals.
 In-process (docs/adr.md, 6): the core with a Session whose `which` is
-injected, the command through the `cli` fixture. Made-up servers only."""
+injected, the command through the `cli` fixture. Made-up servers, but for
+the cloud rules case (a paired connector)."""
 
 import pytest
 
@@ -308,6 +309,30 @@ def test_command_cloud(cli, wiki):
     assert (rc, o, e) == (0, "search: mcp__ex_srv__search\nread item: mcp__ex_srv__read\nProbe: none\n", ""), (o, e)
     rc, o, e = run(cli, w, "box", "ex_srv-search", env=env)
     assert (rc, e) == (4, "") and o.startswith("no reader in this session (claude-cloud): "), (o, e)
+
+
+@pytest.mark.checks("sources-select/cloud-rules-missing")
+def test_command_cloud_rules_missing(cli, wiki):
+    """In claude-cloud an instance bound on a paired connector (the plugin's
+    connectors.md: the one case that can't use a made-up server) whose cloud
+    rules the wiki's settings lack is refused as show stops it: exit 1, show's
+    Check needed line, before any reader call. With the rules, or locally,
+    it selects."""
+    gm = "mcp__claude_ai_Gmail__"
+    w = wiki({"box": box("box", ["search: %ssearch_threads" % gm, "read item: %sget_thread" % gm])})
+    cloud = ["mcp__Gmail__search_threads", "mcp__Gmail__get_thread"]
+    env = {"CLAUDE_CODE_REMOTE": "true"}
+    rc, o, e = run(cli, w, "box", *cloud, env=env)
+    assert (rc, o) == (1, ""), (o, e)
+    assert e.startswith('sources: Check needed: cloud rules missing from .claude/settings.json: '
+                        '"mcp__Gmail__search_threads" "mcp__Gmail__get_thread"; run {wiki} sources settings '
+                        "in a local session"), e
+    rc, o, e = run(cli, w, "box", gm + "search_threads", gm + "get_thread")
+    assert (rc, e) == (0, "") and o.startswith("search: %ssearch_threads\n" % gm), (o, e)
+    s = cli("sources", "settings", cwd=w).out.decode()
+    write(w / ".claude/settings.json", s[s.index("{"):s.index("\n}\n") + 3])
+    rc, o, e = run(cli, w, "box", *cloud, env=env)
+    assert (rc, e) == (0, "") and o.startswith("search: mcp__Gmail__search_threads\n"), (o, e)
 
 
 @pytest.mark.checks("sources-select/surface-no-reader")

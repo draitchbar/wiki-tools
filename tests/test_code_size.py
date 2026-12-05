@@ -30,8 +30,9 @@ CEILINGS = {
     "plugins/wiki/scripts/sourcelib.py": 1418,
     "plugins/wiki/scripts/save.py": 1005,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
-    # preamble shared with show).
-    "plugins/wiki/scripts/sources.py": 738,
+    # preamble shared with show). Raised from 738 by J3's review: select refuses
+    # what cloud_blocked blocks, before any reader call.
+    "plugins/wiki/scripts/sources.py": 741,
     "plugins/wiki/scripts/wiki_check.py": 634,
 }
 
