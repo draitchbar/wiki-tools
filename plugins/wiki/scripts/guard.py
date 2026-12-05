@@ -47,10 +47,12 @@ Copilot CLI names an MCP tool <server>-<tool> (kind unknown). A name that
 equals the Copilot name of a bound mcp: item (@copilot too) in any
 instance is that item's mcp__<server>__<tool> (Sources.copilot), judged
 as Claude's call (decide); a name two items render alike, once per
-canonical name, any refusal refusing; the name's own denies (below) hold
-first, and the Copilot name of a newer-form item's tool is refused. Exact
-names only: a literal item opens none, nor does a name whose possible
-server holds "github"; every other dashed name stays unknown and refused.
+canonical name the reader items give it (a literal's too, limited or
+not, and a newer-form item's), any refusal refusing; the name's own
+denies (below) hold first. An unopened name of a newer-form item's tool
+gets the unread refusal. Exact names only: a literal item opens none,
+nor does a name whose possible server holds "github"; every other
+dashed name stays unknown and refused.
 A refusal names the tool as Copilot called it too.
 
 Source denies (source_denies), in both clients, besides the deny rules
@@ -1534,9 +1536,9 @@ class Sources:
     tools bound without a limit, named: every MCP tool a reader list names,
     even in an item that doesn't parse, unread: those of newer-form items,
     with their cloud names, copilot: {Copilot name: [canonical names]} of
-    the bound mcp: items, none whose possible server holds "github",
-    copilot_unread: {Copilot name: canonical name} of the unread), the
-    source denies
+    every MCP tool a parsed reader item names, unread too, copilot_open:
+    the Copilot names of bound mcp: items, none whose possible server
+    holds "github"), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
@@ -1545,7 +1547,7 @@ class Sources:
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
-                 "copilot", "copilot_unread", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
+                 "copilot", "copilot_open", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1557,7 +1559,7 @@ class Sources:
     named: set[str]
     unread: set[str]
     copilot: dict[str, list[str]]
-    copilot_unread: dict[str, str]
+    copilot_open: set[str]
     deny_patterns: dict[tuple[str, ...], str]
     forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
@@ -1574,7 +1576,7 @@ class Sources:
         self.named = set()
         self.unread = set()
         self.copilot = {}
-        self.copilot_unread = {}
+        self.copilot_open = set()
         self.deny_patterns = {}
         self.forbidden_patterns = {}
         self.deny_tools = {}
@@ -1756,18 +1758,20 @@ class Sources:
                 self.set_broken(f, "reader item '%s' doesn't parse" % s)
                 continue
             _, kind, tool, fld, val, _ = p
+            tools = C.mcp_names(tool) if kind == C.NEWER else [tool] if tool.startswith("mcp__") else []
+            for t in tools:
+                names = self.copilot.setdefault(C.copilot_name(t) or "", [])
+                names += [] if t in names else [t]
             if kind == C.NEWER:
-                self.unread.update(C.mcp_names(tool))
-                self.copilot_unread.update((C.copilot_name(t) or "", t) for t in C.mcp_names(tool))
+                self.unread.update(tools)
                 continue
-            if not tool.startswith("mcp__"):
+            if not tools:
                 continue
             cp = C.copilot_name(tool)
             # Every split of cp into server and tool has the server in
             # its text before the last "-".
             if kind == C.MCP and cp and "github" not in lower(cp.rpartition("-")[0]):
-                names = self.copilot.setdefault(cp, [])
-                names += [] if tool in names else [tool]
+                self.copilot_open.add(cp)
             if fld:
                 self.limits.setdefault(tool, {}).setdefault((fld, val), []).append(k)
             else:
@@ -2632,16 +2636,22 @@ def save_ask(call: HookCall, ctx: Context) -> str | None:
 
 def copilot_names(call: HookCall, ctx: Context) -> list[str]:
     """The canonical names of an unknown tool whose name is exactly the
-    Copilot name of a bound mcp: item (Sources.copilot); [] otherwise."""
-    if call.kind != "unknown" or not ctx.wiki_root:
+    Copilot name of a bound mcp: item (Sources.copilot_open): every tool
+    the reader items name under it (Sources.copilot); [] otherwise."""
+    if call.kind != "unknown" or not ctx.wiki_root or call.tool not in ctx.sources.copilot_open:
         return []
-    return ctx.sources.copilot.get(call.tool, [])
+    return ctx.sources.copilot[call.tool]
 
 
 def copilot_unread(call: HookCall, ctx: Context) -> str | None:
     """An unknown tool named as the Copilot name of a newer-form item's
-    tool: refused, as that tool is in Claude (reader_tools)."""
-    tool = ctx.sources.copilot_unread.get(call.tool) if call.kind == "unknown" and ctx.wiki_root else None
+    tool, a name no bound mcp: item opens: refused as reader_tools refuses
+    that tool in Claude (unread, and bound nowhere)."""
+    if call.kind != "unknown" or not ctx.wiki_root or call.tool in ctx.sources.copilot_open:
+        return None
+    s = ctx.sources
+    tool = next((t for t in s.copilot.get(call.tool, []) if t in s.unread and t not in s.free and t not in s.limits),
+                None)
     return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
 
 

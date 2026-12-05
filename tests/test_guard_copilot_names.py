@@ -227,6 +227,33 @@ def test_unread_item_name_refused(bound, tmp_path, guard_run):
     assert outcome(guard_run, claude("mcp__a-b__c", {}), w) == "reader_tools"
 
 
+@pytest.mark.parametrize("split", [
+    pytest.param(False, id="one-instance"),
+    pytest.param(True, id="two-instances"),
+])
+def test_unread_freed_by_binding(split, tmp_path, guard_run):
+    """A newer item's tool that another item binds: Claude lets it through
+    (reader_tools), so Copilot does too."""
+    items = ["search: mcp:atl/find @future", "read issue: mcp:atl/find"]
+    insts = {"a": _inst("a", items[:1]), "b": _inst("b", items[1:])} if split else {"a": _inst("a", items)}
+    w = _wiki(tmp_path, insts)
+    assert outcome(guard_run, claude("mcp__atl__find", {}), w) == "allow"
+    assert outcome(guard_run, copilot("atl-find", {}), w) == "allow"
+
+
+@pytest.mark.parametrize("name,want", [
+    pytest.param("ok", "allow", id="in-limit"),
+    pytest.param("bad", "reader_tools", id="out-of-limit"),
+])
+def test_opened_name_checks_literal_too(name, want, tmp_path, guard_run):
+    """A name an mcp: item opens is checked as every tool the bindings name
+    under it, a limited literal included (mcp__a-b__c and mcp__a__b-c are
+    both a-b-c in Copilot)."""
+    w = _wiki(tmp_path, {"a": _inst("a", ["search: mcp__a-b__c name=ok", "read issue: mcp:a/b-c"])})
+    assert outcome(guard_run, claude("mcp__a-b__c", {"name": name}), w) == want
+    assert outcome(guard_run, copilot("a-b-c", {"name": name}), w) == want
+
+
 # --- One Copilot name, two canonical names -------------------------------
 
 def _inst(key, reader=(), deny=()):

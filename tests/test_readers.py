@@ -410,15 +410,19 @@ def test_collision_within_one_and_same_tool(wiki):
 def test_collision_with_denied_literal(wiki):
     """A literal MCP reader_deny item is denied under its Copilot name too,
     so a bound mcp: item with that Copilot name is the same collision (each
-    shown as written); a literal reader item has no Copilot name, nor a
-    server-wide deny."""
+    shown as written), as is a literal reader item; a server-wide deny
+    isn't."""
     wiki.inst("a", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"],
               deny=["mcp__a-b__c", "mcp__ex_local", "Bash(ex-reader wipe *)"])
     wiki.inst("b", ["search: mcp:a/b-c @copilot", "read item: mcp__ex_local__r"])
     want = "both have the Copilot name a-b-c; rename one server and bind it again"
     assert errors(wiki, "a") == ["mcp__a-b__c and mcp:a/b-c " + want]
     assert errors(wiki, "b") == ["mcp:a/b-c and mcp__a-b__c " + want]
+    # A literal reader item: the guard checks it under a Copilot name an
+    # mcp: item opens, so the same collision.
     wiki.inst("a", ["search: mcp__a-b__c", "read item: mcp__ex_local__r"])
+    assert errors(wiki, "b") == ["mcp:a/b-c and mcp__a-b__c " + want]
+    wiki.inst("a", ["search: mcp__a-b__x", "read item: mcp__ex_local__r"])
     assert errors(wiki, "b") == []
 
 
