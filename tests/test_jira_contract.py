@@ -136,7 +136,7 @@ def test_bind_names_per_client():
     text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
     bind = text.split("\n## Bind\n")[1].split("\n## Check\n")[0]
     check = text.split("\n## Check\n")[1].split("\n## ")[0]
-    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "createJiraIssue",
+    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "createJiraIssue", "view: evidence",
                  "mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects",
                  "mcp:<server>/executeRead name=listJiraProjects @copilot", "no trailing `_`", "`discover`"):
         assert need in bind, need
@@ -154,7 +154,7 @@ def test_guard_refuses_copilot_deny_call(tmp_path):
     v2 write under its Copilot name, with empty arguments."""
     w = wiki_dir(tmp_path)
     write(w / ".claude/sources/instances/tracker.md", both_client())
-    data = copilot("atlassian-rovo-createJiraIssue", {})
+    data = copilot("atlassian-rovo-executeWrite", {})
     assert deciding(data, w) == "source_denies"
 
 
