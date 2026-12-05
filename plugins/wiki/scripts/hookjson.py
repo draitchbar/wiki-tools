@@ -49,7 +49,8 @@ Every tool is classified (kind()):
             neither run commands nor write or read files;
   mcp       any mcp__* tool (settings rules govern them; the guard checks
             only the reader bindings' limits, docs/adr.md, 11);
-  unknown   anything else, which the guard refuses.
+  unknown   anything else, which the guard refuses, but for a Copilot
+            MCP name <server>-<tool> a reader binding names (guard.decide).
 
 A HookCall says what the call does, whatever the tool:
   tool      the tool name as Claude Code sends it;
@@ -73,8 +74,10 @@ A HookCall says what the call does, whatever the tool:
   tab       True when the command held a tab before cleaning (below): the
             guard sees a space there, which a shell would not, so the
             wiki.py call form refuses it;
-  inputs    an mcp call's top-level tool_input fields that are strings
-            (others left out), unchanged; {} for every other kind.
+  inputs    an mcp or unknown call's top-level tool_input fields that
+            are strings (others left out), unchanged (an unknown one may be
+            a Copilot MCP name the guard knows: guard.decide); {} for every
+            other kind.
 
 - \\uXXXX escapes are decoded, and every MultiEdit new_string is read;
 - newlines and carriage returns in a value become ";" so a multi-line
@@ -323,7 +326,7 @@ def parse(raw: bytes) -> HookCall | None:  # noqa: C901, PLR0911, PLR0912, PLR09
     h.inputs = {}
     h.tab = False
     h.readings = ()
-    if h.kind == "mcp":
+    if h.kind in ("mcp", "unknown"):
         h.inputs = {k: v for k, v in ti.items() if isinstance(k, str) and isinstance(v, str)}
     if h.kind not in _CHECKED:
         return h

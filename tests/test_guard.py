@@ -1077,14 +1077,17 @@ def test_reader_newer_reads_connectors(item, want, tmp_path, gw, monkeypatch):
         assert "connectors.md' can't be used" in _message(r, str(gw))
 
 
-@pytest.mark.checks("guard/reader-mcp-copilot-name-unknown")
-def test_reader_mcp_copilot_name_unknown(gw, guard_run):
-    """The Copilot name <server>-<tool> of a bound mcp: item stays unknown
-    in J1 (refused by known_tool); Copilot's exact names come in J2."""
+@pytest.mark.checks("guard/reader-mcp-copilot-name-known")
+def test_reader_mcp_copilot_name_known(gw, guard_run):
+    """The Copilot name <server>-<tool> of a bound mcp: item is that item's
+    MCP tool (J2, the exact-name rule); another tool of its server stays
+    unknown (known_tool). The parity matrix: test_guard_copilot_names.py."""
     inst(gw, "x", "jira", "reader:", "  - search: mcp:example_srv/executeRead")
     data = _mcp("example_srv-executeRead", name="x")
-    assert guard_verdict(guard_run(data, str(gw)))[0] == "deny"
-    assert _deciding_check(data, str(gw)) == "known_tool"
+    assert guard_verdict(guard_run(data, str(gw)))[0] == "allow"
+    other = _mcp("example_srv-executeWrite", name="x")
+    assert guard_verdict(guard_run(other, str(gw)))[0] == "deny"
+    assert _deciding_check(other, str(gw)) == "known_tool"
 
 
 @pytest.mark.checks("guard/reader-outside-wiki")

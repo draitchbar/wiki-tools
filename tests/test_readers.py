@@ -103,10 +103,13 @@ PAIRS = {"ex_local": "ex_cloud"}
     pytest.param("search: mcp__ex_free__run name=x", C, C, N, id="literal-paired-limited-free"),
     pytest.param("search: mcp__ex_other__run name=x", C, C, N, id="literal-unpaired-limited"),
     pytest.param("search: mcp__ex_cloud__find", C, C, N, id="literal-cloud-name"),
-    pytest.param("search: mcp:ex_local/find", C, C, X, id="mcp-paired"),
-    pytest.param("search: mcp:ex_local/run name=x", C, N, X, id="mcp-paired-limited"),
-    pytest.param("search: mcp:ex_other/find", C, C, X, id="mcp-unpaired"),
-    pytest.param("search: mcp:ex_cp/find @copilot", N, N, X, id="mcp-copilot"),
+    pytest.param("search: mcp:ex_local/find", C, C, C, id="mcp-paired"),
+    pytest.param("search: mcp:ex_local/run name=x", C, N, C, id="mcp-paired-limited"),
+    pytest.param("search: mcp:ex_other/find", C, C, C, id="mcp-unpaired"),
+    pytest.param("search: mcp:ex_cp/find @copilot", N, N, C, id="mcp-copilot"),
+    # An old instance's GitHub server (validation refuses a new one): the
+    # guard refuses its tools in both clients (no_push; no Copilot name).
+    pytest.param("search: mcp:ex_GitHub/find @copilot", N, N, N, id="mcp-github"),
     pytest.param("search: Bash(ex-reader list *)", A, N, A, id="shell"),
     pytest.param("search: PowerShell(ex-reader list *)", A, N, A, id="powershell"),
     pytest.param("search: plugin:page", X, N, X, id="plugin"),
@@ -204,15 +207,16 @@ def test_view_literals_in_copilot(wiki):
 
 
 def test_view_literal_with_copilot_alternative(wiki):
-    """A literal and an @copilot alternative: usable in Claude; out in a
-    Copilot session in J1 (the mcp: item needs a newer wiki plugin)."""
+    """A literal and an @copilot alternative: usable in Claude and, through
+    the mcp: items (J2), in Copilot."""
     f = wiki.inst("k", ["search: mcp__ex_local__s", "search: mcp:ex_cp/s @copilot",
                         "read item: mcp__ex_local__r", "read item: mcp:ex_cp/r @copilot"])
     assert out(wiki.view(f, LOCAL)) is None
     assert out(wiki.view(f, CLOUD)) is None
     v = wiki.view(f, COPILOT)
-    assert out(v) == NO % "copilot" + "none of its reader items can be used here"
-    assert v.newer == ["search: mcp:ex_cp/s @copilot", "read item: mcp:ex_cp/r @copilot"]
+    assert out(v) is None
+    assert [i.state for i in v.items] == [N, C, N, C]
+    assert v.newer == []
 
 
 def test_view_paired_limited_only_cloud(wiki):
@@ -585,4 +589,7 @@ def test_show_lines_notes(wiki):
     assert readers.reader_notes(f, "mcp:ex_cp") == ["Copilot notes."]
     assert readers.reader_notes(f, "plugin:ex-reader") == ["Plugin notes."]
     assert readers.reader_notes(f, "mcp:none") == []
-    assert not any("Reader notes" in ln for ln in readers.show_lines(wiki.root, wiki.plugin, f, wiki.c, COPILOT))
+    cp = readers.show_lines(wiki.root, wiki.plugin, f, wiki.c, COPILOT)
+    assert cp[cp.index("Reader notes (### mcp:ex_srv):"):] == [
+        "Reader notes (### mcp:ex_srv):", "The server's notes.", "```", "### not a heading", "```",
+        "Reader notes (### mcp:ex_cp):", "Copilot notes."]

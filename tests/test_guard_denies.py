@@ -207,8 +207,9 @@ def test_forbidden_tools(data, want, dw_read, guard_run):
     # A contract's forbidden_tools MCP item.
     pytest.param("mcp__tasker__close_task", "source_denies", id="forbidden-local"),
     pytest.param("tasker-close_task", "source_denies", id="forbidden-copilot"),
-    # The reader's bound tool passes; its Copilot name stays unknown
-    # (phase 3), refused by known_tool.
+    # The reader's bound tool passes; a literal item opens no Copilot
+    # name (only an mcp: item does, J2), so it stays unknown, refused by
+    # known_tool.
     pytest.param("mcp__notes_server__scope", "allow", id="bound-tool"),
     pytest.param("notes_server-scope", "known_tool", id="bound-tool-copilot-unknown"),
     pytest.param("mcp__notes_server__delete_pages", "allow", id="exact-tool-name"),
