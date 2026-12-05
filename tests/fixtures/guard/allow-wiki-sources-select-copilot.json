@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","session_id":"t","timestamp":"2026-01-01T00:00:00.000Z","cwd":"@WIKI@","tool_use_id":"x","tool_name":"Bash","tool_input":{"command":"py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' sources select tracker mcp__example_srv__search_issues mcp__example_srv__get_issue example_srv-get_issue example-srv-list_comments","description":"x"}}
