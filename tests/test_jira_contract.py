@@ -136,7 +136,7 @@ def test_bind_names_per_client():
     text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
     bind = text.split("\n## Bind\n")[1].split("\n## Check\n")[0]
     check = text.split("\n## Check\n")[1].split("\n## ")[0]
-    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "createJiraIssue", "view: evidence",
+    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "createJiraIssue", "view: full",
                  "mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects",
                  "mcp:<server>/executeRead name=listJiraProjects @copilot", "no trailing `_`", "`discover`"):
         assert need in bind, need
