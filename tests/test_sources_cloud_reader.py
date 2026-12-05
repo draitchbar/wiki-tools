@@ -1,8 +1,9 @@
 """A reader that is a local command, in a cloud session: `sources list`,
 `show` and `due` report an access: tools instance whose `reader` items are
 all shell rules (`Bash(...)`, `PowerShell(...)`) as not available there; one bound to connector
-tools (`mcp__...`) only, or to both kinds, stays available (Check names
-what's missing). Keyed on the items' form, never on a type: all the
+tools (`mcp__...`) only stays available (Check names what's missing). One
+bound to both kinds is out too when a required operation ('info' here) has
+only a shell item: no reader in this session (readers.py). Keyed on the items' form, never on a type: all the
 instances here are of one type. Locally nothing changes. Every case runs
 in-process, in both modes (docs/adr.md, 6); CLAUDE_CODE_REMOTE through the
 launcher is test_connectors.py's boundary case."""
@@ -22,7 +23,8 @@ READERS = {
     "mixread": {op: (SHELL if op in ("info", "size") else MCP + op.replace(" ", "_")) for op in OPS},
 }
 LOCAL = ("bashread", "pwshread")
-WHY = "its reader is a local command; not in a cloud session"
+OUT = dict.fromkeys(LOCAL, "its reader is a local command; not in a cloud session") | {
+    "mixread": "no reader in this session (claude-cloud): 'info' (required) has no reader item usable here"}
 
 
 @pytest.fixture
@@ -51,7 +53,7 @@ def test_reader_form(cli, wiki, remote):
     rc, o = _run(cli, wiki, remote, "list")
     assert rc == 0, o
     for k in READERS:
-        avail = "no (%s)" % WHY if remote and k in LOCAL else "yes"
+        avail = "no (%s)" % OUT[k] if remote and k in OUT else "yes"
         assert ("- %s: type proton-files (standard), valid, available here: %s, last checked: 2026-10-01\n"
                 % (k, avail)) in o, o
 
@@ -59,16 +61,16 @@ def test_reader_form(cli, wiki, remote):
     assert rc == 0, o
     due, skipped = o.split("Not due:")[0], o.split("Skipped (need the user or another skill):")[1]
     for k in READERS:
-        if remote and k in LOCAL:
-            assert "- %s: %s\n" % (k, WHY) in skipped and "- %s:" % k not in due, o
+        if remote and k in OUT:
+            assert "- %s: %s\n" % (k, OUT[k]) in skipped and "- %s:" % k not in due, o
         else:
             assert "- %s: last checked 2026-10-01\n" % k in due and "- %s:" % k not in skipped, o
 
     for k in READERS:
         rc, o = _run(cli, wiki, remote, "show", k)
-        if remote and k in LOCAL:
+        if remote and k in OUT:
             assert (rc, o) == (1, "sources: source '%s' (type proton-files) isn't available in this "
-                                  "session: %s.\n" % (k, WHY))
+                                  "session: %s.\n" % (k, OUT[k]))
             continue
         head = o.split("=====")[0]
         assert rc == 0 and head.startswith("Source %s: valid, available on " % k), o

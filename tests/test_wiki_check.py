@@ -760,3 +760,64 @@ def test_local_reader_in_cloud(mk, cli):
     # Only an info line: the failures are the same in both sessions.
     fails = [re.search(r"Failures: \d+", o).group() for o in outs.values()]
     assert fails[0] == fails[1], outs[True]
+
+
+@pytest.mark.checks("wiki-check/no-reader-copilot")
+def test_no_reader_copilot(mk, cli):
+    """In a Copilot session the good wiki's gmail (Claude tool names) has no
+    reader: an INFO line, no failure."""
+    w = mk("nc")
+    line = ("- INFO source `gmail` (type gmail) isn't available in this session: no reader in this session "
+            "(copilot): none of its reader items can be used here")
+    outs = {c: text(wc(cli, w, env={"COPILOT_CLI": "1"} if c else None)) for c in (False, True)}
+    assert line not in outs[False] and line in outs[True], outs[True]
+    fails = [re.search(r"Failures: \d+", o).group() for o in outs.values()]
+    assert fails[0] == fails[1], outs[True]
+
+
+def _jira(key, reader):
+    return ("---\nkey: %s\ntype: jira\nsite: example.atlassian.net\nscopes:\n  - s | project = ABC\nstate:\n"
+            "  - last_checked\nreader:\n%s---\n" % (key, "".join("  - %s\n" % r for r in reader)))
+
+
+_JIRA = ("search: mcp:example_srv/search_issues", "read issue: mcp:example_srv/get_issue",
+         "list comments: mcp:example_srv/list_comments")
+
+
+@pytest.mark.checks("wiki-check/reader-newer-info")
+def test_reader_newer_info(mk, cli):
+    """A reader item of a form this plugin doesn't know: valid, and an INFO
+    line names it."""
+    w = mk("rn")
+    write(w / ".claude/sources/instances/tracker.md", _jira("tracker", [*_JIRA, "search: future:find"]))
+    o = text(wc(cli, w))
+    assert "- PASS source `tracker` (type jira) is valid" in o, o
+    assert ("- INFO source `tracker`: reader items this copy of the wiki plugin can't use yet (needs a newer wiki "
+            'plugin): "search: future:find"; update the plugin, or correct a typo') in o, o
+
+
+@pytest.mark.checks("wiki-check/local-type-probe-groups")
+def test_local_type_probe_groups(mk, cli):
+    """A local type with a bad probe and a bad cursor group fails."""
+    w = mk("pg")
+    src = (PLUGIN / "sources/onenote/SOURCE.md").read_text(encoding="utf-8").replace(
+        "type: onenote\n", "type: notes-tool\n", 1)
+    src = src.replace("operations:\n", "probe: show scope\ncursor_groups:\n  - pages: list pages, nosuch (cursor)\n"
+                      "operations:\n", 1)
+    write(w / ".claude/sources/types/notes-tool/SOURCE.md", src)
+    o = text(wc(cli, w))
+    assert "- FAIL local source type `notes-tool` doesn't validate: " in o, o
+    assert "probe must end in a required operation (its last, 'show scope', is optional)" in o, o
+    assert "cursor group 'pages' names 'nosuch', which isn't an operation of the contract" in o, o
+
+
+@pytest.mark.checks("wiki-check/reader-copilot-collision")
+def test_reader_copilot_collision(mk, cli):
+    """Two mcp: items whose Copilot names are equal: both instances fail."""
+    w = mk("rc")
+    write(w / ".claude/sources/instances/a.md", _jira("a", ["search: mcp:ex-a/b", *_JIRA[1:]]))
+    write(w / ".claude/sources/instances/b.md", _jira("b", ["search: mcp:ex/a-b", *_JIRA[1:]]))
+    o = text(wc(cli, w))
+    for k in ("a", "b"):
+        assert "- FAIL source `%s` doesn't validate: " % k in o, o
+    assert "both have the Copilot name ex-a-b; rename one server and bind it again" in o, o

@@ -18,11 +18,14 @@ it, so it is wiki.py's own): messages and filled-in contracts use that spelling,
 through its native form (sourcelib.native). Run it from inside a wiki.
 `show` also says whether this session is local or cloud
 (CLAUDE_CODE_REMOTE) and lists a reader binding's tools with their cloud
-names (sources/connectors.md; docs/adr.md, 17); in a cloud session, an
+names (sources/connectors.md; docs/adr.md, 17) and, where it matters, what
+this session can use of each item (readers.py); in a cloud session, an
 instance whose cloud-name rules the wiki's settings lack gets a Check
-needed line (`due` skips it), so it can't run with its writes undenied; one
-whose reader items are all local commands (shell rules) is not available
-there (`list`, `show` and `due` say so). Writes nothing. Exit 1: a refusal
+needed line (`due` skips it), so it can't run with its writes undenied. An
+instance with no reader in this session's surface (claude-local,
+claude-cloud or copilot; e.g. one whose reader items are all local
+commands, in a cloud session) is not available here (`list`, `show` and
+`due` say so). Writes nothing. Exit 1: a refusal
 or a problem (as the bash version); exit 3: an internal error.
 
 Known differences from bash, accepted in the plan: names and types are
@@ -42,6 +45,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
+import reader_checks
+import readers
 import sourcelib
 import sync_status
 from sourcelib import Die, err, git, out
@@ -100,6 +105,7 @@ class Wiki:
         self.plat = platform()
         self.log = self.root + "/raw/sync-log.md"
         self.idir = contract.instance_dir(self.root)
+        self.sess = readers.session()
 
     def state_of(self, k: str) -> str:
         """The last_checked value in raw/sync-log.md."""
@@ -118,6 +124,11 @@ class Wiki:
 
     def platform_ok(self, c: str) -> bool:
         return self.plat in contract.list_(c, "platforms")
+
+    def no_reader(self, c: str, f: str) -> str | None:
+        """Why instance file f (contract c) has no reader in this session,
+        or None (readers.view)."""
+        return readers.view(self.root, self.plugin, f, c, self.sess).out
 
     def print_contract(self, c: str) -> None:
         """The contract with ${CLAUDE_PLUGIN_ROOT} filled in, CRs dropped."""
@@ -168,14 +179,13 @@ def op_list(w: Wiki, args: list[str]) -> int:
             out("- %s: type %s: UNKNOWN TYPE" % (k, t or "?"))
             continue
         kind = "standard" if c.startswith(w.plugin + "/") else "local"
-        valid, _ = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
+        valid, _ = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
         ok = "valid" if valid else "INVALID (run: {wiki} sources show %s)" % k
+        why = w.no_reader(c, "%s/%s.md" % (w.idir, k))
         if not w.platform_ok(c):
             p = "no (only %s)" % ",".join(contract.list_(c, "platforms"))
-        elif local_reader(c, "%s/%s.md" % (w.idir, k)):
-            p = "no (%s)" % LOCAL_READER
         else:
-            p = "yes"
+            p = "no (%s)" % why if why else "yes"
         m = ""
         if contract.field(c, "mode") == "research":
             m = ', research (/wiki:research %s "<question>"; not ingested)' % k
@@ -239,19 +249,6 @@ def remote() -> bool:
 
 
 CLOUD_MISSING = "cloud rules missing from .claude/settings.json"
-LOCAL_READER = "its reader is a local command; not in a cloud session"
-
-
-def local_reader(c: str, f: str) -> bool:
-    """In a cloud session, an access: tools instance whose `reader` items
-    are all local commands (a shell rule, no connector tool `mcp__...`): the
-    VM has none of them, so it isn't available there. Keyed on the items'
-    form only, never on a type. A mixed binding stays available (Check
-    names what's missing); an unbound one is left to `unbound`."""
-    if not remote() or contract.field(c, "access") != "tools":
-        return False
-    rules = [p[1] for p in map(contract.reader_item, contract.list_(f, "reader")) if p]
-    return bool(rules) and not any(r.startswith("mcp__") for r in rules)
 
 
 def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
@@ -272,29 +269,6 @@ def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
             % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
 
 
-def reader_names(w: Wiki, f: str) -> None:
-    """Each `reader` item with its tool's cloud name (docs/adr.md, 17): how
-    Check picks the name to use."""
-    out("Reader tools and their cloud names (the plugin's sources/connectors.md):")
-    has_mcp = any(r.startswith("mcp__") for r in sourcelib.binding_rules(f))
-    pairs = sourcelib.connector_pairs(w.plugin) if has_mcp else {}
-    free = sourcelib.free_cloud(w.root, w.plugin, pairs) if pairs else set()
-    for it in contract.list_(f, "reader"):
-        p = contract.reader_item(it)
-        if p is None:
-            continue
-        cn = sourcelib.cloud_name(p[1], pairs)
-        if not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
-            where = "the same"
-        elif cn is None:
-            where = "unknown (no pair in the plugin's sources/connectors.md)"
-        elif p[2] and cn not in free:
-            where = "denied (%s; the limit holds only under the bound name)" % cn
-        else:
-            where = cn
-        out("- %s; cloud: %s" % (it, where))
-
-
 def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
     if len(args) != 1:
         raise Die("usage: {wiki} sources show <key>")
@@ -309,7 +283,7 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr
     if not os.path.isfile(f):
         raise Die("no source '%s' in this wiki (no %s). Known: raw %s. Add one with /wiki:add-source."
                   % (k, f, " ".join(contract.instances(w.root))))
-    valid, errs = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
+    valid, errs = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
     if not valid:
         raise Die("source '%s' doesn't validate:\n%s" % (k, "\n".join(errs)))
     t = contract.field(f, "type")
@@ -317,13 +291,14 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr
     if not w.platform_ok(c):
         raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
-    if local_reader(c, f):
-        raise Die("source '%s' (type %s) isn't available in this session: %s." % (k, t, LOCAL_READER))
+    why = w.no_reader(c, f)
+    if why:
+        raise Die("source '%s' (type %s) isn't available in this session: %s." % (k, t, why))
     out("Source %s: valid, available on %s, last checked: %s" % (k, w.plat, w.state_of(k)))
     msg = check_needed(w, k, f)
     if msg:
         out(msg)
-    if contract.field(c, "access") == "tools":
+    if contract.field(c, "access") == "tools" and w.sess.name != readers.COPILOT:
         out("Reader surface (this session: %s): call each reader tool under its %s name."
             % (("cloud", "cloud") if remote() else ("local", "bound")))
     blocked = cloud_blocked(w, c, f)
@@ -345,7 +320,8 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr
             out("Check needed: %s names no tools (access: tools) and this instance has no reader "
                 "binding yet; %s." % (t, how))
     elif contract.field(c, "access") == "tools":
-        reader_names(w, f)
+        for ln in readers.show_lines(w.root, w.plugin, f, c, w.sess):
+            out(ln)
     out("")
     out("===== Instance file %s =====" % (f[len(w.root) + 1:] if f.startswith(w.root + "/") else f))
     raw(read_bytes(f).replace(b"\r", b""))
@@ -366,8 +342,8 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
 
 def _due_skip(w: Wiki, k: str) -> str | None:
     """Why /wiki:ingest all skips instance k, or None. Reasons in a fixed
-    order: research, invalid, platform, a local reader in a cloud session,
-    then the state (in op_due)."""
+    order: research, invalid, platform, no reader in this session (e.g. a
+    local command in a cloud session), then the state (in op_due)."""
     f = "%s/%s.md" % (w.idir, k)
     t = contract.field(f, "type")
     try:
@@ -376,14 +352,12 @@ def _due_skip(w: Wiki, k: str) -> str | None:
         return "unknown type %s ({wiki} sources show %s)" % (t or "?", k)
     if contract.field(c, "mode") == "research":
         return 'research (/wiki:research %s "<question>")' % k
-    valid, _ = sourcelib.quietly(sourcelib.validate_instance, w.root, k, w.plugin)
+    valid, _ = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
     if not valid:
         return "invalid ({wiki} sources show %s)" % k
     if not w.platform_ok(c):
         return "not available on %s (only %s)" % (w.plat, ",".join(contract.list_(c, "platforms")))
-    if local_reader(c, f):
-        return LOCAL_READER
-    return None
+    return w.no_reader(c, f)
 
 
 def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
@@ -466,7 +440,7 @@ def op_contract(w: Wiki, args: list[str]) -> int:
         c = std
         out("WARNING: shown is the standard contract; a local type of the same name shadows it (see above).")
         out("")
-    valid, errs = sourcelib.quietly(sourcelib.validate_contract, c)
+    valid, errs = sourcelib.quietly(reader_checks.validate_contract, c)
     if not valid:
         out("WARNING: contract does not validate:")
         out("\n".join(errs))

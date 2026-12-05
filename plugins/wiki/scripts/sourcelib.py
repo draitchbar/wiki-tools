@@ -471,7 +471,7 @@ def binding_rules(f: str, unquote: bool = False) -> list[str]:
     guard skip them."""
     q = _unquoted if unquote else (lambda s: s)
     res = [p[1] for p in (contract.reader_item(q(it)) for it in contract.list_(f, "reader")) if p]
-    res.extend(r for r in map(q, contract.list_(f, "reader_deny")) if contract.rule_ok(r))
+    res.extend(r for r in map(contract.deny_rule, map(q, contract.list_(f, "reader_deny"))) if r)
     return res
 
 
@@ -782,7 +782,7 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
                  "'reader_allow')"] if items or deny or allow else [])
     res: list[str] = []
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
-    bound: set[str] = set()
+    bound: set[tuple[str, str]] = set()  # (operation, tool): alternatives are different tools
     limited: set[str] = set()
     free: set[str] = set()
     for it in items:
@@ -790,33 +790,34 @@ def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[s
             res.append("reader item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % it)
             it = it[1:-1]
-        p = contract.reader_item(it)
-        if p is None:
-            res.append("reader item '%s' must be '<operation>: <tool or rule>' (an MCP tool, optionally "
-                       "with one <field>=<value> limit, or a Bash(...) or PowerShell(...) rule)" % it)
+        p = contract.reader_entry(it)
+        if isinstance(p, str):
+            res.append(p)
             continue
-        op, rule, fld, _ = p
+        op, kind, rule, fld, _, _ = p
         if op not in ops:
             res.append("reader binds '%s', which isn't an operation of the contract (%s)"
                        % (op, ", ".join(ops)))
-        elif op in bound:
-            res.append("reader binds '%s' twice" % op)
-        bound.add(op)
-        (limited if fld else free).add(rule)
+        elif (op, rule) in bound:
+            res.append("reader binds '%s' to %s twice; alternatives are different tools" % (op, rule))
+        bound.add((op, rule))
+        if kind in (contract.RULE, contract.MCP):
+            (limited if fld else free).add(rule)
     res.extend("reader binds %s both with and without a limit; the limit would have no effect" % t
                for t in sorted(limited & free, key=contract._bytes_key))
     if items:
         res.extend("reader doesn't bind '%s', a required operation" % o
-                   for o, lvl in ops.items() if lvl == "required" and o not in bound)
+                   for o, lvl in ops.items() if lvl == "required" and o not in {b for b, _ in bound})
     rules = limited | free
     for r in deny:
         if _quoted(r):
             res.append("reader_deny item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % r)
             r = r[1:-1]
-        if not contract.rule_ok(r):
-            res.append("reader_deny item '%s' must be an MCP tool or a Bash(...) or PowerShell(...) rule" % r)
-        elif r in rules:
+        e = contract.deny_entry(r)
+        if isinstance(e, str):
+            res.append(e)
+        elif e[1] in rules:
             res.append("reader_deny denies %s, which reader binds" % r)
     denied = set(map(_unquoted, deny))
     seen: set[str] = set()
@@ -877,9 +878,7 @@ def reader_rules(f: str, pairs: dict[str, str] | None = None, free: Container[st
         if cn:
             lst = "allow" if not p[2] or (free is not None and cn in free) else "deny"
             res.append("%s\t%s\t%s" % (lst, cn, cn))
-    for r in contract.list_(f, "reader_deny"):
-        if not contract.rule_ok(r):
-            continue
+    for r in filter(None, map(contract.deny_rule, contract.list_(f, "reader_deny"))):
         res.append("deny\t%s\t%s" % (r, r))
         cn = cloud_name(r, pairs) if pairs else None
         if cn:
@@ -933,10 +932,11 @@ def manual_keys(root: str) -> list[str]:
 
 
 def type_rules(c: str) -> list[str]:
-    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines."""
+    """src_type_rules: "allow\t<rule>" / "deny\t<rule>" lines; a well-formed mcp: deny as its Claude rule."""
     allow = contract.list_(c, "read_tools") + contract.list_(c, "bookkeeping_tools")
-    return (["allow\t" + r for r in allow if r.split()]
-            + ["deny\t" + r for r in contract.list_(c, "forbidden_tools") if r.split()])
+    fb = [(r, contract.deny_entry(r)) for r in contract.list_(c, "forbidden_tools")]
+    deny = [r if isinstance(e, str) or e[0] != contract.MCP else contract.deny_rule(r) for r, e in fb]
+    return ["allow\t" + r for r in allow if r.split()] + ["deny\t" + r for r in deny if r and r.split()]
 
 
 def narrow_rules(lines: Iterable[str], w: str, k: str) -> list[str]:
@@ -1149,7 +1149,7 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None, t
         except contract.ContractError:
             continue
         own = [_fields(ln)[1] for ln in allow_rules(f, w, k)]
-        ops = {p[0] for p in map(contract.reader_item, contract.list_(f, "reader")) if p}
+        ops = {p[0] for p in map(contract.reader_entry, contract.list_(f, "reader")) if isinstance(p, tuple)}
         for ln, op in recommended_rules(c, w, k):
             _, r, orig = _fields(ln)
             met = (not missing_rules([ln], have) if have is not None

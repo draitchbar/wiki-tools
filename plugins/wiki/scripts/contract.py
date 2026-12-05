@@ -211,11 +211,16 @@ def has_dots(p: str) -> bool:
 
 # Reader bindings (docs/adr.md, 11). A tool-neutral contract (access: tools)
 # lists its operations as `<name> (required|recommended|optional)`; an
-# instance binds them in `reader:` items `<operation>: <rule>`, where the
-# rule is an MCP tool name, optionally with one `<field>=<value>` limit on
-# its input (a dispatcher's operation name), or a Bash(...) or
-# PowerShell(...) permission rule; `reader_deny:` lists rules of the same
-# forms, without limits, for the reader's write tools.
+# instance binds them in `reader:` items `<operation>: <tool>`, several items
+# for one operation being alternatives in binding order. The tool is an MCP
+# tool name or `mcp:<server>/<tool>` (canonical rule mcp__<server>__<tool>),
+# optionally with one `<field>=<value>` limit on its input (a dispatcher's
+# operation name) and then, on an mcp: item, the marker ` @copilot` (Copilot
+# only: no Claude rule); a Bash(...) or PowerShell(...) permission rule; or
+# `plugin:<command>`. Another `<word>:` form or `@<word>` marker needs a newer
+# wiki plugin: valid, never used. `reader_deny:` lists MCP tools, mcp: items
+# (@copilot or not) and shell rules, without limits, for the reader's write
+# tools; there a form it doesn't know is an error.
 
 _OPERATION = re.compile(r"([a-z][a-z0-9 ]*[a-z0-9]) \((required|recommended|optional)\)\Z", re.ASCII)
 _READER_OP = re.compile(r"[a-z][a-z0-9 ]*[a-z0-9]\Z", re.ASCII)
@@ -249,22 +254,113 @@ def recommended_item(item: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
-def reader_item(item: str) -> tuple[str, str, str, str] | None:
-    """A `reader` item as (operation, rule, limit field, limit value), the
-    limit ("", "") when there is none; None if it doesn't parse."""
+RULE, MCP, PLUGIN_CMD, NEWER = "rule", "mcp", "plugin", "newer"
+MARKERS = ("copilot",)
+# mcp:<server>/<tool>: no '__' in the server nor '_' at its end, so the
+# canonical rule splits back at its first '__' (as the guard splits it).
+_MCP_ITEM = re.compile(r"mcp:((?:[A-Za-z0-9-]|_(?![_/]))+)/([A-Za-z0-9_-]+)\Z", re.ASCII)
+_MCP_ANY = re.compile(r"mcp:([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)", re.ASCII)
+_PLUGIN_ITEM = re.compile(r"plugin:[a-z][a-z0-9-]*\Z", re.ASCII)
+_FORM = re.compile(r"[a-z][a-z0-9-]*:", re.ASCII)
+_MARK = re.compile(r"\s+@([A-Za-z0-9_-]+)\Z", re.ASCII)
+_BAD_ITEM = ("reader item '%s' must be '<operation>: <tool or rule>' (an MCP tool or mcp:<server>/<tool>, "
+             "optionally with one <field>=<value> limit, a Bash(...) or PowerShell(...) rule, or plugin:<command>)")
+_BAD_MCP = ("reader item '%s': mcp:<server>/<tool> takes letters, digits, '_' and '-', no '__' in the server "
+            "and no '_' at its end")
+_BAD_MARK = "reader item '%s': @copilot marks an mcp:<server>/<tool> item only"
+_BAD_PLUGIN = "reader item '%s': plugin:<command> takes a lower-case command name and no limit"
+_BAD_DENY = ("reader_deny item '%s' must be an MCP tool, mcp:<server>/<tool> (optionally @copilot) or a "
+             "Bash(...) or PowerShell(...) rule")
+
+
+def mcp_rule(server: str, tool: str) -> str:
+    """The canonical rule of mcp:<server>/<tool>."""
+    return "mcp__%s__%s" % (server, tool)
+
+
+def copilot_name(rule: str) -> str | None:
+    """An MCP tool's Copilot name <server>-<tool>, split at the first '__'
+    after mcp__; None if the rule names no server and tool."""
+    server, _, tool = rule[len("mcp__"):].partition("__") if rule.startswith("mcp__") else ("", "", "")
+    return "%s-%s" % (server, tool) if server and tool else None
+
+
+def mcp_names(text: str) -> list[str]:
+    """The MCP tools text names: its mcp__ names, then its
+    mcp:<server>/<tool> items as canonical rules."""
+    return MCP_NAME.findall(text) + [mcp_rule(*m) for m in _MCP_ANY.findall(text)]
+
+
+def _limited(op: str, kind: str, tool: str, limit: str, mark: str) -> tuple[str, str, str, str, str, str] | None:
+    if not limit:
+        return (op, kind, tool, "", "", mark)
+    m = _LIMIT.match(limit.strip())
+    return (op, kind, tool, m.group(1), m.group(2), mark) if m else None
+
+
+def reader_entry(item: str) -> tuple[str, str, str, str, str, str] | str:  # noqa: PLR0911  # docs/adr.md, 22
+    """A `reader` item as (operation, kind, tool, limit field, limit value,
+    marker): the tool canonical for an mcp: item, the whole rest for a
+    NEWER one; or what is wrong with the item."""
     op, sep, rest = item.partition(": ")
     rest = rest.strip()
     if not sep or not _READER_OP.match(op):
-        return None
+        return _BAD_ITEM % item
     if _SHELL_RULE.match(rest):
-        return (op, rest, "", "")
-    tool, _, limit = rest.partition(" ")
-    if not _MCP_TOOL.match(tool):
+        return (op, RULE, rest, "", "", "")
+    m = _MARK.search(rest)
+    body, mark = (rest[:m.start()], m.group(1)) if m else (rest, "")
+    form = _FORM.match(body)
+    word = form.group(0)[:-1] if form else ""
+    if (mark and mark not in MARKERS) or word not in ("", "mcp", "plugin"):
+        return (op, NEWER, rest, "", "", "")
+    if mark and word != "mcp":
+        return _BAD_MARK % item
+    if word == "plugin":
+        return (op, PLUGIN_CMD, body, "", "", "") if _PLUGIN_ITEM.match(body) else _BAD_PLUGIN % item
+    tool, _, limit = body.partition(" ")
+    if word == "mcp":
+        t = _MCP_ITEM.match(tool)
+        if not t:
+            return _BAD_MCP % item
+        return _limited(op, MCP, mcp_rule(t.group(1), t.group(2)), limit, mark) or _BAD_ITEM % item
+    return (_limited(op, RULE, tool, limit, "") if _MCP_TOOL.match(tool) else None) or _BAD_ITEM % item
+
+
+def reader_item(item: str) -> tuple[str, str, str, str] | None:
+    """A `reader` item's Claude rule as (operation, rule, limit field, limit
+    value), the limit ("", "") when there is none; None if the item doesn't
+    parse or gives no Claude rule (@copilot, plugin: or a newer form)."""
+    e = reader_entry(item)
+    if isinstance(e, str) or e[1] not in (RULE, MCP) or e[5]:
         return None
-    if not limit:
-        return (op, tool, "", "")
-    m = _LIMIT.match(limit.strip())
-    return (op, tool, m.group(1), m.group(2)) if m else None
+    return (e[0], e[2], e[3], e[4])
+
+
+def deny_entry(rule: str) -> tuple[str, str, str] | str:
+    """A `reader_deny` item as (kind, canonical rule, marker), or what is
+    wrong with it."""
+    if rule_ok(rule):
+        return (RULE, rule, "")
+    m = _MARK.search(rule)
+    body, mark = (rule[:m.start()], m.group(1)) if m else (rule, "")
+    t = _MCP_ITEM.match(body)
+    if t and (not mark or mark in MARKERS):
+        return (MCP, mcp_rule(t.group(1), t.group(2)), mark)
+    return _BAD_DENY % rule
+
+
+def deny_rule(rule: str) -> str | None:
+    """A `reader_deny` item's Claude rule; None for an @copilot item or one
+    that doesn't parse."""
+    e = deny_entry(rule)
+    return None if isinstance(e, str) or e[2] else e[1]
+
+
+def is_form(rule: str) -> bool:
+    """True if rule starts with a `<word>:` form or ends with an `@<word>`
+    marker (a form newer than a plain rule)."""
+    return bool(_FORM.match(rule) or _MARK.search(rule))
 
 
 # Command line, for the tests.

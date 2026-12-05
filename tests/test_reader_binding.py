@@ -37,9 +37,111 @@ OK = ["search: %ssearchJiraIssuesUsingJql" % T, "read issue: %sgetJiraIssue" % T
     ("search: %sx name=a b" % T, None),             # one limit only
     ("search: %sx name=a;b" % T, None),             # a limit value is a plain name
     ("search: Bash()", None),
+    ("search: mcp:example_srv/find", ("search", "mcp__example_srv__find", "", "")),  # canonical rule
+    ("count: mcp:example_srv/run name=count", ("count", "mcp__example_srv__run", "name", "count")),
+    ("search: mcp:example_srv/find @copilot", None),  # Copilot only: no Claude rule
+    ("search: plugin:page", None),
+    ("search: x:foo", None),                        # needs a newer wiki plugin
+    ("search: %sx @future" % T, None),
+    ("search: mcp:a__b/t", None),
+    ("search: mcp:a.b/t", None),
 ])
 def test_reader_item(item, want):
     assert contract.reader_item(item) == want
+
+
+S = "mcp__example_srv__"
+BAD_ITEM = "must be '<operation>: <tool or rule>'"
+BAD_MCP = "mcp:<server>/<tool> takes letters, digits, '_' and '-', no '__' in the server and no '_' at its end"
+BAD_MARK = "@copilot marks an mcp:<server>/<tool> item only"
+BAD_PLUGIN = "plugin:<command> takes a lower-case command name and no limit"
+
+
+@pytest.mark.parametrize("item,want", [
+    pytest.param("search: %sx" % T, ("search", "rule", T + "x", "", "", ""), id="literal"),
+    pytest.param("count: %sx name=a" % T, ("count", "rule", T + "x", "name", "a", ""), id="literal-limit"),
+    pytest.param("search: Bash(r s *)", ("search", "rule", "Bash(r s *)", "", "", ""), id="shell"),
+    pytest.param("search: mcp:example_srv/find", ("search", "mcp", S + "find", "", "", ""), id="mcp"),
+    pytest.param("search: mcp:ex-1_a/f-2_b", ("search", "mcp", "mcp__ex-1_a__f-2_b", "", "", ""), id="mcp-chars"),
+    pytest.param("count: mcp:example_srv/run name=count", ("count", "mcp", S + "run", "name", "count", ""),
+                 id="mcp-limit"),
+    pytest.param("search: mcp:example_srv/find @copilot", ("search", "mcp", S + "find", "", "", "copilot"),
+                 id="mcp-copilot"),
+    pytest.param("count: mcp:example_srv/run name=count @copilot",
+                 ("count", "mcp", S + "run", "name", "count", "copilot"), id="marker-after-limit"),
+    pytest.param("search: plugin:page-read", ("search", "plugin", "plugin:page-read", "", "", ""), id="plugin"),
+    pytest.param("search: future:x y", ("search", "newer", "future:x y", "", "", ""), id="newer-form"),
+    pytest.param("search: mcp:example_srv/find @future", ("search", "newer", "mcp:example_srv/find @future",
+                                                          "", "", ""), id="newer-marker"),
+    pytest.param("search: %sx name=a @future" % T, ("search", "newer", T + "x name=a @future", "", "", ""),
+                 id="newer-marker-literal"),
+    pytest.param("search: Bash(r s) @future", ("search", "newer", "Bash(r s) @future", "", "", ""),
+                 id="newer-marker-shell"),
+    pytest.param("search %sx" % T, BAD_ITEM, id="no-colon"),
+    pytest.param("Search: %sx" % T, BAD_ITEM, id="bad-op"),
+    pytest.param("search: getJiraIssue", BAD_ITEM, id="bad-literal"),
+    pytest.param("count: mcp:example_srv/run name=", BAD_ITEM, id="mcp-bad-limit"),
+    pytest.param("count: mcp:example_srv/run @copilot name=count", BAD_ITEM, id="marker-before-limit"),
+    pytest.param("search: mcp:a__b/t", BAD_MCP, id="mcp-double-underscore"),
+    pytest.param("search: mcp:a_/t", BAD_MCP, id="mcp-trailing-underscore"),
+    pytest.param("search: mcp:a.b/t", BAD_MCP, id="mcp-dot"),
+    pytest.param("search: mcp:a/t/u", BAD_MCP, id="mcp-slash"),
+    pytest.param("search: mcp:/t", BAD_MCP, id="mcp-no-server"),
+    pytest.param("search: %sx @copilot" % T, BAD_MARK, id="copilot-on-literal"),
+    pytest.param("search: Bash(r s) @copilot", BAD_MARK, id="copilot-on-shell"),
+    pytest.param("search: plugin:page @copilot", BAD_MARK, id="copilot-on-plugin"),
+    pytest.param("search: plugin:Page", BAD_PLUGIN, id="plugin-upper"),
+    pytest.param("search: plugin:page name=x", BAD_PLUGIN, id="plugin-limit"),
+])
+def test_reader_entry(item, want):
+    got = contract.reader_entry(item)
+    if isinstance(want, tuple):
+        assert got == want
+    else:
+        assert isinstance(got, str) and got.startswith("reader item '%s'" % item) and want in got, got
+
+
+@pytest.mark.parametrize("rule,want", [
+    ("%sx" % T, ("rule", T + "x", "")),
+    ("Bash(r write *)", ("rule", "Bash(r write *)", "")),
+    ("mcp:example_srv/write", ("mcp", S + "write", "")),
+    ("mcp:example_srv/write @copilot", ("mcp", S + "write", "copilot")),
+    ("mcp:example_srv/write @future", None),
+    ("future:x", None),
+    ("mcp:example_srv/write name=a", None),
+    ("plugin:page", None),
+    ("mcp:a__b/t", None),
+    ("%sx @copilot" % T, None),
+])
+def test_deny_entry(rule, want):
+    got = contract.deny_entry(rule)
+    if want is None:
+        assert got == ("reader_deny item '%s' must be an MCP tool, mcp:<server>/<tool> (optionally @copilot) "
+                       "or a Bash(...) or PowerShell(...) rule" % rule)
+        assert contract.deny_rule(rule) is None
+    else:
+        assert got == want
+        assert contract.deny_rule(rule) == (None if want[2] else want[1])
+
+
+@pytest.mark.parametrize("rule,want", [
+    ("future:x", True), ("mcp:s/t", True), ("plugin:p", True), ("%sx @copilot" % T, True),
+    ("%sx" % T, False), ("Bash(r *)", False), ("PowerShell(r)", False),
+])
+def test_is_form(rule, want):
+    assert contract.is_form(rule) is want
+
+
+def test_mcp_names_copilot_name():
+    assert contract.mcp_rule("example_srv", "find") == S + "find"
+    assert contract.mcp_names("search: mcp:example_srv/find, %sx name=a; mcp:b-c/d @future" % T) == [
+        T + "x", S + "find", "mcp__b-c__d"]
+    assert contract.mcp_names("Bash(r *)") == []
+    assert contract.copilot_name(S + "find") == "example_srv-find"
+    assert contract.copilot_name("mcp__a__b__c") == "a-b__c"  # split at the first '__', as the guard does
+    assert contract.copilot_name("mcp___x__t") == "_x-t"
+    assert contract.copilot_name("mcp__srv") is None
+    assert contract.copilot_name("Bash(r *)") is None
 
 
 @pytest.mark.parametrize("item,want", [
@@ -69,7 +171,40 @@ def _inst(tmp_path, typ, reader=(), deny=(), allow=()):
                        "list remote links: %sexecuteRead name=listJiraIssueRemoteIssueLinks" % T], (), [],
                  id="dispatcher"),
     pytest.param(OK + ["fetch: %sx" % T], (), ["isn't an operation of the contract"], id="unknown-op"),
-    pytest.param(OK + ["search: %sy" % T], (), ["binds 'search' twice"], id="twice"),
+    # Several items for one operation are alternatives, tried in binding order.
+    pytest.param(OK + ["search: %sy" % T], (), [], id="alternatives"),
+    pytest.param(OK + ["search: %ssearchJiraIssuesUsingJql" % T], (),
+                 ["reader binds 'search' to %ssearchJiraIssuesUsingJql twice; alternatives are different tools" % T],
+                 id="same-tool-twice"),
+    pytest.param(OK + ["search: mcp:claude_ai_Atlassian_MCP/searchJiraIssuesUsingJql"], (),
+                 ["binds 'search' to %ssearchJiraIssuesUsingJql twice" % T], id="same-tool-two-spellings"),
+    pytest.param(OK + ["count: %sexecuteRead name=a" % T, "count: %sexecuteRead name=b" % T], (),
+                 ["binds 'count' to %sexecuteRead twice" % T], id="same-tool-two-limits"),
+    pytest.param(OK + ["count: mcp:example_srv/run name=count"], (), [], id="mcp-limit"),
+    pytest.param(OK + ["search: mcp:example_srv/find @copilot"], (), [], id="copilot-ok"),
+    pytest.param(OK + ["search: %sx @copilot" % T], (), [BAD_MARK], id="copilot-on-literal"),
+    pytest.param(OK + ["search: plugin:issue-search"], (), [], id="plugin-ok"),
+    pytest.param(OK + ["search: future:x"], (), [], id="newer-form-ok"),
+    pytest.param(OK + ["search: mcp:example_srv/find @future"], (), [], id="newer-marker-ok"),
+    pytest.param(OK + ["search: mcp:a__b/find"], (), [BAD_MCP], id="mcp-double-underscore"),
+    pytest.param(OK + ["search: mcp:a.b/find"], (), [BAD_MCP], id="mcp-bad-char"),
+    pytest.param(OK, ("mcp:example_srv/write",), [], id="deny-mcp-ok"),
+    pytest.param(OK, ("mcp:example_srv/write @copilot",), [], id="deny-copilot-ok"),
+    pytest.param(OK, ("future:x",), ["reader_deny item 'future:x' must be"], id="deny-newer-form"),
+    pytest.param(OK, ("mcp:example_srv/write @future",), ["reader_deny item 'mcp:example_srv/write @future' must be"],
+                 id="deny-newer-marker"),
+    pytest.param(OK, ("mcp:example_srv/write name=a",), ["reader_deny item 'mcp:example_srv/write name=a' must be"],
+                 id="deny-mcp-limit"),
+    pytest.param(OK, ("plugin:page",), ["reader_deny item 'plugin:page' must be"], id="deny-plugin"),
+    pytest.param(OK, ("mcp:claude_ai_Atlassian_MCP/getJiraIssue",),
+                 ["denies mcp:claude_ai_Atlassian_MCP/getJiraIssue, which reader binds"], id="deny-mcp-bound"),
+    pytest.param(OK + ["count: mcp:example_srv/run @copilot"], ("%srun" % S,), ["denies %srun, which reader binds" % S],
+                 id="deny-copilot-bound"),
+    pytest.param(OK + ["count: mcp:example_srv/run"], ("mcp:example_srv/run @copilot",),
+                 ["denies mcp:example_srv/run @copilot, which reader binds"], id="deny-bound-copilot"),
+    pytest.param(OK[:2] + ["list comments: future:x"], (), [], id="required-by-newer"),
+    pytest.param(OK[:2] + ["list comments: plugin:comments"], (), [], id="required-by-plugin"),
+    pytest.param(OK[:2] + ["list comments: mcp:example_srv/comments @copilot"], (), [], id="required-by-copilot"),
     pytest.param(OK[:2], (), ["doesn't bind 'list comments', a required operation"], id="required"),
     pytest.param(OK + ["find project: %sexecuteRead name=listJiraProjects" % T, "count: %sexecuteRead" % T], (),
                  ["both with and without a limit"], id="limit-and-free"),
@@ -135,6 +270,48 @@ def test_reader_rules(tmp_path):
     (tmp_path / "a").mkdir()
     g = _inst(tmp_path / "a", "jira", OK, allow=("Bash(bash */scripts/file-snapshot.sh *)",))
     assert sourcelib.reader_rules(g) == ["allow\t%s\t%s" % (p, p) for p in (r.split(": ", 1)[1] for r in OK)]
+
+
+def test_reader_rules_mcp(tmp_path):
+    """An mcp: item gives its canonical rule's lines, as the literal does
+    (its cloud name when the server is paired, denied when bound only with
+    a limit); an @copilot item, bound or denied, and a plugin: or newer-form
+    item give no Claude line."""
+    pairs = {"example_srv": "example_cloud"}
+    k = "mcp__example_cloud__"
+    f = _inst(tmp_path, "jira", ["search: mcp:example_srv/find", "count: mcp:example_srv/run name=count",
+                                 "read issue: mcp:other_srv/read", "read issue: mcp:example_srv/read @copilot",
+                                 "list comments: plugin:comments", "list comments: future:x"],
+              ("mcp:example_srv/write", "mcp:example_srv/drop @copilot", "%sx" % S))
+    assert sourcelib.reader_rules(f) == [
+        "allow\t%sfind\t%sfind" % (S, S), "allow\t%srun\t%srun" % (S, S),
+        "allow\tmcp__other_srv__read\tmcp__other_srv__read",
+        "deny\t%swrite\t%swrite" % (S, S), "deny\t%sx\t%sx" % (S, S)]
+    assert sourcelib.reader_rules(f, pairs) == [
+        "allow\t%sfind\t%sfind" % (S, S), "allow\t%sfind\t%sfind" % (k, k),
+        "allow\t%srun\t%srun" % (S, S), "deny\t%srun\t%srun" % (k, k),
+        "allow\tmcp__other_srv__read\tmcp__other_srv__read",
+        "deny\t%swrite\t%swrite" % (S, S), "deny\t%swrite\t%swrite" % (k, k),
+        "deny\t%sx\t%sx" % (S, S), "deny\t%sx\t%sx" % (k, k)]
+    assert sourcelib.binding_rules(f) == [S + "find", S + "run", "mcp__other_srv__read", S + "write", S + "x"]
+    assert sourcelib.reader_errors(f, JIRA) == []
+
+
+def test_recommended_missing_any_item(tmp_path):
+    """recommended_missing counts an operation bound by any kind of item
+    (@copilot, plugin: or a newer form) as bound."""
+    w = tmp_path / "w"
+    d = w / ".claude/sources/instances"
+    d.mkdir(parents=True)
+    assert [p[1] for p in map(contract.recommended_item, contract.list_(GDRIVE, "recommended_tools"))] == [
+        "download file"]
+    forms = ["mcp:example_srv/a @copilot", "plugin:a", "future:a", None]
+    for i, form in enumerate(forms):
+        write(d / ("d%d.md" % i), "\n".join(["---", "key: d%d" % i, "type: google-drive"]
+                                            + (["reader:", "  - download file: %s" % form] if form else [])
+                                            + ["---", ""]))
+    got = sourcelib.recommended_missing(posix(w), posix(PLUGIN), have=[])
+    assert [(k, b) for k, _, _, b in got] == [("d0", True), ("d1", True), ("d2", True), ("d3", False)], got
 
 
 # check-settings on the test wiki (tracker is bound): reader rules may be

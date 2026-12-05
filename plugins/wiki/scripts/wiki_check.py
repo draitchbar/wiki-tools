@@ -59,6 +59,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import lint
+import reader_checks
+import readers
 import save
 import session_start
 import sourcelib
@@ -488,7 +490,7 @@ class Check:
         for k in instances:
             f = ".claude/sources/instances/%s.md" % k
             t = contract.field("%s/%s" % (root, f), "type")
-            ok, errs = self.errs(sourcelib.validate_instance, root, k, self.plugin)
+            ok, errs = self.errs(reader_checks.validate_instance, root, k, self.plugin)
             if ok:
                 self.ok("source `%s` (type %s) is valid" % (k, t))
                 c = contract.contract(root, t, self.plugin)
@@ -496,9 +498,13 @@ class Check:
                 if plat not in plats:
                     self.info("source `%s` (type %s) isn't available on %s; it supports %s"
                               % (k, t, plat, " ".join(plats)))
-                if sources.local_reader(c, "%s/%s" % (root, f)):
-                    self.info("source `%s` (type %s) isn't available in this session: %s"
-                              % (k, t, sources.LOCAL_READER))
+                why = readers.view(root, self.plugin, "%s/%s" % (root, f), c, readers.session()).out
+                if why:
+                    self.info("source `%s` (type %s) isn't available in this session: %s" % (k, t, why))
+                newer = "".join(' "%s"' % it for it in reader_checks.newer_items("%s/%s" % (root, f)))
+                if newer:
+                    self.info("source `%s`: reader items this copy of the wiki plugin can't use yet (needs a "
+                              "newer wiki plugin):%s; update the plugin, or correct a typo" % (k, newer))
                 legacy = "".join(' "%s"' % r for r in sourcelib.legacy_allow("%s/%s" % (root, f)))
                 if legacy:
                     self.info("source `%s`: `reader_allow` items no longer needed (a helper run as `{wiki} "
@@ -527,7 +533,7 @@ class Check:
             c = "%s/%s/SOURCE.md" % (td, t)
             if not os.path.isfile(c):
                 continue
-            ok, errs = self.errs(sourcelib.validate_contract, c)
+            ok, errs = self.errs(reader_checks.validate_contract, c)
             if ok:
                 self.ok("local source type `%s` is valid" % t)
             else:

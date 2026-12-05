@@ -16,14 +16,16 @@ LIMIT = 600
 SLACK = 20
 CEILINGS = {
     # One file by design (docs/adr.md, 3 and 16): the ceiling shows growth.
-    "plugins/wiki/scripts/guard.py": 2631,
+    # Raised from 2631 by J1 (copilot-readers): mcp: items in add_reader and the source denies;
+    # an unreadable new reader_deny form breaks the wiki; a newer reader item's tools refused.
+    "plugins/wiki/scripts/guard.py": 2655,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
     "plugins/wiki/scripts/sourcelib.py": 1418,
     "plugins/wiki/scripts/save.py": 1005,
-    "plugins/wiki/scripts/sources.py": 746,
-    "plugins/wiki/scripts/wiki_check.py": 637,
+    "plugins/wiki/scripts/sources.py": 711,
+    "plugins/wiki/scripts/wiki_check.py": 634,
 }
 
 

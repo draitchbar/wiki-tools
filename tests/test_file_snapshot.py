@@ -42,6 +42,11 @@ def fs(tmp_path_factory, run):
     write(inst / "notes.md", "---\nkey: notes\ntype: onenote\nsections:\n  - Book > Section\n---\n")
     write(inst / "local-notes.md", "---\nkey: local-notes\ntype: notes-tool\nsections:\n  - Book > Section\n---\n")
     write(inst / "ghost.md", "---\nkey: ghost\ntype: no-such-type\n---\n")
+    # plugin:<command> items without reader_plugin and reader_script: only
+    # reader_checks.py refuses it (sourcelib accepts the binding).
+    write(inst / "plugread.md", "---\nkey: plugread\ntype: onenote\nsections:\n  - Book > Section\nreader:\n"
+          + "".join("  - %s: plugin:read-notes\n" % o for o in ("list notebooks", "list sections", "list pages",
+                                                               "read page")) + "---\n")
     _local_type(w, "notes-tool", "tools")
     _local_type(w, "notes-mcp", "mcp")
     home = t / "fshome"
@@ -77,6 +82,8 @@ def test_refused(args, fs):
     pytest.param("mail", "instance 'mail' is not of a tool-neutral type (access: tools).",
                  id="file-snapshot/refuse-mcp-type"),
     pytest.param("ghost", "unknown source type 'no-such-type'", id="file-snapshot/refuse-unknown-type"),
+    pytest.param("plugread", "plugread.md doesn't validate; run /wiki:init to check it.",
+                 id="file-snapshot/refuse-plugin-no-keys"),
 ])
 def test_refused_type(key, want, fs):
     out, rc = fs[2](key, "compare")
