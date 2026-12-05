@@ -23,8 +23,7 @@ CEILINGS = {
     # item's Copilot name refused (copilot_unread), "github" in any server split, the called name in a reason.
     # Then to 2720 by the integration review's fixes: an opened Copilot name checked as every tool the reader
     # items name under it (copilot_open), an unread tool refused only where Claude refuses it.
-    # Then to 2723: Copilot's store_memory passed with scope "user" only.
-    "plugins/wiki/scripts/guard.py": 2723,
+    "plugins/wiki/scripts/guard.py": 2720,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

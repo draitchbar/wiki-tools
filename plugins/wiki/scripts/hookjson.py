@@ -110,6 +110,9 @@ HARMLESS = frozenset((
     # Copilot CLI's names (its Agent is Claude's), each added once a recorded
     # payload showed it (tests/fixtures/clients/).
     "skill", "stop_bash", "task_complete", "tool_search_tool",
+    # Copilot's memory tool, from a live denial: it writes only to Copilot Memory,
+    # any scope (the owner's call), never to the wiki, its sources or git.
+    "store_memory",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",

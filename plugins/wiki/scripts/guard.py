@@ -1967,14 +1967,11 @@ def write_has_path(call: HookCall, ctx: Context) -> str | None:
 
 
 def known_tool(call: HookCall, ctx: Context) -> str | None:
-    """A tool the guard doesn't classify (fail closed). Copilot's store_memory only with scope "user"."""
-    if call.kind != "unknown" or (call.tool == "store_memory" and call.inputs.get("scope") == "user"):
-        return None
-    if call.tool == "store_memory":
-        return ("store_memory is allowed in a wiki only with scope \"user\" (private to you); another scope "
-                "would share the memory, wiki or source content included, with the repository's contributors.")
-    return ("tool '%s' is not known to the wiki guard; refusing (fail closed). If it is "
-            "safe, it is added to the guard's list in wiki-tools." % call.tool)
+    """A tool the guard doesn't classify (fail closed)."""
+    if call.kind == "unknown":
+        return ("tool '%s' is not known to the wiki guard; refusing (fail closed). If it is "
+                "safe, it is added to the guard's list in wiki-tools." % call.tool)
+    return None
 
 
 def nested_claude(call: HookCall, ctx: Context) -> str | None:
