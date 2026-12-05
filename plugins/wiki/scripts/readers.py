@@ -251,14 +251,34 @@ def session_names(entry: Entry, sess: Session, pairs: dict[str, str]) -> list[st
 
 
 def _called(entry: Entry, sess: Session, pairs: dict[str, str], present: Container[str]) -> str | None:
-    """A usable item as sess calls it (a shell item: its rule; an MCP
-    item: the first of its names that is present, with its limit), or None."""
+    """A usable MCP item as sess calls it: the first of its names that is
+    present, with its limit; or None."""
     if entry[1] not in (contract.RULE, contract.MCP):
         return None
-    if _shell(entry):
-        return entry[2]
     name = next((n for n in session_names(entry, sess, pairs) if n in present), None)
     return name and name + (" %s=%s" % (entry[3], entry[4]) if entry[3] else "")
+
+
+def _chosen(items: list[Item], sess: Session, pairs: dict[str, str], present: Container[str]) -> dict[str, str]:
+    """Per operation, the first usable item in binding order that is
+    present, as called. A shell item found on PATH is present; one not
+    found is taken only when no item of its operation is present."""
+    chosen: dict[str, str] = {}
+    fallback: dict[str, str] = {}
+    for i in items:
+        op = i.entry[0]
+        if op in chosen or i.state not in USABLE:
+            continue
+        if _shell(i.entry):
+            if i.state == AVAILABLE:
+                chosen[op] = i.entry[2]
+            else:
+                fallback.setdefault(op, i.entry[2])
+            continue
+        name = _called(i.entry, sess, pairs, present)
+        if name:
+            chosen[op] = name
+    return {**fallback, **chosen}
 
 
 class Selection(NamedTuple):
@@ -268,7 +288,7 @@ class Selection(NamedTuple):
     out: str | None  # why the instance has no reader in this session, or None
 
 
-def select(root: str, plugin: str | None, f: str, c: str, sess: Session,  # noqa: C901, PLR0913  # docs/adr.md, 22
+def select(root: str, plugin: str | None, f: str, c: str, sess: Session,  # noqa: PLR0913  # docs/adr.md, 22
            present: Container[str]) -> Selection:
     """What sess calls of bound instance f (contract c), given the tool
     names present in its tool list: per operation the first usable item, in
@@ -279,11 +299,7 @@ def select(root: str, plugin: str | None, f: str, c: str, sess: Session,  # noqa
     if v.out:
         return Selection([], v.groups_out, None, head + v.out if v.out == LOCAL_READER else v.out)
     pairs = _cloud(root, plugin)[0] if sess.name == CLAUDE_CLOUD else {}
-    chosen: dict[str, str] = {}
-    for i in v.items:
-        name = _called(i.entry, sess, pairs, present) if i.state in USABLE else None
-        if name and i.entry[0] not in chosen:
-            chosen[i.entry[0]] = name
+    chosen = _chosen(v.items, sess, pairs, present)
     bound = {i.entry[0] for i in v.items}
     groups = []
     for g, ops, fld in cursor_groups(c):

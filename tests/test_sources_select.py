@@ -55,13 +55,16 @@ def box(key, reader):
 
 class Core:
     """A wiki with the local type notes-box, and a plugin folder whose
-    connectors.md pairs ex_local with ex_cloud: readers.select in-process."""
+    connectors.md pairs ex_local with ex_cloud and ex_free with
+    ex_freecloud: readers.select in-process."""
 
-    def __init__(self, tmp_path, extra=""):
+    def __init__(self, tmp_path, extra="", ops=OPS):
         self.root = posix(tmp_path / "w")
         self.plugin = posix(tmp_path / "plug")
-        write(tmp_path / "plug/sources/connectors.md", "---\nservers:\n  - local=ex_local cloud=ex_cloud\n---\n")
-        self.c = posix(write(tmp_path / "w/.claude/sources/types/notes-box/SOURCE.md", box_type(extra)))
+        write(tmp_path / "plug/sources/connectors.md",
+              "---\nservers:\n  - local=ex_local cloud=ex_cloud\n  - local=ex_free cloud=ex_freecloud\n---\n")
+        self.c = posix(write(tmp_path / "w/.claude/sources/types/notes-box/SOURCE.md",
+                             box_type(extra).replace(items("operations", OPS), items("operations", ops))))
 
     def select(self, reader, present, s=LOCAL):
         contract._cache.clear()
@@ -74,7 +77,7 @@ class Core:
 
 @pytest.fixture
 def core(tmp_path):
-    return lambda extra="": Core(tmp_path, extra)
+    return lambda extra="", ops=OPS: Core(tmp_path, extra, ops)
 
 
 @pytest.mark.checks("sources-select/first-absent-second-present")
@@ -120,6 +123,18 @@ def test_required_in_out_group(core):
         "out: items (list posts)",
         "no reader in this session (claude-local): the cursor group 'items' is out ('list posts' has no item in "
         "this session's tool list) and holds 'read item' (required)"]
+
+
+@pytest.mark.checks("sources-select/all-in-out-groups")
+def test_all_in_out_groups(core):
+    """A contract with no required operation: every operation present is in
+    a cursor group that is out."""
+    c = core(GROUPS, ops=("search (optional)", "list posts (optional)", "list replies (optional)"))
+    reader = ["list posts: mcp:ex_srv/posts", "list replies: mcp:ex_srv/replies"]
+    assert c.lines(reader, ["mcp__ex_srv__posts"]) == [
+        "out: posts (list replies)",
+        "no reader in this session (claude-local): every operation in this session's tool list is in a cursor "
+        "group that is out"]
 
 
 @pytest.mark.checks("sources-select/probe")
@@ -181,6 +196,22 @@ def test_cloud_order(core):
         "mcp__ex_local__search"]
 
 
+@pytest.mark.checks("sources-select/cloud-limited")
+def test_cloud_limited(core, tmp_path):
+    """A limited item in claude-cloud: unpaired, under its bound name; on a
+    paired server bound free elsewhere in the wiki, under its cloud name;
+    on a paired server bound free nowhere, not usable, so the next item of
+    its operation is selected."""
+    c = core()
+    write(tmp_path / "w/.claude/sources/instances/other.md", box("other", ["search: mcp__ex_free__run", BASE[1]]))
+    reader = ["search: mcp__ex_srv__run name=search", "read item: mcp:ex_free/run name=read"]
+    assert c.lines(reader, ["mcp__ex_srv__run", "mcp__ex_freecloud__run"], CLOUD)[:2] == [
+        "search: mcp__ex_srv__run name=search", "read item: mcp__ex_freecloud__run name=read"]
+    reader = ["search: mcp__ex_local__run name=search", "search: mcp:ex_srv/search", BASE[1]]
+    assert c.lines(reader, ["mcp__ex_cloud__run", "mcp__ex_local__run", *NAMES], CLOUD)[0] == \
+        "search: mcp__ex_srv__search"
+
+
 @pytest.mark.checks("sources-select/limit-carried")
 def test_limit_carried(core):
     """A limit is carried into the printed item, in both spellings and in
@@ -206,6 +237,18 @@ def test_shell_item(core, which):
     assert c.lines(reader, [], sess("copilot", which=which))[0] == "search: %s" % NEVER
     assert c.lines(reader, [], CLOUD) == [
         "no reader in this session (claude-cloud): %s" % readers.LOCAL_READER]
+
+
+@pytest.mark.checks("sources-select/shell-not-found-shadows")
+def test_shell_not_found_shadows(core):
+    """A shell item not found on PATH is taken only when no later item of
+    its operation is present; one found on PATH counts as present."""
+    c = core()
+    reader = ["search: Bash(example-nope-cli *)", "search: mcp:ex_srv/search", BASE[1]]
+    nope = sess("claude-local", which=missing)
+    assert c.lines(reader, NAMES, nope)[0] == "search: mcp__ex_srv__search"
+    assert c.lines(reader, NAMES[1:], nope)[0] == "search: Bash(example-nope-cli *)"
+    assert c.lines(reader, NAMES, LOCAL)[0] == "search: Bash(example-nope-cli *)"
 
 
 # The command, through wiki.py's dispatcher.
@@ -255,6 +298,18 @@ def test_command(cli, wiki):
     assert (rc, e) == (4, "") and o.endswith(": none of its reader items is in this session's tool list\n"), o
 
 
+@pytest.mark.checks("sources-select/command-cloud")
+def test_command_cloud(cli, wiki):
+    """Through the command in claude-cloud: an unpaired server under its
+    bound name; without its names, no reader there."""
+    w = wiki({"box": box("box", BASE)})
+    env = {"CLAUDE_CODE_REMOTE": "true"}
+    rc, o, e = run(cli, w, "box", *NAMES, env=env)
+    assert (rc, o, e) == (0, "search: mcp__ex_srv__search\nread item: mcp__ex_srv__read\nProbe: none\n", ""), (o, e)
+    rc, o, e = run(cli, w, "box", "ex_srv-search", env=env)
+    assert (rc, e) == (4, "") and o.startswith("no reader in this session (claude-cloud): "), (o, e)
+
+
 @pytest.mark.checks("sources-select/surface-no-reader")
 def test_surface_no_reader(cli, wiki):
     """A binding of literals only, in Copilot: no reader in this session
@@ -267,13 +322,14 @@ def test_surface_no_reader(cli, wiki):
 @pytest.mark.checks("sources-select/refusals")
 @pytest.mark.parametrize("args,msg", [
     ((), "usage: {wiki} sources select <key> [<name>...]"),
+    (("box", NAMES[0], ""), "usage: {wiki} sources select <key> [<name>...]"),
     (("raw",), "source 'raw' is built in; it has no reader to select."),
     (("a?b",), "invalid key 'a?b'"),
     (("nosuch",), "no source 'nosuch' in this wiki"),
     (("bad", "x"), "source 'bad' doesn't validate:"),
     (("dir",), "source 'dir' (type notes-dir) has no reader to select (access: filesystem)."),
     (("unbound", NAMES[0]), "source 'unbound' has no reader binding yet; its Check runs /wiki:bind-reader unbound."),
-], ids=["usage", "raw", "invalid-key", "unknown", "invalid", "not-tools", "unbound"])
+], ids=["usage", "empty-name", "raw", "invalid-key", "unknown", "invalid", "not-tools", "unbound"])
 def test_refusals(cli, wiki, args, msg):
     w = wiki({"box": box("box", BASE), "bad": box("bad", ["search: mcp:ex_srv/search"]).replace("key: bad", "key: x"),
               "dir": "---\nkey: dir\ntype: notes-dir\nstate:\n  - last_checked\n---\n",

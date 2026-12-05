@@ -344,7 +344,7 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
 def op_select(w: Wiki, args: list[str]) -> int:
     """The reader items this session calls of instance args[0], given the
     tool names (args[1:]) it found in its tool list (readers.select)."""
-    if not args:
+    if not args or "" in args[1:]:
         raise Die("usage: {wiki} sources select <key> [<name>...]")
     k = args[0]
     if k == "raw":
