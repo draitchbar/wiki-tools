@@ -526,21 +526,37 @@ def _edge_block():
 
 @pytest.mark.parametrize("s", [LOCAL, CLOUD], ids=["local", "cloud"])
 def test_show_lines_today(s):
-    """Today's literal bindings print as sources.reader_names did, byte for
-    byte, with no surface block in Claude sessions."""
+    """Gmail's literal bindings print as sources.reader_names did, byte for
+    byte, with no surface block in Claude sessions. Jira's contract has
+    `probe:` (J3), so the tracker's `show` adds the surface block and the
+    probe line after the 7 lines of the cloud-names block: each item's
+    state (in a cloud session the two dispatcher items are not usable,
+    their limit holds only under the bound name)."""
     f = GUARD_WIKI + "/.claude/sources/instances/gmail.md"
     c = contract.contract(GUARD_WIKI, "gmail", posix(PLUGIN))
     assert readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s) == _edge_block()
     f = GUARD_WIKI + "/.claude/sources/instances/tracker.md"
     c = contract.contract(GUARD_WIKI, "jira", posix(PLUGIN))
     lines = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s)
-    # Jira's contract has `probe:` (J3), so `show` adds the surface block and the probe line after the
-    # 7 lines of the cloud-names block.
-    assert len(lines) == 15 and lines[7] == "Reader items in this session (%s):" % s.name
-    assert lines[-1] == "Probe: site access (the contract's probe: site access, search)"
+    assert len(lines) == 15
     assert lines[2] == (
         "- find project: mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects; cloud: denied "
         "(mcp__Atlassian_MCP__executeRead; the limit holds only under the bound name)")
+    assert lines[7] == "Reader items in this session (%s):" % s.name
+    pre = "mcp__claude_ai_Atlassian_MCP__"
+    cloud = s.name == "claude-cloud"
+    dispatcher = ": not usable (mcp__Atlassian_MCP__executeRead is denied: the limit holds only under the bound "         "name)" if cloud else ": configured, unverified"
+
+    def state(tool):
+        return ": configured, unverified" + (" (as mcp__Atlassian_MCP__%s)" % tool if cloud else "")
+    got = lines[8:14]
+    want = [("site access", "getAccessibleAtlassianResources"), ("search", "searchJiraIssuesUsingJql"),
+            ("read issue", "getJiraIssue"), ("list comments", "listJiraIssueComments")]
+    assert got[0] == "- site access: %sgetAccessibleAtlassianResources%s" % (pre, state(want[0][1]))
+    assert got[1] == "- find project: %sexecuteRead name=listJiraProjects%s" % (pre, dispatcher)
+    assert got[5] == "- list remote links: %sexecuteRead name=listJiraIssueRemoteIssueLinks%s" % (pre, dispatcher)
+    assert [got[i] for i in (2, 3, 4)] == ["- %s: %s%s%s" % (o, pre, t, state(t)) for o, t in want[1:]]
+    assert lines[-1] == "Probe: site access (the contract's probe: site access, search)"
 
 
 def test_show_lines_new_forms(tmp_path):

@@ -10,7 +10,8 @@ import pytest
 import contract
 import reader_checks
 import readers
-from conftest import PLUGIN, git, posix, write
+from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from test_guard_copilot_names import INST, copilot, deciding
 
 JIRA = posix(PLUGIN / "sources" / "jira" / "SOURCE.md")
 LIT = "mcp__claude_ai_Atlassian_MCP__"
@@ -135,10 +136,31 @@ def test_bind_names_per_client():
     text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
     bind = text.split("\n## Bind\n")[1].split("\n## Check\n")[0]
     check = text.split("\n## Check\n")[1].split("\n## ")[0]
-    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "mcp:<server>/createJiraIssue",
+    for need in ("/v2/mcp", "mcp:<server>/<tool> @copilot", "showConfluenceEditor", "createJiraIssue",
                  "mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects",
-                 "mcp:<server>/executeRead name=listJiraProjects @copilot", *V2_DENY):
+                 "mcp:<server>/executeRead name=listJiraProjects @copilot", "no trailing `_`", "`discover`"):
         assert need in bind, need
+    v2 = next(ln for ln in bind.splitlines() if ln.startswith("Writes, for `reader_deny`")).split("v2's, written")[1]
+    v2 = v2.split("**Copilot deny call**")[0]
+    for tool in V2_DENY:
+        assert "`%s`" % tool in v2, tool
     assert check.startswith("1. **Reader.** If the instance has no `reader` list")
     assert "{wiki} sources select <key>" in check
     assert "{plugin}/skills/ingest/reader-selection.md" in text
+
+
+def test_guard_refuses_copilot_deny_call(tmp_path):
+    """The Copilot deny call of bind-reader: the guard refuses the denied
+    v2 write under its Copilot name, with empty arguments."""
+    w = wiki_dir(tmp_path)
+    write(w / ".claude/sources/instances/tracker.md", both_client())
+    data = copilot("atlassian-rovo-createJiraIssue", {})
+    assert deciding(data, w) == "source_denies"
+
+
+def wiki_dir(tmp_path):
+    """The guard-wiki with no instances, a copy."""
+    import shutil
+    w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
+    shutil.rmtree(w / INST)
+    return w
