@@ -91,10 +91,11 @@ def _shell(entry: Entry) -> bool:
 
 def _in_copilot(kind: str, tool: str) -> tuple[str, str]:
     """An MCP item in a copilot session: the guard knows an mcp: item's
-    exact Copilot name, never a literal's nor a GitHub server's (guard.py)."""
+    exact Copilot name, never a literal's nor one whose possible server
+    holds "github" (any split: the text before its last "-"; guard.py)."""
     if kind == contract.RULE:
         return NOT_USABLE, "a Claude tool name"
-    if "github" in tool[len("mcp__"):].partition("__")[0].lower():
+    if "github" in (contract.copilot_name(tool) or "").rpartition("-")[0].lower():
         return NOT_USABLE, "a GitHub server; the guard refuses it"
     return CONFIGURED, ""
 

@@ -48,8 +48,10 @@ equals the Copilot name of a bound mcp: item (@copilot too) in any
 instance is that item's mcp__<server>__<tool> (Sources.copilot), judged
 as Claude's call (decide); a name two items render alike, once per
 canonical name, any refusal refusing; the name's own denies (below) hold
-first. Exact names only: a literal item opens none, nor does a server
-holding "github"; every other dashed name stays unknown and refused.
+first, and the Copilot name of a newer-form item's tool is refused. Exact
+names only: a literal item opens none, nor does a name whose possible
+server holds "github"; every other dashed name stays unknown and refused.
+A refusal names the tool as Copilot called it too.
 
 Source denies (source_denies), in both clients, besides the deny rules
 wiki.py sources settings gives Claude: the shell items and MCP tools of
@@ -1532,7 +1534,9 @@ class Sources:
     tools bound without a limit, named: every MCP tool a reader list names,
     even in an item that doesn't parse, unread: those of newer-form items,
     with their cloud names, copilot: {Copilot name: [canonical names]} of
-    the bound mcp: items, no server holding "github"), the source denies
+    the bound mcp: items, none whose possible server holds "github",
+    copilot_unread: {Copilot name: canonical name} of the unread), the
+    source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
@@ -1541,7 +1545,7 @@ class Sources:
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
-                 "copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
+                 "copilot", "copilot_unread", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1553,6 +1557,7 @@ class Sources:
     named: set[str]
     unread: set[str]
     copilot: dict[str, list[str]]
+    copilot_unread: dict[str, str]
     deny_patterns: dict[tuple[str, ...], str]
     forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
@@ -1569,6 +1574,7 @@ class Sources:
         self.named = set()
         self.unread = set()
         self.copilot = {}
+        self.copilot_unread = {}
         self.deny_patterns = {}
         self.forbidden_patterns = {}
         self.deny_tools = {}
@@ -1752,11 +1758,14 @@ class Sources:
             _, kind, tool, fld, val, _ = p
             if kind == C.NEWER:
                 self.unread.update(C.mcp_names(tool))
+                self.copilot_unread.update((C.copilot_name(t) or "", t) for t in C.mcp_names(tool))
                 continue
             if not tool.startswith("mcp__"):
                 continue
             cp = C.copilot_name(tool)
-            if kind == C.MCP and cp and "github" not in lower(tool[len("mcp__"):].partition("__")[0]):
+            # Every split of cp into server and tool has the server in
+            # its text before the last "-".
+            if kind == C.MCP and cp and "github" not in lower(cp.rpartition("-")[0]):
                 names = self.copilot.setdefault(cp, [])
                 names += [] if tool in names else [tool]
             if fld:
@@ -2338,6 +2347,10 @@ def agent_only_ops(call: HookCall, ctx: Context) -> str | None:
             % (wop or "?", name, " ".join(ops)))
 
 
+_UNREAD = ("%s is named in a reader binding of a form this copy of the wiki plugin can't read; it isn't called "
+           "until the plugin is updated")
+
+
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
     with none of their values."""
@@ -2347,8 +2360,7 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
     if s.broken and tool in s.named:
         return s.broken
     if tool in s.unread and tool not in s.free and tool not in s.limits:
-        return ("%s is named in a reader binding of a form this copy of the wiki plugin can't read; it "
-                "isn't called until the plugin is updated" % tool)
+        return _UNREAD % tool
     lim = s.limits.get(tool)
     if not lim or tool in s.free:
         return None
@@ -2626,25 +2638,35 @@ def copilot_names(call: HookCall, ctx: Context) -> list[str]:
     return ctx.sources.copilot.get(call.tool, [])
 
 
+def copilot_unread(call: HookCall, ctx: Context) -> str | None:
+    """An unknown tool named as the Copilot name of a newer-form item's
+    tool: refused, as that tool is in Claude (reader_tools)."""
+    tool = ctx.sources.copilot_unread.get(call.tool) if call.kind == "unknown" and ctx.wiki_root else None
+    return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
+
+
 def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tuple[None, None]:
     """(check, reason) for the first check in CHECKS that refuses the call,
-    or (None, None). A Copilot MCP name the bindings know (copilot_names):
-    its own denies first, then the checks once per canonical name, the
-    call becoming that kind mcp call (call is changed)."""
+    or (None, None). An unknown tool: first its own source denies and
+    copilot_unread; then, for a Copilot MCP name the bindings know
+    (copilot_names), the checks once per canonical name, the call becoming
+    that kind mcp call (call is changed), a reason naming the call too."""
     if ctx is None:
         ctx = Context(call)
     names = copilot_names(call, ctx)
-    if names:
-        reason = source_denies(call, ctx)
+    called = call.tool
+    for pre in (source_denies, copilot_unread) if call.kind == "unknown" else ():
+        reason = pre(call, ctx)
         if reason is not None:
-            return source_denies, reason
+            return pre, reason
+    if names:
         call.kind = "mcp"
-    for tool in names or [call.tool]:
+    for tool in names or [called]:
         call.tool = tool
         for check in CHECKS:
             reason = check(call, ctx)
             if reason is not None:
-                return check, reason
+                return check, reason + (" (Copilot's name: %s)" % called if names else "")
     return None, None
 
 

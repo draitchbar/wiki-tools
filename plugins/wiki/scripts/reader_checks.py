@@ -132,6 +132,8 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
         e = contract.reader_entry(it)
         if not isinstance(e, str) and e[1] == contract.MCP:
             res.append((e[2], it.partition(": ")[2].split()[0], True))
+        elif not isinstance(e, str) and e[1] == contract.NEWER:  # the guard refuses its Copilot names
+            res.extend((t, t if t in e[2] else _item(t), False) for t in contract.mcp_names(e[2]))
     for it in map(sourcelib._unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
         if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):

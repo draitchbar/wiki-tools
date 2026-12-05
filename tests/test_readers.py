@@ -107,9 +107,12 @@ PAIRS = {"ex_local": "ex_cloud"}
     pytest.param("search: mcp:ex_local/run name=x", C, N, C, id="mcp-paired-limited"),
     pytest.param("search: mcp:ex_other/find", C, C, C, id="mcp-unpaired"),
     pytest.param("search: mcp:ex_cp/find @copilot", N, N, C, id="mcp-copilot"),
-    # An old instance's GitHub server (validation refuses a new one): the
-    # guard refuses its tools in both clients (no_push; no Copilot name).
-    pytest.param("search: mcp:ex_GitHub/find @copilot", N, N, N, id="mcp-github"),
+    # An old instance's GitHub server (validation refuses a new one): not
+    # usable in Copilot, where the guard opens no Copilot name for it, nor
+    # for a name whose other split is one (my-github-list: server my-github).
+    # The Claude cells are item_state's as before (out of J2's scope).
+    pytest.param("search: mcp:ex_GitHub/find", C, C, N, id="mcp-github"),
+    pytest.param("search: mcp:my/github-list", C, C, N, id="mcp-github-other-split"),
     pytest.param("search: Bash(ex-reader list *)", A, N, A, id="shell"),
     pytest.param("search: PowerShell(ex-reader list *)", A, N, A, id="powershell"),
     pytest.param("search: plugin:page", X, N, X, id="plugin"),
@@ -417,6 +420,14 @@ def test_collision_with_denied_literal(wiki):
     assert errors(wiki, "b") == ["mcp:a/b-c and mcp__a-b__c " + want]
     wiki.inst("a", ["search: mcp__a-b__c", "read item: mcp__ex_local__r"])
     assert errors(wiki, "b") == []
+
+
+def test_collision_with_newer_item(wiki):
+    """An mcp: name in an item of a newer form shares a bound item's
+    Copilot name: the guard refuses that name, so the same error."""
+    wiki.inst("a", ["search: mcp:a-b/c @future", "read item: mcp:a/b-c"])
+    assert errors(wiki, "a") == [
+        "mcp:a-b/c and mcp:a/b-c both have the Copilot name a-b-c; rename one server and bind it again"]
 
 
 def test_no_collision_deny_vs_deny(wiki):

@@ -189,6 +189,44 @@ def test_broken_wiki(tmp_path, guard_run):
     assert "/instances/x.md' can't be used" in guard_verdict(r)[1]
 
 
+@pytest.mark.parametrize("item,cp", [
+    # Copilot's name is also tool list of server my-github, a GitHub server.
+    pytest.param("mcp:my/github-list", "my-github-list", id="github-in-tool"),
+    pytest.param("mcp:acme/github-enterprise-x", "acme-github-enterprise-x", id="github-in-tool-longer"),
+])
+def test_github_by_another_split(item, cp, tmp_path, guard_run):
+    """A Copilot name one of whose server splits holds "github" opens no
+    name, even when bound."""
+    w = _wiki(tmp_path, {"a": _inst("a", ["search: " + item])})
+    assert outcome(guard_run, copilot(cp, {}), w) == "known_tool"
+
+
+def test_message_names_the_call(tmp_path, guard_run):
+    """A refusal of a reclassified call names the tool as Copilot called it."""
+    w = _wiki(tmp_path, {"tracker": TRACKER})
+    r = guard_run(copilot("atlassian-executeRead", dict(DISPATCH, name="createJiraIssue")), str(w))
+    msg = guard_verdict(r)[1]
+    assert "mcp__atlassian__executeRead" in msg and "atlassian-executeRead" in msg, msg
+
+
+@pytest.mark.parametrize("bound", [
+    pytest.param(False, id="unread-only"),
+    # A bound item renders the same Copilot name: still refused.
+    pytest.param(True, id="unread-and-bound"),
+])
+def test_unread_item_name_refused(bound, tmp_path, guard_run):
+    """The Copilot name of an mcp: tool in an item of a newer form is
+    refused (fail closed), as the tool is in Claude."""
+    insts = {"a": _inst("a", ["search: mcp:a-b/c @future"])}
+    if bound:
+        insts["b"] = _inst("b", ["read issue: mcp:a/b-c"])
+    w = _wiki(tmp_path, insts)
+    r = guard_run(copilot("a-b-c", {}), str(w))
+    assert guard_verdict(r)[0] == "deny"
+    assert "a form this copy of the wiki plugin can't read" in guard_verdict(r)[1]
+    assert outcome(guard_run, claude("mcp__a-b__c", {}), w) == "reader_tools"
+
+
 # --- One Copilot name, two canonical names -------------------------------
 
 def _inst(key, reader=(), deny=()):
