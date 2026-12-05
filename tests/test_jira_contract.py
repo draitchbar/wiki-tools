@@ -147,6 +147,11 @@ def test_bind_names_per_client():
     assert check.startswith("1. **Reader.** If the instance has no `reader` list")
     assert "{wiki} sources select <key>" in check
     assert "{plugin}/skills/ingest/reader-selection.md" in text
+    fetch = text.split("
+## Fetch
+")[1].split("
+## ")[0]
+    assert "`fields seen" in bind and "`fields seen`" in fetch  # Bind records them, Fetch reads them
 
 
 def test_guard_refuses_copilot_deny_call(tmp_path):
