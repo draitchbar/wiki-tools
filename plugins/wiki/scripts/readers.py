@@ -5,7 +5,7 @@ sourcelib.py checks today's forms and renders the Claude rules; this
 module holds the session's side, for sources.py and wiki_check.py, and
 reader_checks.py the new forms' validation. Imports go one way: it
 imports contract and sourcelib, and neither they nor the guard import it.
-No command line.
+No command line of its own: `sources select` prints through `select_main`.
 
 - The session surface: claude-local, claude-cloud or copilot, from
   COPILOT_CLI (present and non-empty) and CLAUDE_CODE_REMOTE=true, read
@@ -13,7 +13,11 @@ No command line.
 - What a session can use of each `reader` item (`item_state`) and of an
   instance (`view`): an instance whose required operation has no usable
   item, or whose cursor group holding one is out, has no reader in this
-  session. The surface table only; the live tool list is the probe's.
+  session. The surface table only.
+- Which items a session calls (`select`, `sources select`): per operation
+  the first item, in binding order, whose tool is in the names the session
+  found in its live tool list (a shell item: usable here), then required
+  operations and cursor groups as `view`, and the probe call.
 - A contract's probe (`probe_ops`) and cursor groups (`cursor_groups`).
 - What `sources show` prints of a binding (`show_lines`).
 """
@@ -227,6 +231,119 @@ def probe_ops(c: str) -> list[str]:
     """A contract's `probe:` operations, in order ([] without one)."""
     v = contract.field(c, "probe")
     return [o.strip() for o in v.split(",")] if v else []
+
+
+# sources select.
+
+def session_names(entry: Entry, sess: Session, pairs: dict[str, str]) -> list[str]:
+    """The names a usable MCP item's tool can have in sess's tool list,
+    first the one to prefer: the bound name in claude-local; the cloud name
+    (if paired) then the bound one in claude-cloud; an mcp: item's
+    <server>-<tool> in copilot. None for a literal in copilot or an
+    @copilot item outside it."""
+    _, kind, tool, _, _, mark = entry
+    if sess.name == COPILOT:
+        return [contract.copilot_name(tool) or ""] if kind == contract.MCP else []
+    if mark:
+        return []
+    cn = sourcelib.cloud_name(tool, pairs) if sess.name == CLAUDE_CLOUD else None
+    return [cn, tool] if cn else [tool]
+
+
+def _called(entry: Entry, sess: Session, pairs: dict[str, str], present: Container[str]) -> str | None:
+    """A usable MCP item as sess calls it: the first of its names that is
+    present, with its limit; or None."""
+    if entry[1] not in (contract.RULE, contract.MCP):
+        return None
+    name = next((n for n in session_names(entry, sess, pairs) if n in present), None)
+    return name and name + (" %s=%s" % (entry[3], entry[4]) if entry[3] else "")
+
+
+def _chosen(items: list[Item], sess: Session, pairs: dict[str, str], present: Container[str]) -> dict[str, str]:
+    """Per operation, the first usable item in binding order that is
+    present, as called. A shell item found on PATH is present; one not
+    found is taken only when no item of its operation is present."""
+    chosen: dict[str, str] = {}
+    fallback: dict[str, str] = {}
+    for i in items:
+        op = i.entry[0]
+        if op in chosen or i.state not in USABLE:
+            continue
+        if _shell(i.entry):
+            if i.state == AVAILABLE:
+                chosen[op] = i.entry[2]
+            else:
+                fallback.setdefault(op, i.entry[2])
+            continue
+        name = _called(i.entry, sess, pairs, present)
+        if name:
+            chosen[op] = name
+    return {**fallback, **chosen}
+
+
+class Selection(NamedTuple):
+    picked: list[tuple[str, str]]  # (operation, item as called), in the contract's operations order
+    groups_out: list[GroupOut]
+    probe: tuple[str, str] | None  # the first probe operation picked, with its item
+    out: str | None  # why the instance has no reader in this session, or None
+
+
+def select(root: str, plugin: str | None, f: str, c: str, sess: Session,  # noqa: PLR0913  # docs/adr.md, 22
+           present: Container[str]) -> Selection:
+    """What sess calls of bound instance f (contract c), given the tool
+    names present in its tool list: per operation the first usable item, in
+    binding order, that is present; a cursor group with a bound operation
+    not picked is out with all its operations."""
+    v = view(root, plugin, f, c, sess)
+    head = "%s (%s): " % (NO_READER, sess.name)
+    if v.out:
+        return Selection([], v.groups_out, None, head + v.out if v.out == LOCAL_READER else v.out)
+    pairs = _cloud(root, plugin)[0] if sess.name == CLAUDE_CLOUD else {}
+    chosen = _chosen(v.items, sess, pairs, present)
+    bound = {i.entry[0] for i in v.items}
+    groups = []
+    for g, ops, fld in cursor_groups(c):
+        miss = [o for o in ops if o in bound and o not in chosen]
+        if miss:
+            groups.append(GroupOut(g, miss[0], fld, ops))
+    dropped = {o for g in groups for o in g.ops}
+    levels = list(filter(None, map(contract.operation, contract.list_(c, "operations"))))
+    picked = [(o, chosen[o]) for o, _ in levels if o in chosen and o not in dropped]
+    if not chosen:
+        return Selection([], groups, None, head + "none of its reader items is in this session's tool list")
+    for o, lvl in levels:
+        if lvl != "required" or o not in bound:
+            continue
+        if o not in chosen:
+            return Selection([], groups, None, head + "'%s' (required) has no item in this session's tool list" % o)
+        held = next((h for h in groups if o in h.ops), None)
+        if held:
+            return Selection([], groups, None, head + "the cursor group '%s' is out ('%s' has no item in this "
+                             "session's tool list) and holds '%s' (required)" % (held.name, held.op, o))
+    if not picked:
+        return Selection([], groups, None, head + "every operation in this session's tool list is in a cursor "
+                         "group that is out")
+    probe = next(((o, it) for p in probe_ops(c) for o, it in picked if o == p), None)
+    return Selection(picked, groups, probe, None)
+
+
+def select_lines(sel: Selection) -> list[str]:
+    """What `sources select` prints: each operation picked and its item,
+    the cursor groups out, and the probe call; with no reader, the groups
+    out and the reason."""
+    outs = ["out: %s (%s)" % (g.name, g.op) for g in sel.groups_out]
+    if sel.out:
+        return [*outs, sel.out]
+    probe = "Probe: %s: %s" % sel.probe if sel.probe else "Probe: none"
+    return ["%s: %s" % p for p in sel.picked] + outs + [probe]
+
+
+def select_main(sel: Selection) -> int:
+    """`sources select`'s output of sel on stdout; 0, or 4 when the
+    instance has no reader in this session."""
+    for ln in select_lines(sel):
+        sourcelib.out(ln)
+    return 4 if sel.out else 0
 
 
 # sources show.

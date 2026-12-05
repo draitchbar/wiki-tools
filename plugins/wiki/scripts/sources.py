@@ -7,6 +7,7 @@ dual run's edge cases are kept in tests/fixtures/sources/edge.out):
 
   sources.py [--plugin DIR] list
   sources.py [--plugin DIR] show <key>
+  sources.py [--plugin DIR] select <key> [<name>...]
   sources.py [--plugin DIR] due
   sources.py [--plugin DIR] catalog
   sources.py [--plugin DIR] contract <type>
@@ -25,8 +26,10 @@ needed line (`due` skips it), so it can't run with its writes undenied. An
 instance with no reader in this session's surface (claude-local,
 claude-cloud or copilot; e.g. one whose reader items are all local
 commands, in a cloud session) is not available here (`list`, `show` and
-`due` say so). Writes nothing. Exit 1: a refusal
-or a problem (as the bash version); exit 3: an internal error.
+`due` say so). `select` picks the reader items this session calls, given
+the tool names it found in its tool list (readers.select). Writes nothing.
+Exit 1: a refusal or a problem (as the bash version); exit 3: an internal
+error; exit 4: no reader in this session (select, on stdout).
 
 Known differences from bash, accepted in the plan: names and types are
 split into words on space, tab and newline but never glob-expanded; type,
@@ -56,7 +59,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-USAGE = ("usage: {wiki} sources <list|show <key>|due|catalog|contract <type>|"
+USAGE = ("usage: {wiki} sources <list|show <key>|select <key> [<name>...]|due|catalog|contract <type>|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
@@ -269,14 +272,9 @@ def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
             % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
 
 
-def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
-    if len(args) != 1:
-        raise Die("usage: {wiki} sources show <key>")
-    k = args[0]
-    if k == "raw":
-        out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
-            "does not list. Last checked: %s" % w.state_of("raw"))
-        return 0
+def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
+    """Instance k's file, type and contract, refused unless it validates
+    and its type runs on this platform."""
     if not name_ok(k):
         raise Die("invalid key '%s'" % k)
     f = "%s/%s.md" % (w.idir, k)
@@ -291,6 +289,18 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr
     if not w.platform_ok(c):
         raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    return f, t, c
+
+
+def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
+    if len(args) != 1:
+        raise Die("usage: {wiki} sources show <key>")
+    k = args[0]
+    if k == "raw":
+        out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
+            "does not list. Last checked: %s" % w.state_of("raw"))
+        return 0
+    f, t, c = _instance(w, k)
     why = w.no_reader(c, f)
     if why:
         raise Die("source '%s' (type %s) isn't available in this session: %s." % (k, t, why))
@@ -329,6 +339,26 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr
     out("===== Contract %s =====" % c)
     w.print_contract(c)
     return 0
+
+
+def op_select(w: Wiki, args: list[str]) -> int:
+    """The reader items this session calls of instance args[0], given the
+    tool names (args[1:]) it found in its tool list (readers.select)."""
+    if not args or "" in args[1:]:
+        raise Die("usage: {wiki} sources select <key> [<name>...]")
+    k = args[0]
+    if k == "raw":
+        raise Die("source 'raw' is built in; it has no reader to select.")
+    f, t, c = _instance(w, k)
+    if contract.field(c, "access") != "tools":
+        raise Die("source '%s' (type %s) has no reader to select (access: %s)."
+                  % (k, t, contract.field(c, "access") or "none"))
+    if unbound(c, f):
+        raise Die("source '%s' has no reader binding yet; its Check runs /wiki:bind-reader %s." % (k, k))
+    blocked = cloud_blocked(w, c, f)  # show's stop, before any reader call
+    if blocked:
+        raise Die(blocked)
+    return readers.select_main(readers.select(w.root, w.plugin, f, c, w.sess, set(args[1:])))
 
 
 def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
@@ -685,7 +715,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     return bad
 
 
-OPS: dict[str, Callable[[Wiki, list[str]], int]] = {"list": op_list, "show": op_show, "due": op_due, "catalog": op_catalog, "contract": op_contract,
+OPS: dict[str, Callable[[Wiki, list[str]], int]] = {"list": op_list, "show": op_show, "select": op_select, "due": op_due, "catalog": op_catalog, "contract": op_contract,
        "settings": op_settings, "check-settings": op_check_settings}
 
 

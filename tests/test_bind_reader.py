@@ -75,11 +75,16 @@ def test_skill_frontmatter():
 
 @pytest.mark.checks("bind-reader/skill-rules")
 def test_skill_rules():
+    """One order in both clients (owner decision 1, docs/adr.md 11): draft
+    and install, denies included, then verify, then test; Copilot's deny
+    call comes last."""
     text = SKILL.read_text(encoding="utf-8")
-    deny = text.index("## 4. Deny the write tools first")
-    test = text.index("## 5. Test each operation")
-    assert deny < test, "write tools are denied before any test call"
-    assert "check-settings" in text[deny:test]
+    install = text.index("## 4. Draft and install, denies included")
+    test = text.index("## 6. Test each operation")
+    deny_call = text.index("## 7. Copilot CLI: the deny call, last")
+    hand = text.index("## 8. Hand over")
+    assert install < test < deny_call < hand, "write tools are denied before any test call; the deny call is last"
+    assert "check-settings" in text[install:test]
     assert "plain Yes" in text
     assert "**stops**" in text
 
@@ -142,14 +147,42 @@ def test_skill_carries_bind_extras():
     lines (ms-teams: Outlook and people tools, the folder mode, the
     snapshot allow); the skill carries them, in words that name no source."""
     text = SKILL.read_text(encoding="utf-8")
-    deny = text[text.index("## 4. Deny the write tools first"):text.index("## 5. Test each operation")]
-    hand = text[text.index("## 6. Hand over"):]
-    assert "any other tools the contract's `## Bind` section says to deny" in deny
-    assert "plus any the `## Bind` section says to deny" in hand
-    assert "plus any lines the `## Bind` section says to record" in hand
-    assert "plus any settings lines the `## Bind` section names" in hand
+    # The denies, the drafts and the settings lines are one install round (J3).
+    install = text[text.index("## 4. Draft and install, denies included"):text.index("## 5. Verify the install")]
+    assert "any other tools the contract's `## Bind` section says to deny" in install
+    assert "plus any the `## Bind` section says to deny" in install
+    assert "plus any lines the `## Bind` section says to record" in install
+    assert "plus any settings lines the `## Bind` section names" in install
     body = text.split("\n---\n", 1)[1]
     assert not re.search(r"teams|outlook|Microsoft", body, re.I)
+
+
+# Names of sources, servers and tools the skill must not carry: they belong
+# in each contract's `## Bind` (docs/adr.md, 2).
+_SOURCE_WORDS = re.compile(r"jira|atlassian|rovo|confluence|gmail|google|drive|onenote|proton|teams|outlook|"
+                           r"microsoft|workiq|work iq|executeRead|executeWrite|listJira", re.I)
+
+
+@pytest.mark.checks("bind-reader/merged-bind")
+def test_skill_merged_bind():
+    """The merged bind (J3): either client binds, keeping the other's items;
+    `@copilot` by default in Copilot, dropped by a later Claude bind of the
+    same server; the plugin copy's commit and the other client's update
+    line; the select self-test first; the deny call never under --allow-all;
+    no source, server or tool named."""
+    text = SKILL.read_text(encoding="utf-8")
+    assert "**The other client's items stay.**" in text
+    assert "recommending `@copilot`" in text and "drop `@copilot`" in text
+    assert "Wiki guard: active (<commit>)" in text
+    assert "claude plugin marketplace update wiki-tools" in text
+    assert "claude plugin update wiki@wiki-tools --scope project" in text
+    assert "copilot plugin marketplace update wiki-tools" in text
+    assert "copilot plugin update wiki@wiki-tools" in text
+    test = text[text.index("## 6. Test each operation"):text.index("## 7. Copilot CLI: the deny call, last")]
+    assert "{wiki} sources select $ARGUMENTS" in test and "reader-selection.md" in test
+    deny_call = text[text.index("## 7. Copilot CLI: the deny call, last"):text.index("## 8. Hand over")]
+    assert "--allow-all" in deny_call and "**no** arguments" in deny_call
+    assert not _SOURCE_WORDS.search(text), _SOURCE_WORDS.search(text)
 
 
 def _check(t):
