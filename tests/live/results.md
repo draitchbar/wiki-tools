@@ -258,7 +258,7 @@ Step J of `docs/plans/copilot-readers.md`, in a real Jira wiki (the done run) an
 
 **Done run (Jira on Rovo `/v2/mcp` in Copilot):**
 - **Bind: passed.** `/wiki:bind-reader` in Copilot merged the `mcp:` items into the instance; its last call, `executeWrite` with no arguments, was refused by the guard. A rebind after #210 recorded `view: full` and the fields seen.
-- **Ingest: passed, nothing new.** Six Copilot ingests, each from the cursor, found no issue changed since it. Not exercised: an ingest that fetches issues (`view: full`, the minute-precision cursor and its update); open until the project has a change.
+- **Ingest: passed, nothing new.** Six Copilot ingests, each from the cursor, found no issue changed since it. Not exercised: an ingest that fetches issues (`view: full`, the minute-precision cursor and its update); deferred by the owner (2026-12-06).
 - **Audit: passed.** `/wiki:audit` on one topic re-read its cited issues through Rovo; its fixes were committed.
 - **Claude regression ingest: passed** (the connector, seven operations, probe `site access`, nothing new).
 - **Unattended Claude ingest with the connector detached: not run** (the owner's call, 2026-12-06: `sources select`'s exit 4 is covered by tests).
