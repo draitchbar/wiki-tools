@@ -178,6 +178,7 @@ def test_skill_merged_bind():
     assert "claude plugin update wiki@wiki-tools --scope project" in text
     assert "copilot plugin marketplace update wiki-tools" in text
     assert "copilot plugin update wiki@wiki-tools" in text
+    assert "Claude Code's copy (its plugin root under `.claude/plugins/cache/`" in text  # Copilot may run it
     test = text[text.index("## 6. Test each operation"):text.index("## 7. Copilot CLI: the deny call, last")]
     assert "{wiki} sources select $ARGUMENTS" in test and "reader-selection.md" in test
     deny_call = text[text.index("## 7. Copilot CLI: the deny call, last"):text.index("## 8. Hand over")]
