@@ -516,9 +516,9 @@ def test_marketplace(good, mk, cli):
     r = wc(cli, w)
     out = text(r)
     assert r.rc == 0, out
-    assert ("- INFO `.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so a client that hasn't "
-            "added the marketplace (Copilot CLI, or Claude Code on a fresh machine) can't find the plugin from the "
-            "wiki; add `\"extraKnownMarketplaces\": {\"wiki-tools\": {\"source\": {\"source\": \"github\", \"repo\": "
+    assert ("- INFO `.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so Claude Code on a "
+            "machine that hasn't added the marketplace can't find the plugin from the wiki (Copilot CLI ignores the "
+            "entry); add `\"extraKnownMarketplaces\": {\"wiki-tools\": {\"source\": {\"source\": \"github\", \"repo\": "
             "\"draitchbar/wiki-tools\"}}}` at its top level, as the settings template has it, and commit it "
             "(you, not Claude)\n") in out, out
 
