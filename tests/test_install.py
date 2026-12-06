@@ -208,3 +208,66 @@ def test_install(name, story):
 def test_every_check_run(story):
     assert sorted(story[0].results) == sorted(NAMES)
 
+
+# --- errors in other files ---------------------------------------------------
+
+def _other_wiki(tmp_path, mail):
+    """A wiki with one installed instance, mail.md (text mail): (wiki, home env)."""
+    git(tmp_path, "init", "-q", "w")
+    w = tmp_path / "w"
+    write(w / "CLAUDE.md", "# W\n")
+    write(w / ".claude/sources/instances/mail.md", mail)
+    (tmp_path / "home").mkdir()
+    return w, {"HOME": posix(tmp_path / "home")}
+
+
+def _check(w, home, target, content, scratch):
+    """install_source.py check in-process: (output, exit)."""
+    write(scratch / "pasted", content)
+    r = call_main(install_source.main, ["--plugin", PLUGIN_BASH, "check", target, posix(scratch)], cwd=w, env=home)
+    return r.merged.decode("utf-8", "surrogateescape"), r.rc
+
+
+MAIL = GM.replace("key: gmail\n", "key: mail\n")
+# A malformed reader_plugin and no plugin:<command> items: two errors.
+OLD_PLUGIN = MAIL.replace("---\n\n", "reader_plugin: ex-reader\n---\n\n")
+ALREADY = "(already there, not from this file; fix that file next)"
+
+
+@pytest.mark.checks("install/old-error-other-file-noted")
+def test_old_error_in_other_file_is_a_note(tmp_path):
+    """Errors another instance already had before the install don't refuse
+    it: they come out as notes, and the file goes through."""
+    w, home = _other_wiki(tmp_path, OLD_PLUGIN)
+    scans = "---\nkey: scans\ntype: local-folder\nroots:\n  - %s\n---\n" % posix(w)
+    o, rc = _check(w, home, "instances/scans.md", scans, tmp_path / "s")
+    assert rc == 0 and "not installed" not in o, o
+    assert ("Note:\n  - .claude/sources/instances/mail.md: reader_plugin 'ex-reader' must be "
+            "'<plugin>@<marketplace>'") in o
+    assert o.count(ALREADY) == 2, o
+    assert (tmp_path / "s" / "new").read_text() == scans
+
+
+@pytest.mark.checks("install/own-error-refused")
+def test_own_error_still_refused(tmp_path):
+    """The target's own errors refuse, also when the installed file had them."""
+    w, home = _other_wiki(tmp_path, OLD_PLUGIN)
+    o, rc = _check(w, home, "instances/mail.md", OLD_PLUGIN + "More.\n", tmp_path / "s")
+    assert rc == 1 and o.startswith("install-source-file: not installed; fix these and run it again:\n"), o
+    assert "mail.md: reader_plugin 'ex-reader' must be" in o and ALREADY not in o, o
+
+
+@pytest.mark.checks("install/new-error-other-file-refused")
+def test_new_error_in_other_file_refused(tmp_path):
+    """An error in another instance that this file causes still refuses,
+    and says it comes from this install."""
+    w, home = _other_wiki(tmp_path, MAIL)
+    item = "  - search threads: mcp__claude_ai_Gmail__search_threads\n"
+    assert item in GM
+    mixed = GM.replace("key: gmail\n", "key: mail2\n").replace(
+        item, "  - search threads: mcp:claude_ai_Gmail/search_threads @copilot\n")
+    o, rc = _check(w, home, "instances/mail2.md", mixed, tmp_path / "s")
+    assert rc == 1 and o.startswith("install-source-file: not installed; fix these and run it again:\n"), o
+    assert re.search(r"\n  - \.claude/sources/instances/mail\.md: .*@copilot.* \(caused by this file\)\n", o), o
+    assert ALREADY not in o, o
+

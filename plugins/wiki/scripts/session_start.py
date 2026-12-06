@@ -36,7 +36,9 @@ hook's context at 10,000 characters; the tests keep each part's text
 under 9,000 bytes with a 120-character root.
 
 status: sync_status.main([]), how long ago each source was checked, as
-the text. Only for a new session: the hook's input (stdin, JSON, read
+the text; then, when instances of the wiki don't validate (the check
+`sources list` marks them with), one line naming their keys and
+`{wiki} sources show <key>`. Only for a new session: the hook's input (stdin, JSON, read
 when stdin is not a terminal) with `source` resume or compact prints
 nothing; any other source, none, or no readable input prints it (Copilot
 runs startup hooks on resume too; Claude's matcher already limits it).
@@ -172,12 +174,31 @@ def status() -> tuple[int, str]:
     return rc, data.decode("utf-8", "replace")
 
 
+def invalid() -> str:
+    """One line naming the wiki's instances that don't validate (the check
+    `sources list` marks them with), or ""; never fails."""
+    import contract
+    import reader_checks
+    import sourcelib
+    import sync_status
+    try:
+        root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
+        keys = sourcelib.words(contract.instances(root)) if root else []
+        bad = [k for k in keys if not sourcelib.quietly(reader_checks.validate_instance, root, k, contract.PLUGIN)[0]]
+    except Exception as e:  # a hook: say it, but never fail the session start
+        return "Source instance check: internal error: %s: %s\n" % (type(e).__name__, e)
+    if not bad:
+        return ""
+    return ("Source instances that don't validate: %s. See why with {wiki} sources show <key>.\n"
+            % ", ".join(bad))
+
+
 def main(argv: list[str]) -> int:
     if argv == ["status"]:
         if not new_session():
             return 0
         rc, text = status()
-        emit(text)
+        emit(text + invalid())
         return rc
     if len(argv) != 1 or argv[0] not in SCHEMA_PARTS:
         sys.stderr.write(USAGE)

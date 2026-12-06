@@ -1,7 +1,8 @@
 """reader_checks.py: validation of the reader forms sourcelib doesn't check
 (docs/adr.md, 11).
 
-For sources.py, install_source.py, wiki_check.py and file_snapshot.py.
+For sources.py, install_source.py, wiki_check.py, file_snapshot.py and
+session_start.py.
 Imports go one way: it imports readers, sourcelib and contract, and none of
 them (nor the guard) imports it. No command line.
 
@@ -108,7 +109,8 @@ def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
     m = _PLUGIN_ID.match(rp)
     if rp and not m:
         res.append("reader_plugin '%s' must be '<plugin>@<marketplace>', each part letters, digits, '.', "
-                   "'_' and '-', starting with a letter or digit" % rp)
+                   "'_' and '-', starting with a letter or digit; give it in that form, or remove it if 'reader' "
+                   "has no plugin:<command> items" % rp)
     elif m and m.group(1).lower() == "wiki":
         res.append("reader_plugin '%s' names the wiki plugin itself; a reader is another plugin" % rp)
     if rs and not _SCRIPT.match(rs):
@@ -118,7 +120,8 @@ def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
         res.append("reader binds %s; plugin:<command> items need both 'reader_plugin' and 'reader_script'"
                    % ", ".join(cmds))
     if (rp or rs) and not cmds:
-        res.append("reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none")
+        res.append("reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none: "
+                   "remove 'reader_plugin' and 'reader_script', or add the plugin:<command> items")
     return res
 
 

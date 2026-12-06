@@ -351,11 +351,13 @@ PITEMS = ["search: plugin:search", "read item: plugin:read"]
                   "'reader_script'"],
                  id="one-key"),
     pytest.param(["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], PKEYS,
-                 ["reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none"],
+                 ["reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none: remove "
+                  "'reader_plugin' and 'reader_script', or add the plugin:<command> items"],
                  id="keys-without-items"),
     pytest.param(PITEMS, PKEYS.replace("ex-reader@ex-market", "ex-reader"),
                  ["reader_plugin 'ex-reader' must be '<plugin>@<marketplace>', each part letters, digits, '.', "
-                  "'_' and '-', starting with a letter or digit"], id="plugin-no-market"),
+                  "'_' and '-', starting with a letter or digit; give it in that form, or remove it if 'reader' "
+                  "has no plugin:<command> items"], id="plugin-no-market"),
     pytest.param(PITEMS, PKEYS.replace("ex-reader@", "Wiki@"),
                  ["reader_plugin 'Wiki@ex-market' names the wiki plugin itself; a reader is another plugin"],
                  id="plugin-is-wiki"),
