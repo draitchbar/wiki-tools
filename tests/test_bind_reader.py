@@ -186,6 +186,19 @@ def test_skill_merged_bind():
     assert not _SOURCE_WORDS.search(text), _SOURCE_WORDS.search(text)
 
 
+@pytest.mark.checks("bind-reader/other-instance-file")
+def test_skill_other_instance_file():
+    """A refusal or note naming another instance's file: the skill tells
+    the installer's two markers apart and has that file fixed through the
+    same install flow, naming no source."""
+    text = SKILL.read_text(encoding="utf-8")
+    verify = text[text.index("## 5. Verify the install"):text.index("## 6. Test each operation")]
+    assert "**Another instance's file.**" in verify
+    assert "`caused by this file`" in verify and "`already there`" in verify
+    assert "step 4's command, with that file's target" in verify
+    assert not _SOURCE_WORDS.search(verify)
+
+
 def _check(t):
     return _section((SOURCES / t / "SOURCE.md").read_text(encoding="utf-8"), "Check")
 

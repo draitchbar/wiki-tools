@@ -31,7 +31,10 @@ use them):
       name, the type exists, required parameters, roots of filesystem
       instances, the contract of a local type, no new reader item naming
       a GitHub server (a Note for one that needs a newer wiki plugin); and
-      re-checks every instance, so one file can't break another. Writes
+      re-checks every instance, so one file can't break another: an error
+      of the target refuses, one of another file only when it is new (the
+      same check on the wiki as it is gives no such line; then marked
+      "caused by this file"), an old one is a Note. Writes
       SCRATCH/new (the file to install: no CR, a final newline) and, if the file exists,
       SCRATCH/current (normalised the same way). Exit 0: ready; 1: refused
       (reasons on stderr); 2: already exactly this (said on stdout)
@@ -127,6 +130,25 @@ def _normal(data: bytes) -> bytes:
     return data
 
 
+def instance_lines(w: str, plugin: str) -> dict[str, list[str]]:
+    """The errors of each instance of the wiki at w that has any, one per
+    line as validation gives them, w's own prefix removed (so the lines of
+    the scratch copy and of the wiki compare), and a filesystem instance
+    without roots."""
+    res: dict[str, list[str]] = {}
+    idir = contract.instance_dir(w)
+    for k in sourcelib.words(contract.instances(w)):
+        f = "%s/%s.md" % (idir, k)
+        ok, lines = sourcelib.quietly(reader_checks.validate_instance, w, k, plugin)
+        if not ok:
+            res[k] = [ln for ln in "\n".join(lines).replace(w + "/", "").split("\n") if ln]
+            continue
+        c = contract.contract(w, contract.field(f, "type"), plugin)
+        if contract.field(c, "access") == "filesystem" and not contract.values(f, "roots"):
+            res[k] = [".claude/sources/instances/%s.md: a filesystem instance needs roots" % k]
+    return res
+
+
 def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     target, kind, tk, name = parse_target(target_arg, plugin)
     root = wiki_root()
@@ -185,19 +207,22 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
         elif name.endswith((".sh", ".py")) and name not in contract.list_(c, "scripts"):
             add_err("%s isn't listed under scripts: in types/%s/SOURCE.md, so the guard "
                     "won't let Claude run it." % (name, tk))
-    # Every instance must still validate (the new file included).
-    idir = contract.instance_dir(sw)
-    for k in sourcelib.words(contract.instances(sw)):
-        f = "%s/%s.md" % (idir, k)
-        ok, lines = sourcelib.quietly(reader_checks.validate_instance, sw, k, plugin)
-        if not ok:
-            add_err(scrubbed(lines))
-            continue
-        c = contract.contract(sw, contract.field(f, "type"), plugin)
-        if contract.field(c, "access") == "filesystem" and not contract.values(f, "roots"):
-            add_err(".claude/sources/instances/%s.md: a filesystem instance needs roots" % k)
+    # Every instance must still validate (the new file included). The
+    # target's own errors refuse; another file's only if this install
+    # causes them (not there before it), else they are a note.
+    before = {ln for ls in instance_lines(root, plugin).values() for ln in ls}
+    noted = ""
+    for k, ls in instance_lines(sw, plugin).items():
+        for ln in ls:
+            if (kind == "instance" and k == tk) or "is listed but missing" in ln:
+                add_err(ln)
+            elif ln not in before:
+                add_err(ln + " (caused by this file)")
+            elif ln not in noted:
+                noted += "\n  - %s (already there, not from this file; fix that file next)" % ln
     if errs:
         raise Die("not installed; fix these and run it again:" + errs)
+    warns += noted
     if warns:
         sourcelib.out("Note:" + warns)
 

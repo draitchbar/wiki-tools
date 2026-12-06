@@ -17,7 +17,7 @@ import session_start
 import sync_status
 import wiki
 
-from conftest import PLUGIN, TESTS, call_main, git, posix, write
+from conftest import GMAIL_READER, PLUGIN, TESTS, call_main, git, posix, write
 
 PARTS = ("wiki-conventions", "wiki-layout")
 CLIENTS = TESTS / "fixtures" / "clients"
@@ -382,6 +382,41 @@ def test_status_wiki(tmp_path):
     assert r.rc == 0 and r.err == want.err
     assert "- notes: never checked" in context(r)
     assert context(r) == want.out.decode()
+
+
+def _wiki_with(tmp_path, instances):
+    git(tmp_path, "init", "-q", "w")
+    for k, text in instances.items():
+        write(tmp_path / "w" / (".claude/sources/instances/%s.md" % k), text)
+    return tmp_path / "w"
+
+
+GOOD = "---\nkey: %s\ntype: gmail\nlabels: X\n" + GMAIL_READER + "---\n"
+
+
+@pytest.mark.checks("session-start/status-invalid-instances")
+def test_status_invalid_instances(tmp_path, monkeypatch):
+    """A new session's status names the instances that don't validate, in
+    one line, after sync-status's output."""
+    _fake_status(monkeypatch)
+    bad = (GOOD % "bad").replace("labels: X\n", "labels: X\nreader_plugin: ex-reader\n")
+    w = _wiki_with(tmp_path, {"bad": bad, "good": GOOD % "good", "worse": "no frontmatter\n"})
+    r = hook("status", cwd=w)
+    assert r.rc == 0
+    assert context(r) == ("status out\nSource instances that don't validate: bad, worse. "
+                          "See why with {wiki} sources show <key>.\n")
+
+
+@pytest.mark.checks("session-start/status-instances-valid")
+def test_status_instances_valid(tmp_path, monkeypatch):
+    """No line when every instance validates, nor in a wiki without any."""
+    _fake_status(monkeypatch)
+    w = _wiki_with(tmp_path, {"good": GOOD % "good"})
+    assert context(hook("status", cwd=w)) == "status out\n"
+    _fake_status(monkeypatch, b"")
+    assert hook("status", cwd=w).out == b""
+    (w / ".claude/sources/instances/good.md").unlink()
+    assert hook("status", cwd=w).out == b""
 
 
 @pytest.mark.parametrize("args", [
