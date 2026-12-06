@@ -21,7 +21,7 @@ of the test suite on both), except:
   lines saving needs;
 - for Copilot CLI (phase 1c): INFO when CLAUDE.md
   lacks the `## Wiki guard` section of /wiki:init's template, when the
-  settings lack `extraKnownMarketplaces.wiki-tools` (the template's),
+  settings lack `extraKnownMarketplaces.wiki-tools` (Claude Code's),
   and for allow rules no source uses any more (stale_rules: an old
   launcher rule for a wrapper now run in the call form); last, the plugin
   root with its commit, or a FAIL when the root has no call form (a ' in it, or on
@@ -220,9 +220,9 @@ class Check:
             (self.warn if bound else self.info)(sourcelib.recommended_text(k, t, r))
 
     def marketplace(self, text: str) -> None:
-        """INFO when the settings lack the template's marketplace entry: a
-        client that hasn't added the marketplace (Copilot CLI, a fresh
-        machine) can't find the plugin from the wiki."""
+        """INFO when the settings lack the template's marketplace entry:
+        Claude Code on a machine without the marketplace can't find the
+        plugin from the wiki (Copilot CLI ignores the entry, live L8)."""
         try:
             data = json.loads(text)
         except ValueError:
@@ -230,9 +230,9 @@ class Check:
         mk = data.get("extraKnownMarketplaces") if isinstance(data, dict) else None
         if isinstance(mk, dict) and "wiki-tools" in mk:
             return
-        self.info("`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so a client that hasn't "
-                  "added the marketplace (Copilot CLI, or Claude Code on a fresh machine) can't find the plugin "
-                  "from the wiki; add `\"extraKnownMarketplaces\": %s` at its top level, as the settings "
+        self.info("`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so Claude Code on a "
+                  "machine that hasn't added the marketplace can't find the plugin from the wiki (Copilot CLI "
+                  "ignores the entry); add `\"extraKnownMarketplaces\": %s` at its top level, as the settings "
                   "template has it, and commit it (you, not Claude)" % json.dumps(MARKETPLACE))
 
     def stale(self, root: str, text: str) -> None:
