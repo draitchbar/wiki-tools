@@ -2,7 +2,12 @@
 repo with a bare "remote", a fake gh first on PATH, and a wiki with
 codebase instances. Each test module builds its own copy (`build`) and
 replays its own steps on it, so the modules run in parallel (xdist
---dist loadfile). The run aborts if the fake isn't the gh that PATH finds.
+--dist loadfile). The run aborts if the fake isn't the gh that PATH finds
+(checked before a module's first fetch or gh.sh call: nothing else runs gh).
+
+Each git.sh call costs a bash start and the instance bridge before its
+operation, so a step adds a call only for a branch no other step reaches;
+a check reads an earlier call's output where that output shows it.
 
 A module's check names are read from its own text: the literal first
 arguments of has/chk/eq (`names`)."""
@@ -37,10 +42,8 @@ class Ctx:
         fakebin = t / "bin"
         shutil.copy(TESTS / "sources/codebase/fake-gh", fakebin.mkdir() or fakebin / "gh")
         (fakebin / "gh").chmod(0o755)
+        self.fakegh, self.gh_checked = fakebin / "gh", False
         self.path = path = str(fakebin) + os.pathsep + os.environ.get("PATH", "")
-        r = run(["bash", "-c", "command -v gh"], env={"PATH": path})
-        if r.out.decode().strip() not in spellings(fakebin / "gh"):
-            pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run codebase tests against a real gh.", 3)
 
         self.cb = cb = t / "cb"
         cb.mkdir()
@@ -62,6 +65,7 @@ class Ctx:
         git(clone, "commit", "-qam", "three: change foo")
         self.c3 = rev(clone)
         write(clone / "lib/C.java", "c1\n")
+        write(clone / "lib/N.txt", "n1\nn2")  # its last line has no newline
         git(clone, "add", "-A")
         git(clone, "commit", "-qm", "four: add C")
         self.c4 = rev(clone)
@@ -95,8 +99,20 @@ class Ctx:
             "https://github.com/acme/widgets.git")
         self.env = {"HOME": posix(cbhome), "PATH": path}
 
+    def fake_gh_first(self):
+        """Abort the run unless the fake is the gh that bash finds on PATH:
+        checked once, before the first call that may run gh (fetch, gh.sh)."""
+        if self.gh_checked:
+            return
+        r = self.run(["bash", "-c", "command -v gh"], env={"PATH": self.path})
+        if r.out.decode().strip() not in spellings(self.fakegh):
+            pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run codebase tests against a real gh.", 3)
+        self.gh_checked = True
+
     def cbn(self, *args, extra=None):
         """git.sh: (merged output, exit code)."""
+        if args[1:2] == ("fetch",):
+            self.fake_gh_first()
         r = self.run(["bash", CBR] + list(args), cwd=self.cbw, env=dict(self.env, **(extra or {})), merged=True)
         return r.merged.decode("utf-8", "surrogateescape"), r.rc
 
@@ -108,6 +124,7 @@ class Ctx:
 
     def ghn(self, *args, extra=None):
         """gh.sh: (merged output, exit code)."""
+        self.fake_gh_first()
         r = self.run(["bash", CBH] + list(args), cwd=self.cbw, env=dict({"PATH": self.path}, **(extra or {})),
                      merged=True)
         return r.merged.decode("utf-8", "surrogateescape"), r.rc

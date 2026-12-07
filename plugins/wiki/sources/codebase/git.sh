@@ -135,6 +135,7 @@ top=$(git -C "$root" rev-parse --show-toplevel --show-prefix 2>/dev/null) || die
 prefix=""                                                      # "" or "sub/dir/"
 [[ $top != *$'\n'* ]] || { prefix=${top#*$'\n'}; top=${top%%$'\n'*}; }
 pre=${prefix%/}                                                # "" or "sub/dir"
+here=${pre:-.}                                                 # the root as a path: "sub/dir" or "."
 
 # The instance's ref: its `ref` parameter, else the remote's default branch.
 iref=$i_ref
@@ -158,7 +159,8 @@ remote_of() {
 cache="$HOME/.cache/wiki-sources/${root_wiki##*/}/$key"
 cshow="~/.cache/wiki-sources/${root_wiki##*/}/$key"   # in messages: no user name
 
-# 3. Argument checks.
+# 3. Argument checks. Those that need no git set variables instead of
+# printing: a $(...) is a fork, ~25 ms in Git Bash. They exit on a refusal.
 # rev REV: the full commit SHA of a checked revision.
 rev() {
   r=$1
@@ -167,7 +169,8 @@ rev() {
   case "/$r/" in */../*|*/./*|*..*) die "'$1' is not a plain ref name." ;; esac
   g rev-parse --verify --quiet "$r^{commit}" 2>/dev/null || die "'$1' is not a commit in this clone (fetch first?)."
 }
-# path PATH [glob]: a path relative to the repository top, inside the root.
+# path_ok PATH [glob]: sets p, a path relative to the repository top, inside
+# the root.
 path_ok() {
   p=$1
   case "$p" in ''|-*|:*|/*|~*|*\\*) die "'$p' must be a path relative to the repository's top folder (no leading -, :, / or ~, no backslashes)." ;; esac
@@ -180,22 +183,27 @@ path_ok() {
   if [ -n "$pre" ]; then
     case "$p" in "$pre"|"$pre"/*) ;; *) die "'$p' is outside the root of '$key' ($pre/)." ;; esac
   fi
-  printf '%s' "$p"
 }
-# range Lx-Ly: "x y".
+# range Lx-Ly: sets x and y.
 range() {
   [[ $1 =~ ^L?([0-9]{1,7})(-L?([0-9]{1,7}))?$ ]] || die "'$1' is not a line range Lx-Ly."
   x=${BASH_REMATCH[1]} y=${BASH_REMATCH[3]}
   y=${y:-$x}
   x=$((10#$x)) y=$((10#$y))
   [ "$x" -ge 1 ] && [ "$y" -ge "$x" ] || die "'$1': the range must start at 1 or later and not end before it starts."
-  printf '%s %s' "$x" "$y"
 }
 blob_of() { g rev-parse --verify --quiet "$1:$2" 2>/dev/null; }
 is_blob() { [ "$(g cat-file -t "$1:$2" 2>/dev/null)" = blob ]; }
+# file_oid REV PATH: sets oid to the blob's object id and succeeds if
+# REV:PATH is a file (one git call for what blob_of and is_blob tell).
+file_oid() {
+  local l
+  oid=
+  l=$(g cat-file --batch-check <<<"$1:$2" 2>/dev/null)
+  [[ $l =~ ^([0-9a-f]+)\ blob\ [0-9]+$ ]] && oid=${BASH_REMATCH[1]}
+}
+# lines_of counts a last line without a newline too (awk's NR).
 lines_of() { g cat-file blob "$1:$2" | awk 'END { print NR }'; }
-s12() { printf '%s' "${1:0:12}"; }
-here() { [ -n "$pre" ] && printf '%s' "$pre" || printf '.'; }
 
 # fetch_state: whether a fetch by this wrapper is running, from its marker
 # <cache>/fetch-running ("<pid> <epoch> <YYYY-MM-DD HH:MM>", removed when
@@ -205,16 +213,17 @@ here() { [ -n "$pre" ] && printf '%s' "$pre" || printf '.'; }
 # is stale (the process was killed before it could remove it).
 fetch_state() {
   fr_pid= fr_when=
-  local epoch=
+  local epoch= now
   [ -f "$cache/fetch-running" ] || return 1
   read -r fr_pid epoch fr_when < "$cache/fetch-running" || true
   case "$fr_pid$epoch" in ''|*[!0-9]*) return 2 ;; esac
-  [ $(($(printf '%(%s)T' -1) - epoch)) -lt "$FETCH_MAX_AGE" ] && kill -0 "$fr_pid" 2>/dev/null && return 0
+  printf -v now '%(%s)T' -1
+  [ $((now - epoch)) -lt "$FETCH_MAX_AGE" ] && kill -0 "$fr_pid" 2>/dev/null && return 0
   return 2
 }
 
-# firstline FILE: its first line (head -n 1).
-firstline() { local l=; IFS= read -r l < "$1"; printf '%s\n' "$l"; }
+# firstline FILE: sets line to its first line (head -n 1).
+firstline() { line=; IFS= read -r line < "$1"; }
 
 # fetch_note: when the remote refs were last fetched (status, drift-all).
 # FETCH_HEAD only says when something fetched: the user's own git fetch
@@ -225,7 +234,8 @@ fetch_note() {
   stamp="$cache/last-fetch"
   fetch_state; st=$?
   if [ -f "$stamp" ]; then
-    printf 'last fetch: completed %s\n' "$(firstline "$stamp")"
+    firstline "$stamp"
+    printf 'last fetch: completed %s\n' "$line"
   elif [ -f "$fh" ]; then
     printf 'last fetch: none by git.sh\n'
   else
@@ -239,28 +249,29 @@ fetch_note() {
     2) printf 'fetch: one started %s did not complete (its process is gone, or it is over %s hours old); safe to fetch again\n' "${fr_when:-?}" "$((FETCH_MAX_AGE / 3600))" ;;
   esac
   if [ -f "$cache/fetch-failed" ] && { [ ! -f "$stamp" ] || [ "$cache/fetch-failed" -nt "$stamp" ]; }; then
-    printf 'fetch: the last attempt failed: %s\n' "$(firstline "$cache/fetch-failed")"
+    firstline "$cache/fetch-failed"
+    printf 'fetch: the last attempt failed: %s\n' "$line"
   fi
 }
 
 # check_one REV PATH Lx-Ly: verify or drift ($op) of one citation. Exits
 # (1 for broken); verify-all and drift-all run it in a subshell per citation.
 check_one() {
-  sha=$(rev "$1") || exit 1; p=$(path_ok "$2") || exit 1; r=$(range "$3") || exit 1; x=${r% *} y=${r#* }
-  old=$(blob_of "$sha" "$p") && is_blob "$sha" "$p" || { printf 'broken: %s does not exist at %s\n' "$p" "$(s12 "$sha")"; exit 1; }
+  sha=$(rev "$1") || exit 1; path_ok "$2"; range "$3"
+  file_oid "$sha" "$p" || { printf 'broken: %s does not exist at %s\n' "$p" "${sha:0:12}"; exit 1; }
   total=$(lines_of "$sha" "$p")
-  [ "$y" -le "$total" ] || { printf 'broken: %s has %s lines at %s, the citation ends at L%s\n' "$p" "$total" "$(s12 "$sha")" "$y"; exit 1; }
+  [ "$y" -le "$total" ] || { printf 'broken: %s has %s lines at %s, the citation ends at L%s\n' "$p" "$total" "${sha:0:12}" "$y"; exit 1; }
   if [ "$op" = verify ]; then
-    printf 'ok: %s#L%s-L%s @%s\n' "$p" "$x" "$y" "$(s12 "$sha")"
+    printf 'ok: %s#L%s-L%s @%s\n' "$p" "$x" "$y" "${sha:0:12}"
     exit 0
   fi
   rsha=$(rev ref) || exit 1
-  at="($iref @$(s12 "$rsha"))"
+  at="($iref @${rsha:0:12})"
   new=$(blob_of "$rsha" "$p") || new=""
-  if [ "$new" = "$old" ]; then
+  if [ "$new" = "$oid" ]; then
     printf 'unchanged %s\n' "$at"
   elif [ -z "$new" ]; then
-    to=$(g diff --no-ext-diff --no-textconv -M --name-status "$sha" "$rsha" -- "$(here)" |
+    to=$(g diff --no-ext-diff --no-textconv -M --name-status "$sha" "$rsha" -- "$here" |
       awk -F'\t' -v p="$p" '$1 ~ /^R/ && $2 == p { print $3; exit }')
     if [ -n "$to" ]; then printf 'renamed %s %s\n' "$to" "$at"; else printf 'deleted %s\n' "$at"; fi
   else
@@ -283,23 +294,25 @@ check_one() {
 case "$op" in
   status)
     remote_of
-    head_sha=$(g rev-parse --verify --quiet HEAD 2>/dev/null || echo none)
-    branch=$(g symbolic-ref --quiet --short HEAD 2>/dev/null || echo "(detached)")
+    head_sha=$(g rev-parse --verify --quiet HEAD 2>/dev/null) || head_sha=none
+    branch=$(g symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
     dirty=0
-    while IFS= read -r l; do [ -z "$l" ] || dirty=$((dirty + 1)); done <<<"$(g status --porcelain -- "$(here)" 2>/dev/null)"
-    url=$(g remote get-url "$remote" 2>/dev/null || echo none)
+    while IFS= read -r l; do [ -z "$l" ] || dirty=$((dirty + 1)); done <<<"$(g status --porcelain -- "$here" 2>/dev/null)"
+    changes="$dirty uncommitted changes in the root"
+    [ "$dirty" -ne 0 ] || changes=clean
+    url=$(g remote get-url "$remote" 2>/dev/null) || url=none
     gh_repo=
     if [[ $url =~ ^(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)$ ]]; then
       gh_repo=${BASH_REMATCH[2]}/${BASH_REMATCH[3]}; gh_repo=${gh_repo%.git}
     fi
     printf 'instance: %s\n' "$key"
-    printf 'root: %s (folder %s of %s)\n' "$root" "$(here)" "$top"
+    printf 'root: %s (folder %s of %s)\n' "$root" "$here" "$top"
     printf 'remote: %s %s%s\n' "$remote" "$url" "${gh_repo:+ (GitHub $gh_repo)}"
-    printf 'checkout: %s @ %s, %s\n' "$branch" "$(s12 "$head_sha")" "$([ "$dirty" -eq 0 ] && echo clean || echo "$dirty uncommitted changes in the root")"
+    printf 'checkout: %s @ %s, %s\n' "$branch" "${head_sha:0:12}" "$changes"
     if rsha=$(g rev-parse --verify --quiet "$iref^{commit}" 2>/dev/null); then
-      printf 'ref: %s @ %s (%s)\n' "$iref" "$(s12 "$rsha")" "$(g log -1 --format=%cs "$rsha")"
+      printf 'ref: %s @ %s (%s)\n' "$iref" "${rsha:0:12}" "$(g log -1 --format=%cs "$rsha")"
       if [ "$head_sha" != none ]; then
-        ab=$(g rev-list --left-right --count "HEAD...$rsha" 2>/dev/null || echo "? ?")
+        ab=$(g rev-list --left-right --count "HEAD...$rsha" 2>/dev/null) || ab="? ?"
         printf 'checkout vs ref: %s ahead, %s behind\n' "${ab%%[[:space:]]*}" "${ab##*[[:space:]]}"
       fi
     else
@@ -317,13 +330,13 @@ case "$op" in
     ;;
   resolve)
     sha=$(rev "$1") || exit 1
-    printf '%s %s (%s, %s)\n' "$1" "$sha" "$(s12 "$sha")" "$(g log -1 --format=%cs "$sha")"
+    printf '%s %s (%s, %s)\n' "$1" "$sha" "${sha:0:12}" "$(g log -1 --format=%cs "$sha")"
     ;;
   fetch)
     # Never prompt (a prompt hangs a Claude Bash call).
     export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_ASKPASS= SSH_ASKPASS=
     remote_of
-    url=$(g config --get "remote.$remote.url" 2>/dev/null || echo "")   # as configured, before insteadOf
+    url=$(g config --get "remote.$remote.url" 2>/dev/null) || url=""   # as configured, before insteadOf
     user=$i_ghuser
     via="the user's git credentials"
     case "$url" in
@@ -354,7 +367,7 @@ case "$op" in
     sha=$(g rev-parse --verify --quiet "$iref^{commit}") || failed "fetched, but '$iref' is not found."
     printf '%(%Y-%m-%d %H:%M)T, %s @ %s\n' -1 "$iref" "${sha:0:12}" > "$cache/last-fetch"
     rm -f "$cache/fetch-failed"
-    printf 'fetched %s (using %s, started %s); %s @ %s (%s)\n' "$remote" "$via" "$t0" "$iref" "$(s12 "$sha")" "$(g log -1 --format=%cs "$sha")"
+    printf 'fetched %s (using %s, started %s); %s @ %s (%s)\n' "$remote" "$via" "$t0" "$iref" "${sha:0:12}" "$(g log -1 --format=%cs "$sha")"
     ;;
   grep|igrep)
     sha=$(rev "$1") || exit 1
@@ -394,9 +407,9 @@ case "$op" in
     specs=()
     for a in "$@"; do
       case "$a" in -*) die "'$a': '$op' takes no flags but -e, and -e goes before the pathspecs." ;; esac
-      sp=$(path_ok "$a" glob) || exit 1; specs+=("$sp")
+      path_ok "$a" glob; specs+=("$p")
     done
-    [ "${#specs[@]}" -ge 1 ] || specs=("$(here)")
+    [ "${#specs[@]}" -ge 1 ] || specs=("$here")
     spec="${specs[*]}"
     flags="-n -I --no-color -E"
     [ "$op" = igrep ] && flags="$flags -i"
@@ -406,7 +419,7 @@ case "$op" in
       r=${re//$'\r'/}; [ -z "$r" ] || shown+=$r'|'   # shown without CRs
     done
     shown=${shown%|}
-    printf '@%s grep %s in %s\n' "$(s12 "$sha")" "$shown" "$spec"
+    printf '@%s grep %s in %s\n' "${sha:0:12}" "$shown" "$spec"
     # shellcheck disable=SC2086
     g grep $flags "$@" "$sha" -- "${specs[@]}" 2>/dev/null |
       awk -v cap="$GREP_CAP" -v lcap="$LINE_CAP" '
@@ -419,24 +432,29 @@ case "$op" in
     ;;
   show)
     sha=$(rev "$1") || exit 1
-    p=$(path_ok "$2") || exit 1
-    is_blob "$sha" "$p" || die "'$p' is not a file at $(s12 "$sha") (a folder? use ls)."
-    total=$(lines_of "$sha" "$p")
-    if [ $# -eq 3 ]; then r=$(range "$3") || exit 1; x=${r% *} y=${r#* }; else x=1 y=$SHOW_DEFAULT; fi
+    path_ok "$2"
+    is_blob "$sha" "$p" || die "'$p' is not a file at ${sha:0:12} (a folder? use ls)."
+    if [ $# -eq 3 ]; then range "$3"; else x=1 y=$SHOW_DEFAULT; fi
     [ $((y - x + 1)) -le "$SHOW_MAX" ] || die "at most $SHOW_MAX lines per call."
-    [ "$y" -le "$total" ] || y=$total
-    [ "$x" -le "$total" ] || die "'$p' has only $total lines."
-    printf '%s#L%s-L%s @%s (%s lines in the file)\n' "$p" "$x" "$y" "$(s12 "$sha")" "$total"
-    g cat-file blob "$sha:$p" | awk -v x="$x" -v y="$y" -v lcap="$LINE_CAP" '
-      NR >= x && NR <= y { t = $0; if (length(t) > lcap) t = substr(t, 1, lcap) " …"; printf "%6d  %s\n", NR, t }
-      NR > y { exit }'
-    [ "$y" -ge "$total" ] || printf '(more: show %s %s L%s-L%s)\n' "$1" "$p" "$((y + 1))" "$((y + SHOW_DEFAULT < total ? y + SHOW_DEFAULT : total))"
+    # One read of the blob: awk counts its lines (as lines_of: a last line
+    # without a newline too) and keeps lines x to y for after the header.
+    # p and $1 hold no backslash (path_ok, rev), so awk -v keeps them as is.
+    g cat-file blob "$sha:$p" | awk -v x="$x" -v y="$y" -v lcap="$LINE_CAP" -v more="$SHOW_DEFAULT" \
+      -v p="$p" -v at="${sha:0:12}" -v r="$1" '
+      NR >= x && NR <= y { t = $0; if (length(t) > lcap) t = substr(t, 1, lcap) " …"; buf[NR] = sprintf("%6d  %s", NR, t) }
+      END { total = NR
+            if (y > total) y = total
+            if (x > total) { printf "codebase: '\''%s'\'' has only %s lines.\n", p, total > "/dev/stderr"; exit 1 }
+            printf "%s#L%s-L%s @%s (%s lines in the file)\n", p, x, y, at, total
+            for (i = x; i <= y; i++) print buf[i]
+            if (y < total) printf "(more: show %s %s L%s-L%s)\n", r, p, y + 1, (y + more < total ? y + more : total) }' ||
+      exit 1
     ;;
   ls)
     sha=$(rev "$1") || exit 1
-    if [ $# -eq 2 ]; then p=$(path_ok "$2") || exit 1; else p=$(here); fi
-    printf '@%s ls %s\n' "$(s12 "$sha")" "$p"
-    if [ "$p" = . ]; then t=tree; else t=$(g cat-file -t "$sha:$p" 2>/dev/null) || die "'$p' does not exist at $(s12 "$sha")."; fi
+    if [ $# -eq 2 ]; then path_ok "$2"; else p=$here; fi
+    printf '@%s ls %s\n' "${sha:0:12}" "$p"
+    if [ "$p" = . ]; then t=tree; else t=$(g cat-file -t "$sha:$p" 2>/dev/null) || die "'$p' does not exist at ${sha:0:12}."; fi
     if [ "$t" = tree ]; then spec="$p/"; [ "$p" = . ] && spec=""; else spec=$p; fi
     g ls-tree -l "$sha" -- ${spec:+"$spec"} |
       awk -v cap="$LIST_CAP" '{ n++; if (n <= cap) { split($0, a, "\t"); split(a[1], m, " "); print (m[2] == "tree" ? "d" : "f") " " m[4] " " a[2] } }
@@ -446,25 +464,25 @@ case "$op" in
     sha=$(rev "$1") || exit 1
     fmt='%h %cs %an: %s'
     if [ $# -eq 3 ]; then
-      p=$(path_ok "$2") || exit 1; r=$(range "$3") || exit 1; set -- $r
-      is_blob "$sha" "$p" || die "'$p' is not a file at $(s12 "$sha")."
-      printf '@%s log of %s#L%s-L%s\n' "$(s12 "$sha")" "$p" "$1" "$2"
+      path_ok "$2"; range "$3"; set -- "$x" "$y"
+      is_blob "$sha" "$p" || die "'$p' is not a file at ${sha:0:12}."
+      printf '@%s log of %s#L%s-L%s\n' "${sha:0:12}" "$p" "$1" "$2"
       g log --no-color -s -n "$LOG_CAP" --format="$fmt" -L "$1,$2:$p" "$sha" 2>/dev/null | grep -v '^$'
     elif [ $# -eq 2 ]; then
-      p=$(path_ok "$2") || exit 1
-      printf '@%s log of %s\n' "$(s12 "$sha")" "$p"
+      path_ok "$2"
+      printf '@%s log of %s\n' "${sha:0:12}" "$p"
       g log --no-color -n "$LOG_CAP" --format="$fmt" "$sha" -- "$p"
     else
-      printf '@%s log of %s\n' "$(s12 "$sha")" "$(here)"
-      g log --no-color -n "$LOG_CAP" --format="$fmt" "$sha" -- "$(here)"
+      printf '@%s log of %s\n' "${sha:0:12}" "$here"
+      g log --no-color -n "$LOG_CAP" --format="$fmt" "$sha" -- "$here"
     fi
     if [ "$(g rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then printf '(shallow clone: history stops at the shallow boundary)\n'; fi
     ;;
   blame)
-    sha=$(rev "$1") || exit 1; p=$(path_ok "$2") || exit 1; r=$(range "$3") || exit 1; set -- $r
+    sha=$(rev "$1") || exit 1; path_ok "$2"; range "$3"; set -- "$x" "$y"
     [ $(($2 - $1 + 1)) -le "$SHOW_MAX" ] || die "at most $SHOW_MAX lines per call."
-    is_blob "$sha" "$p" || die "'$p' is not a file at $(s12 "$sha")."
-    printf '@%s blame %s#L%s-L%s\n' "$(s12 "$sha")" "$p" "$1" "$2"
+    is_blob "$sha" "$p" || die "'$p' is not a file at ${sha:0:12}."
+    printf '@%s blame %s#L%s-L%s\n' "${sha:0:12}" "$p" "$1" "$2"
     g blame --no-progress --date=short -L "$1,$2" "$sha" -- "$p" | cut -c1-"$LINE_CAP"
     ;;
   branches)
@@ -481,7 +499,7 @@ case "$op" in
   contains)
     sha=$(rev "$1") || exit 1
     b=$(g branch -r --no-color --contains "$sha" --format='%(refname)' | grep -v '/HEAD$' | sed 's#^refs/remotes/##' | head -n 50)
-    if [ -n "$b" ]; then printf '%s\n' "$b"; else printf 'unpushed: %s is on no remote branch\n' "$(s12 "$sha")"; fi
+    if [ -n "$b" ]; then printf '%s\n' "$b"; else printf 'unpushed: %s is on no remote branch\n' "${sha:0:12}"; fi
     ;;
   verify-all|drift-all)
     # Every citation <path>#L<x>[-L<y>] @<sha> in a file, checked one by one.
