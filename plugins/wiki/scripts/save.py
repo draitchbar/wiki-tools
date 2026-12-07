@@ -126,6 +126,8 @@ _FILE_URL = re.compile(r"file://(/(?!/)[!-~]*)")  # no host, no UNC (file:////)
 _GH_NAME = re.compile(r"[A-Za-z0-9._-]+")
 _GH_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 _BAD_REF = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
+_PUSH_INSTEAD = re.compile(r"url\..*\.pushinsteadof", re.DOTALL)  # git's ^...$, . matching \n too
+_FETCHED = re.compile(rb"([0-9a-f]{40}|[0-9a-f]{64})(?:\t|\n|\Z)")  # FETCH_HEAD's first sha
 
 
 class Refused(Exception):
@@ -301,10 +303,17 @@ class Git:
         self.env = clean_env()
         self.hooks = hooks_dir()
         self.root: str | None = None
-        top = self.out("rev-parse", "--show-toplevel")
-        if not top:
+        # One call (a process is slow on Windows, #123): the root, MERGE_HEAD's and FETCH_HEAD's
+        # paths from here (files, also with reftable), HEAD's commit (head, fixed until integrate);
+        # when it fails, one without HEAD tells no commit yet (head "") from no repo.
+        start = ("rev-parse", "--show-toplevel", "--git-path", "MERGE_HEAD", "--git-path", "FETCH_HEAD")
+        r = self.run(*start, "--verify", "-q", "HEAD^{commit}")
+        r = r if r.returncode == 0 else self.run(*start)
+        got = r.stdout.decode("utf-8", "surrogateescape").split("\n") if r.returncode == 0 else []
+        if len(got) < 4 or not got[0]:
             raise Refused("not inside a git repo; run it from the wiki")
-        self.root = top.rstrip("\n")
+        self.root, self.head = got[0], got[3].strip()
+        self.merge_head, self.fetch_head = (os.path.join(os.getcwd(), p) for p in got[1:3])
 
     def argv(self, *args: str) -> list[str]:
         return ["git", "-c", "core.hooksPath=" + self.hooks, "-c", "http.sslVerify=true"] + list(args)
@@ -391,9 +400,11 @@ def load_config(g: Git) -> dict[str, Any]:
     if head is None:
         raise Refused("saving is off for this wiki (no committed %s)" % CONFIG)
     # Through git, so line-ending conversion (core.autocrlf) counts as no
-    # change; staged and working-tree changes both refuse.
-    if (not g.ok("diff", "--quiet", "--no-ext-diff", "HEAD", "--", CONFIG)
-            or not g.ok("diff", "--quiet", "--no-ext-diff", "--cached", "HEAD", "--", CONFIG)
+    # change; staged and working-tree changes both refuse. A clean file takes
+    # one status call; else the diffs decide (status lists a CRLF copy of an LF blob).
+    if ((g.out("status", "--porcelain", "-z", "--", CONFIG) != ""
+         and (not g.ok("diff", "--quiet", "--no-ext-diff", "HEAD", "--", CONFIG)
+              or not g.ok("diff", "--quiet", "--no-ext-diff", "--cached", "HEAD", "--", CONFIG)))
             or not os.path.isfile(os.path.join(str(g.root), CONFIG))):
         raise Refused("%s differs from the committed one" % CONFIG,
                       "Commit or restore it (you, not Claude): saving reads only the committed config.")
@@ -422,7 +433,10 @@ def check_url(g: Git, url: str) -> str | None:
     """The URL git will really use is the pinned one. In a cloud session,
     returns origin's URL (for track_origin; git config doesn't change
     during a save), else None."""
-    pi = g.out("config", "--get-regexp", r"^url\..*\.pushinsteadof$")
+    # git's config in one call: (key as --get-regexp matches it, value or None); pi as it prints them.
+    conf = [(k, v if nl else None) for k, nl, v in
+            (e.partition("\n") for e in (g.out("config", "-z", "--list") or "").split("\0") if e)]
+    pi = "".join(k + ("" if v is None else " " + v) + "\n" for k, v in conf if _PUSH_INSTEAD.fullmatch(k))
     if pi:
         raise Refused("git config has a url.*.pushInsteadOf setting, which could send the push "
                       "elsewhere", *pi.rstrip("\n").split("\n"),
@@ -431,8 +445,7 @@ def check_url(g: Git, url: str) -> str | None:
     # git takes a URL argument as a remote's name first: remote.<url>.pushurl
     # (or .url, ...) would send the push elsewhere. Spellings git might
     # match are refused too.
-    rc = g.out("config", "--name-only", "--get-regexp", r"^remote\.")
-    named = sorted({k for k in (rc or "").split("\n") if k.count(".") >= 2
+    named = sorted({k for k, _ in conf if k.startswith("remote.") and k.count(".") >= 2
                     and normal(k[len("remote."):k.rindex(".")]) == normal(url)})
     if named:
         raise Refused("git config has a remote named like the wiki's URL, which could send the push "
@@ -558,7 +571,14 @@ def fetch_base(g: Git, turl: str, base: str) -> tuple[str, str]:
     HEAD and it have no merge base): its sha and that merge base."""
     g.must("can't fetch %s from the wiki's remote" % base,
            "fetch", "--no-tags", "--no-recurse-submodules", turl, "refs/heads/" + base)
-    rsha = g.must("can't fetch %s from the wiki's remote" % base, "rev-parse", "FETCH_HEAD").strip()
+    try:  # the fetched sha, from FETCH_HEAD itself
+        with open(g.fetch_head, "rb") as f:
+            m = _FETCHED.match(f.readline())
+    except OSError:
+        m = None
+    if m is None:
+        raise Refused("can't fetch %s from the wiki's remote" % base)
+    rsha = m.group(1).decode("ascii")
     mb = g.out("merge-base", "HEAD", rsha)
     if mb is None:
         if (g.out("rev-parse", "--is-shallow-repository") or "").strip() == "true":
@@ -616,7 +636,7 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
     r = g.run("merge", "--no-ff", "--no-edit", "-m", MERGE_MSG % base, rsha)
     if r.returncode == 0:
         return "merge"
-    if g.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+    if os.path.exists(g.merge_head):
         out = g.out("diff", "--name-only", "--diff-filter=U", "-z") or ""
         raise Conflict(base, sorted({f for f in out.split("\0") if f}))
     raise Refused("can't merge %s from the wiki's remote" % base, *_lines(r.stderr + r.stdout))
@@ -864,11 +884,9 @@ def dirty_warning(g: Git) -> None:
 
 def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     g = Git()
-    if g.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+    if os.path.exists(g.merge_head):  # the file: one naming no commit refuses too
         raise Refused("a merge is in progress", "Resolve its conflicts, commit the merge, then save again.")
-    # HEAD can only hold a commit, so this is `rev-parse HEAD`; it doesn't
-    # move until integrate.
-    head = (g.out("rev-parse", "-q", "--verify", "HEAD^{commit}") or "").strip()
+    head = g.head
     if not head:
         raise Refused("this wiki has no commit yet")
     cfg = load_config(g)

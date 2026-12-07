@@ -29,7 +29,9 @@ CEILINGS = {
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
     "plugins/wiki/scripts/sourcelib.py": 1418,
-    "plugins/wiki/scripts/save.py": 1005,
+    # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
+    # as files, the config's status with the diffs only when it lists the file, one config list.
+    "plugins/wiki/scripts/save.py": 1023,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
     # what cloud_blocked blocks, before any reader call.
