@@ -510,6 +510,7 @@ def test_non_ff_conflict(wk, calls):
     assert (wk.w / ".git/MERGE_HEAD").exists()
     assert wk.remote() == before
     refused(wk.save(), "a merge is in progress")
+    refused(wk.save("--update"), "a merge is in progress")
     write(wk.w / ".git/MERGE_HEAD", "not a sha\n")
     r, got = counted(wk, calls)
     refused(r, "a merge is in progress")

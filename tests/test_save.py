@@ -182,6 +182,7 @@ def test_remote_pin_differs(wk):
     git(wk.other, "push", "-q", "origin", "HEAD:main")
     r = wk.save()
     refused(r, "the wiki's remote pins %s, this commit %s" % (file_url(wk.t / "moved.git"), wk.url))
+    refused(wk.save("--update"), "the wiki's remote pins")
 
 
 # --- where the push goes --------------------------------------------------------

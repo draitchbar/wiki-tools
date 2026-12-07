@@ -35,9 +35,8 @@ def test_github_ok(ghw):
     assert se(r) == ""
 
 
-# The first case in the plain form and --unattended (which pushes without
-# the user; save calls protection the same way in every form but
-# --update); the others once.
+# The first case in all three forms that check (save calls protection the
+# same way in each); the others once.
 @pytest.mark.parametrize("mode,why", [
     pytest.param("no-deletion", "example/wiki doesn't protect main: no deletion rule",
                  id="save/refuse-github-no-deletion-rule"),
@@ -57,7 +56,7 @@ def test_github_ok(ghw):
 def test_github_refused(mode, why, ghw):
     before = ghw.remote()
     ghw.commit("page", "wiki/page.md")
-    forms = ([], ["--unattended"]) if mode == "no-deletion" else ([],)
+    forms = ([], ["--check"], ["--unattended"]) if mode == "no-deletion" else ([],)
     for args in forms:
         r = ghw.save(*args, env={"FAKE_GH_MODE": mode})
         refused(r, why)
