@@ -305,14 +305,16 @@ class Git:
         self.root: str | None = None
         # One call (a process is slow on Windows, #123): the root, MERGE_HEAD's and FETCH_HEAD's
         # paths from here (files, also with reftable), HEAD's commit (head, fixed until integrate);
-        # when it fails, one without HEAD tells no commit yet (head "") from no repo.
+        # when it fails, one without HEAD tells no commit yet (head "") from no repo. Any
+        # other line count (a newline in a path) refuses.
         start = ("rev-parse", "--show-toplevel", "--git-path", "MERGE_HEAD", "--git-path", "FETCH_HEAD")
-        r = self.run(*start, "--verify", "-q", "HEAD^{commit}")
-        r = r if r.returncode == 0 else self.run(*start)
+        r, n = self.run(*start, "--verify", "-q", "HEAD^{commit}"), 4
+        if r.returncode != 0:
+            r, n = self.run(*start), 3
         got = r.stdout.decode("utf-8", "surrogateescape").split("\n") if r.returncode == 0 else []
-        if len(got) < 4 or not got[0]:
+        if len(got) != n + 1 or got[n] or not got[0]:
             raise Refused("not inside a git repo; run it from the wiki")
-        self.root, self.head = got[0], got[3].strip()
+        self.root, self.head = got[0], (got[3] if n == 4 else "")
         self.merge_head, self.fetch_head = (os.path.join(os.getcwd(), p) for p in got[1:3])
 
     def argv(self, *args: str) -> list[str]:
@@ -435,7 +437,7 @@ def check_url(g: Git, url: str) -> str | None:
     during a save), else None."""
     # git's config in one call: (key as --get-regexp matches it, value or None); pi as it prints them.
     conf = [(k, v if nl else None) for k, nl, v in
-            (e.partition("\n") for e in (g.out("config", "-z", "--list") or "").split("\0") if e)]
+            (e.partition("\n") for e in g.must("can't read git's config", "config", "-z", "--list").split("\0") if e)]
     pi = "".join(k + ("" if v is None else " " + v) + "\n" for k, v in conf if _PUSH_INSTEAD.fullmatch(k))
     if pi:
         raise Refused("git config has a url.*.pushInsteadOf setting, which could send the push "

@@ -12,7 +12,7 @@ import save
 
 from conftest import PLUGIN_BASH, call_main, git, write
 import save_wiki
-from save_wiki import call_in, file_url, refused, se, so
+from save_wiki import call_in, file_url, out, refused, se, so
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk = save_wiki.fakebin, save_wiki.built, save_wiki.wk
@@ -190,3 +190,80 @@ def test_pushinsteadof_details(wk, calls):
         "url.file:///a.invalid/.pushinsteadof file:///b.invalid/", "url.file:///c.invalid/.pushinsteadof ",
         "url.file:///d.invalid/.pushinsteadof"]
     assert [c for c in got if c[0] == "config"] == [("config", "-z", "--list")]
+
+
+@pytest.mark.checks("save/merge-head-ref-not-a-merge")
+def test_merge_head_ref_not_a_merge(wk, calls):
+    """A branch or tag named MERGE_HEAD is no merge in progress: the save
+    goes on (`rev-parse --verify MERGE_HEAD` resolved it, so it refused)."""
+    wk.commit("mine", "wiki/mine.md")
+    git(wk.w, "update-ref", "refs/heads/MERGE_HEAD", "HEAD")
+    assert out("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wk.w) == wk.head()
+    git(wk.w, "update-ref", "refs/tags/MERGE_HEAD", "HEAD")
+    r, got = run(wk, calls)
+    assert r.rc == 0 and so(r).startswith("saved "), r
+    check(got, 16)
+
+
+def fake_run(monkeypatch, want, fake):
+    """save's git calls whose arguments start with want answer fake(real result)."""
+    real = save.Git.run
+
+    def run(self, *args, input=b""):
+        r = real(self, *args, input=input)
+        return fake(r) if args[:len(want)] == want else r
+    monkeypatch.setattr(save.Git, "run", run)
+
+
+@pytest.mark.checks("save/start-lines-fail-closed")
+def test_start_lines_fail_closed(wk, calls, monkeypatch):
+    """The start call's output must have exactly its lines (a newline in a
+    path adds one): else it refuses, with or without the HEAD line."""
+    wk.commit("mine", "wiki/mine.md")
+    fake_run(monkeypatch, START, lambda r: subprocess.CompletedProcess(
+        r.args, r.returncode, b"/extra\n" + r.stdout, r.stderr))
+    r, got = run(wk, calls)
+    refused(r, "not inside a git repo; run it from the wiki")
+    check(got, 1)
+    git(wk.w, "update-ref", "-d", "HEAD")
+    r, got = run(wk, calls)
+    refused(r, "not inside a git repo; run it from the wiki")
+    check(got, 2)
+
+
+@pytest.mark.checks("save/refuse-config-unreadable")
+def test_config_list_fails(wk, calls, monkeypatch):
+    """`config -z --list` failing refuses (never "no settings")."""
+    wk.commit("mine", "wiki/mine.md")
+    fake_run(monkeypatch, ("config", "-z", "--list"), lambda r: subprocess.CompletedProcess(
+        r.args, 128, b"", b"fatal: bad config line 1\n"))
+    r, got = run(wk, calls)
+    refused(r, "can't read git's config")
+    assert se(r) == "save: refused: can't read git's config\nfatal: bad config line 1\n", r
+    assert got[-1] == ("config", "-z", "--list")
+
+
+@pytest.mark.checks("save/git-calls-config-status-listed")
+def test_config_status_listed(wk, calls):
+    """When status lists the config, the two diffs decide: a CRLF copy
+    under core.autocrlf saves (2 calls more); a staged change refuses."""
+    git(wk.w, "config", "core.autocrlf", "true")
+    p = wk.w / save.CONFIG
+    good = p.read_bytes()
+    p.write_bytes(good.replace(b"\n", b"\r\n"))
+    write(wk.w / "wiki/mine.md", "mine\n")
+    git(wk.w, "add", "wiki/mine.md")
+    git(wk.w, "commit", "-qm", "mine")
+    r, got = run(wk, calls)
+    assert r.rc == 0 and so(r).startswith("saved "), r
+    check(got, 18)
+    assert [c[:3] for c in got if c[0] in ("status", "diff")][:3] == [
+        ("status", "--porcelain", "-z"), ("diff", "--quiet", "--no-ext-diff"),
+        ("diff", "--quiet", "--no-ext-diff")]
+    git(wk.w, "config", "core.autocrlf", "false")
+    wk.config(enabled=True, url=file_url(wk.t / "elsewhere.git"), base="main")
+    git(wk.w, "add", save.CONFIG)
+    p.write_bytes(good)
+    r, got = run(wk, calls)
+    refused(r, ".claude/settings.wiki.json differs from the committed one")
+    check(got, 5)
