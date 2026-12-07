@@ -264,9 +264,10 @@ _NAME_END = "(?![a-z0-9_.-])"
 # repository its .github/copilot, hooks, skills, agents and mcp.json; under
 # ~/.copilot (matched anywhere, as .claude/plugins is: a superset of "under
 # home") and under $COPILOT_HOME (Context._copilot_home) its plugins,
-# plugin data, settings, hooks and MCP configuration; also written through
-# the variable, $X, ${X} or $env:X, bare or in double quotes.
-_COPILOT_ENTRIES = r"(?:installed-plugins|plugin-data|config\.json|settings\.json|hooks|mcp-config\.json)"
+# plugin data, settings, hooks, MCP setup, saved approvals and what every
+# session loads (instructions, agents, skills); also via $X, ${X}, $env:X.
+_COPILOT_ENTRIES = (r"(?:installed-plugins|plugin-data|config\.json|settings\.json|hooks|mcp-config\.json|mcp"
+                    r"|permissions-config\.json|copilot-instructions\.md|instructions|agents|skills)")
 _SEGMENTS = re.compile(
     r"(?:\.claude/plugins|\.github/(?:copilot|hooks|skills|agents|mcp\.json)|\.copilot/" + _COPILOT_ENTRIES
     + r'|(?:\$copilot_home|\$\{copilot_home\}|\$env:copilot_home|\$\{env:copilot_home\})"?/'

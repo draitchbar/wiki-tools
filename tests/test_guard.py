@@ -1383,6 +1383,21 @@ COPILOT_CALLS = [
      "always"),
     ("var-session-state", "Bash", {"command": "cat $COPILOT_HOME/session-state/x"}, "never"),
     ("home-var", "Bash", {"command": "cat $HOME/ch/settings.json"}, "tilde"),
+    # Issue #217: saved approvals and what every session loads.
+    ("value-approvals-write", "Write", {"file_path": "@CH@/permissions-config.json", "content": "{}"}, "value"),
+    ("value-instructions-ps", "PowerShell", {"command": "Set-Content @CH_WIN@\\copilot-instructions.md x"},
+     "value"),
+    ("value-skills-write", "Write", {"file_path": "@CH@/skills/x/SKILL.md", "content": "x"}, "value"),
+    ("value-agents-bash", "Bash", {"command": "cp a.md @CH_BASH@/agents/"}, "value"),
+    ("value-mcp-dir-bash", "Bash", {"command": "cat @CH@/mcp/x.json"}, "value"),
+    ("value-mcp-notes", "Write", {"file_path": "@CH@/mcp-notes.md", "content": "x"}, "never"),
+    ("value-skills-old", "Write", {"file_path": "@CH@/skills-old/a.md", "content": "x"}, "never"),
+    ("value-oauth", "Bash", {"command": "ls @CH@/mcp-oauth-config"}, "never"),
+    ("default-approvals-bash", "Bash", {"command": "cat ~/.copilot/permissions-config.json"}, "always"),
+    ("default-instructions-dir", "Bash", {"command": "echo x > ~/.copilot/instructions/a.md"}, "always"),
+    ("var-approvals-ps", "PowerShell", {"command": "Get-Content $env:COPILOT_HOME\\permissions-config.json"},
+     "always"),
+    ("var-skills", "Bash", {"command": 'rm -rf "$COPILOT_HOME"/skills/x'}, "always"),
 ]
 
 
