@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 import lint
@@ -72,6 +73,20 @@ def wc(cli, w, env=None):
     return cli("wiki-check", cwd=w, env=env)
 
 
+# The tests about check 10, the hooks' Python, probe it for real; every other
+# in-process run gets the answer hook_python's shim would give, without
+# starting it (a `py.cmd` start on Windows). Launcher runs keep the real probe.
+_PROBED = {"test_good", "test_hooks_python", "test_hooks_python_real"}
+
+
+@pytest.fixture(autouse=True)
+def _hooks_probe(request, monkeypatch):
+    if request.node.originalname not in _PROBED:
+        v = sys.version_info
+        line = "the hooks find Python %d.%d.%d %s" % (v[0], v[1], v[2], posix(sys.executable))
+        monkeypatch.setattr(wiki_check.Check, "hooks_python", lambda self: self.ok(line))
+
+
 @pytest.mark.checks("wiki-check/good-wiki-passes", "wiki-check/good-summary", "wiki-check/python-found",
                     "wiki-check/no-import")
 @pytest.mark.boundary("wiki-check/boundary-pass", "success: exit 0, the report on stdout, nothing on stderr")
@@ -89,6 +104,45 @@ def test_good(good, cli, tmp_path):
     assert "PASS the hooks find Python 3." in out
     assert "PASS CLAUDE.md has no schema imports" in out
     assert "outside the wiki layout" not in out
+
+
+GIT_CALLS = 8
+
+
+@pytest.mark.checks("wiki-check/git-calls", "wiki-check/renamed-uncommitted")
+def test_git_calls(mk, cli, monkeypatch):
+    """A run starts at most GIT_CALLS git processes, none twice: `ls-files`
+    and `status` once a run, not once a file. Counted where every start goes
+    (subprocess.Popen), lint's own git included. The wiki has a staged
+    rename (`R  new NUL old` in status -z): the new path is uncommitted, the
+    old one no entry of its own."""
+    w = mk("gc")
+    inst = w / ".claude/sources/instances"
+    git(w, "mv", ".claude/sources/instances/scans.md", ".claude/sources/instances/scanz.md")
+    write(inst / "scanz.md", (inst / "scanz.md").read_text().replace("key: scans", "key: scanz"))
+    write(w / "raw/sync-log.md", (w / "raw/sync-log.md").read_text() + "last_checked_scanz: never\n")
+    git(w, "add", "-A")
+    st = subprocess.run(["git", "-C", str(w), "status", "--porcelain", "-z"], capture_output=True, check=True)
+    assert b"R  .claude/sources/instances/scanz.md\0.claude/sources/instances/scans.md\0" in st.stdout, st
+    calls = []
+    real = subprocess.Popen
+
+    class Counted(real):
+        def __init__(self, args, *a, **k):
+            calls.append(list(args))
+            super().__init__(args, *a, **k)
+
+    monkeypatch.setattr(subprocess, "Popen", Counted)
+    out = text(wc(cli, w))
+    monkeypatch.undo()
+    assert "FAIL `.claude/sources/instances/scanz.md` has uncommitted changes" in out, out
+    assert "PASS source `scanz` (type local-folder) is valid" in out, out
+    assert "scans" not in out, out
+    assert "PASS `.claude/settings.json` is committed" in out, out
+    gits = [c for c in calls if os.path.basename(c[0]).lower() in ("git", "git.exe")]
+    assert gits == calls, calls
+    assert len(gits) <= GIT_CALLS, "\n".join(" ".join(c) for c in gits)
+    assert len({tuple(c) for c in gits}) == len(gits), "\n".join(" ".join(c) for c in gits)
 
 
 def _fake_python(d, sh, cmd):
@@ -113,8 +167,8 @@ def _git_only(d):
 @pytest.mark.checks("wiki-check/hooks-python-real")
 def test_hooks_python_real(good, cli):
     """The one case with the machine's own `py -3` / `python3` (every other
-    wiki-check runs with hook_python's): found, 3.11 or later, as the hooks
-    need it."""
+    wiki-check runs with hook_python's, or in-process with _hooks_probe's
+    answer): found, 3.11 or later, as the hooks need it."""
     out = text(wc(cli, good[1], {"PATH": os.environ.get("PATH", "")}))
     assert re.search(r"^- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ ", out, re.M), out
 
