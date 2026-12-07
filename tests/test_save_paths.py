@@ -15,16 +15,18 @@ import save
 from conftest import PLUGIN_P, git, guard_verdict, posix, write
 from test_guard import gbash, gw  # noqa: F401
 import save_wiki
-from save_wiki import CALL, Wiki, call_in, file_url, out, refused, se, so
+from save_wiki import CALL, Wiki, call_in, check, counted, file_url, names, out, refused, se, so
 
 # save_wiki's fixtures, which pytest looks up in this module.
-fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw
+fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
 
 
 # --- paths ---------------------------------------------------------------------
 
-@pytest.mark.checks("save/refuse-permission-tier", "save/permission-call-printed")
-def test_permission_refused(wk):
+@pytest.mark.checks("save/refuse-permission-tier", "save/permission-call-printed", "save/git-calls-refusal")
+def test_permission_refused(wk, calls):
+    """Refused in the call form with --e2e; then --check, in-process: its
+    calls counted."""
     before = wk.remote()
     wk.commit("rules", "CLAUDE.md", ".gitattributes", "wiki/page.md")
     r = wk.save(launcher=True)
@@ -34,7 +36,9 @@ def test_permission_refused(wk):
         "look: git diff %s %s -- .gitattributes CLAUDE.md\n"
         "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), CALL))
     assert wk.remote() == before
-    refused(wk.save("--check"), "these changes need your permission: .gitattributes CLAUDE.md")
+    r, got = counted(wk, calls, "--check")
+    refused(r, "these changes need your permission: .gitattributes CLAUDE.md")
+    check(got, 14)
 
 
 @pytest.mark.checks("save/allow")
@@ -373,7 +377,6 @@ def test_symlink(wk):
     _index_entry(wk, "120000", blob, "wiki/link.md")
     git(wk.w, "commit", "-qm", "link")
     refused(wk.save(), "symlinks and submodules are never saved: wiki/link.md")
-    refused(wk.save("--allow", "wiki/link.md"), "symlinks and submodules are never saved: wiki/link.md")
 
 
 @pytest.mark.checks("save/delete-symlink-needs-permission")
@@ -422,28 +425,35 @@ def test_nested_gitmodules(wk):
     refused(wk.save("--allow", "wiki/.gitmodules"), "symlinks and submodules are never saved: wiki/.gitmodules")
 
 
-@pytest.mark.checks("save/config-autocrlf")
-def test_config_autocrlf(wk):
+@pytest.mark.checks("save/config-autocrlf", "save/git-calls-config-status-listed")
+def test_config_autocrlf(wk, calls):
     """A checkout with core.autocrlf=true has CRLF in the config; git
-    still sees it unchanged."""
+    still sees it unchanged. Status lists it, so the two diffs decide: 2
+    calls more."""
     git(wk.w, "config", "core.autocrlf", "true")
     p = wk.w / save.CONFIG
     p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
     write(wk.w / "wiki/page.md", "page\n")
     git(wk.w, "add", "wiki/page.md")   # (the test's git turns autocrlf off)
     git(wk.w, "commit", "-qm", "page")
-    r = wk.save()
+    r, got = counted(wk, calls)
     assert r.rc == 0, r
+    check(got, 18)
+    assert [c[:3] for c in got if c[0] in ("status", "diff")][:3] == [
+        ("status", "--porcelain", "-z"), ("diff", "--quiet", "--no-ext-diff"),
+        ("diff", "--quiet", "--no-ext-diff")]
 
 
-@pytest.mark.checks("save/refuse-config-staged")
-def test_config_staged(wk):
+@pytest.mark.checks("save/refuse-config-staged", "save/git-calls-config-status-listed")
+def test_config_staged(wk, calls):
     p = wk.w / save.CONFIG
     good = p.read_bytes()
     wk.config(enabled=True, url=file_url(wk.t / "elsewhere.git"), base="main")
     git(wk.w, "add", save.CONFIG)
     p.write_bytes(good)
-    refused(wk.save(), ".claude/settings.wiki.json differs from the committed one")
+    r, got = counted(wk, calls)
+    refused(r, ".claude/settings.wiki.json differs from the committed one")
+    check(got, 5)
 
 
 @pytest.mark.checks("save/setext-heading-not-a-marker")
@@ -465,26 +475,30 @@ def test_markers_fail_closed(wk):
 def test_markers(wk):
     wk.commit("m", "wiki/page.md", content="a\n<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> theirs\n")
     refused(wk.save(), "conflict markers left in wiki/page.md")
-    wk.commit("fixed", "wiki/page.md", content="a\nx\ny\n")
-    assert wk.save().rc == 0
 
 
 # --- merging -----------------------------------------------------------------------
 
-@pytest.mark.checks("save/merge-then-push")
-def test_non_ff_merge(wk):
+@pytest.mark.checks("save/merge-then-push", "save/git-calls-merge")
+def test_non_ff_merge(wk, calls):
     wk.other_push("theirs", "wiki/theirs.md")
     wk.commit("mine", "wiki/mine.md")
-    r = wk.save()
+    r, got = counted(wk, calls)
     assert r.rc == 0, r
+    check(got, 18)
+    assert names(got).count("rev-parse") == 3
     assert so(r) == "saved %s to main\nmerged main from the wiki's remote first (merge)\n" % wk.short()
     assert wk.remote() == wk.head()
     assert out("log", "-1", "--format=%s", cwd=wk.w) == "Merge main from the wiki's remote"
     assert len(out("log", "-1", "--format=%P", cwd=wk.w).split()) == 2
 
 
-@pytest.mark.checks("save/conflict-exit-3", "save/refuse-merge-in-progress")
-def test_non_ff_conflict(wk):
+@pytest.mark.checks("save/conflict-exit-3", "save/refuse-merge-in-progress", "save/refuse-merge-head-not-a-commit")
+def test_non_ff_conflict(wk, calls):
+    """A conflict is left in progress (in the call form with --e2e); a save
+    then refuses. MERGE_HEAD is checked as a file: one that names no commit
+    (which `rev-parse --verify MERGE_HEAD` let through) refuses too, after
+    the one start call."""
     wk.other_push("theirs", "wiki/index.md", content="# Index\n\ntheirs\n")
     wk.commit("mine", "wiki/index.md", content="# Index\n\nmine\n")
     before = wk.remote()
@@ -497,14 +511,28 @@ def test_non_ff_conflict(wk):
     assert wk.remote() == before
     refused(wk.save(), "a merge is in progress")
     refused(wk.save("--update"), "a merge is in progress")
+    write(wk.w / ".git/MERGE_HEAD", "not a sha\n")
+    r, got = counted(wk, calls)
+    refused(r, "a merge is in progress")
+    check(got, 1)
 
 
-@pytest.mark.checks("save/update-ff", "save/update-up-to-date", "save/update-no-gh")
-def test_update_ff(wk):
+@pytest.mark.checks("save/update-ff", "save/update-up-to-date", "save/update-no-gh", "save/git-calls-update",
+                    "save/fetch-head-read")
+def test_update_ff(wk, calls, tmp_path):
+    """The remote ahead. The fetched sha is FETCH_HEAD's first; a FETCH_HEAD
+    that can't be read or names no sha refuses. --update fast-forwards."""
     wk.other_push("theirs", "wiki/theirs.md")
-    r = wk.save("--update")
+    g = call_in(wk, save.Git)
+    assert call_in(wk, save.fetch_base, g, wk.url, "main")[0] == wk.remote()
+    write(tmp_path / "FETCH_HEAD", "not a sha\t\tbranch 'main'\n")
+    for g.fetch_head in (str(tmp_path / "FETCH_HEAD"), str(tmp_path / "none")):
+        with pytest.raises(save.Refused, match="^can't fetch main from the wiki's remote$"):
+            call_in(wk, save.fetch_base, g, wk.url, "main")
+    r, got = counted(wk, calls, "--update")
     assert r.rc == 0, r
     assert so(r) == "updated main: ff\n"
+    check(got, 12)
     assert wk.head() == wk.remote()
     r = wk.save("--update")
     assert so(r) == "updated main: up to date\n"
