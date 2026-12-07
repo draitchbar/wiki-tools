@@ -11,8 +11,13 @@ section of run-tests.sh).
 The bash side runs once, in one bash process over every file; contract.py
 is called in-process. A few instance files are left out (SKIP): each adds no
 frontmatter shape a kept file lacks, and the bash side costs a few
-processes per file and key (slow on Windows, #123)."""
+processes per file and key (slow on Windows, #123). For the same reason
+every key is compared only in the edge cases and the files SKIP's reasons
+name (FULL: they stand in for the skipped ones); the other files compare
+has-fm, the absent key and the first key of each shape (_shape_keys)."""
 
+
+import re
 
 import pytest
 
@@ -52,12 +57,54 @@ SKIP = {
     _GW + "tracker.md": "`|` in items, a body after the block: teams.md, gmail.md",
 }
 
-# For each file: its keys (from src_fm, as before), then src_has_fm and
-# src_values per key, NUL-separated.
+# Compared on every key, beside the edge cases: the files SKIP's reasons name.
+FULL = {
+    "guard-wiki/.claude/sources/instances/code.md",
+    "guard-wiki/.claude/sources/instances/gmail.md",
+    "guard-wiki/.claude/sources/instances/teams.md",
+    "sources/lib-source/wiki/.claude/sources/instances/good.md",
+    "sources/lib-source/wiki/.claude/sources/instances/loc1.md",
+}
+
+
+def _full(name):
+    return name.startswith("cp-edge/") or name in FULL
+
+
+def _shape(path, key):
+    """A key's frontmatter shape: a value on its line (scalar), `- item`
+    lines under it (list) or neither (empty); and whether src_field reads
+    it (a lower-case name) or only src_list does."""
+    line = next(ln for ln in contract.fm(path) if ln.startswith(key + ":"))
+    kind = "scalar" if line[len(key) + 1:].strip() else "list" if contract.list_(path, key) else "empty"
+    return kind, bool(re.fullmatch(r"[a-z_]+", key))
+
+
+def _shape_keys(path):
+    """The first key of each shape in path's frontmatter (the keys as the
+    bash side finds them), as one word list for BASH_SIDE."""
+    keys = sorted({m.group(1) for ln in contract.fm(path) for m in [re.match(r"([A-Za-z_]+):", ln)] if m})
+    first = {}
+    for k in keys:
+        first.setdefault(_shape(path, k), k)
+    contract._cache.clear()
+    return " ".join(sorted(first.values()))
+
+
+# For each file and its keys ("-": every key in src_fm's lines, once each,
+# found with builtins): the keys compared, then src_has_fm and src_values
+# per key, NUL-separated.
 BASH_SIDE = r'''. "$1/lib-source.sh"; shift
-for f; do
-  keys=$(src_fm "$f" | sed -n 's/^\([A-Za-z_]\{1,\}\):.*/\1/p' | LC_ALL=C sort -u)
-  printf '%s\n' $keys nosuch_key | paste -sd' ' -
+while [ "$#" -ge 2 ]; do
+  f=$1 keys=$2; shift 2
+  if [ "$keys" = - ]; then
+    keys=
+    while IFS= read -r ln; do
+      [[ $ln =~ ^([A-Za-z_]+): ]] || continue
+      case " $keys " in *" ${BASH_REMATCH[1]} "*) ;; *) keys+=" ${BASH_REMATCH[1]}" ;; esac
+    done < <(src_fm "$f")
+  fi
+  echo $keys nosuch_key
   (src_has_fm "$f"; echo "has_fm $?"
    for k in $keys nosuch_key; do echo "-- $k"; src_values "$f" "$k"; done) 2>&1
   printf '\0'
@@ -79,17 +126,22 @@ def tree(tmp_path_factory, run):
         write(t / "cp-edge" / n, data)
     files = sorted(_found(), key=lambda p: posix(p).encode()) + [inst / "crlf.md"]
     files += sorted((t / "cp-edge").glob("*.md"))
-    r = run(["bash", "-c", BASH_SIDE, "_", SCRIPTS_P] + [posix(f) for f in files])
-    assert r.rc == 0, r
-    chunks = r.out.split(b"\0")[:-1]
-    assert len(chunks) == len(files)
-    out = {}
-    for f, c in zip(files, chunks, strict=True):
+    names = []
+    for f in files:
         name = posix(f)
         for pre in (posix(TESTS) + "/", posix(t) + "/"):
             if name.startswith(pre):
                 name = name[len(pre):]
                 break
+        names.append(name)
+    args = [a for f, n in zip(files, names, strict=True)
+            for a in (posix(f), "-" if _full(n) else _shape_keys(posix(f)))]
+    r = run(["bash", "-c", BASH_SIDE, "_", SCRIPTS_P] + args)
+    assert r.rc == 0, r
+    chunks = r.out.split(b"\0")[:-1]
+    assert len(chunks) == len(files)
+    out = {}
+    for f, name, c in zip(files, names, chunks, strict=True):
         keys, _, rest = c.partition(b"\n")
         out[name] = (posix(f), keys.decode("utf-8", "surrogateescape").split(), rest)
     return t, out
@@ -122,6 +174,8 @@ def _names():
 def test_parity(name, tree):
     _, out = tree
     path, keys, bash = out[name]
+    # A file of the other kind compares at least one of its own keys.
+    assert _full(name) or keys[:-1], keys
     contract._cache.clear()
     assert _python_side(path, keys) == bash
 

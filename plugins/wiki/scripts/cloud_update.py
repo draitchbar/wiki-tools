@@ -20,6 +20,11 @@ cleaned, as save.py's: every GIT_* variable dropped but GIT_SSL_CAINFO and
 GIT_SSL_CAPATH (the cloud proxy's CA), no prompt, no replace objects, the
 plugin's empty git-hooks-off as hooks, TLS checked.
 
+Test seam (tests only): WIKI_CLOUD_UPDATE_TEST_TIMEOUT=<n>, ASCII digits
+with 0 < n < 15, shortens the fetch's limit to n seconds, so the process
+test of the timeout needn't wait 15 s. Any other value is ignored: the
+variable can only shorten the limit, never raise or remove it.
+
 Standalone (neither sourcelib nor contract): everything it needs is
 imported before the merge, which may replace this file and wiki.py.
 """
@@ -33,10 +38,19 @@ import sys
 # The plugin folder this file runs from.
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FETCH_TIMEOUT = 15
+TEST_TIMEOUT = "WIKI_CLOUD_UPDATE_TEST_TIMEOUT"
 FAILED = "wiki plugin: update check failed; this session runs "
 COPIED = ("wiki plugin: this environment copies the plugin, so it can't update; see the setup "
           "script in cloud/SETUP.md")
 _KEEP = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")
+
+
+def _fetch_timeout() -> int:
+    """FETCH_TIMEOUT, or the shorter limit the test seam sets."""
+    v = os.environ.get(TEST_TIMEOUT, "")
+    if v.isascii() and v.isdigit() and 0 < int(v) < FETCH_TIMEOUT:
+        return int(v)
+    return FETCH_TIMEOUT
 
 
 def _git_env() -> dict[str, str]:
@@ -56,6 +70,7 @@ def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
             and os.path.isfile(os.path.join(top, "plugins", "wiki", ".claude-plugin", "plugin.json"))):
         return None
     env = _git_env()
+    limit = _fetch_timeout()
     hooks = root.replace("\\", "/") + "/git-hooks-off"
     g = ["git", "-C", top, "-c", "core.hooksPath=" + hooks, "-c", "http.sslVerify=true"]
 
@@ -68,7 +83,7 @@ def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
         return r.returncode, r.stdout.decode("utf-8", "replace").strip()
 
     def fetch(*args: str) -> int:
-        """git with no output, stopped after FETCH_TIMEOUT: terminated
+        """git with no output, stopped after limit (FETCH_TIMEOUT): terminated
         first (SIGTERM, so git can remove its locks), killed if it lingers.
         No pipe: a process git started could hold it open."""
         try:
@@ -77,7 +92,7 @@ def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
         except OSError:
             return 1
         try:
-            return p.wait(FETCH_TIMEOUT)
+            return p.wait(limit)
         except subprocess.TimeoutExpired:
             p.terminate()
             try:

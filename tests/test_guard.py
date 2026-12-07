@@ -153,10 +153,10 @@ BOUNDARY = [
 
 @pytest.mark.parametrize("fixture", [pytest.param(FIXTURES / (f + ".json"), id="hooks-json/boundary-" + n)
                                      for n, f in BOUNDARY])
-def test_boundary(fixture, gw, guard_run):
+def test_boundary(fixture, gw_read, guard_run):
     """The chosen fixtures through hooks.json's command, whatever --e2e
     says: same exit code, output and message as in-process."""
-    _check_fixture(fixture, gw, guard_run, launcher=True)
+    _check_fixture(fixture, gw_read(_is_wiki_fixture(fixture)), guard_run, launcher=True)
 
 
 @pytest.mark.parametrize("msg", [pytest.param(m, id="fixtures/%s has a fixture" % m.name)
@@ -383,7 +383,8 @@ def test_parse_non_string(tool, parsed):
     pytest.param("TodoWrite", "allow", id="guard/harmless-non-string-input"),
     pytest.param("NoSuchTool", "deny", id="guard/unknown-non-string-input"),
 ])
-def test_non_string_input(tool, want, gw, guard_run):
+def test_non_string_input(tool, want, gw_read, guard_run):
+    gw = gw_read()
     assert guard_verdict(guard_run(_bash_input(tool, ODD_INPUT), str(gw)))[0] == want
 
 
@@ -438,9 +439,10 @@ def test_hooks_json_sync_status_matcher():
     pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "deny",
                  id="hooks-json/unknown"),
 ])
-def test_hooks_json_every_tool(tool, ti, want, gw, guard_run):
+def test_hooks_json_every_tool(tool, ti, want, gw_read, guard_run):
     """The matcher sends every tool to the guard; through hooks.json's
     command, whatever --e2e says."""
+    gw = gw_read()
     assert guard_verdict(guard_run(_bash_input(tool, ti), str(gw), launcher=True))[0] == want
 
 
@@ -460,9 +462,10 @@ def test_hooks_json_guard_once():
 
 
 @pytest.mark.checks("guard/crash-blocks")
-def test_crash_blocks(run, gw, tmp_path, hook_python):
+def test_crash_blocks(run, gw_read, tmp_path, hook_python):
     """guard.py's last resort: an exception blocks (exit 2), never passes.
     A copy of the plugin whose hookjson.parse raises."""
+    gw = gw_read()
     plug = copytree(PLUGIN, tmp_path / "plug")
     hj = plug / "scripts" / "hookjson.py"
     write(hj, hj.read_text() + "\n\ndef parse(data):\n    raise RuntimeError('boom')\n")
@@ -497,11 +500,12 @@ def _clone_cases():
 @pytest.mark.parametrize("git_clone,tool,ti,want", [
     pytest.param(*c[1:], marks=pytest.mark.checks("guard/clone-" + c[0]), id=c[0])
     for c in _clone_cases()])
-def test_plugin_clone(git_clone, tool, ti, want, run, gw, tmp_path, hook_python):
+def test_plugin_clone(git_clone, tool, ti, want, run, gw_read, tmp_path, hook_python):
     """The guard of a plugin at <top>/plugins/wiki, <top> a git clone (it
     has .git): <top> is protected as the plugin folder is, so a session
     can't check out another commit or edit .git/ to change its own guard.
     Run through hooks.json's command from a copy of the plugin."""
+    gw = gw_read()
     top = tmp_path / "clone"
     plug = copytree(PLUGIN, top / "plugins" / "wiki")
     if git_clone:
@@ -567,10 +571,11 @@ CLONE_SIBLING = [
 
 @pytest.mark.parametrize("git_clone,tool,ti,want", [
     pytest.param(*c[1:], id="guard/clone-sibling-" + c[0]) for c in CLONE_SIBLING])
-def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
+def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw_read, monkeypatch):
     """The guard of a plugin at <top>/plugins/wiki of a git clone: a reader
     plugin beside it (<top>/plugins/teams-reader) is inside the protected
     clone, in every spelling."""
+    gw = gw_read()
     top = tmp_path / "clone"
     plug = _place(top / "plugins" / "wiki")
     if git_clone:
@@ -587,7 +592,8 @@ def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw, monkeypatch):
 # worktree under such a folder, issue #164) gets the fixtures' exact
 # messages, @PLUGIN@ in its own case, on any system and clone path.
 @pytest.mark.parametrize("case", ["block-old-ms-teams-snapshot", "block-sources-sh-piped"])
-def test_message_case_plugin(case, tmp_path, gw, monkeypatch):
+def test_message_case_plugin(case, tmp_path, gw_read, monkeypatch):
+    gw = gw_read()
     plug = _place(tmp_path / "Wiki-Tools" / "plugins" / "wiki")
     fixture = FIXTURES / "guard" / (case + ".json")
     shown = msys(posix(plug))
@@ -835,7 +841,8 @@ def test_plugin_cache_root_prefix(setup, tool, ti, want, tmp_path, monkeypatch):
 @pytest.mark.boundary("guard/boundary-cache-root",
                       "CLAUDE_CONFIG_DIR reaches guard.py through hooks.json's command and wiki.py; "
                       "the plugin folder comes from guard.py's own place")
-def test_plugin_cache_root_boundary(tmp_path, gw, monkeypatch, run, hook_python):
+def test_plugin_cache_root_boundary(tmp_path, gw_read, monkeypatch, run, hook_python):
+    gw = gw_read()
     x = tmp_path / "cfg"
     plug = x / "plugins" / "cache" / "wiki-tools" / "wiki" / "1.0.0"
     ti = {"file_path": posix(x) + "/plugins/cache/wiki-tools/teams-reader/1.0.0/skills/ms-teams/SKILL.md",
@@ -1167,16 +1174,16 @@ def test_broken_message(gb, guard_run):
 # How the plugin folder is written in a command: with ~ when it is under
 # HOME, and with Windows backslashes (JSON-escaped).
 @pytest.mark.checks("guard/pass-wrapper-tilde-form")
-def test_tilde_form(guard_run, tmp_path):
-    gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
+def test_tilde_form(guard_run, gw_read):
+    gw = gw_read()
     cmd = json.dumps({"tool_name": "Bash", "tool_input": {
         "command": "bash ~/%s/sources/codebase/git.sh code status" % PLUGIN.name}})
     assert guard_verdict(guard_run(cmd, str(gw), home=posix(PLUGIN.parent)))[0] == "allow"
 
 
 @pytest.mark.checks("guard/pass-wrapper-backslash-form")
-def test_backslash_form(guard_run, tmp_path):
-    gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
+def test_backslash_form(guard_run, gw_read):
+    gw = gw_read()
     cmd = json.dumps({"tool_name": "Bash", "tool_input": {
         "command": "bash %s\\sources\\codebase\\git.sh code status" % PLUGIN_P.replace("/", "\\")}})
     assert guard_verdict(guard_run(cmd, str(gw)))[0] == "allow"
@@ -1188,7 +1195,8 @@ WIN_WRITE = _bash_input("Write", {"file_path": "C:\\Users\\u\\Pictures\\Receipts
 
 @pytest.mark.parametrize("home", [pytest.param("/c/Users/u", id="guard/windows-drive-root"),
                                   pytest.param("C:\\Users\\u", id="guard/windows-drive-root-native-home")])
-def test_windows_drive_root(home, gw, guard_run):
+def test_windows_drive_root(home, gw_read, guard_run):
+    gw = gw_read()
     assert guard_verdict(guard_run(WIN_WRITE, str(gw), home=home))[0] == "deny"
 
 
@@ -1246,7 +1254,8 @@ def _win_bash(cmd, tool="Bash"):
                              cwd="C:\\Users\\u\\wikis\\mywiki"),
                  "C:\\Users\\u", "deny", id="guard/wiki-skill-write-relative"),
 ])
-def test_user_skills_windows(data, home, want, gw, guard_run):
+def test_user_skills_windows(data, home, want, gw_read, guard_run):
+    gw = gw_read()
     assert guard_verdict(guard_run(data, str(gw), home=home))[0] == want
 
 
@@ -1414,7 +1423,8 @@ def _copilot_params():
 
 
 @pytest.mark.parametrize("value,tool,ti,want", _copilot_params())
-def test_copilot_home(value, tool, ti, want, gw):
+def test_copilot_home(value, tool, ti, want, gw_read):
+    gw = gw_read()
     data = _bash_input(tool, ti, cwd=posix(gw))
     r = call_main(guard.main, None, input=data.encode("utf-8"),
                   env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw),
@@ -1607,10 +1617,11 @@ def _short_cases():
 @pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
 @pytest.mark.parametrize("setup,want,part", [
     pytest.param(*c[1:], id="guard/realpath-8dot3-" + c[0]) for c in _short_cases()])
-def test_realpath_short_names(setup, want, part, tmp_path, gw, monkeypatch):
+def test_realpath_short_names(setup, want, part, tmp_path, gw_read, monkeypatch):
     """An 8.3 CLAUDE_PLUGIN_ROOT and the long path are one folder, and so
     are CLAUDE_CONFIG_DIR's plugins folder and the plugin in it, whichever
     is short."""
+    gw = gw_read()
     plug, tool, ti, env = setup(tmp_path)
     r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env)
     decision, reason = guard_verdict(r)
@@ -1627,7 +1638,8 @@ def test_realpath_short_names(setup, want, part, tmp_path, gw, monkeypatch):
     pytest.param("Bash", {"command": "git push"}, False, id="guard/realpath-none-git-push"),
     pytest.param("Write", {"file_path": "wiki/a.md", "content": "x"}, True, id="guard/realpath-write"),
 ])
-def test_realpath_lazy(tool, ti, resolves, gw, guard_run, monkeypatch):
+def test_realpath_lazy(tool, ti, resolves, gw_read, guard_run, monkeypatch):
+    gw = gw_read()
     seen = []
     real = os.path.realpath
 
@@ -1754,9 +1766,10 @@ def test_realpath_roots(setup, want, part, tmp_path, gw):
 
 
 @pytest.mark.checks("guard/realpath-plugin-tilde")
-def test_realpath_plugin_tilde(tmp_path, gw, monkeypatch):
+def test_realpath_plugin_tilde(tmp_path, gw_read, monkeypatch):
     """The plugin's realpath under home, written with ~ in a command (the
     plugin named through a link, so only its realpath is under ~/pl-real)."""
+    gw = gw_read()
     real, link = _real_plugin(tmp_path)
     r = _placed_run(tmp_path, gw, monkeypatch, link, "Bash", {"command": "cat ~/pl-real/wiki/skills/x/SKILL.md"})
     decision, reason = guard_verdict(r)
@@ -1877,6 +1890,7 @@ def test_real_path_needs_absolute(raw, monkeypatch):
     pytest.param("Write", {"file_path": "C:\\Users\\u\\.claude\\skills\\x\\SKILL.md", "content": "x"},
                  {"HOME": "C:\\Users\\u"}, id="guard/realpath-process-cwd-user-skill"),
 ])
-def test_realpath_not_process_cwd(tool, ti, env, gw, monkeypatch):
+def test_realpath_not_process_cwd(tool, ti, env, gw_read, monkeypatch):
+    gw = gw_read()
     monkeypatch.chdir(PLUGIN)
     assert guard_verdict(_link_run(gw, tool, ti, env=env))[0] == "allow"
