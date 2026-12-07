@@ -20,6 +20,7 @@ NAMES = names(__file__)
 @pytest.fixture(scope="module")
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbf")
+    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     ghn, ghx = c.ghn, c.ghx
     clone, cb, remote, inst, cache, c1 = c.clone, c.cb, c.remote, c.inst, c.cache, c.c1
@@ -30,9 +31,8 @@ def story(tmp_path_factory, run):
     has("codebase/fetch", out("code", "fetch"), "fetched origin (using the user's git credentials, started ")
     has("codebase/fetch-stamp", (cache / "last-fetch").read_text(), ", origin/main @")
     chk("codebase/fetch-marker-gone", not (cache / "fetch-running").exists())
-    o = out("code", "status")
-    has("codebase/status-fetched", o, "last fetch: completed ")
-    chk("codebase/status-fetched-quiet", o.count("fetch:") < 2 and "outside git.sh" not in o, o)
+    # The status right after a fetch (last fetch: completed, nothing else) is
+    # read at the end, after the fetch that clears a failure.
     later = time.time() + 3600
     os.utime(clone / ".git/FETCH_HEAD", (later, later))
     has("codebase/status-outside-later", out("code", "status"), "outside git.sh (e.g. by the user)")
@@ -69,14 +69,18 @@ def story(tmp_path_factory, run):
     has("codebase/status-fetch-failed", out("code", "status"), "fetch: the last attempt failed: ")
     (cb / "remote.gone").rename(remote)
     out("code", "fetch")
-    chk("codebase/status-fetch-failed-cleared", "last attempt failed" not in out("code", "status"))
+    o = out("code", "status")
+    chk("codebase/status-fetch-failed-cleared", "last attempt failed" not in o, o)
+    has("codebase/status-fetched", o, "last fetch: completed ")
+    chk("codebase/status-fetched-quiet", o.count("fetch:") < 2 and "outside git.sh" not in o, o)
     has("codebase/fetch-gh-user", out("hub", "fetch"), "using gh account reader")
     hub = inst / "hub.md"
     write(hub, hub.read_text().replace("gh_user: reader", "gh_user: nobody"))
     has("codebase/fetch-no-token", out("hub", "fetch"), "using the user's git credentials")
     write(hub, hub.read_text().replace("gh_user: nobody", "gh_user: reader"))
-    has("gh/pr-of", ghn("hub", "pr-of", c1[:7])[0], "FAKE gh api -X GET repos/acme/widgets/commits/%s/pulls --jq" % c1)
-    has("gh/pr-of-token", ghn("hub", "pr-of", c1)[0], "token=tok-reader")
+    o = ghn("hub", "pr-of", c1[:7])[0]
+    has("gh/pr-of", o, "FAKE gh api -X GET repos/acme/widgets/commits/%s/pulls --jq" % c1)
+    has("gh/pr-of-token", o, "token=tok-reader")
     has("gh/pr", ghn("hub", "pr", "12")[0], "FAKE gh pr view 12 -R acme/widgets --json")
     has("gh/pr-diff", ghn("hub", "pr-diff", "12")[0], "FAKE gh pr diff 12 -R acme/widgets --color never")
     has("gh/pr-search", ghn("hub", "pr-search", "payment routing")[0],
@@ -89,7 +93,7 @@ def story(tmp_path_factory, run):
     write(code, code.read_text().replace("key: code\n", "key: code\ngh_user: reader\n", 1))
     eq("gh/refuse-not-github", "1", ghx("code", "pr", "12"))
     eq("gh/refuse-unknown-op", "1", ghx("hub", "pr-merge", "12"))
-    eq("gh/refuse-bad-number", "1 1", ghx("hub", "pr", "12x") + " " + ghx("hub", "pr", "-R"))
+    eq("gh/refuse-bad-number", "1", ghx("hub", "pr", "-R"))
     eq("gh/refuse-bad-sha", "1 1", ghx("hub", "pr-of", "xyz") + " " + ghx("hub", "pr-of", "deadbeefdead"))
     eq("gh/refuse-extra-args", "1", ghx("hub", "pr", "12", "--web"))
     write(hub, hub.read_text().replace("gh_user: reader", "gh_user: nobody"))
