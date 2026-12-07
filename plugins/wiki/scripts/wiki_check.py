@@ -147,6 +147,16 @@ class Check:
                           "`/wiki:init`.")
             raise Die("not inside a git repo; run from a wiki.")
         self.root = top
+        # One `ls-files` and one `status` a run, looked up per file (not a git call each).
+        self.files = git(top, "ls-files", "-z")[1].split("\0")[:-1]
+        ents = iter(git(top, "status", "--porcelain", "-z", "-uno")[1].split("\0"))
+        self.dirty: set[str] = set()
+        for e in ents:  # `XY path`; `XY new NUL old` for a rename (old changed too) or a copy
+            self.dirty.add(e[3:])
+            if "R" in e[:2]:
+                self.dirty.add(next(ents, ""))
+            elif "C" in e[:2]:
+                next(ents, "")
         self.fails = 0
         self.out = []
 
@@ -263,14 +273,6 @@ class Check:
             return
         self.info("plugin root `%s`, commit `%s`" % (root, session_start.commit(self.plugin)))
 
-    def tracked(self, f: str) -> bool:
-        rc, _ = git(self.root, "ls-files", "--error-unmatch", "--", f)
-        return rc == 0
-
-    def changed(self, f: str) -> bool:
-        _, o = git(self.root, "status", "--porcelain", "--", f)
-        return o != ""
-
     def errs(self, fn: Callable[[*Ts], bool], *args: *Ts) -> tuple[bool, str]:
         """`errs=$(fn ... 2>&1)` with "$root/" removed, lines joined by ;."""
         ok, lines = sourcelib.quietly(fn, *args)
@@ -281,10 +283,9 @@ class Check:
         """The save config (save.py checks it the same way) and the lines
         saving needs in .gitignore and .gitattributes."""
         f = save.CONFIG
-        rc, _ = git(root, "check-ignore", "-q", "--no-index", "--", f)
         gi = root + "/.gitignore"
         lacks = os.path.isfile(gi) and "!" + f not in {ln.rstrip("\r") for ln in _grep_lines(gi)}
-        if rc == 0 and lacks:
+        if lacks and git(root, "check-ignore", "-q", "--no-index", "--", f)[0] == 0:
             self.info("`.gitignore` lacks `!%s`, so the save config can't be committed; add the line "
                       "before turning saving on" % f)
         if not os.path.isfile(root + "/" + f):
@@ -324,10 +325,10 @@ class Check:
                                   "needs your permission once)")
                 else:
                     self.info("saving to the wiki's remote is off (`save.enabled` is false in `%s`)" % f)
-        if self.tracked(f) and self.changed(f):
+        if f in self.files and f in self.dirty:
             self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- %s && git commit` "
                       "(you, not Claude); saving reads only the committed config" % f)
-        elif self.tracked(f):
+        elif f in self.files:
             self.ok("`%s` is committed" % f)
         else:
             self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` (you, not Claude); "
@@ -469,10 +470,10 @@ class Check:
                     self.source_rules(root, miss_l, blocked_l, rec_l)
             self.stale(root, text)
             f = ".claude/settings.json"
-            if self.tracked(f) and self.changed(f):
+            if f in self.files and f in self.dirty:
                 self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- "
                           "%s && git commit` (you, not Claude)" % f)
-            elif self.tracked(f):
+            elif f in self.files:
                 self.ok("`%s` is committed" % f)
             else:
                 self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
@@ -515,10 +516,10 @@ class Check:
                     fix = "update or reinstall the wiki plugin (its sources/connectors.md); for any other " \
                           "error listed, " + fix
                 self.fail("source `%s` doesn't validate: %s" % (k, errs), fix)
-            if self.tracked(f) and self.changed(f):
+            if f in self.files and f in self.dirty:
                 self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- "
                           "%s && git commit` (you, not Claude)" % f)
-            elif self.tracked(f):
+            elif f in self.files:
                 self.ok("`%s` is committed" % f)
             else:
                 self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
@@ -541,10 +542,10 @@ class Check:
                           "correct `.claude/sources/types/%s/` (you, not Claude)" % t)
             for s in ["SOURCE.md"] + sourcelib.words(contract.list_(c, "scripts")):
                 tf = ".claude/sources/types/%s/%s" % (t, s)
-                if not self.tracked(tf):
+                if tf not in self.files:
                     self.fail("`%s` isn't committed" % tf, "`git add -- .claude/sources/types/%s "
                               "&& git commit` (you, not Claude)" % t)
-                elif self.changed(tf):
+                elif tf in self.dirty:
                     self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
                               "%s && git commit` (you, not Claude)" % tf)
 
@@ -590,8 +591,7 @@ class Check:
         # lint, the index and ingest never see it. The wiki works with it.
         # Dot folders (.claude/sources/instances/ and the like) and dot files
         # aren't pages.
-        _, o = git(root, "ls-files", "-z")
-        stray = [f for f in o.split("\0")
+        stray = [f for f in self.files
                  if f.lower().endswith(".md") and f not in _ROOT_MD
                  and f.split("/", 1)[0] not in _LAYOUT_DIRS
                  and not any(p.startswith(".") for p in f.split("/"))]
