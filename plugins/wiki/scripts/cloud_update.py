@@ -20,8 +20,8 @@ cleaned, as save.py's: every GIT_* variable dropped but GIT_SSL_CAINFO and
 GIT_SSL_CAPATH (the cloud proxy's CA), no prompt, no replace objects, the
 plugin's empty git-hooks-off as hooks, TLS checked.
 
-Test seam (tests only): WIKI_CLOUD_UPDATE_TEST_TIMEOUT=<n>, ASCII digits
-with 0 < n < 15, shortens the fetch's limit to n seconds, so the process
+Test seam (tests only): WIKI_CLOUD_UPDATE_TEST_TIMEOUT=<n>, one or two
+ASCII digits with 0 < n < 15, shortens the fetch's limit to n seconds, so the process
 test of the timeout needn't wait 15 s. Any other value is ignored: the
 variable can only shorten the limit, never raise or remove it.
 
@@ -48,7 +48,8 @@ _KEEP = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")
 def _fetch_timeout() -> int:
     """FETCH_TIMEOUT, or the shorter limit the test seam sets."""
     v = os.environ.get(TEST_TIMEOUT, "")
-    if v.isascii() and v.isdigit() and 0 < int(v) < FETCH_TIMEOUT:
+    # The length first: int() of a very long digit string raises.
+    if len(v) <= 2 and v.isascii() and v.isdigit() and 0 < int(v) < FETCH_TIMEOUT:
         return int(v)
     return FETCH_TIMEOUT
 

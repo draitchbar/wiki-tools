@@ -30,7 +30,10 @@ EDGE = {
     "bom.md": b"\xef\xbb\xbf---\ntype: x\n---\n",
     "spaces.md": (b"--- \t\ntitle:   padded value \t \nkey:value\ntab:\tx\nempty:\nlist:\n  - a\n\t- tabbed\n"
                   b"  -nospace\n  - \n    - nested\n  -  trailing  \n- notindented\nFoo:\n  - upper\n"
-                  b"foo bar: not a key\n  - under-foo\nother: x\n  - after-scalar\n----\n---\nbody: ignored\n"),
+                  b"foo bar: not a key\n  - under-foo\nother: x\n  - after-scalar\n"
+                  # Items holding `word: value` (state, parameters): items, not keys.
+                  b"state:\n  - last_checked: 2026-01-02\n  - cursor: tok\n"
+                  b"parameters:\n  - shelf (required): shelf name\n----\n---\nbody: ignored\n"),
     "bare-cr.md": b"---\ntitle: a\rb\nlist:\n  - c\r\r\n---\n",
     "non-utf8.md": b"---\ntitle: caf\xe9\nlist:\n  - \xff\xfe\n  - ok\n---\n",
     "dup-keys.md": b"---\ntitle: first\ntitle: second\nlist:\n  - a\nlist:\n  - b\n---\n",
@@ -57,7 +60,8 @@ SKIP = {
     _GW + "tracker.md": "`|` in items, a body after the block: teams.md, gmail.md",
 }
 
-# Compared on every key, beside the edge cases: the files SKIP's reasons name.
+# Compared on every key, beside the edge cases: the files SKIP's reasons
+# name. Every name must exist (test_every_file_checked).
 FULL = {
     "guard-wiki/.claude/sources/instances/code.md",
     "guard-wiki/.claude/sources/instances/gmail.md",
@@ -187,6 +191,7 @@ def test_every_file_checked(tree):
     assert sorted(tree[1]) == _names()
     every = {posix(p.relative_to(TESTS)) for p in _all_found()}
     assert set(SKIP) <= every, sorted(set(SKIP) - every)
+    assert FULL <= every, sorted(FULL - every)
 
 
 # Lookups: contract.py only since lib-source.sh's src_contract and
