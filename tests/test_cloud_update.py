@@ -328,13 +328,32 @@ class _HangingFetch:
 ])
 def test_timeout_terminate_first(hook, cu, monkeypatch, stubborn, want):
     """A fetch past the limit gets SIGTERM first (git can remove its locks),
-    SIGKILL only if it is still there 2 s later; the check failed."""
+    SIGKILL only if it is still there 2 s later; the check failed. The
+    default limit: no test seam set."""
     monkeypatch.setattr(_HangingFetch, "calls", [])
     monkeypatch.setattr(_HangingFetch, "stubborn", stubborn)
     monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
     new_commit(cu)
-    assert hook() == FAILED % cu["first"][:7]
+    assert hook(dict(REMOTE, **{cloud_update.TEST_TIMEOUT: None})) == FAILED % cu["first"][:7]
     assert _HangingFetch.calls == want
+    unchanged(cu)
+
+
+@pytest.mark.checks("cloud-update/test-timeout-only-shortens")
+def test_test_timeout_only_shortens(hook, cu, monkeypatch):
+    """The test seam WIKI_CLOUD_UPDATE_TEST_TIMEOUT takes only one or two
+    ASCII digits below the default: any other value keeps the 15 s limit,
+    so the variable can't raise or remove it, nor stop the update (a digit
+    string too long for int() would raise)."""
+    monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
+    monkeypatch.setattr(_HangingFetch, "stubborn", False)
+    new_commit(cu)
+    for value, limit in [("2", 2), ("14", 14), ("15", 15), ("16", 15), ("60", 15), ("0", 15),
+                         ("-1", 15), ("2.5", 15), (" 2", 15), ("1e1", 15), ("２", 15), ("", 15),
+                         ("x", 15), ("02", 2), ("002", 15), ("9" * 5000, 15)]:
+        monkeypatch.setattr(_HangingFetch, "calls", [])
+        assert hook(dict(REMOTE, **{cloud_update.TEST_TIMEOUT: value})) == FAILED % cu["first"][:7]
+        assert _HangingFetch.calls[0] == ("wait", limit), value[:10]
     unchanged(cu)
 
 
@@ -350,21 +369,23 @@ def test_no_git_hooks(hook, cu, tmp_path):
     assert not mark.exists()
 
 
-@pytest.mark.e2e_only("a real 15 s wait; the timeout's steps are test_timeout_terminate_first's, in-process")
+@pytest.mark.e2e_only("a real wait; the timeout's steps are test_timeout_terminate_first's, in-process")
 @pytest.mark.checks("cloud-update/fetch-timeout")
 def test_fetch_timeout(run, cu):
-    """A fetch that hangs is stopped after about 15 s; the session goes on.
-    At the process boundary: the hook process itself ends."""
+    """A fetch that hangs is stopped at the limit; the session goes on.
+    At the process boundary: the hook process itself ends. The limit
+    shortened to 2 s by the test seam (the default 15 s:
+    test_timeout_terminate_first; the seam: test_test_timeout_only_shortens)."""
     git(cu["clone"], "remote", "set-url", "origin", "ssh://example.invalid/x.git")
     # Hangs a little longer than the limit, so no long-lived leftover
     # process holds the test folder (Windows).
-    git(cu["clone"], "config", "core.sshCommand", "sleep 20;:")
+    git(cu["clone"], "config", "core.sshCommand", "sleep 8;:")
     git(cu["clone"], "config", "ssh.variant", "simple")
     t = time.monotonic()
-    out = hook_process(run, cu)
+    out = hook_process(run, cu, dict(REMOTE, **{cloud_update.TEST_TIMEOUT: "2"}))
     took = time.monotonic() - t
     assert out == FAILED % cu["first"][:7]
-    assert 10 < took < 19, took
+    assert 2 <= took < 7, took
 
 
 # --- the cleaned git environment ------------------------------------------
