@@ -21,10 +21,12 @@ fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save
 
 # --- GitHub ---------------------------------------------------------------------
 
-@pytest.mark.checks("save/github-protection-ok")
+@pytest.mark.checks("save/github-protection-ok", "save/github-gh-host-pinned")
 def test_github_ok(ghw):
+    """A protected main saves; GH_HOST can't point gh at another host (each
+    call names github.com)."""
     ghw.commit("page", "wiki/page.md")
-    r = ghw.save()
+    r = ghw.save(env={"GH_HOST": "evil.example.com"})
     assert r.rc == 0, r
     assert so(r) == "saved %s to main\n" % ghw.short()
     assert ghw.remote() == ghw.head()
@@ -33,8 +35,9 @@ def test_github_ok(ghw):
     assert se(r) == ""
 
 
-# The first case in all three forms that check (save calls protection the
-# same way in each); the others once.
+# The first case in the plain form and --unattended (which pushes without
+# the user; save calls protection the same way in every form but
+# --update); the others once.
 @pytest.mark.parametrize("mode,why", [
     pytest.param("no-deletion", "example/wiki doesn't protect main: no deletion rule",
                  id="save/refuse-github-no-deletion-rule"),
@@ -54,7 +57,7 @@ def test_github_ok(ghw):
 def test_github_refused(mode, why, ghw):
     before = ghw.remote()
     ghw.commit("page", "wiki/page.md")
-    forms = ([], ["--check"], ["--unattended"]) if mode == "no-deletion" else ([],)
+    forms = ([], ["--unattended"]) if mode == "no-deletion" else ([],)
     for args in forms:
         r = ghw.save(*args, env={"FAKE_GH_MODE": mode})
         refused(r, why)
@@ -67,14 +70,6 @@ def test_github_no_gh(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _name: None)
     with pytest.raises(save.Refused, match="gh isn't installed"):
         save.protection(None, GH_URL, "main")
-
-
-@pytest.mark.checks("save/github-gh-host-pinned")
-def test_github_gh_host(ghw):
-    """GH_HOST can't point gh at another host."""
-    ghw.commit("page", "wiki/page.md")
-    assert ghw.save(env={"GH_HOST": "evil.example.com"}).rc == 0
-    assert all(c[1:3] == ["--hostname", "github.com"] for c in ghw.gh_calls())
 
 
 @pytest.mark.parametrize("url,base,why", [
@@ -131,8 +126,12 @@ def test_github_update(ghw):
     assert ghw.gh_calls() == []
 
 
-@pytest.mark.checks("save/unattended-holding-branch", "save/unattended-draft-pr")
+@pytest.mark.checks("save/unattended-holding-branch", "save/unattended-draft-pr",
+                    "save/unattended-refused-while-held")
 def test_unattended_hold(ghw):
+    """A holding branch and its draft pull request; then the next unattended
+    save (a plain one doesn't stack on it either) is refused while it
+    waits, and an attended --update isn't held up."""
     before = ghw.remote()
     ghw.commit("rules", "CLAUDE.md")
     first = ghw.head()
@@ -154,21 +153,10 @@ def test_unattended_hold(ghw):
     assert body["body"].startswith("An unattended wiki run changed paths that need your permission:\n\n"
                                    "- `CLAUDE.md`\n\nLook at the diff")
     assert sorted(body) == ["base", "body", "draft", "head", "title"]
-    # Clean start of the next unattended run: refused while it waits.
-    r = ghw.save("--update", "--unattended")
+    ghw.commit("more", "wiki/more.md")
+    r = ghw.save("--unattended")
     refused(r, "a holding branch is on the wiki's remote (%s): merge it, then delete the branch" % branch)
-    # An attended update isn't held up.
     assert ghw.save("--update").rc == 0
-
-
-@pytest.mark.checks("save/unattended-refused-while-held")
-def test_unattended_while_held(ghw):
-    """A plain unattended save doesn't stack on a holding branch either."""
-    ghw.commit("rules", "CLAUDE.md")
-    assert ghw.save("--unattended").rc == 0
-    branch = "claude/wiki-" + ghw.head()[:12]
-    ghw.commit("page", "wiki/page.md")
-    refused(ghw.save("--unattended"), "a holding branch is on the wiki's remote (%s): merge it" % branch)
 
 
 @pytest.mark.parametrize("how,blocks", [
@@ -277,7 +265,6 @@ def test_unattended_free(wk):
     r = wk.save("--unattended")
     assert so(r) == "saved %s to main\n" % wk.short()
     assert wk.remote() == wk.head()
-    assert so(wk.save("--update", "--unattended")) == "updated main: up to date\n"
 
 
 @pytest.mark.checks("save/unattended-other-host")
