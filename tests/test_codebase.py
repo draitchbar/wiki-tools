@@ -20,6 +20,7 @@ NAMES = names(__file__)
 @pytest.fixture(scope="module")
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbt")
+    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     clone, cbw, inst, cache, C, CB = c.clone, c.cbw, c.inst, c.cache, c.C, c.CB
     c1, c3, c4, t = c.c1, c.c3, c.c4, c.t
@@ -62,6 +63,9 @@ def story(tmp_path_factory, run):
     eq("codebase/verify", "ok: app/src/A.java#L2-L3 @%s" % s1,
        out("code", "verify", c1, "app/src/A.java", "L2-L3").rstrip("\n"))
     eq("codebase/verify-missing", "1", cbx("code", "verify", c1, "app/src/Z.java", "L1-L1"))
+    # A path ending in CR names no file (git's line input would drop the CR).
+    o, rc = cbn("code", "verify", c1, "app/src/A.java\r", "L1-L1")
+    eq("codebase/verify-cr-path", "broken: app/src/A.java\r does not exist at %s\n|1" % s1, "%s|%d" % (o, rc))
     # verify-all and drift-all check each citation as verify and drift do
     # (check_one), so the page cites one range per result: verify's past-end
     # range, and one per drift result. Its name has a space.
@@ -95,7 +99,10 @@ def story(tmp_path_factory, run):
     has("codebase/drift-overlap", o, "app/src/A.java#L2-L3 @%s -> changed-overlap" % s1)
     has("codebase/drift-renamed", o, "lib/B.java#L1-L2 @%s -> renamed lib/B2.java" % c3)
     has("codebase/drift-deleted", o, "lib/C.java#L1 @%s -> deleted" % c4)
-    has("codebase/drift-same", o, "app/src/A.java#L1-L2 @%s -> unchanged" % rsha)
+    has("codebase/drift-all-same", o, "app/src/A.java#L1-L2 @%s -> unchanged" % rsha)
+    # The drift op itself, once.
+    o, rc = cbn("code", "drift", "ref", "app/src/A.java", "L1-L2")
+    eq("codebase/drift-same", "unchanged (origin/main @%s)\n|0" % rsha[:12], "%s|%d" % (o, rc))
     o, rc = cbn("code", "verify-all", "@runs/r2/answer.md", "--all")
     has("codebase/verify-all-cache", o + "exit=%d" % rc, "1 citations: 1 ok\nexit=0")
     has("codebase/verify-all-ok", o, "app/src/A.java#L2-L3 @%s -> ok: app/src/A.java#L2-L3 @%s" % (s1, s1))

@@ -17,6 +17,7 @@ NAMES = names(__file__)
 @pytest.fixture(scope="module")
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbg")
+    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     cache, cbhome = c.cache, c.cbhome
 

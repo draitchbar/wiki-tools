@@ -196,9 +196,13 @@ blob_of() { g rev-parse --verify --quiet "$1:$2" 2>/dev/null; }
 is_blob() { [ "$(g cat-file -t "$1:$2" 2>/dev/null)" = blob ]; }
 # file_oid REV PATH: sets oid to the blob's object id and succeeds if
 # REV:PATH is a file (one git call for what blob_of and is_blob tell).
+# batch-check reads lines: it can't carry an LF (the arguments have none)
+# and drops a trailing CR, so a path ending in CR names no file here, as
+# for rev-parse.
 file_oid() {
   local l
   oid=
+  case "$2" in *$'\r'|*$'\n'*) return 1 ;; esac
   l=$(g cat-file --batch-check <<<"$1:$2" 2>/dev/null)
   [[ $l =~ ^([0-9a-f]+)\ blob\ [0-9]+$ ]] && oid=${BASH_REMATCH[1]}
 }
