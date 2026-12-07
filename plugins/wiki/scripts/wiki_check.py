@@ -151,9 +151,11 @@ class Check:
         self.files = git(top, "ls-files", "-z")[1].split("\0")[:-1]
         ents = iter(git(top, "status", "--porcelain", "-z", "-uno")[1].split("\0"))
         self.dirty: set[str] = set()
-        for e in ents:  # `XY path`; a rename or copy `XY new NUL old` (old: gone or unchanged)
+        for e in ents:  # `XY path`; `XY new NUL old` for a rename (old changed too) or a copy
             self.dirty.add(e[3:])
-            if "R" in e[:2] or "C" in e[:2]:
+            if "R" in e[:2]:
+                self.dirty.add(next(ents, ""))
+            elif "C" in e[:2]:
                 next(ents, "")
         self.fails = 0
         self.out = []
