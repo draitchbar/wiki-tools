@@ -14,7 +14,7 @@ call form; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
 still send their chosen cases through the call form only with `--e2e`
 (`launcher="e2e"`). The process matrices (the hook lines under every
-shell present, the call form's sweeps, a real 15 s timeout) run in full
+shell present, the call form's sweeps, a real fetch timeout) run in full
 only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
 deselected without it, and the plain run keeps one chosen case of each
 (docs/development.md, "Tests").
