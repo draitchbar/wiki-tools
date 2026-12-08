@@ -21,13 +21,14 @@ a leading ./ is dropped. An absolute one (`/x`, `~/x` taken literally,
 `C:/x`) is taken as it is. Copilot CLI's saved tool output (a result
 over about 20 KB, written to <temp>/<ms>-copilot-tool-output-<32 hex>.txt
 and deleted when the session ends) is passed by that bare name: if neither
-folder has it, it is read from the temp folder (TMPDIR, TEMP, TMP,
-Python's temp folder, /tmp on POSIX), only a file directly in it (no link
-out); nothing else is ever read from there.
+folder has it, it is read from the temp folder (TMPDIR, TEMP, TMP, then
+Python's temp folder, /tmp on POSIX), only a file of that name directly
+in it (no link out or to another name); nothing else is ever read from
+there.
 
 <input file> is either plain base64 (written with Write; line breaks and
-spaces are ignored) or a tool result Claude Code saved to disk because it
-was too large: JSON with a "content" or "base64Content" field, possibly
+spaces are ignored) or a tool result Claude Code or Copilot CLI saved to
+disk because it was too large: JSON with a "content" or "base64Content" field, possibly
 nested as a JSON string inside another JSON value (e.g. [{"type": "text",
 "text": "{\"content\": \"...\"}"}]). The longest such string wins. A file
 that isn't valid JSON but has such a field (cut off, say) is read as
@@ -64,6 +65,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 from sourcelib import Die
+
+# Names for the annotations only (never evaluated): nothing to import at run time.
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 USAGE = ("usage: {wiki} decode-download [--raw] <key> '<input file>' '<path below the folder>' "
          "(any may be '@<file>')")
@@ -149,13 +155,32 @@ def _segments_ok(rel: str) -> bool:
     return s != "//" and "/./" not in s and "/../" not in s
 
 
-def saved_output(name: str) -> str | None:
-    """Copilot CLI's saved tool output name, directly in a temp folder
-    (resolved, so no link out and 8.3 names compare), or None."""
-    dirs = [os.environ.get(k, "") for k in ("TMPDIR", "TEMP", "TMP")] + [tempfile.gettempdir()]
-    for d in [d for d in dirs if d] + (["/tmp"] if os.name != "nt" else []):
+def _temp_dirs() -> Iterator[str]:
+    """The temp folders, as given: TMPDIR, TEMP, TMP, then (only when asked
+    for, skipped if it fails) Python's, then /tmp on POSIX."""
+    yield from (os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k))
+    try:
+        yield tempfile.gettempdir()
+    except OSError:
+        pass
+    if os.name != "nt":
+        yield "/tmp"
+
+
+def saved_output(name: str, tried: list[str]) -> str | None:
+    """Copilot CLI's saved tool output name, a file of that name directly in
+    a temp folder (resolved, so no link out or to another name, and 8.3
+    names compare), or None; each folder looked in is added to tried, as
+    given, once."""
+    seen: set[str] = set()
+    for d in _temp_dirs():
         top, f = os.path.realpath(d), os.path.realpath(os.path.join(d, name))
-        if os.path.isfile(f) and os.path.normcase(os.path.dirname(f)) == os.path.normcase(top):
+        if os.path.normcase(top) in seen:
+            continue
+        seen.add(os.path.normcase(top))
+        tried.append(d)
+        if (os.path.isfile(f) and _SAVED.fullmatch(os.path.basename(f))
+                and os.path.normcase(os.path.dirname(f)) == os.path.normcase(top)):
             return f
     return None
 
@@ -177,11 +202,13 @@ def input_file(root: str, key: str, inp: str) -> str:
         if not os.path.isfile(_nat(inp)):
             inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
         if saved and not os.path.isfile(_nat(inp)):
-            inp = saved_output(irel) or ""
+            tried: list[str] = []
+            inp = saved_output(irel, tried) or ""
             if not inp:
-                raise Die("no input file '%s' below the wiki, the cache folder of %s or the temp folder; "
+                raise Die("no input file '%s' below the wiki, the cache folder of %s or the temp folder (%s); "
                           "Copilot CLI deletes its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) "
-                          "when the session ends: run decode-download in the same session" % (irel, key))
+                          "when the session ends: run decode-download in the same session"
+                          % (irel, key, ", ".join(tried)))
         if not os.path.isfile(_nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
     if not os.path.isfile(_nat(inp)):
