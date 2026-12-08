@@ -17,6 +17,6 @@ def test_heavy_names_are_test_modules():
 def test_heavy_first_orders_heavy_scopes_first():
     scopes = ["tests/test_zzz.py", "tests/test_sources.py", "tests/test_aaa.py", "tests/test_guard.py", "tests/test_save.py"]
     assert heavy_first(scopes) == [
-        "tests/test_guard.py", "tests/test_save.py", "tests/test_sources.py",
+        "tests/test_save.py", "tests/test_guard.py", "tests/test_sources.py",
         "tests/test_zzz.py", "tests/test_aaa.py",
     ]

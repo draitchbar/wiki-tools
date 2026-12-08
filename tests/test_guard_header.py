@@ -3,7 +3,9 @@ it (session_start.header), in-process: the plugin placed in folders with
 awkward names, called from Bash and from PowerShell; on Windows also its
 8.3 spelling (GetShortPathNameW), which a hook may be started with. A
 name the call form can't carry gets no {wiki} line (session_start's
-header says so instead), so only the names with one are run."""
+header says so instead), so only the names with one are run. The guard
+wiki (a git repository) and each placed plugin are made once per module:
+the cases only read them."""
 
 import json
 import os
@@ -15,8 +17,8 @@ import hookjson
 import pytest
 import session_start
 
-from conftest import IS_WIN, call_main, git, guard_verdict, posix
-from test_guard import _long_short, _place, gw  # noqa: F401
+from conftest import IS_WIN, call_main, guard_verdict, posix
+from test_guard import _long_short, _place, gw_read  # noqa: F401
 
 NAMES = ["plain", "with space", "plügin 日本", "Program Files (x86)", "a&b", "a#b", "a+b,c=d@e",
          "a!b", "a%b", "a;b", "a$b", "a`b", "a[1]", "a{b}", "x" * 100, "a-b_c.d",
@@ -32,10 +34,25 @@ def wiki_line(root, monkeypatch):
     return m.group(1) if m else None
 
 
-def run_guard(gw, command, plugin, monkeypatch, tool):  # noqa: F811
+@pytest.fixture(scope="module")
+def placed(tmp_path_factory):
+    """placed(name) -> a copy of the plugin's contracts at
+    <name>/plugins/wiki, made once per name and module (the Bash and the
+    PowerShell case share it)."""
+    made = {}
+
+    def _p(name):
+        if name not in made:
+            made[name] = _place(tmp_path_factory.mktemp("placed") / name / "plugins" / "wiki")
+        return made[name]
+    return _p
+
+
+def run_guard(gw_read, command, plugin, monkeypatch, tool):  # noqa: F811
+    """The guard's verdict on command, in the guard wiki made a git
+    repository (the call form is allowed only in a wiki)."""
+    gw = gw_read(True)
     monkeypatch.setattr(contract, "PLUGIN", plugin)
-    if not (gw / ".git").exists():
-        git(gw, "init", "-q")
     data = json.dumps({"session_id": "t", "cwd": posix(gw), "hook_event_name": "PreToolUse",
                        "tool_name": tool, "tool_input": {"command": command}})
     e = {"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)}
@@ -44,14 +61,14 @@ def run_guard(gw, command, plugin, monkeypatch, tool):  # noqa: F811
 
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
 @pytest.mark.parametrize("name", NAMES)
-def test_header_line_accepted(name, tool, tmp_path, gw, monkeypatch):  # noqa: F811
+def test_header_line_accepted(name, tool, placed, gw_read, monkeypatch):  # noqa: F811
     """The header's line, plus a command, is allowed as the call form."""
-    plug = _place(tmp_path / name / "plugins" / "wiki")
+    plug = placed(name)
     root = os.path.abspath(str(plug)).replace("\\", "/")   # as session_start and contract spell it
     line = wiki_line(root, monkeypatch)
     assert line is not None, root
     for cmd in ("sources list", "lint"):
-        v = run_guard(gw, line + " " + cmd, root, monkeypatch, tool)
+        v = run_guard(gw_read, line + " " + cmd, root, monkeypatch, tool)
         assert v[0] == "allow", (line, v)
 
 
@@ -60,15 +77,15 @@ def test_header_line_accepted(name, tool, tmp_path, gw, monkeypatch):  # noqa: F
                                   pytest.param("a\u201cb\u201d", id="double-quotes"),
                                   pytest.param("a\u00abb\u00bb", id="guillemets"),
                                   pytest.param("a\x7fb", id="control-del")])
-def test_root_bad_char_refused(name, tool, tmp_path, gw, monkeypatch):  # noqa: F811
+def test_root_bad_char_refused(name, tool, placed, gw_read, monkeypatch):  # noqa: F811
     """A plugin root holding a typographic quote, a guillemet or a control
     character: the guard takes no call form of it as this plugin's
     (bad_root_char)."""
-    plug = _place(tmp_path / name / "plugins" / "wiki")
+    plug = placed(name)
     root = os.path.abspath(str(plug)).replace("\\", "/")
     assert guard.bad_root_char(root)
     py = "py -3" if IS_WIN else "python3"
-    v = run_guard(gw, "%s -I -S -X utf8 '%s/scripts/wiki.py' lint" % (py, root), root, monkeypatch, tool)
+    v = run_guard(gw_read, "%s -I -S -X utf8 '%s/scripts/wiki.py' lint" % (py, root), root, monkeypatch, tool)
     assert v[0] == "deny", v
 
 
@@ -85,15 +102,15 @@ def test_header_no_line_for_quote(monkeypatch):
 
 @pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows'")
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
-def test_header_83(tool, tmp_path, gw, monkeypatch):  # noqa: F811
+def test_header_83(tool, placed, gw_read, monkeypatch):  # noqa: F811
     """The plugin started by its 8.3 spelling (the header keeps it) or its
     long one, a lower-case drive too: the line is allowed. Skipped where the
     volume makes no 8.3 names (_long_short)."""
-    lp, sp = _long_short(_place(tmp_path / "plugin folder long" / "plugins" / "wiki"))
+    lp, sp = _long_short(placed("plugin folder long"))
     assert "~" in sp
     for root in (sp, lp, lp[0].lower() + lp[1:]):
         line = wiki_line(root, monkeypatch)
-        v = run_guard(gw, line + " sources list", root, monkeypatch, tool)
+        v = run_guard(gw_read, line + " sources list", root, monkeypatch, tool)
         assert v[0] == "allow", (line, v)
 
 

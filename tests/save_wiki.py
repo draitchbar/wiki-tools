@@ -19,6 +19,13 @@ is slow on Windows, #123); only `save(..., launcher=True)` goes through
 (test_permission_refused, one unknown-arguments case) and a conflict,
 exit 3 (test_non_ff_conflict). test_call_form and test_non_utf8_path
 always run the call form.
+
+save.py's git calls are counted in the behaviour tests that run each form
+(`calls`, `check`; the check names save/git-calls-*): none repeated in a
+run, and exactly as many as the form needs (a git process is slow on
+Windows, #123). Only in-process saves are counted, through save.Git.argv,
+which every git call (run and marked's cat-file) goes through; a launcher
+save records nothing.
 """
 
 import itertools
@@ -194,6 +201,52 @@ class GhWiki(Wiki):
 @pytest.fixture
 def ghw(built, cli, fakebin, monkeypatch):
     return GhWiki(built(GH_URL), cli, fakebin, monkeypatch, build=False)
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """The git argv of each call save.py makes in-process, without the -c
+    options; clear it before the save to count."""
+    seen = []
+    real = save.Git.argv
+
+    def argv(self, *args):
+        seen.append(args)
+        return real(self, *args)
+    monkeypatch.setattr(save.Git, "argv", argv)
+    return seen
+
+
+def counted(w, calls, *args, env=None, cwd=None):
+    """w.save in-process; its result and the git calls of this save only."""
+    calls.clear()
+    r = w.save(*args, env=env, cwd=cwd)
+    return r, list(calls)
+
+
+def check(got, n):
+    # No call twice with the same arguments.
+    dups = sorted({c for c in got if got.count(c) > 1})
+    assert dups == [], dups
+    assert len(got) == n, "\n".join(" ".join(c) for c in got)
+
+
+def names(got):
+    return [c[0] for c in got]
+
+
+# save.py's first git call (then its HEAD part), as Git() makes it.
+START = ("rev-parse", "--show-toplevel", "--git-path", "MERGE_HEAD", "--git-path", "FETCH_HEAD")
+
+
+def fake_run(monkeypatch, want, fake):
+    """save's git calls whose arguments start with want answer fake(real result)."""
+    real = save.Git.run
+
+    def run(self, *args, input=b""):
+        r = real(self, *args, input=input)
+        return fake(r) if args[:len(want)] == want else r
+    monkeypatch.setattr(save.Git, "run", run)
 
 
 def so(r):

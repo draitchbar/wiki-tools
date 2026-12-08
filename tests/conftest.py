@@ -14,7 +14,7 @@ call form; cases that are steps of a sequence or data files say so in a
 module's BOUNDARY list (`cli(..., launcher=True)`). Save and sources
 still send their chosen cases through the call form only with `--e2e`
 (`launcher="e2e"`). The process matrices (the hook lines under every
-shell present, the call form's sweeps, a real 15 s timeout) run in full
+shell present, the call form's sweeps, a real fetch timeout) run in full
 only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
 deselected without it, and the plain run keeps one chosen case of each
 (docs/development.md, "Tests").
@@ -211,10 +211,10 @@ def pytest_terminal_summary(terminalreporter, config):
 # test count, which is not their time, so a long module with few tests picked
 # up last bounds the run; these start first. A stale list only costs time.
 HEAVY = [
-    "test_guard", "test_save_paths", "test_save", "test_save_github",
-    "test_codebase", "test_cloud_update", "test_wiki_check", "test_install",
-    "test_codebase_fetch", "test_contract_parity", "test_codebase_grep",
-    "test_sources",
+    "test_save", "test_save_paths", "test_wiki_check", "test_guard",
+    "test_save_github", "test_codebase", "test_cloud_update",
+    "test_codebase_fetch", "test_codebase_grep", "test_contract_parity",
+    "test_install", "test_sources",
 ]
 
 
@@ -294,8 +294,8 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
          "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "WIKI_LINT_TODAY", "WIKI_CHECK_TEMPLATE",
          "WIKI_INSTALL_ANSWER", "WIKI_HOOK_TIMING", "MSYS2_ARG_CONV_EXCL", "MSYS2_ENV_CONV_EXCL", "GIT_DIR",
          "GIT_WORK_TREE", "WIKI_TOOLS_DEV_VENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON_DOWNLOADS",
-         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME",
-         "COPILOT_CLI", "COPILOT_PLUGIN_DATA")
+         "CLAUDE_CODE_REMOTE", "WIKI_SAVE_TEST_FILE_URLS", "WIKI_CLOUD_UPDATE_TEST_TIMEOUT",
+         "FAKE_GH_MODE", "FAKE_GH_LOG", "COPILOT_HOME", "COPILOT_CLI", "COPILOT_PLUGIN_DATA")
 
 
 @pytest.fixture(scope="session")

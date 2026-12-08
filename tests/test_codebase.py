@@ -8,8 +8,6 @@ later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
 has/chk/eq."""
 
-import shutil
-
 import pytest
 
 import sourcelib
@@ -22,6 +20,7 @@ NAMES = names(__file__)
 @pytest.fixture(scope="module")
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbt")
+    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     clone, cbw, inst, cache, C, CB = c.clone, c.cbw, c.inst, c.cache, c.C, c.CB
     c1, c3, c4, t = c.c1, c.c3, c.c4, c.t
@@ -36,14 +35,19 @@ def story(tmp_path_factory, run):
     has("codebase/resolve-ref", out("code", "resolve", "ref"), "ref " + rev(clone, "origin/main"))
     has("codebase/grep", out("code", "grep", c1, "fo+"), "app/src/A.java#L2: foo")
     has("codebase/igrep", out("code", "igrep", "ref", "foo"), "app/src/A.java#L3: FOO")
-    has("codebase/grep-none", out("code", "grep", "ref", "nomatch"), "no matches")
     has("codebase/grep-pathspec", out("code", "grep", "ref", "b", "lib/*.java"), "lib/B2.java#L1: b1")
-    has("codebase/grep-dash-regex", out("code", "grep", "ref", "-x"), "no matches")
+    # A regex that starts with - is a regex, not a flag; no line has "-x".
+    o = out("code", "grep", "ref", "-x")
+    has("codebase/grep-dash-regex", o, "no matches")
+    has("codebase/grep-none", o, "no matches")
     o = out("code", "show", c1, "app/src/A.java", "L2-L3")
     has("codebase/show-header", o, "app/src/A.java#L2-L3 @%s (6 lines in the file)" % s1)
     has("codebase/show-lines", o, "     3  l3")
     has("codebase/show-more", o, "(more: show %s app/src/A.java L4-L6)" % c1)
     eq("codebase/show-folder", "1", cbx("code", "show", "ref", "app"))
+    # A last line without a newline counts (and is cited below, verify-all).
+    o, rc = cbn("code", "show", "ref", "lib/N.txt", "L3")
+    chk("codebase/show-past-end", rc == 1 and o == "codebase: 'lib/N.txt' has only 2 lines.\n", o)
     has("codebase/ls", out("code", "ls", "ref", "lib"), "f 6 lib/B2.java")
     o, rc_file = cbn("code", "log", "ref", "app/src/A.java")
     has("codebase/log", o, "three: change foo")
@@ -58,36 +62,53 @@ def story(tmp_path_factory, run):
     has("codebase/contains-unpushed", out("code", "contains", "local-work"), "unpushed:")
     eq("codebase/verify", "ok: app/src/A.java#L2-L3 @%s" % s1,
        out("code", "verify", c1, "app/src/A.java", "L2-L3").rstrip("\n"))
-    eq("codebase/verify-past-end", "1", cbx("code", "verify", c1, "app/src/A.java", "L5-L9"))
     eq("codebase/verify-missing", "1", cbx("code", "verify", c1, "app/src/Z.java", "L1-L1"))
-    has("codebase/drift-elsewhere", out("code", "drift", c3, "app/src/A.java", "L1-L2"), "changed-elsewhere")
-    has("codebase/drift-moved", out("code", "drift", c1, "app/src/A.java", "L4-L5"), "moved L5-L6")
-    has("codebase/drift-overlap", out("code", "drift", c1, "app/src/A.java", "L2-L3"), "changed-overlap")
-    has("codebase/drift-renamed", out("code", "drift", c3, "lib/B.java", "L1-L2"), "renamed lib/B2.java")
-    has("codebase/drift-deleted", out("code", "drift", c4, "lib/C.java", "L1-L1"), "deleted")
-    has("codebase/drift-same", out("code", "drift", "ref", "app/src/A.java", "L1-L2"), "unchanged")
-    write(cbw / "wiki/page.md", "a (Codebase code: app/src/A.java#L2-L3 @%s) b app/src/A.java#L5-L9 @%s\n"
-          "c lib/C.java#L1 @%s; again app/src/A.java#L2-L3 @%s\n" % (s1, s1, c4, s1))
+    # A path ending in CR names no file (git's line input would drop the CR).
+    o, rc = cbn("code", "verify", c1, "app/src/A.java\r", "L1-L1")
+    eq("codebase/verify-cr-path", "broken: app/src/A.java\r does not exist at %s\n|1" % s1, "%s|%d" % (o, rc))
+    # verify-all and drift-all check each citation as verify and drift do
+    # (check_one), so the page cites one range per result: verify's past-end
+    # range, and one per drift result. Its name has a space.
+    rsha = rev(clone, "origin/main")
+    page = "wiki/my page.md"
+    write(cbw / page, "a (Codebase code: app/src/A.java#L2-L3 @%s) b app/src/A.java#L5-L9 @%s\n"
+          "c lib/C.java#L1 @%s; again app/src/A.java#L2-L3 @%s\n"
+          "d app/src/A.java#L1-L2 @%s, app/src/A.java#L4-L5 @%s, lib/B.java#L1-L2 @%s, app/src/A.java#L1-L2 @%s\n"
+          "e lib/N.txt#L2 @%s\n"
+          % (s1, s1, c4, s1, c3, s1, c3, rsha, rsha))
     write(cache / "runs/r2/answer.md", "C1: app/src/A.java#L2-L3 @%s\r\n" % s1)
-    o, rc = cbn("code", "verify-all", "wiki/page.md")
+    o, rc = cbn("code", "verify-all", page)
     o += "exit=%d\n" % rc
     chk("codebase/verify-all-quiet", "-> ok:" not in o, o)
-    has("codebase/verify-all-ok", out("code", "verify-all", "wiki/page.md", "--all"),
-        "app/src/A.java#L2-L3 @%s -> ok: app/src/A.java#L2-L3 @%s" % (s1, s1))
     chk("codebase/verify-all-nofetch", "compared with" not in o, o)
-    eq("codebase/refuse-all-flag", "1", cbx("code", "verify-all", "wiki/page.md", "--quiet"))
+    eq("codebase/refuse-all-flag", "1", cbx("code", "verify-all", page, "--quiet"))
     has("codebase/verify-all-broken", o, "app/src/A.java#L5-L9 @%s -> broken: app/src/A.java has 6 lines" % s1)
-    has("codebase/verify-all-tally", o, "3 citations: 1 broken, 2 ok")
+    has("codebase/verify-past-end", o, "app/src/A.java#L5-L9 @%s -> broken: app/src/A.java has 6 lines at %s, "
+        "the citation ends at L9\n" % (s1, s1))
+    has("codebase/verify-all-tally", o, "8 citations: 1 broken, 7 ok")
     has("codebase/verify-all-exit", o, "exit=1")
-    o = out("code", "drift-all", "wiki/page.md")
+    has("codebase/verify-all-space", o, "citations: ")
+    o = out("code", "drift-all", page, "--all")
     has("codebase/drift-all", o, "lib/C.java#L1 @%s -> deleted" % c4)
-    has("codebase/drift-all-tally", o, "3 citations: 1 broken, 1 changed-overlap, 1 deleted")
+    has("codebase/drift-all-tally", o, "8 citations: 1 broken, 1 changed-elsewhere, 1 changed-overlap, 1 deleted, "
+        "1 moved, 1 renamed, 2 unchanged")
     has("codebase/drift-all-fetch", o, "compared with origin/main as of the last fetch")
     has("codebase/drift-all-stamp", o, "last fetch: ")
-    o, rc = cbn("code", "verify-all", "@runs/r2/answer.md")
+    has("codebase/drift-elsewhere", o, "app/src/A.java#L1-L2 @%s -> changed-elsewhere" % c3)
+    has("codebase/drift-moved", o, "app/src/A.java#L4-L5 @%s -> moved L5-L6" % s1)
+    has("codebase/drift-overlap", o, "app/src/A.java#L2-L3 @%s -> changed-overlap" % s1)
+    has("codebase/drift-renamed", o, "lib/B.java#L1-L2 @%s -> renamed lib/B2.java" % c3)
+    has("codebase/drift-deleted", o, "lib/C.java#L1 @%s -> deleted" % c4)
+    has("codebase/drift-all-same", o, "app/src/A.java#L1-L2 @%s -> unchanged" % rsha)
+    # The drift op itself, once.
+    o, rc = cbn("code", "drift", "ref", "app/src/A.java", "L1-L2")
+    eq("codebase/drift-same", "unchanged (origin/main @%s)\n|0" % rsha[:12], "%s|%d" % (o, rc))
+    o, rc = cbn("code", "verify-all", "@runs/r2/answer.md", "--all")
     has("codebase/verify-all-cache", o + "exit=%d" % rc, "1 citations: 1 ok\nexit=0")
-    eq("codebase/refuse-all-paths", "1 1 1 1", " ".join(cbx("code", "verify-all", p) for p in
-                                                       ("../x.md", "@runs/../../x", "/etc/passwd", "wiki/none.md")))
+    has("codebase/verify-all-ok", o, "app/src/A.java#L2-L3 @%s -> ok: app/src/A.java#L2-L3 @%s" % (s1, s1))
+    # A leading .. or / fails the same name check; dots inside, a missing file.
+    eq("codebase/refuse-all-paths", "1 1 1", " ".join(cbx("code", "verify-all", p) for p in
+                                                   ("@runs/../../x", "/etc/passwd", "wiki/none.md")))
     has("codebase/sub-ls", out("sub", "ls", "ref"), "d - app/src")
     eq("codebase/sub-outside", "1", cbx("sub", "show", "ref", "lib/B2.java"))
     eq("codebase/sub-sibling", "1", cbx("sub", "show", "ref", "apples/x"))
@@ -125,9 +146,6 @@ def story(tmp_path_factory, run):
     write(inst / "bs.md", "---\nkey: bs\ntype: codebase\nroots:\n  - %s\\\\clone//app\\\\\nref: origin/main\n---\n" % CB)
     has("codebase/root-expanded", out("bs", "status"), "root: %s/clone/app (folder app of" % CB)
     (inst / "bs.md").unlink()
-    shutil.copy(cbw / "wiki/page.md", cbw / "wiki/my page.md")
-    has("codebase/verify-all-space", out("code", "verify-all", "wiki/my page.md"), "citations: ")
-    (cbw / "wiki/my page.md").unlink()
     return c.st
 
 

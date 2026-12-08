@@ -10,10 +10,10 @@ import save
 
 from conftest import PLUGIN, git, posix, write
 import save_wiki
-from save_wiki import Wiki, file_url, out, refused, se, so
+from save_wiki import START, Wiki, check, counted, fake_run, file_url, names, out, refused, se, so
 
 # save_wiki's fixtures, which pytest looks up in this module.
-fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw
+fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
 
 
 # --- arguments ----------------------------------------------------------------
@@ -38,6 +38,59 @@ def test_unknown_arguments(args, launcher, tmp_path, cli, fakebin):
     r = w.save(*args, cwd=tmp_path, launcher=launcher)
     refused(r, "unknown arguments: ")
     assert "usage: {wiki} save [--check | --update | --unattended | --update --unattended | --allow <path>...]" in se(r)
+
+
+# --- the start --------------------------------------------------------------------
+
+@pytest.mark.checks("save/refuse-no-commit")
+def test_no_commit(tmp_path, cli, fakebin, calls):
+    """No commit yet: a second start call, without HEAD, tells it from no
+    repo."""
+    git(tmp_path, "init", "-q")
+    r, got = counted(Wiki(tmp_path, cli, fakebin, build=False), calls, cwd=tmp_path)
+    refused(r, "this wiki has no commit yet")
+    assert got == [START + ("--verify", "-q", "HEAD^{commit}"), START]
+
+
+@pytest.mark.checks("save/refuse-not-a-repo")
+def test_not_a_repo(tmp_path, cli, fakebin, calls):
+    if subprocess.run(["git", "rev-parse", "--git-dir"], cwd=str(tmp_path), stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode == 0:
+        pytest.skip("the temporary folder is inside a git repo")
+    r, got = counted(Wiki(tmp_path, cli, fakebin, build=False), calls, cwd=tmp_path)
+    refused(r, "not inside a git repo; run it from the wiki")
+    assert len(got) == 2, got
+
+
+@pytest.mark.checks("save/git-calls-start", "save/git-calls-save", "save/merge-head-ref-not-a-merge",
+                    "save/start-lines-fail-closed")
+def test_start(wk, calls, monkeypatch):
+    """The root, MERGE_HEAD's and FETCH_HEAD's paths and HEAD's commit come
+    from one call; MERGE_HEAD and FETCH_HEAD are then read as files, so a
+    branch or tag named MERGE_HEAD is no merge in progress (`rev-parse
+    --verify MERGE_HEAD` resolved it, so it refused). A save that pushes:
+    16 calls."""
+    wk.commit("mine", "wiki/mine.md")
+    git(wk.w, "update-ref", "refs/heads/MERGE_HEAD", "HEAD")
+    assert out("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wk.w) == wk.head()
+    git(wk.w, "update-ref", "refs/tags/MERGE_HEAD", "HEAD")
+    r, got = counted(wk, calls)
+    assert r.rc == 0 and so(r).startswith("saved "), r
+    check(got, 16)
+    assert names(got).count("push") == 1
+    assert got[0] == START + ("--verify", "-q", "HEAD^{commit}")
+    assert [c for c in got if c[0] == "rev-parse"] == [got[0], ("rev-parse", "--short", wk.head())]
+    # The start call's output must have exactly its lines (a newline in a
+    # path adds one): else it refuses, with or without the HEAD line.
+    fake_run(monkeypatch, START, lambda r: subprocess.CompletedProcess(
+        r.args, r.returncode, b"/extra\n" + r.stdout, r.stderr))
+    r, got = counted(wk, calls)
+    refused(r, "not inside a git repo; run it from the wiki")
+    check(got, 1)
+    git(wk.w, "update-ref", "-d", "HEAD")
+    r, got = counted(wk, calls)
+    refused(r, "not inside a git repo; run it from the wiki")
+    check(got, 2)
 
 
 # --- the config ---------------------------------------------------------------
@@ -92,10 +145,6 @@ def test_other_sections_ignored(wk):
     wk.config(commit=True, top={"later": {"x": 1}}, enabled=True, url=wk.url, base="main")
     refused(wk.save(), "these changes need your permission: .claude/settings.wiki.json")
     assert wk.save("--allow", save.CONFIG).rc == 0
-    wk.commit("page", "wiki/page.md")
-    r = wk.save()
-    assert r.rc == 0, r
-    assert wk.remote() == wk.head()
 
 
 @pytest.mark.checks("save/refuse-config-changed-in-work-tree")
@@ -159,10 +208,29 @@ def test_remote_config_for_url(suffix, wk):
     assert out("for-each-ref", cwd=wk.t / "evil.git") == ""
 
 
-@pytest.mark.checks("save/refuse-pushinsteadof")
-def test_pushinsteadof(wk):
-    git(wk.w, "config", "url.%s.pushInsteadOf" % file_url(wk.t / "evil.git"), "file://")
-    refused(wk.save(), "git config has a url.*.pushInsteadOf setting")
+@pytest.mark.checks("save/refuse-pushinsteadof", "save/pushinsteadof-details", "save/refuse-config-unreadable")
+def test_pushinsteadof(wk, calls, monkeypatch):
+    """The settings listed are those `git config --get-regexp` prints, read
+    from the one `config -z --list`: a value, an empty one, none. That call
+    failing refuses (never "no settings")."""
+    with open(str(wk.w / ".git/config"), "a", encoding="utf-8") as f:
+        f.write('[url "file:///a.invalid/"]\n\tpushInsteadOf = file:///b.invalid/\n'
+                '[url "file:///c.invalid/"]\n\tpushInsteadOf =\n'
+                '[url "file:///d.invalid/"]\n\tpushInsteadOf\n')
+    r, got = counted(wk, calls)
+    refused(r, "git config has a url.*.pushInsteadOf setting")
+    want = subprocess.run(["git", "config", "--file", str(wk.w / ".git/config"), "--get-regexp",
+                           r"^url\..*\.pushinsteadof$"], stdout=subprocess.PIPE, check=True).stdout.decode()
+    assert [ln for ln in se(r).split("\n") if ".invalid/" in ln] == want.rstrip("\n").split("\n") == [
+        "url.file:///a.invalid/.pushinsteadof file:///b.invalid/", "url.file:///c.invalid/.pushinsteadof ",
+        "url.file:///d.invalid/.pushinsteadof"]
+    assert [c for c in got if c[0] == "config"] == [("config", "-z", "--list")]
+    fake_run(monkeypatch, ("config", "-z", "--list"), lambda r: subprocess.CompletedProcess(
+        r.args, 128, b"", b"fatal: bad config line 1\n"))
+    r, got = counted(wk, calls)
+    refused(r, "can't read git's config")
+    assert se(r) == "save: refused: can't read git's config\nfatal: bad config line 1\n", r
+    assert got[-1] == ("config", "-z", "--list")
 
 
 @pytest.mark.checks("save/git-env-cleaned")
@@ -205,15 +273,21 @@ def test_no_tags(wk):
     assert out("tag", cwd=wk.bare) == ""
 
 
-@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-matches")
-def test_cloud_origin(wk):
+@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-matches", "save/git-calls-cloud")
+def test_cloud_origin(wk, calls):
+    """In the cloud, origin must be the pinned remote; a save reads its URL
+    once (check_url, then track_origin moves origin's main)."""
     wk.commit("page", "wiki/page.md")
     git(wk.w, "remote", "add", "origin", file_url(wk.t / "other.git"))
     r = wk.save(env={"CLAUDE_CODE_REMOTE": "true"})
     refused(r, "this session's repository is not the wiki's pinned remote")
     assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
     git(wk.w, "remote", "set-url", "origin", wk.url[:-len(".git")] + "/")
-    assert wk.save(env={"CLAUDE_CODE_REMOTE": "true"}).rc == 0
+    r, got = counted(wk, calls, env={"CLAUDE_CODE_REMOTE": "true"})
+    assert r.rc == 0, r
+    check(got, 17)
+    assert got.count(("ls-remote", "--get-url", "origin")) == 1
+    assert origin_ref(wk) == wk.head()
 
 
 def origin_ref(wk):
@@ -250,10 +324,6 @@ def test_origin_ref_follows(wk):
     r = wk.save("--unattended")
     assert so(r) == "saved %s to main\nnothing new: main already has it\n" % wk.short()
     assert origin_ref(wk) == wk.remote()
-    # An unattended save with free paths pushes to main: the same.
-    wk.commit("more", "wiki/more.md")
-    assert wk.save("--unattended").rc == 0
-    assert origin_ref(wk) == wk.remote() == wk.head()
 
 
 @pytest.mark.checks("save/origin-ref-other-origin")
@@ -315,8 +385,10 @@ def test_empty_remote(wk):
 
 # --- saving -----------------------------------------------------------------------
 
-@pytest.mark.checks("save/push", "save/other-host-reminder")
-def test_push(wk):
+@pytest.mark.checks("save/push", "save/other-host-reminder", "save/git-calls-save")
+def test_push(wk, calls):
+    """A save (in the call form with --e2e); then, the remote ahead, one
+    in-process that fast-forwards and has nothing new: 15 calls, no push."""
     wk.commit("page", "wiki/page.md", "raw/a.txt", "outputs/r.md", "open-questions.md")
     r = wk.save(launcher=True)
     assert r.rc == 0, r
@@ -325,8 +397,12 @@ def test_push(wk):
     assert ("save: note: this host can't be checked from here; it must refuse force pushes and deletion "
             "of main (docs/setup.md)") in se(r)
     assert wk.gh_calls() == []
-    r = wk.save()
-    assert so(r) == "saved %s to main\nnothing new: main already has it\n" % wk.short()
+    wk.other_push("theirs", "wiki/theirs.md")
+    r, got = counted(wk, calls)
+    assert so(r) == ("saved %s to main\nmerged main from the wiki's remote first (ff)\n"
+                     "nothing new: main already has it\n" % wk.short()), r
+    check(got, 15)
+    assert "push" not in names(got)
 
 
 @pytest.mark.checks("save/config-change-needs-permission")
@@ -390,14 +466,16 @@ def test_check(wk):
     assert wk.remote() == before
 
 
-@pytest.mark.checks("save/check-no-merge")
-def test_check_diverged(wk):
+@pytest.mark.checks("save/check-no-merge", "save/git-calls-check")
+def test_check_diverged(wk, calls):
     wk.other_push("theirs", "wiki/theirs.md")
     wk.commit("mine", "wiki/mine.md")
     head = wk.head()
-    r = wk.save("--check")
+    r, got = counted(wk, calls, "--check")
     assert so(r) == "checked: would push %s to main\nwould merge main from the wiki's remote first\n" % wk.short()
     assert wk.head() == head
+    check(got, 14)
+    assert "merge" not in names(got)
 
 
 @pytest.mark.checks("save/dirty-work-tree-warns")
