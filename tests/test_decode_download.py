@@ -5,7 +5,9 @@ with its reason."""
 
 import base64
 import json
+import os
 import sys
+import tempfile
 
 import decode_download
 import pytest
@@ -43,6 +45,12 @@ INPUTS = {
     "cut.json": '{"content":"%s' % B64,
     "nopad.b64": B64.rstrip("="),
     "crlf.b64": B64 + "\r\n",
+    # Copilot's downloads: the bytes under "base64Content", at the top level,
+    # nested in a JSON string, cut off; the longest wins across both keys.
+    "b64content.json": '{"base64Content":"%s","contentType":"application/xml"}' % B64.replace("/", "\\/"),
+    "b64nested.json": json.dumps([{"type": "text", "text": json.dumps({"base64Content": B64})}]),
+    "b64cut.json": '{"base64Content":"%s' % B64,
+    "b64two.json": '{"content":"QQ==","base64Content":"%s"}' % B64,
 }
 
 
@@ -128,7 +136,8 @@ def test_decode_wrote(dd, dw):
                  "no input file '_in/nosuch.b64' below the wiki or the cache folder of gmail",
                  id="decode-download/refuse-relative-missing"),
     pytest.param(["gmail", "@D/bad.txt", "a.drawio"], "'@TMP@/dd/bad.txt' isn't base64 (or a saved result with "
-                 "a \"content\" field); if it is the file itself (raw bytes, e.g. a .bin tool result), use --raw.",
+                 "a \"content\" or \"base64Content\" field); if it is the file itself (raw bytes, e.g. a .bin tool "
+                 "result), use --raw.",
                  id="decode-download/refuse-not-b64"),
     pytest.param(["gmail", "@D/nocontent.json", "a.drawio"], "no base64 content found in '@TMP@/dd/nocontent.json'.",
                  id="decode-download/refuse-no-content"),
@@ -286,6 +295,121 @@ def test_core_at_file_link(dw, tmp_path, monkeypatch):
         assert sourcelib.at_file(posix(dw / "iw"), "", "plain") == "plain"
     finally:
         link.unlink()
+
+
+# Copilot CLI's saved tool output: by bare name, from the temp folder.
+
+SAVED = "1765180800000-copilot-tool-output-" + "0123456789abcdef" * 2 + ".txt"
+GONE = ("no input file '%s' below the wiki, the cache folder of gmail or the temp folder; Copilot CLI deletes "
+        "its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) when the session ends: run "
+        "decode-download in the same session")
+NOT_FOUND = "no input file '%s' below the wiki or the cache folder of gmail"
+
+
+@pytest.fixture
+def tmpd(tmp_path, monkeypatch):
+    """A fake temp folder: its path, and the env that names it."""
+    t = tmp_path / "temp"
+    t.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    return t, {k: posix(t) for k in ("TMPDIR", "TEMP", "TMP")}
+
+
+@pytest.mark.checks("decode-download/saved-output")
+def test_decode_saved_output(dd, tmpd):
+    """The file Copilot saved, named bare, decodes into the cache."""
+    t, env = tmpd
+    write(t / SAVED, INPUTS["b64content.json"])
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
+@pytest.mark.parametrize("name,where,msg", [
+    pytest.param(SAVED, None, GONE % SAVED, id="decode-download/saved-output-gone"),
+    pytest.param(SAVED.replace("abcdef", "ABCDEF"), None, GONE % SAVED.replace("abcdef", "ABCDEF"),
+                 id="decode-download/saved-output-upper-hex-gone"),
+    pytest.param("other.txt", "other.txt", NOT_FOUND % "other.txt", id="decode-download/saved-output-other-name"),
+    pytest.param("1-copilot-tool-output-abc.txt", "1-copilot-tool-output-abc.txt",
+                 NOT_FOUND % "1-copilot-tool-output-abc.txt", id="decode-download/saved-output-short-hex"),
+    pytest.param("x/" + SAVED, SAVED, NOT_FOUND % ("x/" + SAVED), id="decode-download/saved-output-slash"),
+    pytest.param("x\\" + SAVED, SAVED, NOT_FOUND % ("x/" + SAVED), id="decode-download/saved-output-backslash"),
+    pytest.param("./" + SAVED, SAVED, NOT_FOUND % SAVED, id="decode-download/saved-output-dot-slash"),
+])
+def test_decode_saved_output_refused(name, where, msg, dd, dw, tmpd):
+    """Only a bare saved-output name is looked up in the temp folder; a
+    miss says Copilot deletes it at session end."""
+    t, env = tmpd
+    if where:
+        write(t / where, INPUTS["b64content.json"])
+    r = dd("gmail", name, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.out, norm(r.err, dw)) == (1, b"", "decode-download: %s\n" % msg), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/saved-output-link")
+def test_decode_saved_output_link(dd, dw, tmpd, tmp_path):
+    """A link in the temp folder to a file elsewhere is not read."""
+    t, env = tmpd
+    out = write(tmp_path / "elsewhere" / SAVED, INPUTS["b64content.json"])
+    try:
+        (t / SAVED).symlink_to(out)
+    except OSError:
+        pytest.skip("no symlinks here")
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, norm(r.err, dw)) == (1, "decode-download: %s\n" % (GONE % SAVED)), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.parametrize("where", [
+    pytest.param("iw", id="decode-download/saved-output-wiki-wins"),
+    pytest.param("home/.cache/wiki-sources/iw/gmail", id="decode-download/saved-output-cache-wins"),
+])
+def test_decode_saved_output_order(where, dd, at, tmpd):
+    """A copy below the wiki or the cache folder wins over the temp folder."""
+    t, env = tmpd
+    write(t / SAVED, '{"base64Content":"QQ=="}')
+    at(where + "/" + SAVED, INPUTS["b64content.json"])
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
+def _alias(t, tmp_path):
+    """Another spelling of folder t: a Windows 8.3 short name, else a link."""
+    if IS_WIN:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(t), buf, 1024)
+        return buf.value if n and buf.value.lower() != str(t).lower() else None
+    link = tmp_path / "alias"
+    try:
+        link.symlink_to(t, target_is_directory=True)
+    except OSError:
+        return None
+    return str(link)
+
+
+@pytest.mark.checks("decode-download/core-saved-output")
+def test_core_saved_output(tmp_path, monkeypatch):
+    """The temp folder named another way (8.3 short name or link) still
+    finds the file; TMPDIR before TEMP before TMP; a folder holding it is
+    the only place looked in."""
+    first, second = tmp_path / "Long Folder Name", tmp_path / "second"
+    first.mkdir()
+    write(second / SAVED, "x")
+    monkeypatch.setattr(tempfile, "tempdir", posix(tmp_path / "nosuch"))
+    for k, v in (("TMPDIR", first), ("TEMP", second), ("TMP", first)):
+        monkeypatch.setenv(k, posix(v))
+    assert os.path.samefile(decode_download.saved_output(SAVED), second / SAVED)
+    write(first / SAVED, "y")
+    assert os.path.samefile(decode_download.saved_output(SAVED), first / SAVED)
+    assert decode_download.saved_output("nosuch.txt") is None
+    alias = _alias(first, tmp_path)
+    if alias is None:
+        pytest.skip("no other spelling of a folder here")
+    monkeypatch.setenv("TMPDIR", alias)
+    assert os.path.samefile(decode_download.saved_output(SAVED), first / SAVED)
 
 
 @pytest.mark.checks("decode-download/outside-git")
