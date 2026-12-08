@@ -36,6 +36,9 @@ _SCRIPT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._
 
 
 def _probe_errors(c: str, ops: dict[str, str], tools: bool) -> list[str]:
+    """The probe's errors. It ends in a required operation when the contract has one; a contract with
+    none may end it in any operation, and lists every parameter's first operation to keep each
+    instance probed."""
     probe = readers.probe_ops(c)
     if contract.list_(c, "probe"):
         return ["probe is one line: 'probe: <operation>, <operation>...'"]
@@ -48,7 +51,7 @@ def _probe_errors(c: str, ops: dict[str, str], tools: bool) -> list[str]:
         elif o in probe[:i]:
             res.append("probe lists '%s' twice" % o)
     last = probe[-1] if probe else ""
-    if last in ops and ops[last] != "required":
+    if last in ops and ops[last] != "required" and "required" in ops.values():
         res.append("probe must end in a required operation (its last, '%s', is %s)" % (last, ops[last]))
     return res
 

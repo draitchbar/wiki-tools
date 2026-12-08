@@ -18,6 +18,7 @@ from conftest import PLUGIN, TESTS, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
 OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
+NO_REQUIRED = ("list posts (recommended)", "list replies (optional)")
 
 
 def found(_):
@@ -302,6 +303,9 @@ def test_cursor_group_out_holds_required(tmp_path):
     pytest.param("probe: list posts, search\n", OPS, "tools", [], id="probe-list-ok"),
     pytest.param("probe: list posts\n", OPS, "tools",
                  ["probe must end in a required operation (its last, 'list posts', is optional)"], id="probe-last"),
+    pytest.param("probe: list posts\n", NO_REQUIRED, "tools", [], id="probe-no-required"),
+    pytest.param("probe: nope\n", NO_REQUIRED, "tools", ["probe 'nope' isn't an operation of the contract"],
+                 id="probe-no-required-unknown"),
     pytest.param("probe: nope, search\n", OPS, "tools", ["probe 'nope' isn't an operation of the contract"],
                  id="probe-unknown"),
     pytest.param("probe: search, search\n", OPS, "tools", ["probe lists 'search' twice"], id="probe-twice"),
