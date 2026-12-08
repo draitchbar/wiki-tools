@@ -300,8 +300,8 @@ def test_uneven_group_puts_it_out(tmp_path):
         sel = select(w, "even", sess, names)
         assert sel.out is None and sel.groups_out == [] and sel.probe[0] == "list channels"
     bind, check = section("Bind"), section("Check")
-    assert "**Within a cursor group, bind for this client exactly the operations the other client binds" in bind
-    assert "(only the used parameters' operations), no more and no fewer" in bind
+    assert "**Within a cursor group, bind for this client every operation the other client binds" in bind
+    assert "(an unused parameter's too), no more and no fewer, **or none of the group**" in bind
     assert "a used parameter's cursor group is `out:` and this client binds some operation of that group" in check
     assert "Only when this client binds no operation of the group is it skipped this run, not a rebind" in check
 
@@ -354,9 +354,9 @@ def test_review_text():
     # Amendment 6, S4, S10, S11: folders_checked.
     assert "the UTC date the folder walk started" in mark and "The snapshot mode leaves it alone" in mark
     assert 'only with "list folder: modified times yes"' in mark
-    assert "names the folder labels walked and, per ingested file, its citation path and `lastModifiedDateTime`" \
+    assert "names the folder labels whose walk reached its end (not skipped or filtered out) and, per ingested file, its citation path and `lastModifiedDateTime`" \
         in mark
-    assert "for a listed folder that no earlier history row names, every file is a candidate" in new
+    assert "for a listed folder that no earlier history row names as walked to its end, every file is a candidate" in new
     assert "skip a candidate whose path and modified time the `raw/sync-log.md` history already names" in new
     # Amendment 7: the cap and the filter.
     assert "never later than `S`" in mark and "no filter left a listed channel or chat out" in mark

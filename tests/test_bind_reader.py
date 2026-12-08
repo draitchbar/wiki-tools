@@ -205,6 +205,18 @@ def test_skill_adds_state_field(tmp_path):
     assert ok, errs
 
 
+@pytest.mark.checks("bind-reader/uneven-group")
+def test_skill_uneven_group_redraft():
+    """Step 6: an `out:` line for a cursor group this bind changed means the
+    group is bound unevenly between the clients, and the draft is redone;
+    naming no source."""
+    text = SKILL.read_text(encoding="utf-8")
+    step = text[text.index("## 6. Test each operation"):text.index("## 7. ")]
+    para = next(p for p in step.split("\n\n") if "bound unevenly between the clients" in p)
+    assert "every operation the other client binds in it, or none" in para and "redraft" in para
+    assert not _SOURCE_WORDS.search(para)
+
+
 @pytest.mark.checks("bind-reader/other-instance-file")
 def test_skill_other_instance_file():
     """A refusal or note naming another instance's file: the skill tells
