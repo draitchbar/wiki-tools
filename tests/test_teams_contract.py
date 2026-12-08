@@ -32,7 +32,10 @@ MESSAGES = ("list channels", "list channel posts", "list replies", "list chats",
             "read message")
 FOLDERS = ("list folder", "read file")
 LOCAL = readers.Session("claude-local", False, lambda _: "/bin/x")
+CLOUD = readers.Session("claude-cloud", False, lambda _: "/bin/x")
 COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
+CLOUD_CON = "mcp__Microsoft_365__"
+CHANNEL_OPS = ("list channels", "list channel posts", "list replies", "read message")
 WIQ_NAMES = ["workiq-fetch", "workiq-fetch_blob"]
 CON_NAMES = sorted({CON + t for t in CON_TOOLS.values()})
 PARAMS = {"channels": "Team > General | 00000000-0000-4000-8000-00000000000a | 19:abc@thread.tacv2",
@@ -272,4 +275,115 @@ def test_contract_text():
     assert "\n**Probe.** " in text and "can't verify" not in text
     check = section("Check")
     assert "every operation it needs (the table above) must be bound" in check
-    assert "is skipped this run, not a rebind" in check
+    assert "skipped this run, not a rebind" in check
+
+
+def test_uneven_group_puts_it_out(tmp_path):
+    """M1: select puts a group out in a session that lacks any operation
+    bound in it by either client. (A) the connector binds no chat
+    operations but Work IQ binds them: messages out in Claude; (B) the
+    reverse: messages out in Copilot. Bound evenly, neither is out; Bind
+    says so and Check stops for it."""
+    sub = (*CHANNEL_OPS, *FOLDERS)
+    params = ("channels", "folders")
+    w = wiki_of(tmp_path, {
+        "a": instance("a", params, [*literals(sub), *workiq(MESSAGES + FOLDERS)], denies()),
+        "b": instance("b", params, [*literals(CON_TOOLS), *workiq(sub)], denies()),
+        "even": instance("even", params, [*literals(sub), *workiq(sub)], denies())})
+    a = select(w, "a", LOCAL, CON_NAMES)
+    assert [(g.name, g.op) for g in a.groups_out] == [("messages", "list chats")]
+    assert select(w, "a", COPILOT, WIQ_NAMES).groups_out == []
+    b = select(w, "b", COPILOT, WIQ_NAMES)
+    assert [(g.name, g.op) for g in b.groups_out] == [("messages", "list chats")]
+    assert select(w, "b", LOCAL, CON_NAMES).groups_out == []
+    for sess, names in ((LOCAL, CON_NAMES), (COPILOT, WIQ_NAMES)):
+        sel = select(w, "even", sess, names)
+        assert sel.out is None and sel.groups_out == [] and sel.probe[0] == "list channels"
+    bind, check = section("Bind"), section("Check")
+    assert "**Within a cursor group, bind for this client exactly the operations the other client binds" in bind
+    assert "(only the used parameters' operations), no more and no fewer" in bind
+    assert "a used parameter's cursor group is `out:` and this client binds some operation of that group" in check
+    assert "Only when this client binds no operation of the group is it skipped this run, not a rebind" in check
+
+
+def merged():
+    """The guard-wiki connector instance after a Copilot bind: Work IQ for
+    the same grouped operations, its denies and `### mcp:workiq` notes."""
+    text = (TESTS / "guard-wiki" / INST / "teams.md").read_text(encoding="utf-8")
+    items = "".join("  - %s\n" % i for i in workiq((*CHANNEL_OPS, *FOLDERS)))
+    text = text.replace("reader_deny:\n", items + "reader_deny:\n", 1)
+    text = text.replace("---\n\n## Reader", "".join("  - mcp:workiq/%s @copilot\n" % t for t in WIQ_DENY)
+                        + "---\n\n## Reader", 1)
+    text = text.replace("  - cursor\n", "  - cursor\n  - folders_checked\n", 1)
+    return text + "\n" + "\n".join(WIQ_NOTES) + "\nfolder Team files: /drives/b!made-up-drive/root\n"
+
+
+def test_merged_guard_wiki_shape(tmp_path):
+    """The realistic merged shape selects in all three surfaces with no
+    group out: Work IQ in Copilot, the literals locally, the cloud names
+    in a cloud session."""
+    text = merged()
+    assert "mcp:workiq/fetch_blob @copilot" in text and "mcp:workiq/create_entity @copilot" in text
+    w = wiki_of(tmp_path, {"teams": text})
+    assert errors(w, "teams") == []
+    cp = select(w, "teams", COPILOT, WIQ_NAMES)
+    assert cp.out is None and cp.groups_out == [] and cp.probe == ("list channels", "workiq-fetch")
+    assert ("read file", "workiq-fetch_blob") in cp.picked
+    loc = select(w, "teams", LOCAL, CON_NAMES)
+    assert loc.out is None and loc.groups_out == [] and loc.probe == ("list channels", CON + "teams_list_channels")
+    cloud = select(w, "teams", CLOUD, [n.replace(CON, CLOUD_CON) for n in CON_NAMES])
+    assert cloud.out is None and cloud.groups_out == []
+    assert cloud.probe == ("list channels", CLOUD_CON + "teams_list_channels")
+    assert "workiq-fetch" not in dict(cloud.picked).values()
+    f = inst_file(w, "teams")
+    assert readers.reader_notes(f, "mcp:workiq")[-1] == "folder Team files: /drives/b!made-up-drive/root"
+
+
+def test_review_text():
+    """The amendments and review fixes that live in the text only."""
+    bind, check, new = section("Bind"), section("Check"), section("List new")
+    fetch, mark, resolve, cav = section("Fetch"), section("Mark ingested"), section("Resolve citation"), \
+        section("Caveats")
+    # Amendment 4: attachments on a download reader, and with folders out.
+    assert 'with Work IQ it is "not provided"' in fetch and "With the folders group `out:`, read no attachment" in fetch
+    # Amendment 5 and S16: folder mapping, item id first, recorded, Check step 5.
+    assert "records `folder <label>: <path>` in the notes" in bind
+    assert bind.index("(as an item id first)") < bind.index("(as a path)")
+    assert "Percent-encode a path per segment, keeping `/`" in bind
+    assert "one not there is resolved as **Bind** says, for this run, and the report asks the user to rebind" in check
+    # Amendment 6, S4, S10, S11: folders_checked.
+    assert "the UTC date the folder walk started" in mark and "The snapshot mode leaves it alone" in mark
+    assert 'only with "list folder: modified times yes"' in mark
+    assert "names the folder labels walked and, per ingested file, its citation path and `lastModifiedDateTime`" \
+        in mark
+    assert "for a listed folder that no earlier history row names, every file is a candidate" in new
+    assert "skip a candidate whose path and modified time the `raw/sync-log.md` history already names" in new
+    # Amendment 7: the cap and the filter.
+    assert "never later than `S`" in mark and "no filter left a listed channel or chat out" in mark
+    # Amendment 8, S12, S19, S21: saved results, batches, $select.
+    assert "about 10 posts a call" in bind and "if refused, drop `$select`" in bind
+    assert "a `fetch_blob` result goes to `decode-download` unread" in bind
+    assert "only once the end of the JSON was read" in bind
+    assert "only one whose path has the same prefix as the listing it continues" in bind
+    # Amendment 9: privacy-skipped posts out of the reply batches.
+    assert "leaving posts skipped under the privacy rule out of the reply batches" in new
+    # Amendment 12 and S17: fetch only on these paths, never the unbound tools.
+    assert "only the paths in this section (no mail, users, calendars, `$search` or `$expand`)" in bind
+    assert "never call `search_paths`" in bind
+    # Amendment 15: the snapshot lookup is the connector's.
+    assert "- File, Work IQ: `fetch` the file by its Graph path" in resolve
+    assert "- File, the connector: first look the cited path" in resolve
+    # S5: only the list-channels probe stands for a Check call.
+    assert "a list-channels probe stands as this call" in check
+    assert "a chats probe doesn't stand" in check and "A folder probe doesn't stand" in check
+    # S7, S8, S9, S13, S14, S15, S18, S20.
+    assert "for Work IQ one over about 20 KB" in bind.split("\n1. ")[0]
+    assert "lines the tests find go into a second draft, installed after the tests" in bind
+    assert "take the counts from **List new**'s walk" in check
+    assert "under about 4,000 characters" in fetch and "must equal the listed `size`" in fetch
+    assert "must equal the `size` step 9 listed" in bind
+    assert "one incomplete channel or chat holds the cursor for all" in new
+    assert "skip conversations and chat-days the `raw/sync-log.md` history already names" in new
+    assert "if its schema has no required argument, `delete_entity`" in bind
+    assert "are unseen; the done run covers them" in cav
+    assert "lastEditedDateTime" in bind and "`lastEditedDateTime` on Work IQ" in new
