@@ -18,14 +18,20 @@ A relative <input file> is a path below the wiki's top folder or, if no
 such file is there, below the key's cache folder
 (~/.cache/wiki-sources/<wiki>/<key>/); `.` and `..` segments are refused,
 a leading ./ is dropped. An absolute one (`/x`, `~/x` taken literally,
-`C:/x`) is taken as it is.
+`C:/x`) is taken as it is. Copilot CLI's saved tool output (a result
+over about 20 KB, written to <temp>/<ms>-copilot-tool-output-<32 hex>.txt
+and deleted when the session ends) is passed by that bare name: if neither
+folder has it, it is read from the temp folder (TMPDIR, TEMP, TMP, then
+Python's temp folder, /tmp on POSIX), only a file of that name directly
+in it (no link out or to another name); nothing else is ever read from
+there.
 
 <input file> is either plain base64 (written with Write; line breaks and
-spaces are ignored) or a tool result Claude Code saved to disk because it
-was too large: JSON with a "content" field, possibly nested as a JSON
-string inside another JSON value (e.g. [{"type": "text", "text":
-"{\"content\": \"...\"}"}]). The longest "content" string wins. A file
-that isn't valid JSON but has a "content": field (cut off, say) is read as
+spaces are ignored) or a tool result Claude Code or Copilot CLI saved to
+disk because it was too large: JSON with a "content" or "base64Content" field, possibly
+nested as a JSON string inside another JSON value (e.g. [{"type": "text",
+"text": "{\"content\": \"...\"}"}]). The longest such string wins. A file
+that isn't valid JSON but has such a field (cut off, say) is read as
 the bash version did: the longest run of base64 characters after it,
 backslashes dropped. The decoded file goes to
 ~/.cache/wiki-sources/<wiki>/<key>/<path below the folder>, never anywhere
@@ -51,6 +57,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -59,19 +66,27 @@ import contract
 import sourcelib
 from sourcelib import Die
 
+# Names for the annotations only (never evaluated): nothing to import at run time.
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 USAGE = ("usage: {wiki} decode-download [--raw] <key> '<input file>' '<path below the folder>' "
          "(any may be '@<file>')")
 _B64 = re.compile(r"[A-Za-z0-9+/]*=*", re.ASCII)
 _SPACE = re.compile(r"\s+")
-_CONTENT = re.compile(r'content\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
+_KEYS = ("content", "base64Content")
+_CONTENT = re.compile(r'(?:base64C|c)ontent\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
+_SAVED = re.compile(r"[0-9]+-copilot-tool-output-[0-9a-fA-F]{32}\.txt", re.ASCII)
 
 
 def _contents(v: object, out: list[str]) -> None:
-    """Every string under a "content" key, also inside JSON held in strings."""
+    """Every string under a "content" or "base64Content" key, also inside
+    JSON held in strings."""
     if isinstance(v, dict):
         for k, x in v.items():
-            if k == "content" and isinstance(x, str):
+            if k in _KEYS and isinstance(x, str):
                 out.append(x)
             _contents(x, out)
     elif isinstance(v, list):
@@ -79,7 +94,7 @@ def _contents(v: object, out: list[str]) -> None:
             _contents(x, out)
     elif isinstance(v, str):
         s = v.strip()
-        if s[:1] in ("{", "[") and "content" in s:
+        if s[:1] in ("{", "[") and any(k in s for k in _KEYS):
             try:
                 _contents(json.loads(s), out)
             except ValueError:
@@ -140,11 +155,43 @@ def _segments_ok(rel: str) -> bool:
     return s != "//" and "/./" not in s and "/../" not in s
 
 
+def _temp_dirs() -> Iterator[str]:
+    """The temp folders, as given: TMPDIR, TEMP, TMP, then (only when asked
+    for, skipped if it fails) Python's, then /tmp on POSIX."""
+    yield from (os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k))
+    try:
+        yield tempfile.gettempdir()
+    except OSError:
+        pass
+    if os.name != "nt":
+        yield "/tmp"
+
+
+def saved_output(name: str, tried: list[str]) -> str | None:
+    """Copilot CLI's saved tool output name, a file of that name directly in
+    a temp folder (resolved, so no link out or to another name, and 8.3
+    names compare), or None; each folder looked in is added to tried, as
+    given, once."""
+    seen: set[str] = set()
+    for d in _temp_dirs():
+        top, f = os.path.realpath(d), os.path.realpath(os.path.join(d, name))
+        if os.path.normcase(top) in seen:
+            continue
+        seen.add(os.path.normcase(top))
+        tried.append(d)
+        if (os.path.isfile(f) and _SAVED.fullmatch(os.path.basename(f))
+                and os.path.normcase(os.path.dirname(f)) == os.path.normcase(top)):
+            return f
+    return None
+
+
 def input_file(root: str, key: str, inp: str) -> str:
     """The input file: a relative inp below the wiki at root, else below
-    key's cache folder; an absolute one as it is. Die if refused or not a
+    key's cache folder, then (Copilot CLI's saved tool output, by bare
+    name) a temp folder; an absolute one as it is. Die if refused or not a
     file."""
     if not contract.is_abs(inp):
+        saved = _SAVED.fullmatch(inp)
         irel = inp.replace("\\", "/")
         while irel.startswith("./"):
             irel = irel[2:]
@@ -154,6 +201,14 @@ def input_file(root: str, key: str, inp: str) -> str:
         inp = "%s/%s" % (root, irel)
         if not os.path.isfile(_nat(inp)):
             inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
+        if saved and not os.path.isfile(_nat(inp)):
+            tried: list[str] = []
+            inp = saved_output(irel, tried) or ""
+            if not inp:
+                raise Die("no input file '%s' below the wiki, the cache folder of %s or the temp folder (%s); "
+                          "Copilot CLI deletes its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) "
+                          "when the session ends: run decode-download in the same session"
+                          % (irel, key, ", ".join(tried)))
         if not os.path.isfile(_nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
     if not os.path.isfile(_nat(inp)):
@@ -193,8 +248,8 @@ def store(inp: str, dest: str, raw: bool) -> int:
     if rc == 4:
         raise Die("no base64 content found in '%s'." % inp)
     if rc == 5:
-        raise Die("'%s' isn't base64 (or a saved result with a \"content\" field); if it is the file "
-                  "itself (raw bytes, e.g. a .bin tool result), use --raw." % inp)
+        raise Die("'%s' isn't base64 (or a saved result with a \"content\" or \"base64Content\" field); "
+                  "if it is the file itself (raw bytes, e.g. a .bin tool result), use --raw." % inp)
     if rc == 6:
         raise Die("base64 decoding failed for '%s'." % inp)
     return n
