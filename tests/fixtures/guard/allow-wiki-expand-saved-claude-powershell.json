@@ -1,0 +1,1 @@
+{"session_id":"t","transcript_path":"/tmp/t.jsonl","cwd":"@WIKI@","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":"py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' expand-saved gmail '1765180800000-copilot-tool-output-0123456789abcdef0123456789abcdef.txt'","description":"x"},"tool_use_id":"x"}
