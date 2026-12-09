@@ -142,7 +142,7 @@ def decode(src: str, dest: str) -> tuple[int, int]:
     return 0, len(raw)
 
 
-def _nat(p: str) -> str:
+def nat(p: str) -> str:
     """p as Python opens it; Die on a Git Bash mount path (Windows)."""
     try:
         return sourcelib.native(p)
@@ -185,11 +185,11 @@ def saved_output(name: str, tried: list[str]) -> str | None:
     return None
 
 
-def input_file(root: str, key: str, inp: str) -> str:
+def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> str:
     """The input file: a relative inp below the wiki at root, else below
     key's cache folder, then (Copilot CLI's saved tool output, by bare
     name) a temp folder; an absolute one as it is. Die if refused or not a
-    file."""
+    file (a saved output gone: run cmd in the same session)."""
     if not contract.is_abs(inp):
         saved = _SAVED.fullmatch(inp)
         irel = inp.replace("\\", "/")
@@ -199,19 +199,19 @@ def input_file(root: str, key: str, inp: str) -> str:
             raise Die("the input file must be a path below the wiki or the cache folder of %s, "
                       "without '.' or '..' segments." % key)
         inp = "%s/%s" % (root, irel)
-        if not os.path.isfile(_nat(inp)):
+        if not os.path.isfile(nat(inp)):
             inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
-        if saved and not os.path.isfile(_nat(inp)):
+        if saved and not os.path.isfile(nat(inp)):
             tried: list[str] = []
             inp = saved_output(irel, tried) or ""
             if not inp:
                 raise Die("no input file '%s' below the wiki, the cache folder of %s or the temp folder (%s); "
                           "Copilot CLI deletes its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) "
-                          "when the session ends: run decode-download in the same session"
-                          % (irel, key, ", ".join(tried)))
-        if not os.path.isfile(_nat(inp)):
+                          "when the session ends: run %s in the same session"
+                          % (irel, key, ", ".join(tried), cmd))
+        if not os.path.isfile(nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
-    if not os.path.isfile(_nat(inp)):
+    if not os.path.isfile(nat(inp)):
         raise Die("no input file '%s'" % inp)
     return inp
 
@@ -229,7 +229,7 @@ def target(root: str, key: str, rel: str) -> str:
     dest = "%s/%s" % (sourcelib.cache_dir(root, key), rel)
     d = dest.rsplit("/", 1)[0]
     try:
-        os.makedirs(_nat(d), exist_ok=True)
+        os.makedirs(nat(d), exist_ok=True)
     except OSError:
         raise Die("cannot create %s" % d) from None
     return dest
@@ -240,11 +240,11 @@ def store(inp: str, dest: str, raw: bool) -> int:
     on a failure."""
     if raw:
         try:
-            shutil.copyfile(_nat(inp), _nat(dest))
-            return os.path.getsize(_nat(dest))
+            shutil.copyfile(nat(inp), nat(dest))
+            return os.path.getsize(nat(dest))
         except OSError:
             raise Die("cannot copy '%s' to %s" % (inp, dest)) from None
-    rc, n = decode(_nat(inp), _nat(dest))
+    rc, n = decode(nat(inp), nat(dest))
     if rc == 4:
         raise Die("no base64 content found in '%s'." % inp)
     if rc == 5:
@@ -255,20 +255,28 @@ def store(inp: str, dest: str, raw: bool) -> int:
     return n
 
 
+def wiki_key(arg: str) -> tuple[str, str]:
+    """The wiki's top folder (from the current folder) and the instance key
+    arg names ('@<file>' allowed); Die outside a git repo, on an invalid
+    key or one with no instance in the wiki."""
+    root = sourcelib.toplevel(None)
+    if not root:
+        raise Die("not inside a git repo; run from a wiki.")
+    key = sourcelib.at_file(root, "", arg)
+    if not contract.NAME_RE.fullmatch(key):
+        raise Die("invalid instance key '%s'" % key)
+    if not os.path.isfile("%s/%s.md" % (contract.instance_dir(root), key)):
+        raise Die("no instance '%s' in this wiki." % key)
+    return root, key
+
+
 def _main(argv: list[str]) -> int:
     raw = argv[:1] == ["--raw"]
     if raw:
         argv = argv[1:]
     if len(argv) != 3:
         raise Die(USAGE)
-    root = sourcelib.toplevel(None)
-    if not root:
-        raise Die("not inside a git repo; run from a wiki.")
-    key = sourcelib.at_file(root, "", argv[0])
-    if not contract.NAME_RE.fullmatch(key):
-        raise Die("invalid instance key '%s'" % key)
-    if not os.path.isfile("%s/%s.md" % (contract.instance_dir(root), key)):
-        raise Die("no instance '%s' in this wiki." % key)
+    root, key = wiki_key(argv[0])
     inp, rel = (sourcelib.at_file(root, key, a) for a in argv[1:])
     inp = input_file(root, key, inp)
     dest = target(root, key, rel)
