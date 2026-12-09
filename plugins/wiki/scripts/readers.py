@@ -104,7 +104,7 @@ def _in_copilot(kind: str, tool: str) -> tuple[str, str]:
     return CONFIGURED, ""
 
 
-def item_state(entry: Entry, sess: Session, pairs: dict[str, str],  # noqa: PLR0911  # docs/adr.md, 22
+def item_state(entry: Entry, sess: Session, pairs: sourcelib.Pairs,  # noqa: PLR0911  # docs/adr.md, 22
                free: Container[str]) -> tuple[str, str]:
     """What sess can do with a parsed `reader` item (contract.reader_entry):
     (state, note). pairs and free (sourcelib.connector_pairs, free_cloud)
@@ -126,12 +126,12 @@ def item_state(entry: Entry, sess: Session, pairs: dict[str, str],  # noqa: PLR0
         return _in_copilot(kind, tool)
     if mark:
         return NOT_USABLE, "@copilot: a server only Copilot has"
-    cn = sourcelib.cloud_name(tool, pairs) if sess.name == CLAUDE_CLOUD else None
-    if cn is None:
+    cns = sourcelib.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []
+    if not cns:
         return CONFIGURED, ""
-    if fld and cn not in free:
-        return NOT_USABLE, "%s is denied: the limit holds only under the bound name" % cn
-    return CONFIGURED, "as %s" % cn
+    if fld and not all(cn in free for cn in cns):
+        return NOT_USABLE, "%s is denied: the limit holds only under the bound name" % ", ".join(cns)
+    return CONFIGURED, "as %s" % ", ".join(cns)
 
 
 class Item(NamedTuple):
@@ -166,7 +166,7 @@ def cursor_groups(c: str) -> list[tuple[str, list[str], str]]:
     return res
 
 
-def _cloud(root: str, plugin: str | None) -> tuple[dict[str, str], set[str]]:
+def _cloud(root: str, plugin: str | None) -> tuple[sourcelib.Pairs, set[str]]:
     try:
         pairs = sourcelib.wiki_pairs(root, plugin)
     except sourcelib.ConnectorsError:
@@ -235,10 +235,11 @@ def probe_ops(c: str) -> list[str]:
 
 # sources select.
 
-def session_names(entry: Entry, sess: Session, pairs: dict[str, str]) -> list[str]:
+def session_names(entry: Entry, sess: Session, pairs: sourcelib.Pairs) -> list[str]:
     """The names a usable MCP item's tool can have in sess's tool list,
-    first the one to prefer: the bound name in claude-local; the cloud name
-    (if paired) then the bound one in claude-cloud; an mcp: item's
+    first the one to prefer: the bound name in claude-local; each cloud
+    name (if paired, in the table's order) then the bound one in
+    claude-cloud; an mcp: item's
     <server>-<tool> in copilot. None for a literal in copilot or an
     @copilot item outside it."""
     _, kind, tool, _, _, mark = entry
@@ -246,11 +247,10 @@ def session_names(entry: Entry, sess: Session, pairs: dict[str, str]) -> list[st
         return [contract.copilot_name(tool) or ""] if kind == contract.MCP else []
     if mark:
         return []
-    cn = sourcelib.cloud_name(tool, pairs) if sess.name == CLAUDE_CLOUD else None
-    return [cn, tool] if cn else [tool]
+    return [*(sourcelib.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []), tool]
 
 
-def _called(entry: Entry, sess: Session, pairs: dict[str, str], present: Container[str]) -> str | None:
+def _called(entry: Entry, sess: Session, pairs: sourcelib.Pairs, present: Container[str]) -> str | None:
     """A usable MCP item as sess calls it: the first of its names that is
     present, with its limit; or None."""
     if entry[1] not in (contract.RULE, contract.MCP):
@@ -259,7 +259,7 @@ def _called(entry: Entry, sess: Session, pairs: dict[str, str], present: Contain
     return name and name + (" %s=%s" % (entry[3], entry[4]) if entry[3] else "")
 
 
-def _chosen(items: list[Item], sess: Session, pairs: dict[str, str], present: Container[str]) -> dict[str, str]:
+def _chosen(items: list[Item], sess: Session, pairs: sourcelib.Pairs, present: Container[str]) -> dict[str, str]:
     """Per operation, the first usable item in binding order that is
     present, as called. A shell item found on PATH is present; one not
     found is taken only when no item of its operation is present."""
@@ -349,7 +349,7 @@ def select_main(sel: Selection) -> int:
 # sources show.
 
 def _names_block(plugin: str | None, root: str, f: str) -> list[str]:
-    """Each `reader` item with a Claude rule and that rule's cloud name
+    """Each `reader` item with a Claude rule and that rule's cloud names
     (docs/adr.md, 17): how Check picks the name to use."""
     res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):"]
     has_mcp = any(r.startswith("mcp__") for r in sourcelib.binding_rules(f))
@@ -359,15 +359,15 @@ def _names_block(plugin: str | None, root: str, f: str) -> list[str]:
         p = contract.reader_item(it)
         if p is None:
             continue
-        cn = sourcelib.cloud_name(p[1], pairs)
+        cns = sourcelib.cloud_names(p[1], pairs)
         if not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
             where = "the same"
-        elif cn is None:
+        elif not cns:
             where = "unknown (no pair in the plugin's sources/connectors.md)"
-        elif p[2] and cn not in free:
-            where = "denied (%s; the limit holds only under the bound name)" % cn
+        elif p[2] and not all(cn in free for cn in cns):
+            where = "denied (%s; the limit holds only under the bound name)" % ", ".join(cns)
         else:
-            where = cn
+            where = ", ".join(cns)
         e = contract.reader_entry(it)
         shown = "%s (%s)" % (it, p[1]) if not isinstance(e, str) and e[1] == contract.MCP else it
         res.append("- %s; cloud: %s" % (shown, where))

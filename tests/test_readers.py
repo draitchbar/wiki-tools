@@ -95,7 +95,7 @@ def test_session_reads_environ(monkeypatch):
 
 
 A, C, N, X = readers.AVAILABLE, readers.CONFIGURED, readers.NOT_USABLE, readers.NEWER
-PAIRS = {"ex_local": "ex_cloud"}
+PAIRS = {"ex_local": ("ex_cloud",)}
 
 
 @pytest.mark.parametrize("item,local,cloud,copilot", [
@@ -124,7 +124,7 @@ def test_item_state(item, local, cloud, copilot):
     """The surface table cell by cell. ex_free's cloud name is bound free
     elsewhere in the wiki (in `free`)."""
     e = contract.reader_entry(item)
-    pairs = dict(PAIRS, ex_free="ex_freecloud")
+    pairs = dict(PAIRS, ex_free=("ex_freecloud",))
     got = [readers.item_state(e, s, pairs, {"mcp__ex_freecloud__run"})[0] for s in (LOCAL, CLOUD, COPILOT)]
     assert got == [local, cloud, copilot]
 
@@ -135,6 +135,12 @@ def test_item_state_notes():
     assert st(contract.reader_entry("search: mcp__ex_local__run name=x"), CLOUD, PAIRS, set()) == (
         N, "mcp__ex_cloud__run is denied: the limit holds only under the bound name")
     assert st(contract.reader_entry("search: mcp__ex_local__find"), LOCAL, PAIRS, set()) == (C, "")
+    # A connector with several cloud names: each of them.
+    two = {"ex_local": ("ex_cloud", "ex-cloud")}
+    assert st(contract.reader_entry("search: mcp__ex_local__find"), CLOUD, two, set()) == (
+        C, "as mcp__ex_cloud__find, mcp__ex-cloud__find")
+    assert st(contract.reader_entry("search: mcp__ex_local__run name=x"), CLOUD, two, set()) == (
+        N, "mcp__ex_cloud__run, mcp__ex-cloud__run is denied: the limit holds only under the bound name")
 
 
 @pytest.mark.parametrize("rule,windows,which,want", [
@@ -547,14 +553,17 @@ def test_show_lines_today(s):
     assert len(lines) == 15
     assert lines[2] == (
         "- find project: mcp__claude_ai_Atlassian_MCP__executeRead name=listJiraProjects; cloud: denied "
-        "(mcp__Atlassian_MCP__executeRead; the limit holds only under the bound name)")
+        "(mcp__Atlassian_MCP__executeRead, mcp__Atlassian-MCP__executeRead; the limit holds only under the bound "
+        "name)")
     assert lines[7] == "Reader items in this session (%s):" % s.name
     pre = "mcp__claude_ai_Atlassian_MCP__"
     cloud = s.name == "claude-cloud"
-    dispatcher = ": not usable (mcp__Atlassian_MCP__executeRead is denied: the limit holds only under the bound "         "name)" if cloud else ": configured, unverified"
+    dispatcher = (": not usable (mcp__Atlassian_MCP__executeRead, mcp__Atlassian-MCP__executeRead is denied: the "
+                  "limit holds only under the bound name)" if cloud else ": configured, unverified")
 
     def state(tool):
-        return ": configured, unverified" + (" (as mcp__Atlassian_MCP__%s)" % tool if cloud else "")
+        return ": configured, unverified" + (
+            " (as mcp__Atlassian_MCP__%s, mcp__Atlassian-MCP__%s)" % (tool, tool) if cloud else "")
     got = lines[8:14]
     want = [("site access", "getAccessibleAtlassianResources"), ("search", "searchJiraIssuesUsingJql"),
             ("read issue", "getJiraIssue"), ("list comments", "listJiraIssueComments")]

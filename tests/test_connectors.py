@@ -21,7 +21,8 @@ from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, 
 
 P = posix(PLUGIN)
 GC = "mcp__Gmail__"
-AT, AC = "mcp__claude_ai_Atlassian_MCP__", "mcp__Atlassian_MCP__"
+AT, AC, AH = "mcp__claude_ai_Atlassian_MCP__", "mcp__Atlassian_MCP__", "mcp__Atlassian-MCP__"
+MT, MC, MH = "mcp__claude_ai_Microsoft_365__", "mcp__Microsoft_365__", "mcp__Microsoft-365__"
 GD = "mcp__claude_ai_Google_Drive__"
 GMAIL = posix(PLUGIN / "sources/gmail/SOURCE.md")
 JIRA_OK = ["search: %ssearchJiraIssuesUsingJql", "read issue: %sgetJiraIssue", "list comments: %slistJiraIssueComments"]
@@ -81,8 +82,16 @@ def empty_home(tmp_path):
 # --- the table ---------------------------------------------------------------
 
 def test_shipped_table():
-    assert list(pairs().items()) == [("claude_ai_Gmail", "Gmail"), ("claude_ai_Microsoft_365", "Microsoft_365"),
-                                     ("claude_ai_Atlassian_MCP", "Atlassian_MCP")]
+    assert list(pairs().items()) == [("claude_ai_Gmail", ("Gmail",)),
+                                     ("claude_ai_Microsoft_365", ("Microsoft_365", "Microsoft-365")),
+                                     ("claude_ai_Atlassian_MCP", ("Atlassian_MCP", "Atlassian-MCP"))]
+
+
+def test_cloud_list(tmp_path):
+    """cloud= takes a comma-separated list, each name kept as written."""
+    p = tmp_path / "plugin"
+    write(p / "sources/connectors.md", _table(["local=a_b cloud=A_B,A-B", "local=c cloud=C"]))
+    assert sourcelib.connector_pairs(posix(p)) == {"a_b": ("A_B", "A-B"), "c": ("C",)}
 
 
 def _table(items):
@@ -90,12 +99,19 @@ def _table(items):
 
 
 @pytest.mark.parametrize("text,want", [
-    pytest.param(_table(["local=a"]), "servers item 'local=a' must be 'local=<server> cloud=<server>'", id="connectors/bad-item"),
+    pytest.param(_table(["local=a"]), "servers item 'local=a' must be 'local=<server> cloud=<server>[,<server>...]'",
+                 id="connectors/bad-item"),
     pytest.param(_table(["local=a__b cloud=c"]), "servers item 'local=a__b cloud=c' must be", id="double-underscore"),
     pytest.param(_table(["local=_a cloud=c"]), "servers item 'local=_a cloud=c' must be", id="leading-underscore"),
     pytest.param(_table(["local=a cloud=b", "local=a cloud=c"]), "server 'a' is listed twice", id="dup-local"),
     pytest.param(_table(["local=a cloud=c", "local=b cloud=c"]), "server 'c' is listed twice", id="dup-cloud"),
     pytest.param(_table(["local=a cloud=b", "local=b cloud=c"]), "server 'b' is listed twice", id="local-and-cloud"),
+    pytest.param(_table(["local=a cloud=b,c", "local=d cloud=e,c"]), "server 'c' is listed twice",
+                 id="dup-across-lists"),
+    pytest.param(_table(["local=a cloud=b,b"]), "server 'b' is listed twice", id="dup-in-list"),
+    pytest.param(_table(["local=a cloud=b,a"]), "server 'a' is listed twice", id="local-in-own-list"),
+    pytest.param(_table(["local=a cloud=b,"]), "servers item 'local=a cloud=b,' must be", id="trailing-comma"),
+    pytest.param(_table(["local=a cloud=b, c"]), "servers item 'local=a cloud=b, c' must be", id="space-in-list"),
     pytest.param(None, "missing or has no frontmatter", id="missing"),
     pytest.param("servers:\n  - local=a cloud=b\n", "missing or has no frontmatter", id="no-frontmatter"),
     pytest.param("---\ntitle: x\n---\n", "no 'servers' list", id="no-key"),
@@ -114,18 +130,47 @@ def test_table_errors(text, want, tmp_path):
 
 
 @pytest.mark.parametrize("rule,want", [
-    (GMAIL_T + "search_threads", GC + "search_threads"),
-    ("mcp__claude_ai_Gmail", "mcp__Gmail"),
-    ("mcp__claude_ai_Gmail__*", "mcp__Gmail__*"),
-    (AT + "executeRead", AC + "executeRead"),
-    ("mcp__claude_ai_GmailX__a", None),           # never a prefix match
-    ("mcp__claude_ai_Gmail_x__a", None),
-    (GC + "a", None),                             # no cloud -> local
-    (GD + "a", None),                             # not paired
-    ("Bash(x *)", None),
+    (GMAIL_T + "search_threads", [GC + "search_threads"]),
+    ("mcp__claude_ai_Gmail", ["mcp__Gmail"]),
+    ("mcp__claude_ai_Gmail__*", ["mcp__Gmail__*"]),
+    (AT + "executeRead", [AC + "executeRead", AH + "executeRead"]),  # every cloud name, in the table's order
+    (MT + "get_me", [MC + "get_me", MH + "get_me"]),
+    ("mcp__claude_ai_GmailX__a", []),             # never a prefix match
+    ("mcp__claude_ai_Gmail_x__a", []),
+    (GC + "a", []),                               # no cloud -> local
+    (AH + "a", []),
+    (GD + "a", []),                               # not paired
+    ("Bash(x *)", []),
 ])
-def test_cloud_name(rule, want):
-    assert sourcelib.cloud_name(rule, pairs()) == want
+def test_cloud_names(rule, want):
+    assert sourcelib.cloud_names(rule, pairs()) == want
+
+
+@pytest.mark.parametrize("rule,want", [
+    (AC + "a", True), (AH + "a", True), (MH + "a", True), ("mcp__Atlassian-MCP", True),
+    (AT + "a", False), ("mcp__Atlassian-MCPX__a", False), ("mcp__Atlassian__a", False), ("Bash(x *)", False),
+])
+def test_is_cloud(rule, want):
+    """Each cloud name of a connector is one, matched exactly."""
+    assert sourcelib.is_cloud(rule, pairs()) is want
+
+
+@pytest.mark.parametrize("t,key,server,deny,read", [
+    pytest.param("ms-teams", "teams", "claude_ai_Microsoft_365", "teams_send_chat_message", "teams_list_channels",
+                 id="ms-teams"),
+    pytest.param("jira", "tracker", "claude_ai_Atlassian_MCP", "executeWrite", "getJiraIssue", id="jira"),
+])
+def test_settings_every_cloud_name(t, key, server, deny, read, tmp_path, cli):
+    """`sources settings <type> --key <key>` gives a denied tool and a
+    bound one under the local name and every cloud name of its connector,
+    the underscore and the hyphen spelling alike."""
+    w = gw(tmp_path)
+    o = cli("sources", "settings", t, "--key", key, cwd=w).out.decode("utf-8", "surrogateescape")
+    allow, denied = o[o.index('"allow"'):o.index('"deny"')], o[o.index('"deny"'):]
+    cloud = server[len("claude_ai_"):]
+    for s in (server, cloud, cloud.replace("_", "-")):
+        assert '"mcp__%s__%s"' % (s, deny) in denied, (s, o)
+        assert '"mcp__%s__%s"' % (s, read) in allow, (s, o)
 
 
 # --- the settings rules --------------------------------------------------------
@@ -373,9 +418,9 @@ def test_show_cloud_names(tmp_path, cli):
     assert o.index(surface % "cloud") < o.index(head) < o.index("===== Instance file"), o
     assert surface % "local" in show("gmail", False)
     o = show("tracker", False)
-    assert ("- find project: %sexecuteRead name=listJiraProjects; cloud: denied (%sexecuteRead; the limit holds only "
-            "under the bound name)\n" % (AT, AC)) in o, o
-    assert "- read issue: %sgetJiraIssue; cloud: %sgetJiraIssue\n" % (AT, AC) in o, o
+    assert ("- find project: %sexecuteRead name=listJiraProjects; cloud: denied (%sexecuteRead, %sexecuteRead; the "
+            "limit holds only under the bound name)\n" % (AT, AC, AH)) in o, o
+    assert "- read issue: %sgetJiraIssue; cloud: %sgetJiraIssue, %sgetJiraIssue\n" % (AT, AC, AH) in o, o
     o = show("drive", False)
     assert "- get item: %sget_file_metadata; cloud: unknown (no pair in the plugin's sources/connectors.md)\n" % g in o, o
     o = show("proton", False)

@@ -204,6 +204,12 @@ def test_forbidden_tools(data, want, dw_read, guard_run):
     pytest.param("mcp__claude_ai_Microsoft_365__teams_send_chat_message", "source_denies",
                  id="reader-deny-local-paired"),
     pytest.param("claude_ai_Microsoft_365-teams_send_chat_message", "source_denies", id="reader-deny-copilot-paired"),
+    # Every cloud name of a connector with several (Microsoft 365's and
+    # Atlassian's hyphen spellings), each exact.
+    pytest.param("mcp__Microsoft-365__teams_send_chat_message", "source_denies", id="reader-deny-cloud-hyphen"),
+    pytest.param("mcp__Atlassian_MCP__executeWrite", "source_denies", id="reader-deny-cloud-atlassian"),
+    pytest.param("mcp__Atlassian-MCP__executeWrite", "source_denies", id="reader-deny-cloud-atlassian-hyphen"),
+    pytest.param("mcp__Atlassian-MCP__executeDestructive", "source_denies", id="reader-deny-cloud-atlassian-hyphen-2"),
     # A contract's forbidden_tools MCP item.
     pytest.param("mcp__tasker__close_task", "source_denies", id="forbidden-local"),
     pytest.param("tasker-close_task", "source_denies", id="forbidden-copilot"),
@@ -453,12 +459,16 @@ def _sources():
     pytest.param("# no frontmatter\n", {}, True, id="no-frontmatter"),
     pytest.param("---\nservers:\n---\n", {}, True, id="empty"),
     pytest.param("---\nservers:\n  - local=a_b cloud=B\n  - a=b\n---\n", {}, True, id="bad-item"),
-    pytest.param("---\nservers:\n  - local=a_b cloud=B\n---\n", {"a_b": "B"}, False, id="ok"),
+    pytest.param("---\nservers:\n  - local=a_b cloud=B\n---\n", {"a_b": ("B",)}, False, id="ok"),
+    pytest.param("---\nservers:\n  - local=a_b cloud=B_C,B-C\n---\n", {"a_b": ("B_C", "B-C")}, False, id="list"),
+    pytest.param("---\nservers:\n  - local=a_b cloud=B,\n---\n", {}, True, id="bad-list"),
 ])
 def test_connector_pairs(text, pairs, broken, tmp_path):
     """The guard reads sources/connectors.md as sourcelib does; a table it
     can't read makes the wiki broken, and the local and Copilot names of
-    a denied tool still hold."""
+    a denied tool still hold. A denied tool is refused under every cloud
+    name of its connector (a tool rule and a server rule); the Copilot
+    name comes from the local server only."""
     if text is not None:
         write(tmp_path / "sources" / "connectors.md", text)
     s = _sources()
@@ -466,9 +476,10 @@ def test_connector_pairs(text, pairs, broken, tmp_path):
     assert s.connector_pairs(plugin) == pairs
     assert bool(s.broken) == broken
     s = _sources()
-    s.add_tool_names(plugin, {"mcp__a_b__write": "w"})
-    want = {"mcp__a_b__write", "a_b-write"} | ({"mcp__B__write"} if pairs else set())
-    assert set(s.deny_tools) == want
+    s.add_tool_names(plugin, {"mcp__a_b__write": "w", "mcp__a_b": "s"})
+    clouds = pairs.get("a_b", ())
+    assert set(s.deny_tools) == {"mcp__a_b__write", "a_b-write"} | {"mcp__%s__write" % c for c in clouds}
+    assert set(s.deny_servers) == {"mcp__a_b__", "a_b-"} | {"mcp__%s__" % c for c in clouds}
 
 
 # --- only an instance's contract denies -------------------------------------

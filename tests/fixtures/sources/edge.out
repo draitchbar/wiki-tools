@@ -305,23 +305,32 @@ rc=0
       "Edit(~/.cache/wiki-sources/sw/teams/walk.tsv)",
       "mcp__claude_ai_Microsoft_365__get_granted_scopes",
       "mcp__Microsoft_365__get_granted_scopes",
+      "mcp__Microsoft-365__get_granted_scopes",
       "mcp__claude_ai_Microsoft_365__teams_list_channels",
       "mcp__Microsoft_365__teams_list_channels",
+      "mcp__Microsoft-365__teams_list_channels",
       "mcp__claude_ai_Microsoft_365__teams_list_channel_messages",
       "mcp__Microsoft_365__teams_list_channel_messages",
+      "mcp__Microsoft-365__teams_list_channel_messages",
       "mcp__claude_ai_Microsoft_365__read_resource",
       "mcp__Microsoft_365__read_resource",
+      "mcp__Microsoft-365__read_resource",
       "mcp__claude_ai_Microsoft_365__sharepoint_search",
       "mcp__Microsoft_365__sharepoint_search",
+      "mcp__Microsoft-365__sharepoint_search",
       "mcp__claude_ai_Atlassian_MCP__getAccessibleAtlassianResources",
       "mcp__Atlassian_MCP__getAccessibleAtlassianResources",
+      "mcp__Atlassian-MCP__getAccessibleAtlassianResources",
       "mcp__claude_ai_Atlassian_MCP__executeRead",
       "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql",
       "mcp__Atlassian_MCP__searchJiraIssuesUsingJql",
+      "mcp__Atlassian-MCP__searchJiraIssuesUsingJql",
       "mcp__claude_ai_Atlassian_MCP__getJiraIssue",
       "mcp__Atlassian_MCP__getJiraIssue",
+      "mcp__Atlassian-MCP__getJiraIssue",
       "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments",
-      "mcp__Atlassian_MCP__listJiraIssueComments"
+      "mcp__Atlassian_MCP__listJiraIssueComments",
+      "mcp__Atlassian-MCP__listJiraIssueComments"
     ],
     "deny": [
       "Bash(bookish-cli *)",
@@ -394,38 +403,52 @@ rc=0
       "Bash(proton-drive *)",
       "mcp__claude_ai_Microsoft_365__teams_send_channel_message",
       "mcp__Microsoft_365__teams_send_channel_message",
+      "mcp__Microsoft-365__teams_send_channel_message",
       "mcp__claude_ai_Microsoft_365__teams_reply_channel_message",
       "mcp__Microsoft_365__teams_reply_channel_message",
+      "mcp__Microsoft-365__teams_reply_channel_message",
       "mcp__claude_ai_Microsoft_365__teams_send_chat_message",
       "mcp__Microsoft_365__teams_send_chat_message",
+      "mcp__Microsoft-365__teams_send_chat_message",
       "mcp__claude_ai_Microsoft_365__teams_create_chat",
       "mcp__Microsoft_365__teams_create_chat",
+      "mcp__Microsoft-365__teams_create_chat",
       "mcp__claude_ai_Microsoft_365__outlook_create_event",
       "mcp__Microsoft_365__outlook_create_event",
+      "mcp__Microsoft-365__outlook_create_event",
       "mcp__claude_ai_Microsoft_365__outlook_email_search",
       "mcp__Microsoft_365__outlook_email_search",
+      "mcp__Microsoft-365__outlook_email_search",
       "mcp__claude_ai_Microsoft_365__outlook_calendar_search",
       "mcp__Microsoft_365__outlook_calendar_search",
+      "mcp__Microsoft-365__outlook_calendar_search",
       "mcp__claude_ai_Microsoft_365__outlook_find_available_time",
       "mcp__Microsoft_365__outlook_find_available_time",
+      "mcp__Microsoft-365__outlook_find_available_time",
       "mcp__claude_ai_Microsoft_365__find_meeting_availability",
       "mcp__Microsoft_365__find_meeting_availability",
+      "mcp__Microsoft-365__find_meeting_availability",
       "mcp__claude_ai_Microsoft_365__search_people",
       "mcp__Microsoft_365__search_people",
+      "mcp__Microsoft-365__search_people",
       "mcp__claude_ai_Microsoft_365__get_me",
       "mcp__Microsoft_365__get_me",
+      "mcp__Microsoft-365__get_me",
       "mcp__Atlassian_MCP__executeRead",
+      "mcp__Atlassian-MCP__executeRead",
       "mcp__claude_ai_Atlassian_MCP__executeWrite",
       "mcp__Atlassian_MCP__executeWrite",
+      "mcp__Atlassian-MCP__executeWrite",
       "mcp__claude_ai_Atlassian_MCP__executeDestructive",
-      "mcp__Atlassian_MCP__executeDestructive"
+      "mcp__Atlassian_MCP__executeDestructive",
+      "mcp__Atlassian-MCP__executeDestructive"
     ]
   }
 }
 
 Cache rules are narrowed to this wiki and instance (~/.cache/wiki-sources/<wiki>/<key>/); a broader rule already in settings.json, e.g. Read(~/.cache/wiki-sources/**), covers them too.
 
-Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes under its local name and its Claude Code cloud name (mcp__Gmail__… for mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud name, where the limit can't hold. Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json even when the local names are in ~/.claude/settings.json: a cloud session reads no other settings file.
+Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes under its local name and each of its Claude Code cloud names (mcp__Gmail__… for mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud names, where the limit can't hold. Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json even when the local names are in ~/.claude/settings.json: a cloud session reads no other settings file.
 
 gmail (access: tools) names no tools, so it adds no tool rules here (only its cache rules, if any). An instance's reader binding (its 'reader' list) adds the reader's rules; not bound yet: bad (/wiki:bind-reader <key> drafts it). How read-only is kept is in its Caveats, not in these settings.
 
@@ -453,23 +476,32 @@ proton-files (access: tools) names no tools, so it adds no tool rules here (only
       "Edit(~/.cache/wiki-sources/sw/teams/walk.tsv)",
       "mcp__claude_ai_Microsoft_365__get_granted_scopes",
       "mcp__Microsoft_365__get_granted_scopes",
+      "mcp__Microsoft-365__get_granted_scopes",
       "mcp__claude_ai_Microsoft_365__teams_list_channels",
       "mcp__Microsoft_365__teams_list_channels",
+      "mcp__Microsoft-365__teams_list_channels",
       "mcp__claude_ai_Microsoft_365__teams_list_channel_messages",
       "mcp__Microsoft_365__teams_list_channel_messages",
+      "mcp__Microsoft-365__teams_list_channel_messages",
       "mcp__claude_ai_Microsoft_365__read_resource",
       "mcp__Microsoft_365__read_resource",
+      "mcp__Microsoft-365__read_resource",
       "mcp__claude_ai_Microsoft_365__sharepoint_search",
       "mcp__Microsoft_365__sharepoint_search",
+      "mcp__Microsoft-365__sharepoint_search",
       "mcp__claude_ai_Atlassian_MCP__getAccessibleAtlassianResources",
       "mcp__Atlassian_MCP__getAccessibleAtlassianResources",
+      "mcp__Atlassian-MCP__getAccessibleAtlassianResources",
       "mcp__claude_ai_Atlassian_MCP__executeRead",
       "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql",
       "mcp__Atlassian_MCP__searchJiraIssuesUsingJql",
+      "mcp__Atlassian-MCP__searchJiraIssuesUsingJql",
       "mcp__claude_ai_Atlassian_MCP__getJiraIssue",
       "mcp__Atlassian_MCP__getJiraIssue",
+      "mcp__Atlassian-MCP__getJiraIssue",
       "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments",
-      "mcp__Atlassian_MCP__listJiraIssueComments"
+      "mcp__Atlassian_MCP__listJiraIssueComments",
+      "mcp__Atlassian-MCP__listJiraIssueComments"
     ],
     "deny": [
       "Bash(bookish-cli *)",
@@ -542,38 +574,52 @@ proton-files (access: tools) names no tools, so it adds no tool rules here (only
       "Bash(proton-drive *)",
       "mcp__claude_ai_Microsoft_365__teams_send_channel_message",
       "mcp__Microsoft_365__teams_send_channel_message",
+      "mcp__Microsoft-365__teams_send_channel_message",
       "mcp__claude_ai_Microsoft_365__teams_reply_channel_message",
       "mcp__Microsoft_365__teams_reply_channel_message",
+      "mcp__Microsoft-365__teams_reply_channel_message",
       "mcp__claude_ai_Microsoft_365__teams_send_chat_message",
       "mcp__Microsoft_365__teams_send_chat_message",
+      "mcp__Microsoft-365__teams_send_chat_message",
       "mcp__claude_ai_Microsoft_365__teams_create_chat",
       "mcp__Microsoft_365__teams_create_chat",
+      "mcp__Microsoft-365__teams_create_chat",
       "mcp__claude_ai_Microsoft_365__outlook_create_event",
       "mcp__Microsoft_365__outlook_create_event",
+      "mcp__Microsoft-365__outlook_create_event",
       "mcp__claude_ai_Microsoft_365__outlook_email_search",
       "mcp__Microsoft_365__outlook_email_search",
+      "mcp__Microsoft-365__outlook_email_search",
       "mcp__claude_ai_Microsoft_365__outlook_calendar_search",
       "mcp__Microsoft_365__outlook_calendar_search",
+      "mcp__Microsoft-365__outlook_calendar_search",
       "mcp__claude_ai_Microsoft_365__outlook_find_available_time",
       "mcp__Microsoft_365__outlook_find_available_time",
+      "mcp__Microsoft-365__outlook_find_available_time",
       "mcp__claude_ai_Microsoft_365__find_meeting_availability",
       "mcp__Microsoft_365__find_meeting_availability",
+      "mcp__Microsoft-365__find_meeting_availability",
       "mcp__claude_ai_Microsoft_365__search_people",
       "mcp__Microsoft_365__search_people",
+      "mcp__Microsoft-365__search_people",
       "mcp__claude_ai_Microsoft_365__get_me",
       "mcp__Microsoft_365__get_me",
+      "mcp__Microsoft-365__get_me",
       "mcp__Atlassian_MCP__executeRead",
+      "mcp__Atlassian-MCP__executeRead",
       "mcp__claude_ai_Atlassian_MCP__executeWrite",
       "mcp__Atlassian_MCP__executeWrite",
+      "mcp__Atlassian-MCP__executeWrite",
       "mcp__claude_ai_Atlassian_MCP__executeDestructive",
-      "mcp__Atlassian_MCP__executeDestructive"
+      "mcp__Atlassian_MCP__executeDestructive",
+      "mcp__Atlassian-MCP__executeDestructive"
     ]
   }
 }
 
 Cache rules are narrowed to this wiki and instance (~/.cache/wiki-sources/<wiki>/<key>/); a broader rule already in settings.json, e.g. Read(~/.cache/wiki-sources/**), covers them too.
 
-Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes under its local name and its Claude Code cloud name (mcp__Gmail__… for mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud name, where the limit can't hold. Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json even when the local names are in ~/.claude/settings.json: a cloud session reads no other settings file.
+Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes under its local name and each of its Claude Code cloud names (mcp__Gmail__… for mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud names, where the limit can't hold. Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json even when the local names are in ~/.claude/settings.json: a cloud session reads no other settings file.
 
 gmail (access: tools) names no tools, so it adds no tool rules here (only its cache rules, if any). An instance's reader binding (its 'reader' list) adds the reader's rules; not bound yet: bad (/wiki:bind-reader <key> drafts it). How read-only is kept is in its Caveats, not in these settings.
 

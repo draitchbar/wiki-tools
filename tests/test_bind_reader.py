@@ -308,17 +308,18 @@ def _bind_notes():
 
 
 def test_connector_pairs_in_bind_notes():
-    """Each pair's local and cloud server appear, backticked, in some
-    tool-neutral contract's ## Bind."""
+    """Each pair's local server and each of its cloud servers appear,
+    backticked, in some tool-neutral contract's ## Bind."""
     notes = " ".join(_bind_notes().values())
-    for local, cloud in sourcelib.connector_pairs(posix(PLUGIN)).items():
+    for local, clouds in sourcelib.connector_pairs(posix(PLUGIN)).items():
         assert "`mcp__%s__`" % local in notes, local
-        assert "`mcp__%s__`" % cloud in notes, cloud
+        for cloud in clouds:
+            assert "`mcp__%s__`" % cloud in notes, cloud
 
 
 def test_bind_servers_paired():
     pairs = sourcelib.connector_pairs(posix(PLUGIN))
-    known = set(pairs) | set(pairs.values())
+    known = set(pairs) | {c for cs in pairs.values() for c in cs}
     assert not UNPAIRED & known, "a connector in connectors.md is no longer unpaired"
     for t, bind in _bind_notes().items():
         for srv in _SERVER.findall(bind.replace("mcp__<server>__", "")):
