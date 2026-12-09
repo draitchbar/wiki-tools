@@ -142,7 +142,7 @@ def decode(src: str, dest: str) -> tuple[int, int]:
     return 0, len(raw)
 
 
-def _nat(p: str) -> str:
+def nat(p: str) -> str:
     """p as Python opens it; Die on a Git Bash mount path (Windows)."""
     try:
         return sourcelib.native(p)
@@ -199,9 +199,9 @@ def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> s
             raise Die("the input file must be a path below the wiki or the cache folder of %s, "
                       "without '.' or '..' segments." % key)
         inp = "%s/%s" % (root, irel)
-        if not os.path.isfile(_nat(inp)):
+        if not os.path.isfile(nat(inp)):
             inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
-        if saved and not os.path.isfile(_nat(inp)):
+        if saved and not os.path.isfile(nat(inp)):
             tried: list[str] = []
             inp = saved_output(irel, tried) or ""
             if not inp:
@@ -209,9 +209,9 @@ def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> s
                           "Copilot CLI deletes its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) "
                           "when the session ends: run %s in the same session"
                           % (irel, key, ", ".join(tried), cmd))
-        if not os.path.isfile(_nat(inp)):
+        if not os.path.isfile(nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
-    if not os.path.isfile(_nat(inp)):
+    if not os.path.isfile(nat(inp)):
         raise Die("no input file '%s'" % inp)
     return inp
 
@@ -229,7 +229,7 @@ def target(root: str, key: str, rel: str) -> str:
     dest = "%s/%s" % (sourcelib.cache_dir(root, key), rel)
     d = dest.rsplit("/", 1)[0]
     try:
-        os.makedirs(_nat(d), exist_ok=True)
+        os.makedirs(nat(d), exist_ok=True)
     except OSError:
         raise Die("cannot create %s" % d) from None
     return dest
@@ -240,11 +240,11 @@ def store(inp: str, dest: str, raw: bool) -> int:
     on a failure."""
     if raw:
         try:
-            shutil.copyfile(_nat(inp), _nat(dest))
-            return os.path.getsize(_nat(dest))
+            shutil.copyfile(nat(inp), nat(dest))
+            return os.path.getsize(nat(dest))
         except OSError:
             raise Die("cannot copy '%s' to %s" % (inp, dest)) from None
-    rc, n = decode(_nat(inp), _nat(dest))
+    rc, n = decode(nat(inp), nat(dest))
     if rc == 4:
         raise Die("no base64 content found in '%s'." % inp)
     if rc == 5:
