@@ -297,3 +297,27 @@ Step T of `docs/plans/copilot-readers.md`, in a real work wiki whose `ms-teams` 
   - Replies were once listed without `$select=<M>` by mistake; results unaffected.
 - **Fixed in T3:** folders by `filesFolder` and id walks (the drive root out of scope), `{wiki} expand-saved` for saved listings, chat messages without `$select`, the page sizes.
 - **Not exercised:** a file fetched during an ingest (nothing was new; the bind's fetch stands), a small file whose result comes back inline, the Claude Code ingest after Copilot's, Linux. Re-run after T3: a re-bind resolving the folder by `filesFolder`, an ingest fetching a file and reading saved listings through `expand-saved`, then a Claude Code ingest.
+
+## Step T: re-run after T3, and the Claude ingest after it (2026-12-09)
+Step T's done run again, after T3 (#227), in the same real work wiki on Windows 11: a re-bind and an ingest in Copilot CLI 1.0.124 with Work IQ, then a Claude Code ingest through the claude.ai Microsoft 365 connector. Wiki, team, chat, file and site names and ids left out.
+
+**Copilot (Work IQ): passed, with three problems fixed in T4.**
+- **Bind (re-bind): passed.** `filesFolder` (`/teams/<t>/channels/<c>/filesFolder?$select=id,name,parentReference`) returned 200 with `id`, `name` and `parentReference`: `driveId`, `driveType` `documentLibrary`, and `path` (with `id`, `name`, `shareId`, `siteId`, `sharepointIds`) present but null, so the channel folder is `/<name>` at the library's top. The folder was resolved by ids only: one item-id try (404, expected for a path), `filesFolder`, one children listing; no `root:` call and no drive-root listing; the recorded folder id equal to the earlier one. Channel posts (`$top=20`) came back saved (about 52 KB); `expand-saved` wrote an indented file (1459 lines, longest 5250 characters). Chat messages (`$top=20`, no `$select`): 200, saved, expanded. A file (an `.xlsx` of about 16 KB) through `fetch_blob`: a saved result (about 21 KB), and `decode-download` wrote the listed byte count. The deny call (`create_entity`, no arguments) was refused by the guard, with no prompt. Replies and read message not tested at bind (no safe post given).
+- **Ingest: passed on the third attempt.** The first two stopped at the probe: `statusCode` 500, `errorCode` `AuthenticationRequired` ("Authentication requires user interaction. Sign in again before attempting the operation."), `recoveryAction` `Reauthenticate`, about 12 minutes after the bind's last successful call; each stopped cleanly with nothing changed, and only reconnecting Work IQ fixed it. The third: channel posts in 3 pages (41 posts), the last without `@odata.nextLink`; replies in batches of about 4 paths; chat messages in 3 pages (55); each saved page expanded and read to its end with the file-view tool (no prompt on the cache path, no line shown cut); folders walked by item id; one new file fetched and decoded with its listed size; nothing else new. The cursor and `folders_checked` stayed, a history row was written, committed.
+- **Found:**
+  - One failing path spoils a batched `fetch`: the whole result then starts `MCP server 'workiq':` before the JSON, and saved, `expand-saved` refuses it ("isn't JSON; nothing written"). The session recovered by fetching again in smaller batches, which the contract didn't say. T4: such a batch is fetched again one path at a time; `expand-saved` unchanged.
+  - Replies with `$select=<M>` returned `500 InternalServerError` three times for one post (whose reply carries a reference attachment); without `$select`, 200 with 7 replies. The contract said "if refused, drop `$select`", and a 500 isn't clearly a refusal. T4: any status other than 200 is retried once without `$select`.
+  - `AuthenticationRequired` had no fix in the contract. T4: stop, and the report says to reconnect Work IQ (`/mcp auth workiq`, or in Copilot's MCP settings) and run the ingest again.
+  - LibreOffice wasn't installed; the session read the `.xlsx` through its XML with Python's `zipfile`. `reading-files.md` names no fallback (noted, not changed).
+- **Not exercised:** a small file whose result comes back inline, a long post, replies and read message at bind, Linux.
+
+**Claude Code (connector) afterwards: passed, nothing new, saved.**
+- The cursor cut to the second held: a reply whose time, cut to the second, equalled the cursor (milliseconds `.39`) was not new. The connector's early stop worked.
+- **Found:**
+  - The file Copilot read showed as `new` in `file-snapshot compare` (Work IQ never updates `files.tsv`); settled by hand from the history (#229).
+  - `sources show` printed 58 KB (#228).
+  - The ingest skill said to "read" `{plugin}/skills/ingest/reader-selection.md`; the session tried `cat`, which the guard refused, pointing to the Read tool. T4: the skills name the Read tool there.
+
+**The owner's decisions after these runs (2026-12-09):**
+- Work IQ's file limits are accepted as on par with Claude Code: no files over 4 MB; small files whose result comes back inline (about 3 to 15 KB) are unreadable and reported as skipped; Office files are converted locally. Teams counts as on par in Copilot; a later reader, such as step O's plugin route, may close these gaps.
+- Linux moves to one combined Linux pass over all sources, later. Step T is done on Windows; its Linux run is in that pass.

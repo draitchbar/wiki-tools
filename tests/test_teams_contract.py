@@ -361,7 +361,7 @@ def test_review_text():
     # Amendment 7: the cap and the filter.
     assert "never later than `S`" in mark and "no filter left a listed channel or chat out" in mark
     # Amendment 8, S12, S19, S21: saved results, batches, $select.
-    assert "about 10 posts a call" in bind and "if refused, drop `$select`" in bind
+    assert "about 10 posts a call" in bind and "retried once without `$select`" in bind
     assert "a `fetch_blob` result goes to `decode-download` unread" in bind
     assert "only once the end of the JSON was read" in bind
     assert "only one whose path has the same prefix as the listing it continues" in bind
@@ -443,3 +443,32 @@ def test_t3_workiq_text():
     assert "puts the folders group out for this run" in check and "leave `folders_checked` as it is" in check
     assert "Work IQ: up to 100 entries a page, `@odata.nextLink` for more" in new
     assert "read_resource` on the folder's `file:///` URI (200 entries per page" in bind
+
+
+def test_t4_workiq_text():
+    """T4, from step T's re-run after T3: a batch that fails whole is fetched
+    again one path at a time; replies retry once without `$select` on any
+    status but 200; an expired Work IQ sign-in stops the run with the fix;
+    the Caveats record `filesFolder` as seen and the fetching ingest as
+    confirmed for a saved download, the inline case still unseen."""
+    wiq = section("Bind").split("**Known reader in GitHub Copilot CLI: Work IQ**", 1)[1].split("**Settings lines", 1)[0]
+    cav = section("Caveats")
+    # D1: a whole-batch error, never parsed; expand-saved stays source-neutral.
+    assert "a `fetch` whose result is an error for the whole batch (one failed path; a result that isn't JSON, " \
+        "e.g. one starting `MCP server 'workiq':`, which `expand-saved` refuses) is fetched again one path at a time, " \
+        "and the failing path is then handled on its own" in wiq
+    assert "never parse the error text" in wiq
+    # D2: replies, any status other than 200 with $select.
+    assert "on a replies path, any status other than 200 with `$select=<M>` is retried once without `$select`" in wiq
+    assert "if refused, drop `$select`" not in wiq and "accepted on replies" not in wiq
+    # D3: an expired sign-in stops, with nothing changed, and names the fix.
+    sign = wiq.split("**Sign-in expired:**", 1)[1].split("\n", 1)[0]
+    for need in ("`AuthenticationRequired`", "`Reauthenticate`", "a failed Check", "with nothing changed",
+                 "`/mcp auth workiq`", "Copilot's MCP settings", "run the ingest again"):
+        assert need in sign, need
+    # D5: the Caveats.
+    assert "a fetching ingest to be confirmed" not in cav and "`filesFolder` itself not yet seen" not in cav
+    assert "a fetching ingest confirmed for a saved download" in cav
+    assert "`filesFolder` seen (2026-12-09)" in cav and "a result that came back inline is still unseen" in cav
+    assert "on replies, `$select` is refused for some posts" in cav
+    assert "are accepted as on par with the connector (the owner, 2026-12-09)" in cav
