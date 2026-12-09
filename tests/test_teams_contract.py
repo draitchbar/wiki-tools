@@ -348,8 +348,8 @@ def test_review_text():
     assert 'with Work IQ it is "not provided"' in fetch and "With the folders group `out:`, read no attachment" in fetch
     # Amendment 5 and S16: folder mapping, item id first, recorded, Check step 5.
     assert "recorded in the notes as `folder <label>: /drives/<driveId>/items/<id>`" in bind
-    assert bind.index("(a folder given as an item id") < bind.index("its `filesFolder` (table)")
-    assert "Walk down one segment of `<x>` at a time" in bind
+    assert bind.index("(a folder given as an item id, allowed anywhere") < bind.index("`filesFolder` on that listed channel")
+    assert "Walk the segments of `<x>` below the channel folder one at a time" in bind
     assert "one not there is resolved as **Bind** says, for this run, and the report asks the user to rebind" in check
     # Amendment 6, S4, S10, S11: folders_checked.
     assert "the UTC date the folder walk started" in mark and "The snapshot mode leaves it alone" in mark
@@ -408,10 +408,29 @@ def test_t3_workiq_text():
     assert "at most 100 folder entries; no cap seen on replies" in wiq
     assert "A folder page of exactly 100 entries without `@odata.nextLink` isn't shown to be the end" in wiq
     assert "chat messages refuse it with 500, so they are listed without it" in wiq
-    assert "no `root:` path addressing and no listing of the drive root" in wiq
-    # Review amendment A5: the folders group's "none", not a Stop.
-    assert "the folders group is out in Copilot (Claude unaffected)" in wiq
-    assert "(the group's \"none\", not a **Stop**" in wiq and "(except a folder Work IQ can't reach" in bind
+    assert "no `root:` path addressing, and never list the drive root to find a folder (out of scope)" in wiq
+    assert "`filesFolder` on that listed channel" in wiq and "Step 9 resolves every listed folder" in wiq
+    assert "a segment missing from a page of exactly 100 entries without `@odata.nextLink` is unknown" in wiq
+    assert "the drive root is out of scope" in section("Caveats")
+    # Review amendment A5: every listed folder; unlist it or the group's "none", not a Stop.
+    assert "ask the user whether to unlist it from the instance or to bind no Work IQ item" in wiq
+    assert "the folders group is out in Copilot (Claude unaffected; the group's \"none\", not a **Stop**)" in wiq
+    assert "With nothing at all bound for Copilot, the instance isn't usable in Copilot" in wiq
+    assert "One exception: a listed folder Work IQ can't reach is not a stop" in bind
+    assert "and the two fixes (unlist it, or bind no Work IQ item for the folders group)" in check
+    assert "(none recorded: first resolve the folder as **Bind** says)" in wiq_file
+    assert "that the walk is incomplete" in wiq_file
+    # Probe, scope and safe item for Work IQ.
+    head = (PLUGIN / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8").split("\n## Bind\n")[0]
+    probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
+    assert "its recorded `/drives/<driveId>/items/<id>` with the **list folder** query and `$top=1`" in probe
+    assert "never `/root/children`" in probe and "or recorded as `/root`, is first resolved as **Bind** says" in probe
+    assert "one Work IQ can't reach is no failed probe: the folders group is out for this run" in probe
+    assert "the probe moves to the next probe operation the instance binds, or, with none, stops" in probe
+    assert "plus the reads **Check** and **Bind** name to find them (a listed team's channel list, the user's chat " \
+        "list, a listed channel's files folder and the folders between it and a listed folder)" in head
+    assert "(for `folders`; for Work IQ a listed channel's files folder or below it, or a folder given as an item id)" \
+        in bind.split("\n1. ")[0]
     # A4, A8: case-insensitive names, walked with the list folder query.
     assert "(ignoring case)" in wiq and "**list folder** on the current id to its last page" in wiq
     # A6, A7: lines shown cut, expanded copies kept a day.
