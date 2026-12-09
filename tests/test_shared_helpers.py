@@ -11,6 +11,7 @@ import sys
 import pytest
 
 import decode_download
+import expand_saved
 import file_snapshot
 import hookjson
 import install_source
@@ -145,7 +146,7 @@ def test_no_copies():
 @pytest.mark.checks("shared/die-bound")
 def test_die_bound():
     """Each script binds the one Die, so lint.Die and the others resolve."""
-    for mod in (lint, install_source, wiki_check, sources, file_snapshot, ocr, decode_download):
+    for mod in (lint, install_source, wiki_check, sources, file_snapshot, ocr, decode_download, expand_saved):
         assert mod.Die is sourcelib.Die, mod.__name__
 
 

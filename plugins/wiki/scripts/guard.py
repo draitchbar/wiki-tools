@@ -460,10 +460,10 @@ _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
 # install-source-file (the user's), hook (the hooks') and guard-canary
-# (always refused) are not among them. Each but run was once a .sh script
-# of the plugin's (scripts/<command>.sh, old_script).
+# (always refused) are not among them. Each but run and expand-saved was
+# once a .sh script of the plugin's (scripts/<command>.sh, old_script).
 MODEL_CALLABLE = frozenset({"ocr", "sync-status", "lint", "wiki-check", "sources", "decode-download",
-                            "file-snapshot", "save", "run"})
+                            "expand-saved", "file-snapshot", "save", "run"})
 WIKI_PY = "/scripts/wiki.py"
 # A token ending in /scripts/wiki.py (normalised: \scripts\wiki.py too):
 # the command is judged as a wiki.py call (wiki_form).
@@ -2387,7 +2387,7 @@ def old_script(s: str | None) -> str:
         return ""
     head, _, name = s[:-3].rpartition("/")
     name = name if (head == "scripts" or head.endswith("/scripts")) else ""
-    return name if name in MODEL_CALLABLE - {"run"} else ""
+    return name if name in MODEL_CALLABLE - {"run", "expand-saved"} else ""
 
 
 def lookalike_script(call: HookCall, ctx: Context) -> str | None:

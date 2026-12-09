@@ -6,7 +6,7 @@
 <py> is `py -3` on Windows, `python3` elsewhere. Commands:
 
   sources, lint, wiki-check, save, file-snapshot, sync-status,
-  decode-download, ocr
+  decode-download, expand-saved, ocr
                       the module's main(argv), in-process, argv unchanged
   install-source-file instances/<key>.md | types/<type>/<file> [<file>]
                       the user's installer, in-process
@@ -112,7 +112,7 @@ sys.path.insert(0, HERE)
 # Command -> the module whose main(argv) it runs.
 MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
            "file-snapshot": "file_snapshot", "sync-status": "sync_status",
-           "decode-download": "decode_download", "ocr": "ocr"}
+           "decode-download": "decode_download", "expand-saved": "expand_saved", "ocr": "ocr"}
 # The variable `run` sets for every wrapper: this folder (wrapperlib's).
 WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
 
