@@ -186,6 +186,37 @@ def test_skill_merged_bind():
     assert not _SOURCE_WORDS.search(text), _SOURCE_WORDS.search(text)
 
 
+@pytest.mark.checks("bind-reader/state-field")
+def test_skill_adds_state_field(tmp_path):
+    """Step 4 has the bind add a state field the contract's Bind section asks
+    for and never remove one; an instance with such a field added validates."""
+    text = SKILL.read_text(encoding="utf-8")
+    step = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    bullets = [b for b in step.splitlines() if b.startswith("- **`state`**")]
+    assert len(bullets) == 1
+    assert "`## Bind` section says a binding needs" in bullets[0] and "never remove one" in bullets[0]
+    assert not _SOURCE_WORDS.search(bullets[0])
+    w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
+    inst = w / ".claude/sources/instances/teams.md"
+    body = inst.read_text(encoding="utf-8")
+    assert "  - cursor\n" in body
+    inst.write_bytes(body.replace("  - cursor\n", "  - cursor\n  - folders_checked\n").encode("utf-8"))
+    ok, errs = sourcelib.quietly(sourcelib.validate_instance, str(w), "teams", str(PLUGIN))
+    assert ok, errs
+
+
+@pytest.mark.checks("bind-reader/uneven-group")
+def test_skill_uneven_group_redraft():
+    """Step 6: an `out:` line for a cursor group this bind changed means the
+    group is bound unevenly between the clients, and the draft is redone;
+    naming no source."""
+    text = SKILL.read_text(encoding="utf-8")
+    step = text[text.index("## 6. Test each operation"):text.index("## 7. ")]
+    para = next(p for p in step.split("\n\n") if "bound unevenly between the clients" in p)
+    assert "every operation the other client binds in it, or none" in para and "redraft" in para
+    assert not _SOURCE_WORDS.search(para)
+
+
 @pytest.mark.checks("bind-reader/other-instance-file")
 def test_skill_other_instance_file():
     """A refusal or note naming another instance's file: the skill tells
