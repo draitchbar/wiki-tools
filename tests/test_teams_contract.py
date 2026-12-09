@@ -434,7 +434,7 @@ def test_t3_workiq_text():
     # A4, A8: case-insensitive names, walked with the list folder query.
     assert "(ignoring case)" in wiq and "**list folder** on the current id to its last page" in wiq
     # A6, A7: lines shown cut, expanded copies kept a day.
-    assert "(`expand-saved: wrote <path> (<n> lines, longest <m> characters)`; kept at most a day)" in wiq
+    assert "(`expand-saved: wrote <path> (<n> lines, longest <m> characters)`; copies older than a day are deleted by the next run for the key)" in wiq
     assert "don't ingest it as read, never guess the rest" in wiq
     assert "Never parse a saved result with a shell command or a script" in wiq
     assert "a recorded `/drives/<driveId>/root` is not used" in check
