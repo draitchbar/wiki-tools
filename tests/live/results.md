@@ -272,3 +272,14 @@ Step J of `docs/plans/copilot-readers.md`, in a real Jira wiki (the done run) an
 **L8, a fresh `COPILOT_HOME`: the plugin doesn't load from the wiki's settings.** A new home, a wiki from `templates/project-settings.json` (`enabledPlugins` and `extraKnownMarketplaces` for `wiki-tools`).
 - First start: Copilot reported that wiki-tools isn't installed, offered no install, and `/wiki:sync-status` was an unknown command; the home's `installed-plugins` stayed empty. Copilot ignores `extraKnownMarketplaces`.
 - After `plugin marketplace add draitchbar/wiki-tools` and `plugin install wiki@wiki-tools` in that home: loaded, `/wiki:sync-status` ran. The plugin is at `<home>/installed-plugins/wiki-tools/wiki/` (only `plugins/wiki/`, no `.git`), recorded in `config.json` with a 64-hex `source_sha`, not a commit; so the session context reads `Wiki guard: active (unknown)`, and the plugin root tells this copy apart.
+
+## Cloud: scheduled Jira ingest under the hyphenated connector names (2026-12-09)
+A scheduled `/wiki:ingest all --unattended` in a Claude Code cloud session, in a real Jira wiki, after #223 (the connector table's cloud name lists). Reader: the claude.ai Atlassian connector, bound as `mcp__claude_ai_Atlassian_MCP__*`, called as `mcp__Atlassian-MCP__*`. Wiki names, site and issue contents left out.
+
+**Passed: the first cloud ingest that fetched issues.** 15 issues ingested, saved to the default branch by `save --unattended`.
+- **Start:** clean tree; `save --update --unattended` up to date. `sources due`: jira due; gmail, teams and raw not due; a research type and a local-command reader skipped.
+- **`sources select`:** site access, search, count, read issue and list comments selected under the hyphenated cloud names; find project and list remote links not usable (`executeRead` is bound with a limit, so denied under its cloud names, as ADR 17 says).
+- **Probe, list, fetch:** site access answered read-only. The changes query from the cursor returned 16 issues on one page (`hasNextPage` false); the one at the cursor, already read, was dropped. 15 read by two subagents (`getJiraIssue`, `listJiraIssueComments`), two re-read in the main session and matching. One comments response came as HTML (`appliedContentFormat: html`), readable as is.
+- **State:** `last_checked` and the minute-precision cursor moved, a history row added.
+- **Found on the way:** the guard refused `ReadNotifications` as an unknown tool (#225), and a `cat` of a plugin file (protected path; the Read tool worked). Messages to other sessions failed from the cloud session (an auth error: its credential serves only its own work). The cloud harness's stop hook flagged the session branch as unpushed; its commit was already on the default branch through save.
+- **Not exercised:** Teams in the cloud under `Microsoft-365` (not due); a Copilot ingest that fetches issues (step J, still deferred).
