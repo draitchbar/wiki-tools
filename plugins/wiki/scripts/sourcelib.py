@@ -389,27 +389,28 @@ def read_questions(root: str) -> tuple[list[Question], bool] | None:
 
 
 # Connector names per surface (docs/adr.md, 17): sources/connectors.md
-# pairs a claude.ai connector's local server name with its cloud one.
+# pairs a claude.ai connector's local server name with its cloud ones.
 
 CONNECTORS = "sources/connectors.md"
 _SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
-_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_SERVER, _SERVER), re.ASCII)
+_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_SERVER, _SERVER, _SERVER), re.ASCII)
 _SERVERS_KEY = re.compile(r"servers:")
-_pairs: dict[str, dict[str, str]] = {}  # plugin -> {local server: cloud server}
+Pairs = dict[str, tuple[str, ...]]  # {local server: its cloud servers, in the table's order}
+_pairs: dict[str, Pairs] = {}  # plugin -> its table
 
 TABLE_ERR = "can't check its connector names: "  # an instance error from a broken table
 CLOUD_NOTE = ("Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json "
               "even when the local names are in ~/.claude/settings.json: a cloud session reads no other "
               "settings file.")
 SETTINGS_CLOUD = ("Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes "
-                  "under its local name and its Claude Code cloud name (mcp__Gmail__… for "
-                  "mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud name, "
+                  "under its local name and each of its Claude Code cloud names (mcp__Gmail__… for "
+                  "mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud names, "
                   "where the limit can't hold.")
 
 
-def connector_pairs(plugin: str | None) -> dict[str, str]:
-    """The pair table as {local server: cloud server}, in its order; cached
-    per plugin. Raises ConnectorsError for a missing or broken table."""
+def connector_pairs(plugin: str | None) -> Pairs:
+    """The pair table as {local server: (cloud server, ...)}, in its order;
+    cached per plugin. Raises ConnectorsError for a missing or broken table."""
     plugin = contract.PLUGIN if plugin is None else plugin
     got = _pairs.get(plugin)
     if got is not None:
@@ -422,17 +423,19 @@ def connector_pairs(plugin: str | None) -> dict[str, str]:
     items = contract.list_(path, "servers")
     if not items:
         raise ConnectorsError("%s: the 'servers' list is empty" % path)
-    res: dict[str, str] = {}
+    res: Pairs = {}
     seen: set[str] = set()
     for it in items:
         m = _PAIR.fullmatch(it)
         if not m:
-            raise ConnectorsError("%s: servers item '%s' must be 'local=<server> cloud=<server>'" % (path, it))
-        for s in m.groups():
+            raise ConnectorsError("%s: servers item '%s' must be 'local=<server> cloud=<server>[,<server>...]'"
+                                  % (path, it))
+        clouds = tuple(m.group(2).split(","))
+        for s in (m.group(1), *clouds):
             if s in seen:
                 raise ConnectorsError("%s: server '%s' is listed twice" % (path, s))
             seen.add(s)
-        res[m.group(1)] = m.group(2)
+        res[m.group(1)] = clouds
     _pairs[plugin] = res
     return res
 
@@ -445,19 +448,19 @@ def server_of(rule: str) -> str | None:
     return rule[5:].split("__", 1)[0]
 
 
-def cloud_name(rule: str, pairs: dict[str, str]) -> str | None:
-    """The rule under its server's cloud name, when its server is exactly a
-    local server of the table; else None (never cloud to local)."""
+def cloud_names(rule: str, pairs: Pairs) -> list[str]:
+    """The rule under each cloud name of its server, in order, when that is
+    exactly a local server of the table; else [] (never cloud to local)."""
     s = server_of(rule)
     if s is None or s not in pairs:
-        return None
-    return "mcp__" + pairs[s] + rule[5 + len(s):]
+        return []
+    return ["mcp__" + c + rule[5 + len(s):] for c in pairs[s]]
 
 
-def is_cloud(rule: str, pairs: dict[str, str]) -> bool:
-    """The rule's server is a cloud server of the table."""
+def is_cloud(rule: str, pairs: Pairs) -> bool:
+    """The rule's server is exactly a cloud server of the table."""
     s = server_of(rule)
-    return s is not None and s in pairs.values()
+    return s is not None and any(s in cs for cs in pairs.values())
 
 
 def _unquoted(s: str) -> str:
@@ -479,10 +482,10 @@ def _has_mcp(f: str) -> bool:
     return any(r.startswith("mcp__") for r in binding_rules(f, unquote=True))
 
 
-def _both_forms(rules: Iterable[str], pairs: dict[str, str]) -> list[tuple[str, str]]:
-    """The pairs (local, cloud) whose servers both appear in rules."""
+def _both_forms(rules: Iterable[str], pairs: Pairs) -> list[tuple[str, str]]:
+    """The (local, cloud) server names of one connector both in rules."""
     servers = {server_of(r) for r in rules}
-    return [(lo, cl) for lo, cl in pairs.items() if lo in servers and cl in servers]
+    return [(lo, cl) for lo, cs in pairs.items() for cl in cs if lo in servers and cl in servers]
 
 
 def tools_instances(root: str, plugin: str | None) -> list[tuple[str, str]]:
@@ -501,7 +504,7 @@ def tools_instances(root: str, plugin: str | None) -> list[tuple[str, str]]:
     return res
 
 
-def wiki_pairs(root: str, plugin: str | None) -> dict[str, str]:
+def wiki_pairs(root: str, plugin: str | None) -> Pairs:
     """The pair table if some access: tools instance binds an mcp__ rule,
     else {} (the table isn't read)."""
     if any(_has_mcp(f) for _, f in tools_instances(root, plugin)):
@@ -509,23 +512,23 @@ def wiki_pairs(root: str, plugin: str | None) -> dict[str, str]:
     return {}
 
 
-def _free_of(f: str, pairs: dict[str, str]) -> set[str]:
-    """The cloud names instance f binds without a limit: a mapped local
-    tool or a tool written in a cloud name."""
+def _free_of(f: str, pairs: Pairs) -> set[str]:
+    """The cloud names instance f binds without a limit: each cloud name of
+    a mapped local tool, or a tool written in a cloud name."""
     res: set[str] = set()
     for it in contract.list_(f, "reader"):
         p = contract.reader_item(it)
         if not p or p[2]:
             continue
-        cn = cloud_name(p[1], pairs)
-        if cn:
-            res.add(cn)
+        cns = cloud_names(p[1], pairs)
+        if cns:
+            res.update(cns)
         elif is_cloud(p[1], pairs):
             res.add(p[1])
     return res
 
 
-def free_cloud(root: str, plugin: str | None, pairs: dict[str, str]) -> set[str]:
+def free_cloud(root: str, plugin: str | None, pairs: Pairs) -> set[str]:
     """The cloud names some instance of the wiki binds free. A tool free
     anywhere is unlimited, as the guard treats it, so its cloud name is
     allowed even where another instance binds it with a limit."""
@@ -535,13 +538,13 @@ def free_cloud(root: str, plugin: str | None, pairs: dict[str, str]) -> set[str]
     return res
 
 
-def wiki_binding_error(root: str, plugin: str | None, pairs: dict[str, str]) -> tuple[str, str] | None:
+def wiki_binding_error(root: str, plugin: str | None, pairs: Pairs) -> tuple[str, str] | None:
     """(message, key) when the wiki's bindings name a paired connector under
-    its local name and its cloud name: in two instances, or in one (which
+    its local name and a cloud name: in two instances, or in one (which
     validation refuses too, but its rules would still be printed); key is
     the instance with the cloud name. None otherwise."""
     insts = [(k, {server_of(r) for r in binding_rules(f)}) for k, f in tools_instances(root, plugin)]
-    for lo, cl in pairs.items():
+    for lo, cl in ((lo, cl) for lo, cs in pairs.items() for cl in cs):
         loc = [k for k, s in insts if lo in s]
         for k2 in (k for k, s in insts if cl in s):
             k1 = next((k for k in loc if k != k2), k2 if k2 in loc else None)
@@ -554,7 +557,7 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: dict[str, str]) -> 
     return None
 
 
-def cloud_setup(root: str, plugin: str | None) -> tuple[dict[str, str], set[str]]:
+def cloud_setup(root: str, plugin: str | None) -> tuple[Pairs, set[str]]:
     """(pairs, free_cloud) for the wiki's settings rules; ({}, set()) when no
     binding has an mcp__ rule. Raises BindingMixError (wiki_binding_error)."""
     pairs = wiki_pairs(root, plugin)
@@ -770,7 +773,7 @@ def legacy_allow(f: str) -> list[str]:
     return [r for r in contract.list_(f, "reader_allow") if _HELPER_ALLOW.match(r)]
 
 
-def reader_errors(f: str, c: str, pairs: dict[str, str] | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
+def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """What is wrong with an instance's reader binding (`reader`,
     `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
     table (connector_pairs), also a connector named under both its local
@@ -858,11 +861,11 @@ def has_body_section(f: str, name: str) -> bool:
     return False
 
 
-def reader_rules(f: str, pairs: dict[str, str] | None = None, free: Container[str] | None = None) -> list[str]:
+def reader_rules(f: str, pairs: Pairs | None = None, free: Container[str] | None = None) -> list[str]:
     """An instance's binding as needed_rules lines: allow each bound rule
     (an MCP tool once, whatever its limits), deny each reader_deny rule.
-    With the pair table, each line whose rule has a cloud name is followed
-    by the cloud name's line: denied for a reader_deny rule, and for a tool
+    With the pair table, each line whose rule has cloud names is followed
+    by a line per cloud name: denied for a reader_deny rule, and for a tool
     bound with a limit unless its cloud name is in free (the cloud names
     bound without a limit; default: this instance's own), since a limit
     holds only under the bound name (docs/adr.md, 17)."""
@@ -874,15 +877,12 @@ def reader_rules(f: str, pairs: dict[str, str] | None = None, free: Container[st
         if not p:
             continue
         res.append("allow\t%s\t%s" % (p[1], p[1]))
-        cn = cloud_name(p[1], pairs) if pairs else None
-        if cn:
+        for cn in cloud_names(p[1], pairs) if pairs else []:
             lst = "allow" if not p[2] or (free is not None and cn in free) else "deny"
             res.append("%s\t%s\t%s" % (lst, cn, cn))
     for r in filter(None, map(contract.deny_rule, contract.list_(f, "reader_deny"))):
         res.append("deny\t%s\t%s" % (r, r))
-        cn = cloud_name(r, pairs) if pairs else None
-        if cn:
-            res.append("deny\t%s\t%s" % (cn, cn))
+        res.extend("deny\t%s\t%s" % (cn, cn) for cn in (cloud_names(r, pairs) if pairs else []))
     return res
 
 

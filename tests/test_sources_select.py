@@ -193,7 +193,7 @@ def test_cloud_order(core):
     assert c.lines(reader, allnames, CLOUD)[:2] == ["search: mcp__ex_cloud__search", "read item: mcp__ex_cloud__read"]
     assert c.lines(reader, ["mcp__ex_local__search", "mcp__ex_local__read"], CLOUD)[:2] == [
         "search: mcp__ex_local__search", "read item: mcp__ex_local__read"]
-    assert readers.session_names(contract.reader_entry(reader[0]), LOCAL, {"ex_local": "ex_cloud"}) == [
+    assert readers.session_names(contract.reader_entry(reader[0]), LOCAL, {"ex_local": ("ex_cloud",)}) == [
         "mcp__ex_local__search"]
 
 
@@ -333,6 +333,29 @@ def test_command_cloud_rules_missing(cli, wiki):
     write(w / ".claude/settings.json", s[s.index("{"):s.index("\n}\n") + 3])
     rc, o, e = run(cli, w, "box", *cloud, env=env)
     assert (rc, e) == (0, "") and o.startswith("search: mcp__Gmail__search_threads\n"), (o, e)
+
+
+@pytest.mark.checks("sources-select/cloud-name-list")
+@pytest.mark.parametrize("server,tools", [
+    pytest.param("claude_ai_Microsoft_365", ("teams_list_channels", "read_resource"), id="microsoft-365"),
+    pytest.param("claude_ai_Atlassian_MCP", ("searchJiraIssuesUsingJql", "getJiraIssue"), id="atlassian"),
+])
+def test_command_cloud_name_list(cli, wiki, server, tools):
+    """A connector with several cloud names (the plugin's connectors.md):
+    in claude-cloud each of them selects, the hyphen spelling as the
+    underscore one, each matched exactly."""
+    t = "mcp__%s__" % server
+    w = wiki({"box": box("box", ["search: %s%s" % (t, tools[0]), "read item: %s%s" % (t, tools[1])])})
+    s = cli("sources", "settings", cwd=w).out.decode()
+    write(w / ".claude/settings.json", s[s.index("{"):s.index("\n}\n") + 3])
+    env = {"CLAUDE_CODE_REMOTE": "true"}
+    cloud = server[len("claude_ai_"):]
+    for c in (cloud, cloud.replace("_", "-")):
+        rc, o, e = run(cli, w, "box", *("mcp__%s__%s" % (c, x) for x in tools), env=env)
+        assert (rc, e) == (0, "") and o == "search: mcp__%s__%s\nread item: mcp__%s__%s\nProbe: none\n" % (
+            c, tools[0], c, tools[1]), (c, o, e)
+    rc, o, e = run(cli, w, "box", *("mcp__%sX__%s" % (cloud.replace("_", "-"), x) for x in tools), env=env)
+    assert (rc, e) == (4, "") and o.startswith("no reader in this session (claude-cloud): "), (o, e)
 
 
 @pytest.mark.checks("sources-select/surface-no-reader")

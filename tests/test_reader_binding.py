@@ -19,7 +19,7 @@ GMAIL = posix(PLUGIN / "sources" / "gmail" / "SOURCE.md")
 CODEBASE = posix(PLUGIN / "sources" / "codebase" / "SOURCE.md")
 GDRIVE = posix(PLUGIN / "sources" / "google-drive" / "SOURCE.md")
 T = "mcp__claude_ai_Atlassian_MCP__"
-C = "mcp__Atlassian_MCP__"  # its cloud name (docs/adr.md, 17)
+C, H = "mcp__Atlassian_MCP__", "mcp__Atlassian-MCP__"  # its cloud names (docs/adr.md, 17)
 OK = ["search: %ssearchJiraIssuesUsingJql" % T, "read issue: %sgetJiraIssue" % T,
       "list comments: %slistJiraIssueComments" % T]
 
@@ -259,13 +259,14 @@ def test_reader_rules(tmp_path):
         ["allow\t%s\t%s" % (T + t, T + t) for t in
          ("searchJiraIssuesUsingJql", "getJiraIssue", "listJiraIssueComments", "executeRead", "executeRead")]
         + ["deny\t%sexecuteWrite\t%sexecuteWrite" % (T, T)])
-    # With it (docs/adr.md, 17): each line followed by its cloud name's; the
-    # dispatcher bound only with limits is denied under its cloud name.
+    # With it (docs/adr.md, 17): each line followed by one per cloud name;
+    # the dispatcher bound only with limits is denied under its cloud names.
     assert sourcelib.reader_rules(f, sourcelib.connector_pairs(posix(PLUGIN))) == (
         ["allow\t%s\t%s" % (p + t, p + t) for t in ("searchJiraIssuesUsingJql", "getJiraIssue", "listJiraIssueComments")
-         for p in (T, C)]
-        + ["allow\t%sexecuteRead\t%sexecuteRead" % (T, T), "deny\t%sexecuteRead\t%sexecuteRead" % (C, C)] * 2
-        + ["deny\t%sexecuteWrite\t%sexecuteWrite" % (T, T), "deny\t%sexecuteWrite\t%sexecuteWrite" % (C, C)])
+         for p in (T, C, H)]
+        + ["allow\t%sexecuteRead\t%sexecuteRead" % (T, T), "deny\t%sexecuteRead\t%sexecuteRead" % (C, C),
+           "deny\t%sexecuteRead\t%sexecuteRead" % (H, H)] * 2
+        + ["deny\t%sexecuteWrite\t%sexecuteWrite" % (p, p) for p in (T, C, H)])
     # A reader_allow item adds no line here (allow_rules gives it).
     (tmp_path / "a").mkdir()
     g = _inst(tmp_path / "a", "jira", OK, allow=("Bash(bash */scripts/file-snapshot.sh *)",))
@@ -277,7 +278,7 @@ def test_reader_rules_mcp(tmp_path):
     (its cloud name when the server is paired, denied when bound only with
     a limit); an @copilot item, bound or denied, and a plugin: or newer-form
     item give no Claude line."""
-    pairs = {"example_srv": "example_cloud"}
+    pairs = {"example_srv": ("example_cloud",)}
     k = "mcp__example_cloud__"
     f = _inst(tmp_path, "jira", ["search: mcp:example_srv/find", "count: mcp:example_srv/run name=count",
                                  "read issue: mcp:other_srv/read", "read issue: mcp:example_srv/read @copilot",

@@ -454,9 +454,9 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
             rx += _DENY_AT_LEFT
         rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
     return re.compile(rx + _DENY_AT_RIGHT)
-# sources/connectors.md: a claude.ai connector's local and cloud server names.
+# sources/connectors.md: a claude.ai connector's local server name and its cloud ones.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
-_CONN_PAIR = re.compile(r"local=(%s) cloud=(%s)" % (_CONN_SERVER, _CONN_SERVER), re.ASCII)
+_CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
 # install-source-file (the user's), hook (the hooks') and guard-canary
@@ -1661,23 +1661,23 @@ class Sources:
 
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> None:
         """The denied MCP rules under every name a tool can have: Claude's
-        local mcp__<server>__<tool>, the cloud name of a server the plugin's
+        local mcp__<server>__<tool>, each cloud name of a server the plugin's
         sources/connectors.md pairs (a table that can't be read makes the
         wiki broken; the other names still hold), and Copilot's
-        <server>-<tool>. A rule with no tool part (mcp__<server>, or
-        mcp__<server>__ from mcp__<server>__*) names every tool of the
-        server: a prefix in deny_servers. Also the cloud names of the unread
-        tools no binding frees, into unread (cloud names have no limits)."""
+        <server>-<tool> of the local server. A rule with no tool part
+        (mcp__<server>, or mcp__<server>__ from mcp__<server>__*) names every
+        tool of the server: a prefix in deny_servers. Also every cloud name of
+        the unread tools no binding frees, into unread (no limits there)."""
         pairs = self.connector_pairs(plugin)
         for name in list(self.unread):
             server, _, tool = name[len("mcp__"):].partition("__")
             if server in pairs and tool and name not in self.free:
-                self.unread.add("mcp__%s__%s" % (pairs[server], tool))
+                self.unread.update("mcp__%s__%s" % (c, tool) for c in pairs[server])
         for name, why in mcp.items():
             server, _, tool = name[len("mcp__"):].partition("__")
             if not server:
                 continue
-            servers = [server] + ([pairs[server]] if server in pairs else [])
+            servers = [server, *pairs.get(server, ())]
             if tool:
                 for s in servers:
                     self.deny_tools.setdefault("mcp__%s__%s" % (s, tool), why)
@@ -1687,22 +1687,22 @@ class Sources:
                     self.deny_servers.setdefault("mcp__%s__" % s, why)
                 self.deny_servers.setdefault(server + "-", why)
 
-    def connector_pairs(self, plugin: str) -> dict[str, str]:
-        """sources/connectors.md's pairs, {local server: cloud server}; {}
-        and broken when the table can't be read (sourcelib.connector_pairs
-        reads it the same way for the settings)."""
+    def connector_pairs(self, plugin: str) -> dict[str, tuple[str, ...]]:
+        """sources/connectors.md's pairs, {local server: (cloud server,
+        ...)}; {} and broken when the table can't be read
+        (sourcelib.connector_pairs reads it the same way for the settings)."""
         path = plugin + "/sources/connectors.md"
         items = C.list_(path, "servers") if C.has_fm(path) else []
         if not items:
             self.set_broken(path, "no 'servers' list of connector names")
             return {}
-        pairs: dict[str, str] = {}
+        pairs: dict[str, tuple[str, ...]] = {}
         for it in items:
             m = _CONN_PAIR.fullmatch(it)
             if not m:
-                self.set_broken(path, "servers item '%s' is not 'local=<server> cloud=<server>'" % it)
+                self.set_broken(path, "servers item '%s' is not 'local=<server> cloud=<server>[,<server>...]'" % it)
                 return {}
-            pairs[m.group(1)] = m.group(2)
+            pairs[m.group(1)] = tuple(m.group(2).split(","))
         return pairs
 
     @staticmethod

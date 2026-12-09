@@ -1026,6 +1026,8 @@ def test_reader_forms_not_broken(item, gw, guard_run):
     # The cloud name of a paired server too (sources/connectors.md).
     pytest.param("  - read page: mcp:claude_ai_Atlassian_MCP/t @future", "mcp__Atlassian_MCP__t",
                  id="guard/reader-newer-cloud-refused"),
+    pytest.param("  - read page: mcp:claude_ai_Atlassian_MCP/t @future", "mcp__Atlassian-MCP__t",
+                 id="guard/reader-newer-cloud-hyphen-refused"),
 ])
 def test_reader_newer_tool(item, tool, gw, guard_run):
     """The MCP tools of a newer-form item are refused, with a message; bound

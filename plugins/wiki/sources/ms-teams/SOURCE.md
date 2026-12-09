@@ -99,7 +99,7 @@ Record the notes lines (steps 3, 4, 7, 9, and Work IQ's folder paths) under the 
 
 **Stop** at the first operation a used parameter needs that can't be mapped to a tool or fails its test (the table above), as for a required operation: an instance whose parameters can't all be read isn't bound. A failure of **show scope** or a search is reported, not a stop.
 
-**Known reader: the Microsoft 365 connector** (claude.ai's). Its tools are named here by their short names; the full name's prefix differs by surface (`mcp__claude_ai_Microsoft_365__` in a local Claude Code session, `mcp__Microsoft_365__` in a cloud session). Binding is done locally, with the local names (`mcp__claude_ai_Microsoft_365__`); `{wiki} sources settings` adds the cloud names (`mcp__Microsoft_365__`) from `${CLAUDE_PLUGIN_ROOT}/sources/connectors.md`. Its operations:
+**Known reader: the Microsoft 365 connector** (claude.ai's). Its tools are named here by their short names; the full name's prefix differs by surface (`mcp__claude_ai_Microsoft_365__` in a local Claude Code session, `mcp__Microsoft_365__` or `mcp__Microsoft-365__` in a cloud session). Binding is done locally, with the local names (`mcp__claude_ai_Microsoft_365__`); `{wiki} sources settings` adds the cloud names (`mcp__Microsoft_365__`, `mcp__Microsoft-365__`) from `${CLAUDE_PLUGIN_ROOT}/sources/connectors.md`. Its operations:
 - **show scope**: `get_granted_scopes`;
 - **list channels**: `teams_list_channels` with `teamId`;
 - **list channel posts**: `teams_list_channel_messages` with `teamId`, `channelId`, `limit: 50`, following `nextCursor` (passed as `cursor`) while the response has one;
@@ -194,7 +194,7 @@ Dates are the UTC date of `createdDateTime`.
 - The walk file's allow rule is `Edit(...)`, not `Write(...)`: Claude Code applies `Edit` rules to every tool that writes files and accepts a `Write(path)` rule without ever matching it (a `Write` rule still prompted on Windows, 2026-10-29).
 - The file snapshot lives in the cache, outside the repo; if the cache is cleared, the next run falls back to the citations check in **List new**. The snapshot is per machine: the first run on another machine (and each run on a machine that keeps none) finds no snapshot and does a full walk; that is expected, not an error.
 - A private channel's files live in their own SharePoint site, not in the team's site.
-- **Readers seen working** (bound in the instance's `reader` list): the claude.ai Microsoft 365 connector (`mcp__claude_ai_Microsoft_365__*` locally, `mcp__Microsoft_365__*` in a cloud session; its operations and denies under **Bind**). Its quirks:
+- **Readers seen working** (bound in the instance's `reader` list): the claude.ai Microsoft 365 connector (`mcp__claude_ai_Microsoft_365__*` locally, `mcp__Microsoft_365__*` or `mcp__Microsoft-365__*` in a cloud session; its operations and denies under **Bind**). Its quirks:
   - Take a team's id from the `groupId=` part of a "Get link to channel" URL: `teams_list_teams` needs `Team.ReadBasic.All`, often not granted.
   - System events (member added, chat renamed) count among a chat's 50 messages, so a busy chat needs `chat_message_search` sooner than the number suggests; they come with `messageType` `unknownFutureValue` and no sender (2026-10-29).
   - Chat messages read through `read_resource` have no `lastModifiedDateTime` (2026-11-22); `chat_message_search` results do.
