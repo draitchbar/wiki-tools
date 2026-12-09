@@ -435,7 +435,9 @@ def test_t3_workiq_text():
     assert "(ignoring case)" in wiq and "**list folder** on the current id to its last page" in wiq
     # A6, A7: lines shown cut, expanded copies kept a day.
     assert "(`expand-saved: wrote <path> (<n> lines, longest <m> characters)`; copies older than a day are deleted by the next run for the key)" in wiq
-    assert "don't ingest it as read, never guess the rest" in wiq
+    assert "never guess the rest; read the message alone with **read message**" in wiq
+    assert "keep the cursor below its time this run" in wiq
+    assert "below any item left unread because its line was cut" in section("Mark ingested")
     assert "Never parse a saved result with a shell command or a script" in wiq
     assert "a recorded `/drives/<driveId>/root` is not used" in check
     assert "puts the folders group out for this run" in check and "leave `folders_checked` as it is" in check
