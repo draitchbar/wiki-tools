@@ -38,4 +38,4 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 
 ## Not checks
 
-Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard; `platforms` and `sources.sh` in the cloud (a source with a local reader is reported available); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote ([plan](onenote-cloud.md)).
+Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard; `platforms` and `sources.sh` in the cloud (a source with a local reader is reported available); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote ([plan](onenote-source.md)).
