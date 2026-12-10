@@ -23,7 +23,7 @@ Run only when the user typed `/wiki:init`; if you loaded this skill yourself, st
 
 # Wiki init: $ARGUMENTS
 
-Set up this folder as an LLM wiki in the shared raw/wiki layout (`{plugin}/schema/wiki-layout.md`) with the shared conventions (`{plugin}/schema/wiki-conventions.md`). Read both files first; everything you create must agree with them. The plugin loads both into every session of the wiki, so the wiki's CLAUDE.md never imports them.
+Set up this folder as an LLM wiki in the shared raw/wiki layout (`{plugin}/schema/wiki-layout.md`) with the shared conventions (`{plugin}/schema/wiki-conventions.md`). Read both files first, with the Read tool; everything you create must agree with them. The plugin loads both into every session of the wiki, so the wiki's CLAUDE.md never imports them.
 
 **Hard rules**
 - **Nothing is written before the user's go on the full plan (step 6).** Until then you only read, ask and research.
