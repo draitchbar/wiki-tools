@@ -67,7 +67,7 @@ For `/wiki:bind-reader`. The safe item is one page the user names, in one of the
 
 **`reader_allow`**, only if the reader needs it: an extra cache rule (`Edit(~/.cache/wiki-sources/*/*/<path>)`) goes in the instance's `reader_allow`; the core's commands (`{wiki} decode-download`, `{wiki} ocr`, `{wiki} file-snapshot`) need no rule. The reader's own read rules go in `reader`.
 
-**Known reader: the `onenote` plugin's MCP server** (the item forms, tools and input fields are in **Caveats**, "Reader seen working"). Bind its tools as they appear in this session's tool list, one item per operation for this client; never a clone or a script path. Deny (`reader_deny`), always, in both clients, these nine items exactly, one per item: the script's sign-in and token commands under both its names, for a copy run from a clone whose call lines a session header gives, and a shell call to the token host:
+**Known reader: the `onenote` plugin's MCP server** (the item forms, tools and input fields are in **Caveats**, "Reader seen working"). Bind its tools as they appear in this session's tool list, one item per operation for this client; never a clone or a script path. Deny (`reader_deny`), always, in both clients, these nine items exactly, one per item: the script's sign-in and token commands under both its names, for a copy run from a clone whose call lines a session header gives, and a shell call to the token endpoint (`…/oauth2/v2.0/token`, also `…/oauth2/token`):
 - `Bash(*onenote.py signin*)`
 - `Bash(*onenote.py signout*)`
 - `Bash(*onenote.py export-refresh*)`
@@ -76,9 +76,9 @@ For `/wiki:bind-reader`. The safe item is one page the user names, in one of the
 - `Bash(*onenote.sh signout*)`
 - `Bash(*onenote.sh export-refresh*)`
 - `Bash(*onenote.sh refresh*)`
-- `Bash(*login.microsoftonline.com*)`
+- `Bash(*login.microsoftonline.com/*token*)`
 
-The guard matches a `Bash(...)` item in every shell tool, PowerShell included, so they get no `PowerShell(...)` copies and no `@copilot` mark; a merged bind keeps them once. They name the script, never the instance key: a pattern such as `*onenote* refresh*` would also refuse a commit message like `onenote: refresh of the garden notes`. The server has no write tool; deny any it shows.
+The guard matches a `Bash(...)` item in every shell tool, PowerShell included, so they get no `PowerShell(...)` copies and no `@copilot` mark; a merged bind keeps them once. They name the script, never the instance key: a pattern such as `*onenote* refresh*` would also refuse a commit message like `onenote: refresh of the garden notes`. The token-endpoint deny is a guardrail only: it matches the host followed by `token` in a URL, not every call to the host. The server has no write tool; deny any it shows.
 
 ## Check
 1. **Tools.** If the instance has no `reader` list, or a tool it names isn't available, stop the ingest and start `/wiki:bind-reader <key>`; the ingest resumes with a new `/wiki:ingest <key>` once the user has installed the instance file it drafts. Otherwise name the tool that will do each operation above, as the `reader` list says. If none can list pages with their created time or read a page, stop: the prerequisite is missing (see **Caveats**). If none can download page files, say that attachments and images will be listed, not read.

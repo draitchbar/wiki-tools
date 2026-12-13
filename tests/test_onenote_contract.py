@@ -102,7 +102,7 @@ def test_contract_text_reads():
     assert len(denies()) == DENY_COUNT
     assert set(denies()) == {"Bash(*onenote.%s %s*)" % (ext, cmd) for ext in ("py", "sh")
                              for cmd in ("signin", "signout", "export-refresh", "refresh")} | {
-        "Bash(*login.microsoftonline.com*)"}
+        "Bash(*login.microsoftonline.com/*token*)"}
     assert not re.search(r"^- `PowerShell\(", section("Bind"), re.M)
 
 
@@ -168,18 +168,17 @@ REFUSE = [
     pytest.param("bash %s export-refresh" % SH, id="sh-export-refresh"),
     pytest.param("python3 %s refresh" % PY, id="py-refresh"),
     pytest.param("py -3 C:\\src\\readers\\plugins\\onenote\\scripts\\onenote.py signin --device", id="win-signin"),
-    pytest.param("curl -d refresh_token=x https://login.microsoftonline.com", id="token-host-bare"),
-    # The guard's right boundary (guard._DENY_RIGHT) has no `/`, so the
-    # last part `login.microsoftonline.com` isn't found before a URL's path:
-    # the deny the contract names doesn't refuse a real token request yet.
-    # Strict, so it fails once the guard finds it.
-    pytest.param("curl -d refresh_token=x https://login.microsoftonline.com/t/oauth2/v2.0/token", id="token-host",
-                 marks=pytest.mark.xfail(strict=True, reason="no right boundary at '/' in the guard's deny match")),
+    pytest.param("curl -d refresh_token=x https://login.microsoftonline.com/t/oauth2/v2.0/token", id="token-host"),
+    pytest.param('curl -d refresh_token=x "https://login.microsoftonline.com/t/oauth2/v2.0/token"',
+                 id="token-host-quoted"),
+    pytest.param("curl -d refresh_token=x https://login.microsoftonline.com/common/oauth2/token", id="token-host-v1"),
 ]
 PASS = [
     pytest.param('git commit -m "onenote: refresh of the garden notes"', id="commit-refresh"),
     pytest.param('git commit -m "ingest onenote (3 pages); the signin page updated"', id="commit-signin"),
     pytest.param("ls %s && echo refresh done" % CACHE_DIR, id="ls-cache"),
+    pytest.param('git commit -m "onenote: token refresh notes"', id="commit-token"),
+    pytest.param("curl https://login.microsoftonline.com/", id="token-host-no-token-path"),
 ]
 # Claude's Bash and PowerShell tools; Copilot's shell tool arrives as Bash
 # (docs/guard.md), with PowerShell text on Windows.
