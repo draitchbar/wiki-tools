@@ -40,7 +40,7 @@ OK = ["search: %ssearchJiraIssuesUsingJql" % T, "read issue: %sgetJiraIssue" % T
     ("search: mcp:example_srv/find", ("search", "mcp__example_srv__find", "", "")),  # canonical rule
     ("count: mcp:example_srv/run name=count", ("count", "mcp__example_srv__run", "name", "count")),
     ("search: mcp:example_srv/find @copilot", None),  # Copilot only: no Claude rule
-    ("search: plugin:page", None),
+    ("search: plugin:page", None),                  # withdrawn: needs a newer wiki plugin
     ("search: x:foo", None),                        # needs a newer wiki plugin
     ("search: %sx @future" % T, None),
     ("search: mcp:a__b/t", None),
@@ -54,7 +54,6 @@ S = "mcp__example_srv__"
 BAD_ITEM = "must be '<operation>: <tool or rule>'"
 BAD_MCP = "mcp:<server>/<tool> takes letters, digits, '_' and '-', no '__' in the server and no '_' at its end"
 BAD_MARK = "@copilot marks an mcp:<server>/<tool> item only"
-BAD_PLUGIN = "plugin:<command> takes a lower-case command name and no limit"
 
 
 @pytest.mark.parametrize("item,want", [
@@ -69,7 +68,15 @@ BAD_PLUGIN = "plugin:<command> takes a lower-case command name and no limit"
                  id="mcp-copilot"),
     pytest.param("count: mcp:example_srv/run name=count @copilot",
                  ("count", "mcp", S + "run", "name", "count", "copilot"), id="marker-after-limit"),
-    pytest.param("search: plugin:page-read", ("search", "plugin", "plugin:page-read", "", "", ""), id="plugin"),
+    # The withdrawn plugin: form reads as any unknown <word>: form, well-formed
+    # or not (no longer an error that breaks the wiki).
+    pytest.param("search: plugin:page-read", ("search", "newer", "plugin:page-read", "", "", ""),
+                 id="plugin-withdrawn"),
+    pytest.param("search: plugin:page @copilot", ("search", "newer", "plugin:page @copilot", "", "", ""),
+                 id="plugin-withdrawn-marked"),
+    pytest.param("search: plugin:Page", ("search", "newer", "plugin:Page", "", "", ""), id="plugin-withdrawn-upper"),
+    pytest.param("search: plugin:page name=x", ("search", "newer", "plugin:page name=x", "", "", ""),
+                 id="plugin-withdrawn-limit"),
     pytest.param("search: future:x y", ("search", "newer", "future:x y", "", "", ""), id="newer-form"),
     pytest.param("search: mcp:example_srv/find @future", ("search", "newer", "mcp:example_srv/find @future",
                                                           "", "", ""), id="newer-marker"),
@@ -89,9 +96,6 @@ BAD_PLUGIN = "plugin:<command> takes a lower-case command name and no limit"
     pytest.param("search: mcp:/t", BAD_MCP, id="mcp-no-server"),
     pytest.param("search: %sx @copilot" % T, BAD_MARK, id="copilot-on-literal"),
     pytest.param("search: Bash(r s) @copilot", BAD_MARK, id="copilot-on-shell"),
-    pytest.param("search: plugin:page @copilot", BAD_MARK, id="copilot-on-plugin"),
-    pytest.param("search: plugin:Page", BAD_PLUGIN, id="plugin-upper"),
-    pytest.param("search: plugin:page name=x", BAD_PLUGIN, id="plugin-limit"),
 ])
 def test_reader_entry(item, want):
     got = contract.reader_entry(item)
@@ -183,7 +187,7 @@ def _inst(tmp_path, typ, reader=(), deny=(), allow=()):
     pytest.param(OK + ["count: mcp:example_srv/run name=count"], (), [], id="mcp-limit"),
     pytest.param(OK + ["search: mcp:example_srv/find @copilot"], (), [], id="copilot-ok"),
     pytest.param(OK + ["search: %sx @copilot" % T], (), [BAD_MARK], id="copilot-on-literal"),
-    pytest.param(OK + ["search: plugin:issue-search"], (), [], id="plugin-ok"),
+    pytest.param(OK + ["search: plugin:issue-search"], (), [], id="plugin-withdrawn-ok"),
     pytest.param(OK + ["search: future:x"], (), [], id="newer-form-ok"),
     pytest.param(OK + ["search: mcp:example_srv/find @future"], (), [], id="newer-marker-ok"),
     pytest.param(OK + ["search: mcp:a__b/find"], (), [BAD_MCP], id="mcp-double-underscore"),

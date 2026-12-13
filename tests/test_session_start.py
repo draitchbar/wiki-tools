@@ -399,7 +399,9 @@ def test_status_invalid_instances(tmp_path, monkeypatch):
     """A new session's status names the instances that don't validate, in
     one line, after sync-status's output."""
     _fake_status(monkeypatch)
-    bad = (GOOD % "bad").replace("labels: X\n", "labels: X\nreader_plugin: ex-reader\n")
+    # Two mcp: items with one Copilot name: an error only reader_checks finds.
+    bad = (GOOD % "bad").replace("reader:\n", "reader:\n  - search threads: mcp:ex-a/b-c\n"
+                                 "  - search threads: mcp:ex/a-b-c\n")
     w = _wiki_with(tmp_path, {"bad": bad, "good": GOOD % "good", "worse": "no frontmatter\n"})
     r = hook("status", cwd=w)
     assert r.rc == 0

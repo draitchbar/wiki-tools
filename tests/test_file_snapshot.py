@@ -18,12 +18,14 @@ FSS = [sys.executable, "-I", "-S", "-X", "utf8", posix(PLUGIN / "scripts/wiki.py
 
 def _local_type(w, name, access):
     """A local type in w copied from the standard onenote contract, renamed
-    and given `access`; a non-tools type also drops its operations."""
+    and given `access`; a non-tools type also drops its operations and its
+    probe line (only access: tools lists one)."""
     src = (PLUGIN / "sources/onenote/SOURCE.md").read_text(encoding="utf-8")
     src = src.replace("type: onenote\n", "type: %s\n" % name, 1)
     if access != "tools":
         src = src.replace("access: tools\n", "access: %s\n" % access, 1)
         src = re.sub(r"operations:\n(  - .*\n)+", "operations:\n", src, count=1)
+        src = re.sub(r"^probe:.*\n", "", src, flags=re.M)
     write(w / (".claude/sources/types/%s/SOURCE.md" % name), src)
 
 
@@ -42,11 +44,12 @@ def fs(tmp_path_factory, run):
     write(inst / "notes.md", "---\nkey: notes\ntype: onenote\nsections:\n  - Book > Section\n---\n")
     write(inst / "local-notes.md", "---\nkey: local-notes\ntype: notes-tool\nsections:\n  - Book > Section\n---\n")
     write(inst / "ghost.md", "---\nkey: ghost\ntype: no-such-type\n---\n")
-    # plugin:<command> items without reader_plugin and reader_script: only
-    # reader_checks.py refuses it (sourcelib accepts the binding).
-    write(inst / "plugread.md", "---\nkey: plugread\ntype: onenote\nsections:\n  - Book > Section\nreader:\n"
-          + "".join("  - %s: plugin:read-notes\n" % o for o in ("list notebooks", "list sections", "list pages",
-                                                               "read page")) + "---\n")
+    # Two mcp: items with one Copilot name (ex-a-b-c): only reader_checks.py
+    # refuses it (sourcelib accepts the binding).
+    write(inst / "collide.md", "---\nkey: collide\ntype: onenote\nsections:\n  - Book > Section\nreader:\n"
+          + "".join("  - %s: mcp:%s\n" % (o, t) for o in ("list notebooks", "list sections", "list pages",
+                                                          "read page") for t in ("ex-a/b-c", "ex/a-b-c"))
+          + "---\n")
     _local_type(w, "notes-tool", "tools")
     _local_type(w, "notes-mcp", "mcp")
     home = t / "fshome"
@@ -82,8 +85,8 @@ def test_refused(args, fs):
     pytest.param("mail", "instance 'mail' is not of a tool-neutral type (access: tools).",
                  id="file-snapshot/refuse-mcp-type"),
     pytest.param("ghost", "unknown source type 'no-such-type'", id="file-snapshot/refuse-unknown-type"),
-    pytest.param("plugread", "plugread.md doesn't validate; run /wiki:init to check it.",
-                 id="file-snapshot/refuse-plugin-no-keys"),
+    pytest.param("collide", "collide.md doesn't validate; run /wiki:init to check it.",
+                 id="file-snapshot/refuse-reader-checks"),
 ])
 def test_refused_type(key, want, fs):
     out, rc = fs[2](key, "compare")

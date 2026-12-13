@@ -1536,7 +1536,8 @@ class Sources:
     bindings (limits: {tool: {(field, value): [keys]}}, free:
     tools bound without a limit, named: every MCP tool a reader list names,
     even in an item that doesn't parse, unread: those of newer-form items,
-    with their cloud names, copilot: {Copilot name: [canonical names]} of
+    with their cloud names, bound: the tools of free and limits, each with
+    its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
     holds "github"), the source denies
@@ -1548,7 +1549,7 @@ class Sources:
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
-                 "copilot", "copilot_open", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
+                 "bound", "copilot", "copilot_open", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1559,6 +1560,7 @@ class Sources:
     free: set[str]
     named: set[str]
     unread: set[str]
+    bound: set[str]
     copilot: dict[str, list[str]]
     copilot_open: set[str]
     deny_patterns: dict[tuple[str, ...], str]
@@ -1576,6 +1578,7 @@ class Sources:
         self.free = set()
         self.named = set()
         self.unread = set()
+        self.bound = set()
         self.copilot = {}
         self.copilot_open = set()
         self.deny_patterns = {}
@@ -1641,8 +1644,13 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
-        if mcp or self.unread:
-            self.add_tool_names(plugin, mcp)
+        if not (mcp or self.unread or self.free or self.limits):
+            return
+        pairs = self.add_tool_names(plugin, mcp)
+        # The bound tools, each with its cloud names (reader_inputs).
+        for name in [*self.free, *self.limits]:
+            server, _, tool = name[len("mcp__"):].partition("__")
+            self.bound.update([name, *("mcp__%s__%s" % (c, tool) for c in pairs.get(server, ()))])
 
     def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
         """A reader_deny or forbidden_tools item: a Bash(...) or
@@ -1659,7 +1667,7 @@ class Sources:
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
 
-    def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> None:
+    def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> dict[str, tuple[str, ...]]:
         """The denied MCP rules under every name a tool can have: Claude's
         local mcp__<server>__<tool>, each cloud name of a server the plugin's
         sources/connectors.md pairs (a table that can't be read makes the
@@ -1667,8 +1675,11 @@ class Sources:
         <server>-<tool> of the local server. A rule with no tool part
         (mcp__<server>, or mcp__<server>__ from mcp__<server>__*) names every
         tool of the server: a prefix in deny_servers. Also every cloud name of
-        the unread tools no binding frees, into unread (no limits there)."""
-        pairs = self.connector_pairs(plugin)
+        the unread tools no binding frees, into unread (no limits there).
+        The pairs, for the bound tools' cloud names: with no MCP rule and no
+        unread tool, the table is read for those alone, and one that can't
+        be read breaks nothing (the local names are bound all the same)."""
+        pairs = self.connector_pairs(plugin, quiet=not (mcp or self.unread))
         for name in list(self.unread):
             server, _, tool = name[len("mcp__"):].partition("__")
             if server in pairs and tool and name not in self.free:
@@ -1686,21 +1697,24 @@ class Sources:
                 for s in servers:
                     self.deny_servers.setdefault("mcp__%s__" % s, why)
                 self.deny_servers.setdefault(server + "-", why)
+        return pairs
 
-    def connector_pairs(self, plugin: str) -> dict[str, tuple[str, ...]]:
+    def connector_pairs(self, plugin: str, quiet: bool = False) -> dict[str, tuple[str, ...]]:
         """sources/connectors.md's pairs, {local server: (cloud server,
-        ...)}; {} and broken when the table can't be read
+        ...)}; {} and broken (unless quiet) when the table can't be read
         (sourcelib.connector_pairs reads it the same way for the settings)."""
         path = plugin + "/sources/connectors.md"
         items = C.list_(path, "servers") if C.has_fm(path) else []
         if not items:
-            self.set_broken(path, "no 'servers' list of connector names")
+            if not quiet:
+                self.set_broken(path, "no 'servers' list of connector names")
             return {}
         pairs: dict[str, tuple[str, ...]] = {}
         for it in items:
             m = _CONN_PAIR.fullmatch(it)
             if not m:
-                self.set_broken(path, "servers item '%s' is not 'local=<server> cloud=<server>[,<server>...]'" % it)
+                if not quiet:
+                    self.set_broken(path, "servers item '%s' is not 'local=<server> cloud=<server>[,<server>...]'" % it)
                 return {}
             pairs[m.group(1)] = tuple(m.group(2).split(","))
         return pairs
@@ -1749,7 +1763,7 @@ class Sources:
         for source_denies): an MCP tool, literal or mcp: (@copilot too),
         into limits or free under its local name, an mcp: one's Copilot
         name into copilot; the MCP tools of an item of a newer form into
-        unread; plugin: and shell items are the settings' alone."""
+        unread; shell items are the settings' alone."""
         items = C.list_(f, "reader")
         for s in items:
             self.named.update(C.mcp_names(s))
@@ -2378,6 +2392,27 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
                 tool, " or ".join("%s=%s" % p for p in allowed), ", ".join(keys)))
 
 
+def reader_inputs(call: HookCall, ctx: Context) -> str | None:
+    """An MCP call to a bound reader tool (Sources.bound) with a top-level
+    string input naming a protected path or a filesystem instance's root,
+    as the shell checks find them; nested values aren't read."""
+    if call.kind != "mcp" or not ctx.wiki_root or call.tool not in ctx.sources.bound:
+        return None
+    for fld, v in call.inputs.items():
+        t = norm(v)
+        # Realpath forms hold a "/" (a bare $variable is no path in JSON): a
+        # value with none is matched without them; a query resolves no path.
+        if "/" in t:
+            hit = ctx.protected_hit(t) or contains_any(t, ctx.roots()[0])
+        else:
+            hit = contains_any(t, ctx.protected_paths) or contains_any(t, ctx.sources.roots)
+        if hit:
+            return ("%s's input '%s' names '%s'. A bound reader's text inputs may not name protected paths or "
+                    "source folders; its output folder goes under the cache (~/.cache/wiki-sources/...)."
+                    % (call.tool, fld, as_given(v, hit)))
+    return None
+
+
 def old_script(s: str | None) -> str:
     """The wiki.py command a script path names when it ends in
     /scripts/<command>.sh, one of the plugin's former .sh scripts (any
@@ -2609,6 +2644,7 @@ CHECKS: list[Check] = [
     broken_sources,
     agent_only_ops,
     reader_tools,
+    reader_inputs,
     lookalike_script,
     save_form,
     protected_shell,
