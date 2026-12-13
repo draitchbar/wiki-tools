@@ -21,7 +21,7 @@ Constraints: `AGENTS.md`, `CONTRIBUTING.md`, the ADRs; unattended Copilot runs s
 4. **Behaviour grows per source:** each source's pull requests add only what it needs first (Jira: `mcp:` rendering, Copilot's exact MCP names in the guard, the session surface, the probe, the merged bind; OneNote: plugin readers for both clients).
 5. **No client switch in the guard;** the scripts read one session marker to say which reader items this session can use.
 6. **Every ingest, research and audit starts by selecting its readers against the live tool list** (`sources select`: the first candidate present per operation, in binding order) **and making the probe call** (the first entry of the contract's `probe:` list that the instance binds and the session has), before any state changes; no usable reader is "no reader in this session", skipped with nothing changed.
-7. **Reader plugins are started by `wiki.py`** (`{wiki} sources reader <key> <command>`), a `.py` entry directly, a `.sh` one through `run-wrapper.sh`; no shell between the model and the reader. The reader runtime lives in a new module, `readers.py`.
+7. *(Withdrawn 2026-12-10, [onenote-source.md](onenote-source.md): a reader plugin is bound through its MCP server; `sources reader` is not built.)* **Reader plugins are started by `wiki.py`** (`{wiki} sources reader <key> <command>`), a `.py` entry directly, a `.sh` one through `run-wrapper.sh`; no shell between the model and the reader. The reader runtime lives in a new module, `readers.py`.
 8. **Order:** Jira, Teams (both MCP; Work IQ is already connected in the owner's Copilot), OneNote, Proton, codebase, then Google Drive and Gmail (gated by the `gws` reader outside this repo).
 
 ## 1. Clean-up
@@ -162,7 +162,7 @@ C = Claude, Cp = Copilot; L = Linux, W = Windows. Every source's **done** run: i
 Replaced 2026-12-10 by [the OneNote source plan](onenote-source.md), which also covers OneNote ingested unattended in a cloud routine and the work wikis' migration.
 
 ### Step P: `proton-files`
-- **Routes:** C local, Cp L, Cp W through the `proton` plugin's entry and `plugin:` items; clone bindings stay for Claude.
+- **Routes** *(withdrawn 2026-12-10, [onenote-source.md](onenote-source.md) 1.4: the `proton` plugin ships its own MCP server; no `plugin:` items)*: C local, Cp L, Cp W through the `proton` plugin's entry and `plugin:` items; clone bindings stay for Claude.
 - **Outside prerequisites:** `--to` relative to the cache; the `proton-drive` CLI on Windows (unverified). **Prerequisite check:** the Proton plugin ships its own bash PreToolUse hook; whether it runs, fails or blocks under Copilot on Windows (pwsh) is checked before the step starts.
 - **Core:** none. Remote roots start with `/my-files/`, so they travel as `'@roots'`.
 - **Contract:** Fetch and Check with relative `--to` and `@roots`; the probe. `forbidden_tools: Bash(proton-drive *)` already holds in both clients.
