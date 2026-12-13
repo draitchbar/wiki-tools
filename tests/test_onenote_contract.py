@@ -17,6 +17,7 @@ import contract
 import pytest
 import reader_checks
 import readers
+import sourcelib
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
@@ -122,6 +123,7 @@ def test_binding_validates(tmp_path):
     w = wiki_of(tmp_path, instance())
     contract._cache.clear()
     assert reader_checks.instance_errors(w, "onenote", posix(PLUGIN)) == []
+    assert sourcelib.quietly(reader_checks.validate_instance, w, "onenote", posix(PLUGIN)) == (True, [])
     assert len(reader_items()) == 2 * len(OPS)
 
 
@@ -218,7 +220,7 @@ def test_mcp_tools_in_guard(gw):
     assert deciding(claude(LIT + "recent", bad), gw) == ""
     assert deciding(copilot("onenote-page", ti), gw) == ""
     assert deciding(copilot("onenote-page", bad), gw) == "reader_inputs"
-    assert deciding(copilot("onenote-recent", {}), gw) != ""
+    assert deciding(copilot("onenote-recent", {}), gw) == "known_tool"
 
 
 def test_caveats_text():
