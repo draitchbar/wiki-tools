@@ -55,6 +55,32 @@ reader:
 ---
 """
 
+# A reader plugin bound through its MCP server (made-up server rdr): Claude's
+# literals of the plugin's server, Copilot's item; and a filesystem
+# instance whose roots reader_inputs keeps out of every bound tool's inputs.
+NOTES = """---
+key: notes
+type: jira
+site: example.atlassian.net
+state:
+  - last_checked
+reader:
+  - read issue: mcp__plugin_rdr_rdr__page
+  - search: mcp__plugin_rdr_rdr__status
+  - read issue: mcp:rdr/page @copilot
+---
+"""
+ARCHIVE = """---
+key: archive
+type: local-folder
+roots:
+  - /home/u/Archive
+  - ~/Ledger
+state:
+  - last_checked
+---
+"""
+
 
 def _wiki(d, files):
     w = copytree(TESTS / "guard-wiki", d / "cw")
@@ -67,7 +93,8 @@ def _wiki(d, files):
 @pytest.fixture(scope="module")
 def cw(tmp_path_factory):
     """The matrix's wiki, read only (one copy per module)."""
-    return _wiki(tmp_path_factory.mktemp("cw"), {"tracker": TRACKER, "legacy": LEGACY})
+    return _wiki(tmp_path_factory.mktemp("cw"), {"tracker": TRACKER, "legacy": LEGACY, "notes": NOTES,
+                                                  "archive": ARCHIVE})
 
 
 def claude(tool, ti):
@@ -130,6 +157,42 @@ PARITY = [
     pytest.param("mcp__claude_ai_Atlassian_MCP__executeWrite", "mcp__Atlassian_MCP__executeWrite",
                  "claude_ai_Atlassian_MCP-executeWrite", dict(DISPATCH, name="createJiraIssue"), "source_denies",
                  id="denied-write-paired"),
+    # reader_inputs: a bound tool's top-level string inputs name no
+    # protected path and no source root; its output folder is the cache's.
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page",
+                 {"id": "1-a", "out_dir": "~/.cache/wiki-sources/notes"}, "allow", id="inputs-cache"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page",
+                 {"id": "1-a", "out_dir": "/home/u/.cache/wiki-sources/notes", "walk": "/home/u/.cache/wiki-sources"},
+                 "allow", id="inputs-cache-absolute"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page", {"id": "1-a", "out_dir": ".claude/settings.json"},
+                 "reader_inputs", id="inputs-claude-settings"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page",
+                 {"id": "1-a", "out_dir": "/home/u/wikis/mywiki/.git/config"}, "reader_inputs", id="inputs-git-config"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page", {"id": "1-a", "out_dir": "~/.claude/plugins/cache/x"},
+                 "reader_inputs", id="inputs-claude-plugins"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page",
+                 {"id": "1-a", "out_dir": "~/.copilot/installed-plugins/x"}, "reader_inputs", id="inputs-copilot-plugins"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page", {"id": "1-a", "out_dir": "/home/u/Archive/x"},
+                 "reader_inputs", id="inputs-root"),
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page",
+                 {"id": "1-a", "walk": "/home/u/wikis/mywiki/.claude/sources/x"}, "reader_inputs",
+                 id="inputs-walk-sources"),
+    # A relative .mcp.json has no "/": matched without the realpath forms.
+    pytest.param("mcp__plugin_rdr_rdr__page", None, "rdr-page", {"id": "1-a", "out_dir": ".mcp.json"},
+                 "reader_inputs", id="inputs-no-slash"),
+    # The stated false positive: search text naming a root is refused too.
+    pytest.param("mcp__atlassian__searchJiraIssuesUsingJql", None, "atlassian-searchJiraIssuesUsingJql",
+                 {"cloudId": CLOUD_ID, "jql": 'text ~ "/home/u/Archive/2026"'}, "reader_inputs",
+                 id="inputs-jql-root"),
+    # A paired tool's cloud name is bound too (Sources.bound).
+    pytest.param("mcp__claude_ai_Atlassian_MCP__listJiraIssueComments", "mcp__Atlassian_MCP__listJiraIssueComments",
+                 "claude_ai_Atlassian_MCP-listJiraIssueComments", {"issueIdOrKey": "/home/u/Archive/x"},
+                 "reader_inputs", id="inputs-root-paired"),
+    # Top-level strings only: a dispatcher's nested inputs aren't read
+    # (the named gap).
+    pytest.param("mcp__atlassian__executeRead", None, "atlassian-executeRead",
+                 {"cloudId": CLOUD_ID, "name": "getJiraIssue", "inputs": {"issueIdOrKey": "/home/u/Archive/x"}},
+                 "allow", id="inputs-nested-unread"),
 ]
 
 
@@ -159,6 +222,42 @@ def test_unbound_refused_in_copilot(local, cp, in_claude, cw, guard_run):
     if local:
         assert outcome(guard_run, claude(local, {}), cw) == in_claude
     assert outcome(guard_run, copilot(cp, {}), cw) == "known_tool"
+
+
+@pytest.mark.parametrize("out_dir", [
+    pytest.param("~/Ledger/x", id="tilde-root"),
+    pytest.param("$HOME/Ledger/x", id="home-root"),
+])
+def test_reader_inputs_root_forms(out_dir, cw, guard_run):
+    """A root written with ~ is found in an input as written and in the
+    shell's spellings of home (Claude's names only: Copilot's are the
+    matrix's)."""
+    assert outcome(guard_run, claude("mcp__plugin_rdr_rdr__page", {"out_dir": out_dir}), cw) == "reader_inputs"
+
+
+def test_reader_inputs_unbound(cw, guard_run):
+    """An unbound tool of the reader's server isn't checked in Claude (its
+    settings prompt); in Copilot its name is refused, as every unbound one."""
+    ti = {"out_dir": "/home/u/wikis/mywiki/.claude/settings.json"}
+    assert outcome(guard_run, claude("mcp__plugin_rdr_rdr__signin", ti), cw) == "allow"
+    assert outcome(guard_run, copilot("rdr-signin", ti), cw) == "known_tool"
+
+
+def test_reader_inputs_cloud_name_no_deny(tmp_path, guard_run):
+    """With no MCP deny in the wiki the connector table is still read for
+    the bound tools' cloud names."""
+    w = _wiki(tmp_path, {"a": _inst("a", ["search: mcp:claude_ai_Atlassian_MCP/listJiraIssueComments"]),
+                         "archive": ARCHIVE})
+    data = claude("mcp__Atlassian_MCP__listJiraIssueComments", {"issueIdOrKey": "/home/u/Archive/x"})
+    assert outcome(guard_run, data, w) == "reader_inputs"
+
+
+def test_reader_inputs_message(cw, guard_run):
+    """The refusal names the tool, the input field and what it hit."""
+    r = guard_run(copilot("rdr-page", {"id": "1-a", "out_dir": "/home/u/Archive/x"}), str(cw))
+    msg = guard_verdict(r)[1]
+    for part in ("mcp__rdr__page's input 'out_dir'", "'/home/u/Archive'", "under the cache", "rdr-page"):
+        assert part in msg, msg
 
 
 def test_literal_item_opens_no_name(tmp_path, guard_run):
