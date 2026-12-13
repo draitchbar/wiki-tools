@@ -2400,8 +2400,8 @@ def reader_inputs(call: HookCall, ctx: Context) -> str | None:
         return None
     for fld, v in call.inputs.items():
         t = norm(v)
-        # Every form the realpaths add holds a "/": a value with none is
-        # matched without them, so a plain query resolves no path.
+        # Realpath forms hold a "/" (a bare $variable is no path in JSON): a
+        # value with none is matched without them; a query resolves no path.
         if "/" in t:
             hit = ctx.protected_hit(t) or contains_any(t, ctx.roots()[0])
         else:
