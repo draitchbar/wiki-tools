@@ -172,6 +172,8 @@ REFUSE = [
     pytest.param('curl -d refresh_token=x "https://login.microsoftonline.com/t/oauth2/v2.0/token"',
                  id="token-host-quoted"),
     pytest.param("curl -d refresh_token=x https://login.microsoftonline.com/common/oauth2/token", id="token-host-v1"),
+    # The stated false positive: the host, then the word `token` later in any text.
+    pytest.param('git commit -m "login.microsoftonline.com/ named; token notes"', id="token-false-positive"),
 ]
 PASS = [
     pytest.param('git commit -m "onenote: refresh of the garden notes"', id="commit-refresh"),
@@ -179,6 +181,11 @@ PASS = [
     pytest.param("ls %s && echo refresh done" % CACHE_DIR, id="ls-cache"),
     pytest.param('git commit -m "onenote: token refresh notes"', id="commit-token"),
     pytest.param("curl https://login.microsoftonline.com/", id="token-host-no-token-path"),
+    # The stated gap (the contract's `## Bind`): a token URL followed by `?`
+    # or `/`, and other endpoints, aren't matched; a guardrail only.
+    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token?x=1", id="gap-token-query"),
+    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token/", id="gap-token-slash"),
+    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/devicecode", id="gap-devicecode"),
 ]
 # Claude's Bash and PowerShell tools; Copilot's shell tool arrives as Bash
 # (docs/guard.md), with PowerShell text on Windows.
@@ -199,11 +206,18 @@ def test_shell_denies_pass(cmd, gw):
 
 
 def test_mcp_tools_in_guard(gw):
-    """A bound `page` with `out_dir` in the cache passes in both clients; an
-    unbound `recent` is refused by name in Copilot."""
+    """The binding as the guard sees it. Claude: a bound `page` is checked
+    (`reader_inputs` refuses an `out_dir` naming the wiki's settings, passes
+    one in the cache), an unbound `recent` with the same input isn't.
+    Copilot: a bound `page` in the cache passes, an unbound `recent` is
+    refused by name."""
     ti = {"id": "0-made-up-page", "out_dir": CACHE_DIR, "no_attachments": True, "no_images": True}
+    bad = dict(ti, out_dir=posix(gw / ".claude" / "settings.json"))
     assert deciding(claude(LIT + "page", ti), gw) == ""
+    assert deciding(claude(LIT + "page", bad), gw) == "reader_inputs"
+    assert deciding(claude(LIT + "recent", bad), gw) == ""
     assert deciding(copilot("onenote-page", ti), gw) == ""
+    assert deciding(copilot("onenote-page", bad), gw) == "reader_inputs"
     assert deciding(copilot("onenote-recent", {}), gw) != ""
 
 
@@ -217,6 +231,8 @@ def test_caveats_text():
     assert "`out_root`" in seen and "~/.cache/wiki-sources/<wiki>/<key>/<section>/" in seen
     assert "`recent` and `search` are not bound" in seen
     assert "`signinCommand`" in seen and "in a terminal" in seen
+    assert "if it is null, take the sign-in line" in seen
+    assert "pass it as `id` to `pages` or `section-export`" in seen
     assert "bash <clone>" not in TEXT and "onenote.sh <command>" not in TEXT
     assert "hence the clone" not in TEXT
     assert "the read rules are `Bash(bash */plugins/onenote/scripts/onenote.sh status)`" not in TEXT
