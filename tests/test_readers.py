@@ -1,12 +1,14 @@
 """readers.py (docs/adr.md, 11, 17, 20): the session surface, what a
 session can use of each reader item and of an instance ("no reader in this
-session"), cursor groups, a contract's probe, the plugin reader keys, the
-wiki-wide Copilot name collision and @copilot mix, the GitHub refusal at
-install, items that need a newer wiki plugin, and what `sources show`
-prints of a binding; the validation is reader_checks.py's. In-process (docs/adr.md, 6); shell items' states use
-an injected `which`, so nothing here depends on PATH. Made-up servers only
-(`ex_*`, paired in a test plugin's connectors.md); the real plugin only
-where today's output is pinned."""
+session"), cursor groups, a contract's probe, the wiki-wide Copilot name
+collision and @copilot mix, the GitHub refusal at install, items that need
+a newer wiki plugin (the withdrawn plugin: form among them), a reader
+plugin bound through its MCP server, and what `sources show` prints of a
+binding; the validation is reader_checks.py's. In-process (docs/adr.md, 6);
+shell items' states use an injected `which`, so nothing here depends on
+PATH. Made-up servers only (`ex_*`, paired in a test plugin's
+connectors.md, and the plugin server `rdr`); the real plugin only where
+today's output is pinned."""
 
 import pytest
 
@@ -116,7 +118,14 @@ PAIRS = {"ex_local": ("ex_cloud",)}
     pytest.param("search: mcp:my/github-list", C, C, N, id="mcp-github-other-split"),
     pytest.param("search: Bash(ex-reader list *)", A, N, A, id="shell"),
     pytest.param("search: PowerShell(ex-reader list *)", A, N, A, id="powershell"),
-    pytest.param("search: plugin:page", X, N, X, id="plugin"),
+    # A reader plugin through its MCP server (docs/plans/onenote-source.md,
+    # 1.2): the Claude literal and the @copilot item, each in its own surface.
+    pytest.param("search: mcp__plugin_rdr_rdr__page", C, C, N, id="plugin-mcp-literal"),
+    pytest.param("search: mcp:rdr/page @copilot", N, N, C, id="plugin-mcp-copilot"),
+    # The withdrawn plugin: form reads as any unknown <word>: form.
+    pytest.param("search: plugin:page", X, X, X, id="plugin-withdrawn"),
+    pytest.param("search: plugin:Bad name=x", X, X, X, id="plugin-withdrawn-malformed"),
+    pytest.param("search: plugin:page @copilot", X, X, X, id="plugin-withdrawn-marked"),
     pytest.param("search: future:thing", X, X, X, id="newer-form"),
     pytest.param("search: mcp:ex_srv/find @future", X, X, X, id="newer-marker"),
 ])
@@ -198,8 +207,7 @@ def test_view_mixread_cloud(wiki):
 
 def test_view_none_usable_without_required(tmp_path):
     w = Wiki(tmp_path, contract_text(ops=("list posts (optional)",)))
-    f = w.inst("k", ["list posts: plugin:posts"], extra="reader_plugin: ex-reader@ex-market\n"
-               "reader_script: scripts/r.py\n")
+    f = w.inst("k", ["list posts: future:posts"])
     assert out(w.view(f, LOCAL)) == NO % "claude-local" + "none of its reader items can be used here"
     assert out(w.view(f, CLOUD)) == NO % "claude-cloud" + "none of its reader items can be used here"
 
@@ -227,6 +235,33 @@ def test_view_literal_with_copilot_alternative(wiki):
     assert out(v) is None
     assert [i.state for i in v.items] == [N, C, N, C]
     assert v.newer == []
+
+
+RDR = "mcp__plugin_rdr_rdr__"
+RDR_ITEMS = ["search: %ssearch" % RDR, "search: mcp:rdr/search @copilot",
+             "read item: %spage" % RDR, "read item: mcp:rdr/page @copilot"]
+
+
+def test_plugin_mcp_binding(wiki):
+    """A reader plugin bound through the MCP server it ships (made-up rdr):
+    a Claude literal and an @copilot item per operation. Valid; each
+    surface has a reader, claude-cloud too (so `due` doesn't skip it), and
+    select picks the literal in Claude and the @copilot item in Copilot."""
+    f = wiki.inst("k", RDR_ITEMS)
+    assert errors(wiki, "k") == []
+    states = {s.name: [i.state for i in wiki.view(f, s).items] for s in (LOCAL, CLOUD, COPILOT)}
+    assert states == {"claude-local": [C, N, C, N], "claude-cloud": [C, N, C, N], "copilot": [N, C, N, C]}
+    assert all(out(wiki.view(f, s)) is None for s in (LOCAL, CLOUD, COPILOT))
+    assert [i.note for i in wiki.view(f, COPILOT).items][::2] == ["a Claude tool name"] * 2
+
+    def sel(s, present):
+        return readers.select_lines(readers.select(wiki.root, wiki.plugin, f, wiki.c, s, set(present)))
+    claude = [RDR + "search", RDR + "page"]
+    copilot = ["rdr-search", "rdr-page"]
+    for s in (LOCAL, CLOUD):
+        assert sel(s, claude + copilot) == ["search: %ssearch" % RDR, "read item: %spage" % RDR, "Probe: none"]
+    assert sel(COPILOT, claude + copilot) == ["search: rdr-search", "read item: rdr-page", "Probe: none"]
+    assert sel(COPILOT, claude)[-1] == NO % "copilot" + "none of its reader items is in this session's tool list"
 
 
 def test_view_paired_limited_only_cloud(wiki):
@@ -349,47 +384,16 @@ def errors(w, k):
     return [e.split(": ", 1)[1] for e in reader_checks.instance_errors(w.root, k, w.plugin)]
 
 
-PKEYS = "reader_plugin: ex-reader@ex-market\nreader_script: scripts/r.py\n"
-PITEMS = ["search: plugin:search", "read item: plugin:read"]
-
-
-@pytest.mark.parametrize("reader,extra,want", [
-    pytest.param(PITEMS, PKEYS, [], id="ok"),
-    pytest.param(PITEMS, PKEYS.replace("r.py", "sub/r.sh"), [], id="ok-sh"),
-    pytest.param(PITEMS, "reader_plugin: ex-reader@ex-market\n",
-                 ["reader binds plugin:search, plugin:read; plugin:<command> items need both 'reader_plugin' and "
-                  "'reader_script'"],
-                 id="one-key"),
-    pytest.param(["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], PKEYS,
-                 ["reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none: remove "
-                  "'reader_plugin' and 'reader_script', or add the plugin:<command> items"],
-                 id="keys-without-items"),
-    pytest.param(PITEMS, PKEYS.replace("ex-reader@ex-market", "ex-reader"),
-                 ["reader_plugin 'ex-reader' must be '<plugin>@<marketplace>', each part letters, digits, '.', "
-                  "'_' and '-', starting with a letter or digit; give it in that form, or remove it if 'reader' "
-                  "has no plugin:<command> items"], id="plugin-no-market"),
-    pytest.param(PITEMS, PKEYS.replace("ex-reader@", "Wiki@"),
-                 ["reader_plugin 'Wiki@ex-market' names the wiki plugin itself; a reader is another plugin"],
-                 id="plugin-is-wiki"),
-    pytest.param(PITEMS, PKEYS.replace("scripts/r.py", "/scripts/r.py"),
-                 ["reader_script '/scripts/r.py' must be a relative path of plain names joined by '/' (none "
-                  "starting with '.'), ending .py or .sh"], id="script-absolute"),
-    pytest.param(PITEMS, PKEYS.replace("scripts/r.py", "../r.py"),
-                 ["reader_script '../r.py' must be a relative path of plain names joined by '/' (none "
-                  "starting with '.'), ending .py or .sh"], id="script-dots"),
-    pytest.param(PITEMS, PKEYS.replace("scripts/r.py", "scripts/r.ps1"),
-                 ["reader_script 'scripts/r.ps1' must be a relative path of plain names joined by '/' (none "
-                  "starting with '.'), ending .py or .sh"], id="script-ext"),
-])
-def test_plugin_keys(wiki, reader, extra, want):
-    wiki.inst("k", reader, extra=extra)
-    assert errors(wiki, "k") == want
-
-
-def test_plugin_keys_other_access(tmp_path):
-    w = Wiki(tmp_path, contract_text(access="script"))
-    w.inst("k", extra=PKEYS)
-    assert errors(w, "k") == ["only an access: tools instance has 'reader_plugin' and 'reader_script'"]
+def test_withdrawn_plugin_keys_ignored(tmp_path):
+    """reader_plugin and reader_script, keys of the withdrawn plugin: form,
+    are ignored: an instance holding them stays valid, in a tools contract
+    and in another."""
+    for sub, access in (("t", "tools"), ("s", "script")):
+        w = Wiki(tmp_path / sub, contract_text(ops=OPS if access == "tools" else (), access=access))
+        w.inst("k", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"] if access == "tools" else (),
+               extra="reader_plugin: ex-reader@ex-market\nreader_script: scripts/r.py\n")
+        assert errors(w, "k") == []
+        assert sourcelib.quietly(reader_checks.validate_instance, w.root, "k", w.plugin) == (True, [])
 
 
 COLLIDE = "mcp:ex-a/b-c and mcp:ex/a-b-c both have the Copilot name ex-a-b-c; rename one server and bind it again"
@@ -523,7 +527,8 @@ def test_install_errors_deny(tmp_path):
 def test_newer_items(wiki):
     f = wiki.inst("k", ["search: mcp__ex_local__s", "search: future:x", "read item: mcp:ex_srv/r @later",
                         "read item: plugin:read", "read item: mcp:ex_srv/r @copilot", "bad"])
-    assert reader_checks.newer_items(f) == ["search: future:x", "read item: mcp:ex_srv/r @later"]
+    assert reader_checks.newer_items(f) == ["search: future:x", "read item: mcp:ex_srv/r @later",
+                                            "read item: plugin:read"]
 
 
 GUARD_WIKI = posix(TESTS / "guard-wiki")
@@ -623,21 +628,20 @@ def test_show_lines_copilot_and_probe_only(tmp_path):
 
 NOTES = ("\n## Reader\nShared intro.\n\n### mcp:ex_srv\n\nThe server's notes.\n```\n### not a heading\n```\n\n"
          "### mcp__ex_local\nLiteral notes.\n#### a sub-point\n### mcp:ex_cp\nCopilot notes.\n"
-         "### plugin:ex-reader\nPlugin notes.\n## Other\n### mcp__ex_local\nNot the reader's.\n")
+         "### mcp:ex_other\nUnbound notes.\n## Other\n### mcp__ex_local\nNot the reader's.\n")
 
 
 def test_show_lines_notes(wiki):
     """Per-reader notes: only the subsections of this session's usable
     items' families."""
-    f = wiki.inst("k", ["search: mcp:ex_srv/find", "search: mcp:ex_cp/find @copilot", "read item: mcp__ex_local__r",
-                        "read item: plugin:read"], extra="reader_plugin: ex-reader@ex-market\n"
-                  "reader_script: scripts/r.py\n", body=NOTES)
+    f = wiki.inst("k", ["search: mcp:ex_srv/find", "search: mcp:ex_cp/find @copilot", "read item: mcp__ex_local__r"],
+                  body=NOTES)
     lines = readers.show_lines(wiki.root, wiki.plugin, f, wiki.c, LOCAL)
     notes = lines[lines.index("Reader notes (### mcp:ex_srv):"):]
     assert notes == ["Reader notes (### mcp:ex_srv):", "The server's notes.", "```", "### not a heading", "```",
                      "Reader notes (### mcp__ex_local):", "Literal notes.", "#### a sub-point"]
     assert readers.reader_notes(f, "mcp:ex_cp") == ["Copilot notes."]
-    assert readers.reader_notes(f, "plugin:ex-reader") == ["Plugin notes."]
+    assert readers.reader_notes(f, "mcp:ex_other") == ["Unbound notes."]
     assert readers.reader_notes(f, "mcp:none") == []
     cp = readers.show_lines(wiki.root, wiki.plugin, f, wiki.c, COPILOT)
     assert cp[cp.index("Reader notes (### mcp:ex_srv):"):] == [

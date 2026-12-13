@@ -216,9 +216,9 @@ def has_dots(p: str) -> bool:
 # tool name or `mcp:<server>/<tool>` (canonical rule mcp__<server>__<tool>),
 # optionally with one `<field>=<value>` limit on its input (a dispatcher's
 # operation name) and then, on an mcp: item, the marker ` @copilot` (Copilot
-# only: no Claude rule); a Bash(...) or PowerShell(...) permission rule; or
-# `plugin:<command>`. Another `<word>:` form or `@<word>` marker needs a newer
-# wiki plugin: valid, never used. `reader_deny:` lists MCP tools, mcp: items
+# only: no Claude rule); or a Bash(...) or PowerShell(...) permission rule.
+# Another `<word>:` form or `@<word>` marker needs a newer wiki plugin:
+# valid, never used. `reader_deny:` lists MCP tools, mcp: items
 # (@copilot or not) and shell rules, without limits, for the reader's write
 # tools; there a form it doesn't know is an error.
 
@@ -254,21 +254,19 @@ def recommended_item(item: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
-RULE, MCP, PLUGIN_CMD, NEWER = "rule", "mcp", "plugin", "newer"
+RULE, MCP, NEWER = "rule", "mcp", "newer"
 MARKERS = ("copilot",)
 # mcp:<server>/<tool>: no '__' in the server nor '_' at its end, so the
 # canonical rule splits back at its first '__' (as the guard splits it).
 _MCP_ITEM = re.compile(r"mcp:((?:[A-Za-z0-9-]|_(?![_/]))+)/([A-Za-z0-9_-]+)\Z", re.ASCII)
 _MCP_ANY = re.compile(r"mcp:([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)", re.ASCII)
-_PLUGIN_ITEM = re.compile(r"plugin:[a-z][a-z0-9-]*\Z", re.ASCII)
 _FORM = re.compile(r"[a-z][a-z0-9-]*:", re.ASCII)
 _MARK = re.compile(r"\s+@([A-Za-z0-9_-]+)\Z", re.ASCII)
 _BAD_ITEM = ("reader item '%s' must be '<operation>: <tool or rule>' (an MCP tool or mcp:<server>/<tool>, "
-             "optionally with one <field>=<value> limit, a Bash(...) or PowerShell(...) rule, or plugin:<command>)")
+             "optionally with one <field>=<value> limit, or a Bash(...) or PowerShell(...) rule)")
 _BAD_MCP = ("reader item '%s': mcp:<server>/<tool> takes letters, digits, '_' and '-', no '__' in the server "
             "and no '_' at its end")
 _BAD_MARK = "reader item '%s': @copilot marks an mcp:<server>/<tool> item only"
-_BAD_PLUGIN = "reader item '%s': plugin:<command> takes a lower-case command name and no limit"
 _BAD_DENY = ("reader_deny item '%s' must be an MCP tool, mcp:<server>/<tool> (optionally @copilot) or a "
              "Bash(...) or PowerShell(...) rule")
 
@@ -312,12 +310,10 @@ def reader_entry(item: str) -> tuple[str, str, str, str, str, str] | str:  # noq
     body, mark = (rest[:m.start()], m.group(1)) if m else (rest, "")
     form = _FORM.match(body)
     word = form.group(0)[:-1] if form else ""
-    if (mark and mark not in MARKERS) or word not in ("", "mcp", "plugin"):
+    if (mark and mark not in MARKERS) or word not in ("", "mcp"):
         return (op, NEWER, rest, "", "", "")
     if mark and word != "mcp":
         return _BAD_MARK % item
-    if word == "plugin":
-        return (op, PLUGIN_CMD, body, "", "", "") if _PLUGIN_ITEM.match(body) else _BAD_PLUGIN % item
     tool, _, limit = body.partition(" ")
     if word == "mcp":
         t = _MCP_ITEM.match(tool)
@@ -330,7 +326,7 @@ def reader_entry(item: str) -> tuple[str, str, str, str, str, str] | str:  # noq
 def reader_item(item: str) -> tuple[str, str, str, str] | None:
     """A `reader` item's Claude rule as (operation, rule, limit field, limit
     value), the limit ("", "") when there is none; None if the item doesn't
-    parse or gives no Claude rule (@copilot, plugin: or a newer form)."""
+    parse or gives no Claude rule (@copilot or a newer form)."""
     e = reader_entry(item)
     if isinstance(e, str) or e[1] not in (RULE, MCP) or e[5]:
         return None
