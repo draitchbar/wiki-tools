@@ -30,7 +30,11 @@ The wiki skills know no particular source. They talk to every source through its
 
 ## OneNote reader
 
-The reader for the `onenote` type, its setup (sign-in, the config file for a work account) and its tests live in the `onenote` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/onenote/docs/setup.md` there). Here: the contract (`plugins/wiki/sources/onenote/SOURCE.md`), whose Caveats list the commands the wiki uses and the rules for allowing them; sign-in is the user's, never an allow rule.
+The reader for the `onenote` type, its setup (sign-in, the config file for a work account) and its tests live in the `onenote` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/onenote/docs/setup.md` there). Here: the contract (`plugins/wiki/sources/onenote/SOURCE.md`), whose Caveats list the tools the wiki uses and the rules for allowing them; sign-in is the user's, never an allow rule.
+
+The wiki binds the plugin through the MCP server it ships (key `onenote`; `status`, `notebooks`, `sections`, `pages`, `page`, `section-export` and `files` are bound), as it binds a connector: install the plugin, sign in in a terminal (the line `status` prints), then `/wiki:bind-reader onenote` in each client. It drafts a Claude literal (`mcp__plugin_onenote_onenote__<tool>`) and an `mcp:onenote/<tool> @copilot` item per operation, and the contract's nine shell denies. The guard checks the tools' text inputs (`reader_inputs`, `docs/guard.md`); the reader's `out_root` confines its writes. A plugin with no MCP server can't be bound from its install; there is no clone route for OneNote and none is drafted.
+
+**Moving an existing `onenote` instance (rebind once):** run `/wiki:bind-reader onenote`, install the instance file it drafts, paste the settings lines it gives, and **remove the old seven per-command rules (`Bash(… onenote.sh …)`) from `~/.claude/settings.json` by hand** (`check-settings` doesn't list them as stale). Snapshots, cursor and citations carry over. An older instance with `reader_plugin` or `reader_script` keys stays valid: both keys are ignored, and a `plugin:<command>` item (never drafted) reads as "needs a newer wiki plugin".
 
 ## Proton Drive CLI
 
