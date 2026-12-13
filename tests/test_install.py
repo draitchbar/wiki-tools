@@ -229,8 +229,11 @@ def _check(w, home, target, content, scratch):
 
 
 MAIL = GM.replace("key: gmail\n", "key: mail\n")
-# A malformed reader_plugin and no plugin:<command> items: two errors.
-OLD_PLUGIN = MAIL.replace("---\n\n", "reader_plugin: ex-reader\n---\n\n")
+# Two pairs of mcp: items whose Copilot names collide: two errors, found by
+# reader_checks only.
+OLD_ERRORS = MAIL.replace("reader:\n", "reader:\n" + "".join("  - search threads: mcp:%s\n" % i for i in (
+    "ex-a/b-c", "ex/a-b-c", "ex-d/e-f", "ex/d-e-f")))
+COLLIDE = "mcp:ex-a/b-c and mcp:ex/a-b-c both have the Copilot name ex-a-b-c"
 ALREADY = "(already there, not from this file; fix that file next)"
 
 
@@ -238,12 +241,11 @@ ALREADY = "(already there, not from this file; fix that file next)"
 def test_old_error_in_other_file_is_a_note(tmp_path):
     """Errors another instance already had before the install don't refuse
     it: they come out as notes, and the file goes through."""
-    w, home = _other_wiki(tmp_path, OLD_PLUGIN)
+    w, home = _other_wiki(tmp_path, OLD_ERRORS)
     scans = "---\nkey: scans\ntype: local-folder\nroots:\n  - %s\n---\n" % posix(w)
     o, rc = _check(w, home, "instances/scans.md", scans, tmp_path / "s")
     assert rc == 0 and "not installed" not in o, o
-    assert ("Note:\n  - .claude/sources/instances/mail.md: reader_plugin 'ex-reader' must be "
-            "'<plugin>@<marketplace>'") in o
+    assert "Note:\n  - .claude/sources/instances/mail.md: " + COLLIDE in o, o
     assert o.count(ALREADY) == 2, o
     assert (tmp_path / "s" / "new").read_text() == scans
 
@@ -251,10 +253,10 @@ def test_old_error_in_other_file_is_a_note(tmp_path):
 @pytest.mark.checks("install/own-error-refused")
 def test_own_error_still_refused(tmp_path):
     """The target's own errors refuse, also when the installed file had them."""
-    w, home = _other_wiki(tmp_path, OLD_PLUGIN)
-    o, rc = _check(w, home, "instances/mail.md", OLD_PLUGIN + "More.\n", tmp_path / "s")
+    w, home = _other_wiki(tmp_path, OLD_ERRORS)
+    o, rc = _check(w, home, "instances/mail.md", OLD_ERRORS + "More.\n", tmp_path / "s")
     assert rc == 1 and o.startswith("install-source-file: not installed; fix these and run it again:\n"), o
-    assert "mail.md: reader_plugin 'ex-reader' must be" in o and ALREADY not in o, o
+    assert "mail.md: " + COLLIDE in o and ALREADY not in o, o
 
 
 @pytest.mark.checks("install/new-error-other-file-refused")
