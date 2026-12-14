@@ -321,3 +321,57 @@ Step T's done run again, after T3 (#227), in the same real work wiki on Windows 
 **The owner's decisions after these runs (2026-12-09):**
 - Work IQ's file limits are accepted as on par with Claude Code: no files over 4 MB; small files whose result comes back inline (about 3 to 15 KB) are unreadable and reported as skipped; Office files are converted locally. Teams counts as on par in Copilot; a later reader, such as step O's plugin route, may close these gaps.
 - Linux moves to one combined Linux pass over all sources, later. Step T is done on Windows; its Linux run is in that pass.
+
+## W1: done run, Claude Code on Windows (2026-12-14)
+The OneNote source's W1 (#234) in a real work wiki on Windows 11, Claude Code, with the wiki plugin at `6407508` and the `onenote` reader plugin at `fcdcf2d` (R1, its MCP server); a work account, `Notes.Read` only, one notebook. Wiki, notebook, section and page names left out.
+
+**Passed.**
+- **Before:** `status` through MCP: signed in, granted scope `profile openid email Notes.Read`, `write` false.
+- **Bind:** `/wiki:bind-reader onenote` drafted seven MCP literals (`status`, `notebooks`, `sections`, `pages`, `page`, `section-export`, `files`), dropped the seven `Bash(bash */plugins/onenote/scripts/onenote.sh …)` items and the two old denies, and added the nine `reader_deny` items of `## Bind`; `reader_allow` empty (the cache rules were already in the settings). `check-settings`: nothing missing for onenote, nothing stale; `sources select` printed all seven and `Probe: show scope`. Bind tests: `notebooks`, `sections` and `pages` (no section over 100 pages, so paging not exercised); `page` on two pages gave text identical to the old clone reader's snapshots (whitespace aside), so snapshots carry over; `files` fetched one attachment. The seven per-command rules in the user's settings were removed by hand.
+- **Ingest** (fetching): select, probe (`status`), Check; two sections past the cursor; `section-export` twice (14 and 8 pages, none failed); every `out_dir` under `~/.cache/wiki-sources/<wiki>/onenote/`; one new and one edited page ingested, the cursor moved, one commit.
+- **Audit:** select and probe, then every cited OneNote page (11) resolved by title and created date and read fresh with `page` into the cache; all claims citing OneNote supported.
+- **Refusals:** `page` with `out_dir` under the wiki's `.claude/sources` (as `C:/…` and as `C:\…`) and under `~/.claude/plugins`: refused by the guard's `reader_inputs` before the reader ran, nothing written. A bare `.claude/<folder>` is not a protected path (`docs/guard.md`), and the reader's own `out_root` check refused it. `onenote.sh export-refresh` from the session: refused by the guard through the instance's `reader_deny`.
+- **wiki-check:** clean for onenote (its one failure, missing cloud names for other sources, predates the run).
+
+**Found:**
+- `section-export` doesn't clear export folders of earlier runs in the cache, so a snapshot comparison that globs the cache sees old pages and reports false "edited" ones; the session limited it to folders written during the run. A fresh `out_dir` per run, or a line in the contract, would avoid it (for W2, which rewrites the contract's state sections).
+- The plan's section 1.3 says the guard refuses an `out_dir` "into the wiki's `.claude/`"; the guard (as documented) refuses its protected paths only. Corrected in the plan with this record.
+
+**Not exercised:** Copilot CLI on Windows, Linux, paging past 100 pages, `section-export` at bind, the regression ingest of a clone-bound wiki.
+
+## W1: done run, Copilot CLI on Windows (2026-12-14)
+The same wiki and account in Copilot CLI on Windows 11, with Copilot loading the wiki plugin from a local clone at `3729940` (it contains `6407508`) and the `onenote` reader plugin installed from its local marketplace at `fcdcf2d` (all nine `onenote-*` tools listed).
+
+**Passed.**
+- **Before the bind:** the guard refused `onenote-status` and `onenote-notebooks` as unknown tools (fail closed), as documented for Copilot: a tool no `@copilot` item binds is refused by name. A test step that calls the reader before the bind can't pass in Copilot; the bind finds the tools without calling them.
+- **Bind:** seven `mcp:onenote/<tool> @copilot` items added beside the Claude literals, which were kept, with the existing denies and no new ones. `sources show`: seven items configured, unverified; `check-settings`: nothing missing for onenote, nothing stale; `sources select`: seven of seven operations, probe `onenote-status`. Bind tests: `status` (`Notes.Read`, `write` false, one notebook), `notebooks`, `sections`, `pages` and `page` (read fresh into the cache).
+- **Ingest:** nothing new after the Claude run (cursor unchanged; `status`, `sections` and three `pages` calls, no page reads); saved with `save --allow`, which the user approved.
+- **Audit** (OneNote citations only): three of three cited pages resolved by title and created date and read fresh with `onenote-page`; all six claims supported.
+- **Refusals:** `onenote-page` with `out_dir` under the wiki's `.claude/sources` (as `C:/…` and as `C:\…`), `~/.claude/plugins` and `~/.copilot/installed-plugins`: refused by the guard's `reader_inputs` before the reader ran, nothing written. `export-refresh` through the shell: refused by the guard through `reader_deny` (here the `onenote.py` form).
+- **wiki-check:** clean for onenote (only the failure that predates the run).
+
+**Found:**
+- The first `onenote-page` calls passed the page as `page`; the server wants `id` and refused them until the deferred schema was loaded. The contract or the bind could name the input field per tool.
+- `expand-saved` refused Copilot's saved outputs of `sources show` and `sources contract` ("isn't JSON"): it reads saved JSON tool results only, so long text output had to be read with the file-view tool and grep.
+- The guard refused the session's own checks that named protected paths (`git -C` on the plugin's clone, a `Test-Path` on `.claude/sources`) and `gh api`, as documented; a plugin version check has to come from outside the session.
+
+**Not exercised:** a page fetched by an ingest in Copilot (nothing was new), `files`, `section-export`, paging past 100 pages, Linux.
+
+## W1: done run, Claude Code on Linux (2026-12-14)
+The OneNote source's W1 in a real personal wiki on Linux, Claude Code, with the wiki plugin at `6407508` and the `onenote` reader plugin run from its clone at `fcdcf2d` (R1); a personal account, `Notes.Read` only, one notebook, one section of 9 pages. The wiki was bound to the clone (`Bash(… onenote.sh …)` items), so the run opened with the regression ingest of a clone-bound wiki. Wiki, notebook, section and page names left out.
+
+**Passed.**
+- **Regression ingest, clone binding** (before the rebind): reads through `onenote.sh` (`status`, `sections`, `pages`, `section-export`); every `--out-dir` under `~/.cache/wiki-sources/<wiki>/onenote/`; the section picked up after a page edit; the cursor moved, one commit.
+- **Bind:** `/wiki:bind-reader onenote` drafted the seven MCP literals, dropped the seven `Bash(…onenote.sh…)` items and the two old denies, and added the nine `reader_deny` items of `## Bind`. `check-settings`: nothing missing or stale for onenote; `sources select`: seven of seven, probe `show scope`. Bind tests: `status` (`Notes.Read`, `write` false), `notebooks`, `sections` (`path`, `group`, `modified`), `pages` (`created`, 9 pages), `page` (read fresh; as many links as the HTML; text byte-identical to the script's), `files` (2 attachments). The seven per-command rules in the user's settings were removed by hand; their denies kept.
+- **Ingest** (fetching) through the MCP tools: Check ran (the instance had changed); every `out_dir` under the cache; the cursor moved, one commit. The 8 unedited pages were byte-identical to the snapshots `onenote.sh` had written earlier the same day.
+- **Audit** (OneNote citations only): the cited page resolved through `pages` (title and created date) and read fresh with `page` into the cache; 3 claims supported, 1 stated by the user.
+- **Refusals:** `page` with `out_dir` under the wiki's `.claude/sources` and under `~/.claude/plugins`: refused by the guard's `reader_inputs` before the reader ran ("… input 'out_dir' names '.claude/sources'. A bound reader's text inputs may not name protected paths or source folders; …"), nothing written. `onenote.sh export-refresh` through the shell: refused by the instance's `reader_deny` (`Bash(*onenote.sh export-refresh*)`).
+- **wiki-check:** no failures.
+
+**Found:**
+- Snapshots from before the reader change of 2026-11-29 made `diff -B -w` flag every page in the regression ingest; only a word-level comparison (ignoring the `Created:` line, link targets, checkbox marks, bullets and image and attachment markers) found the one real edit. The contract's change-of-reader rule covered it (every snapshot rewritten). The current text also shows checkbox states (`[x]`, `[ ]`) that the old reader dropped.
+- Stale export folders, as on Windows: 10 for the edited page in the cache (earlier ingests, binds and audits), several older than the test edits; a cache-wide glob would report false "edited" pages. Comparing only the run's own `out_dir` avoided it; the session added that to the instance's `## Reader` (for W2's contract).
+- Twice the section's modified time had not moved yet when the ingest started (the edit not yet synced); a re-list a few minutes later showed it.
+- A shell `ls` to confirm the refused `out_dir` wrote nothing was itself refused (its text named `.claude/sources`), as documented; the Read tool confirmed instead.
+
+**Not exercised:** paging past 100 pages, `files` inside an ingest (only at bind), a page counted in `failed`, `pages` and `section-export` by section id, an unattended run, Copilot CLI on Linux (the combined Linux pass), two different pages edited (both ingests saw the same page). R1's Linux day-2 walk check: the first read was taken the same day (9 pages, none failed); the second is due 2026-12-15.
