@@ -356,3 +356,22 @@ The same wiki and account in Copilot CLI on Windows 11, with Copilot loading the
 - The guard refused the session's own checks that named protected paths (`git -C` on the plugin's clone, a `Test-Path` on `.claude/sources`) and `gh api`, as documented; a plugin version check has to come from outside the session.
 
 **Not exercised:** a page fetched by an ingest in Copilot (nothing was new), `files`, `section-export`, paging past 100 pages, Linux.
+
+## W1: done run, Claude Code on Linux (2026-12-14)
+The OneNote source's W1 in a real personal wiki on Linux, Claude Code, with the wiki plugin at `6407508` and the `onenote` reader plugin run from its clone at `fcdcf2d` (R1); a personal account, `Notes.Read` only, one notebook, one section of 9 pages. The wiki was bound to the clone (`Bash(… onenote.sh …)` items), so the run opened with the regression ingest of a clone-bound wiki. Wiki, notebook, section and page names left out.
+
+**Passed.**
+- **Regression ingest, clone binding** (before the rebind): reads through `onenote.sh` (`status`, `sections`, `pages`, `section-export`); every `--out-dir` under `~/.cache/wiki-sources/<wiki>/onenote/`; the section picked up after a page edit; the cursor moved, one commit.
+- **Bind:** `/wiki:bind-reader onenote` drafted the seven MCP literals, dropped the seven `Bash(…onenote.sh…)` items and the two old denies, and added the nine `reader_deny` items of `## Bind`. `check-settings`: nothing missing or stale for onenote; `sources select`: seven of seven, probe `show scope`. Bind tests: `status` (`Notes.Read`, `write` false), `notebooks`, `sections` (`path`, `group`, `modified`), `pages` (`created`, 9 pages), `page` (read fresh; as many links as the HTML; text byte-identical to the script's), `files` (2 attachments). The seven per-command rules in the user's settings were removed by hand; their denies kept.
+- **Ingest** (fetching) through the MCP tools: Check ran (the instance had changed); every `out_dir` under the cache; the cursor moved, one commit. The 8 unedited pages were byte-identical to the snapshots `onenote.sh` had written earlier the same day.
+- **Audit** (OneNote citations only): the cited page resolved through `pages` (title and created date) and read fresh with `page` into the cache; 3 claims supported, 1 stated by the user.
+- **Refusals:** `page` with `out_dir` under the wiki's `.claude/sources` and under `~/.claude/plugins`: refused by the guard's `reader_inputs` before the reader ran ("… input 'out_dir' names '.claude/sources'. A bound reader's text inputs may not name protected paths or source folders; …"), nothing written. `onenote.sh export-refresh` through the shell: refused by the instance's `reader_deny` (`Bash(*onenote.sh export-refresh*)`).
+- **wiki-check:** no failures.
+
+**Found:**
+- Snapshots from before the reader change of 2026-11-29 made `diff -B -w` flag every page in the regression ingest; only a word-level comparison (ignoring the `Created:` line, link targets, checkbox marks, bullets and image and attachment markers) found the one real edit. The contract's change-of-reader rule covered it (every snapshot rewritten). The current text also shows checkbox states (`[x]`, `[ ]`) that the old reader dropped.
+- Stale export folders, as on Windows: 10 for the edited page in the cache (earlier ingests, binds and audits), several older than the test edits; a cache-wide glob would report false "edited" pages. Comparing only the run's own `out_dir` avoided it; the session added that to the instance's `## Reader` (for W2's contract).
+- Twice the section's modified time had not moved yet when the ingest started (the edit not yet synced); a re-list a few minutes later showed it.
+- A shell `ls` to confirm the refused `out_dir` wrote nothing was itself refused (its text named `.claude/sources`), as documented; the Read tool confirmed instead.
+
+**Not exercised:** paging past 100 pages, `files` inside an ingest (only at bind), a page counted in `failed`, `pages` and `section-export` by section id, an unattended run, Copilot CLI on Linux (the combined Linux pass), two different pages edited (both ingests saw the same page). R1's Linux day-2 walk check: the first read was taken the same day (9 pages, none failed); the second is due 2026-12-15.
