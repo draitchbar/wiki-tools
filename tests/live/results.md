@@ -321,3 +321,20 @@ Step T's done run again, after T3 (#227), in the same real work wiki on Windows 
 **The owner's decisions after these runs (2026-12-09):**
 - Work IQ's file limits are accepted as on par with Claude Code: no files over 4 MB; small files whose result comes back inline (about 3 to 15 KB) are unreadable and reported as skipped; Office files are converted locally. Teams counts as on par in Copilot; a later reader, such as step O's plugin route, may close these gaps.
 - Linux moves to one combined Linux pass over all sources, later. Step T is done on Windows; its Linux run is in that pass.
+
+## W1: done run, Claude Code on Windows (2026-12-14)
+The OneNote source's W1 (#234) in a real work wiki on Windows 11, Claude Code, with the wiki plugin at `6407508` and the `onenote` reader plugin at `fcdcf2d` (R1, its MCP server); a work account, `Notes.Read` only, one notebook. Wiki, notebook, section and page names left out.
+
+**Passed.**
+- **Before:** `status` through MCP: signed in, granted scope `profile openid email Notes.Read`, `write` false.
+- **Bind:** `/wiki:bind-reader onenote` drafted seven MCP literals (`status`, `notebooks`, `sections`, `pages`, `page`, `section-export`, `files`), dropped the seven `Bash(bash */plugins/onenote/scripts/onenote.sh …)` items and the two old denies, and added the nine `reader_deny` items of `## Bind`; `reader_allow` empty (the cache rules were already in the settings). `check-settings`: nothing missing for onenote, nothing stale; `sources select` printed all seven and `Probe: show scope`. Bind tests: `notebooks`, `sections` and `pages` (no section over 100 pages, so paging not exercised); `page` on two pages gave text identical to the old clone reader's snapshots (whitespace aside), so snapshots carry over; `files` fetched one attachment. The seven per-command rules in the user's settings were removed by hand.
+- **Ingest** (fetching): select, probe (`status`), Check; two sections past the cursor; `section-export` twice (14 and 8 pages, none failed); every `out_dir` under `~/.cache/wiki-sources/<wiki>/onenote/`; one new and one edited page ingested, the cursor moved, one commit.
+- **Audit:** select and probe, then every cited OneNote page (11) resolved by title and created date and read fresh with `page` into the cache; all claims citing OneNote supported.
+- **Refusals:** `page` with `out_dir` under the wiki's `.claude/sources` (as `C:/…` and as `C:\…`) and under `~/.claude/plugins`: refused by the guard's `reader_inputs` before the reader ran, nothing written. A bare `.claude/<folder>` is not a protected path (`docs/guard.md`), and the reader's own `out_root` check refused it. `onenote.sh export-refresh` from the session: refused by the guard through the instance's `reader_deny`.
+- **wiki-check:** clean for onenote (its one failure, missing cloud names for other sources, predates the run).
+
+**Found:**
+- `section-export` doesn't clear export folders of earlier runs in the cache, so a snapshot comparison that globs the cache sees old pages and reports false "edited" ones; the session limited it to folders written during the run. A fresh `out_dir` per run, or a line in the contract, would avoid it (for W2, which rewrites the contract's state sections).
+- The plan's section 1.3 says the guard refuses an `out_dir` "into the wiki's `.claude/`"; the guard (as documented) refuses its protected paths only. Corrected in the plan with this record.
+
+**Not exercised:** Copilot CLI on Windows, Linux, paging past 100 pages, `section-export` at bind, the regression ingest of a clone-bound wiki.
