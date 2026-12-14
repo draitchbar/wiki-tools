@@ -324,3 +324,25 @@ def test_bind_servers_paired():
     for t, bind in _bind_notes().items():
         for srv in _SERVER.findall(bind.replace("mcp__<server>__", "")):
             assert srv in known | UNPAIRED, (t, srv)
+
+
+@pytest.mark.checks("bind-reader/reader-plugin")
+def test_skill_reader_plugin():
+    """A reader plugin binds through the MCP tools it ships, found in the
+    session's tool list (docs/plans/onenote-source.md, 1.3): the Claude
+    literal and the `@copilot` item per operation, the contract's shell
+    denies; never a clone or a script path; a plugin with no MCP server
+    can't be bound from its install. No source, server or tool named."""
+    text = SKILL.read_text(encoding="utf-8")
+    pick = text[text.index("## 2. Pick the reader"):text.index("## 3. Map the operations")]
+    para = next(ln for ln in pick.splitlines() if ln.startswith("- a reader plugin"))
+    assert "found in this session's tool list" in para
+    assert "`mcp__plugin_<plugin>_<server>__<tool>`" in para and "`<server>-<tool>`" in para
+    assert "Never search for a clone, a plugin folder or a script path" in para
+    assert "can't be bound from its install" in para
+    draft = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    form = next(ln for ln in draft.splitlines() if ln.startswith("- a reader plugin's MCP server"))
+    assert "`mcp__plugin_<plugin>_<server>__<tool>`" in form and "`mcp:<server>/<tool> @copilot`" in form
+    assert "one item per operation in each client" in form and "keeps the other client's items" in form
+    assert "shell rules the `## Bind` section names" in form
+    assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)

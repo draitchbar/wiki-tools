@@ -887,8 +887,9 @@ def test_local_type_probe_groups(mk, cli):
     w = mk("pg")
     src = (PLUGIN / "sources/onenote/SOURCE.md").read_text(encoding="utf-8").replace(
         "type: onenote\n", "type: notes-tool\n", 1)
-    src = src.replace("operations:\n", "probe: show scope\ncursor_groups:\n  - pages: list pages, nosuch (cursor)\n"
-                      "operations:\n", 1)
+    src = src.replace("probe: show scope, list notebooks\noperations:\n",
+                      "probe: show scope\ncursor_groups:\n  - pages: list pages, nosuch (cursor)\noperations:\n", 1)
+    assert src.count("probe:") == 1, "the contract's own probe line is replaced"
     write(w / ".claude/sources/types/notes-tool/SOURCE.md", src)
     o = text(wc(cli, w))
     assert "- FAIL local source type `notes-tool` doesn't validate: " in o, o

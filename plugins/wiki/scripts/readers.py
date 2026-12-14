@@ -112,9 +112,6 @@ def item_state(entry: Entry, sess: Session, pairs: sourcelib.Pairs,  # noqa: PLR
     _, kind, tool, fld, _, mark = entry
     if kind == contract.NEWER:
         return NEWER, ""
-    if kind == contract.PLUGIN_CMD:
-        return (NOT_USABLE, "a plugin reader doesn't run in a cloud session") if sess.name == CLAUDE_CLOUD \
-            else (NEWER, "")
     if _shell(entry):
         if sess.name == CLAUDE_CLOUD:
             return NOT_USABLE, "a local command; a cloud session has none"

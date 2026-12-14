@@ -8,10 +8,10 @@ them (nor the guard) imports it. No command line.
 
 - A contract's `probe:` and `cursor_groups:` (`contract_errors`,
   `validate_contract`).
-- An instance's `reader_plugin` and `reader_script` keys, its contract's
-  probe and groups, mcp: items (and denied MCP tools) whose Copilot names
-  collide and a tool bound with and without @copilot, across the wiki
-  (`instance_errors`, `wiki_errors`, `validate_instance`).
+- An instance's contract's probe and groups, mcp: items (and denied MCP
+  tools) whose Copilot names collide and a tool bound with and without
+  @copilot, across the wiki (`instance_errors`, `wiki_errors`,
+  `validate_instance`).
 - At install: new items naming a GitHub server (`install_errors`) and items
   that need a newer wiki plugin (`newer_items`).
 """
@@ -19,7 +19,6 @@ them (nor the guard) imports it. No command line.
 from __future__ import annotations
 
 import os
-import re
 import sys
 
 # -I leaves this folder off sys.path.
@@ -31,8 +30,6 @@ import sourcelib
 
 GITHUB = ("%s item '%s' names a GitHub server; GitHub tools are refused by the guard and "
           "can't be bound")
-_PLUGIN_ID = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)@[A-Za-z0-9][A-Za-z0-9._-]*\Z", re.ASCII)
-_SCRIPT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\.(?:py|sh)\Z", re.ASCII)
 
 
 def _probe_errors(c: str, ops: dict[str, str], tools: bool) -> list[str]:
@@ -102,30 +99,6 @@ def validate_contract(c: str) -> bool:
     for m in errs:
         sourcelib.err("%s: %s" % (c, m))
     return ok and not errs
-
-
-def _plugin_errors(f: str, tools: bool, cmds: list[str]) -> list[str]:
-    rp, rs = contract.field(f, "reader_plugin"), contract.field(f, "reader_script")
-    if not tools:
-        return ["only an access: tools instance has 'reader_plugin' and 'reader_script'"] if rp or rs else []
-    res: list[str] = []
-    m = _PLUGIN_ID.match(rp)
-    if rp and not m:
-        res.append("reader_plugin '%s' must be '<plugin>@<marketplace>', each part letters, digits, '.', "
-                   "'_' and '-', starting with a letter or digit; give it in that form, or remove it if 'reader' "
-                   "has no plugin:<command> items" % rp)
-    elif m and m.group(1).lower() == "wiki":
-        res.append("reader_plugin '%s' names the wiki plugin itself; a reader is another plugin" % rp)
-    if rs and not _SCRIPT.match(rs):
-        res.append("reader_script '%s' must be a relative path of plain names joined by '/' (none starting "
-                   "with '.'), ending .py or .sh" % rs)
-    if cmds and not (rp and rs):
-        res.append("reader binds %s; plugin:<command> items need both 'reader_plugin' and 'reader_script'"
-                   % ", ".join(cmds))
-    if (rp or rs) and not cmds:
-        res.append("reader_plugin and reader_script go with plugin:<command> items in 'reader'; it has none: "
-                   "remove 'reader_plugin' and 'reader_script', or add the plugin:<command> items")
-    return res
 
 
 def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
@@ -203,9 +176,9 @@ def wiki_errors(root: str, plugin: str | None, k: str) -> list[str]:
 
 def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
     """What this module finds wrong with instance k, as `<file>: <message>`
-    lines: its plugin reader keys, its contract's probe and cursor groups,
-    the wiki-wide Copilot name collision and @copilot mix. [] when the
-    file or its contract can't be read (sourcelib says why)."""
+    lines: its contract's probe and cursor groups, the wiki-wide Copilot
+    name collision and @copilot mix. [] when the file or its contract
+    can't be read (sourcelib says why)."""
     f = "%s/%s.md" % (contract.instance_dir(root), k)
     if not os.path.isfile(f) or not contract.has_fm(f):
         return []
@@ -213,11 +186,8 @@ def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
         c = contract.contract(root, contract.field(f, "type"), plugin)
     except contract.ContractError:
         return []
-    es = [contract.reader_entry(it) for it in map(sourcelib._unquoted, contract.list_(f, "reader"))]
-    cmds = [e[2] for e in es if not isinstance(e, str) and e[1] == contract.PLUGIN_CMD]
     tools = contract.field(c, "access") == "tools"
     res = ["%s: %s" % (c, m) for m in contract_errors(c)] if contract.has_fm(c) else []
-    res.extend("%s: %s" % (f, m) for m in _plugin_errors(f, tools, cmds))
     if tools:
         res.extend("%s: %s" % (f, m) for m in wiki_errors(root, plugin, k))
     return res

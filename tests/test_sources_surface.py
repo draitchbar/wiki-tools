@@ -296,15 +296,19 @@ def test_install_collision(tmp_path, wiki):
     assert rc == 1 and "mcp:ex/a-b and mcp:ex-a/b both have the Copilot name ex-a-b; rename one server" in o, o
 
 
-@pytest.mark.checks("sources-surface/install-plugin-key")
-def test_install_plugin_key(tmp_path, wiki):
+@pytest.mark.checks("sources-surface/install-plugin-withdrawn")
+def test_install_plugin_withdrawn(tmp_path, wiki):
+    """The withdrawn plugin: form: its items, malformed or not, read as
+    needing a newer wiki plugin, and its reader_plugin and reader_script
+    keys are ignored (once errors that refused the install)."""
     w = wiki({})
-    text = box("box", ["search: plugin:find", "read item: plugin:read"],
-               extra="reader_plugin: wiki@example-tools\nreader_script: scripts/read.py\n")
+    text = box("box", [*BOX_OK, "search: plugin:find", "read item: plugin:Bad name=x"],
+               extra="reader_plugin: wiki@example-tools\nreader_script: /scripts/read.ps1\n")
     rc, o = check(w, tmp_path, "instances/box.md", text)
-    assert rc == 1 and "reader_plugin 'wiki@example-tools' names the wiki plugin itself" in o, o
-    rc, o = check(w, tmp_path, "instances/box.md", text.replace("wiki@", "notes@"))
     assert rc == 0, o
+    assert "reader item 'search: plugin:find' needs a newer wiki plugin" in o, o
+    assert "reader item 'read item: plugin:Bad name=x' needs a newer wiki plugin" in o, o
+    assert "reader_plugin" not in o and "reader_script" not in o, o
 
 
 @pytest.mark.checks("sources-surface/install-contract-probe-groups")

@@ -1011,11 +1011,15 @@ def test_reader_mcp_broken_named(gw, guard_run):
 
 @pytest.mark.parametrize("item", [
     pytest.param("  - read page: plugin:page", id="guard/reader-plugin-not-broken"),
+    # Malformed: once an error that broke the wiki, now a newer form like any
+    # unknown <word>: form (the plugin: form is withdrawn).
+    pytest.param("  - read page: plugin:Bad name=x", id="guard/reader-plugin-malformed-not-broken"),
     pytest.param("  - read page: future:page", id="guard/reader-newer-not-broken"),
     pytest.param("  - read page: mcp:example_srv/t @future", id="guard/reader-newer-marker-not-broken"),
 ])
 def test_reader_forms_not_broken(item, gw, guard_run):
-    """plugin: and newer-form reader items leave the wiki usable."""
+    """Newer-form reader items, the withdrawn plugin: form among them, leave
+    the wiki usable."""
     inst(gw, "x", "jira", "reader:", item)
     assert guard_verdict(guard_run(ORDINARY, str(gw)))[0] == "allow"
 
@@ -1075,7 +1079,8 @@ def test_reader_newer_limited_elsewhere(gw, guard_run):
 def test_reader_newer_reads_connectors(item, want, tmp_path, gw, monkeypatch):
     """With no MCP deny in the wiki, a newer reader item alone makes the
     guard read sources/connectors.md (for its tools' cloud names): a
-    table it can't read breaks the wiki. A plain binding doesn't read it."""
+    table it can't read breaks the wiki. A plain binding reads it quietly
+    (its bound tools' cloud names): an unreadable table breaks nothing."""
     for f in (gw / INST).glob("*.md"):
         f.unlink()
     inst(gw, "x", "jira", "reader:", item)
