@@ -338,3 +338,21 @@ The OneNote source's W1 (#234) in a real work wiki on Windows 11, Claude Code, w
 - The plan's section 1.3 says the guard refuses an `out_dir` "into the wiki's `.claude/`"; the guard (as documented) refuses its protected paths only. Corrected in the plan with this record.
 
 **Not exercised:** Copilot CLI on Windows, Linux, paging past 100 pages, `section-export` at bind, the regression ingest of a clone-bound wiki.
+
+## W1: done run, Copilot CLI on Windows (2026-12-14)
+The same wiki and account in Copilot CLI on Windows 11, with Copilot loading the wiki plugin from a local clone at `3729940` (it contains `6407508`) and the `onenote` reader plugin installed from its local marketplace at `fcdcf2d` (all nine `onenote-*` tools listed).
+
+**Passed.**
+- **Before the bind:** the guard refused `onenote-status` and `onenote-notebooks` as unknown tools (fail closed), as documented for Copilot: a tool no `@copilot` item binds is refused by name. A test step that calls the reader before the bind can't pass in Copilot; the bind finds the tools without calling them.
+- **Bind:** seven `mcp:onenote/<tool> @copilot` items added beside the Claude literals, which were kept, with the existing denies and no new ones. `sources show`: seven items configured, unverified; `check-settings`: nothing missing for onenote, nothing stale; `sources select`: seven of seven operations, probe `onenote-status`. Bind tests: `status` (`Notes.Read`, `write` false, one notebook), `notebooks`, `sections`, `pages` and `page` (read fresh into the cache).
+- **Ingest:** nothing new after the Claude run (cursor unchanged; `status`, `sections` and three `pages` calls, no page reads); saved with `save --allow`, which the user approved.
+- **Audit** (OneNote citations only): three of three cited pages resolved by title and created date and read fresh with `onenote-page`; all six claims supported.
+- **Refusals:** `onenote-page` with `out_dir` under the wiki's `.claude/sources` (as `C:/…` and as `C:\…`), `~/.claude/plugins` and `~/.copilot/installed-plugins`: refused by the guard's `reader_inputs` before the reader ran, nothing written. `export-refresh` through the shell: refused by the guard through `reader_deny` (here the `onenote.py` form).
+- **wiki-check:** clean for onenote (only the failure that predates the run).
+
+**Found:**
+- The first `onenote-page` calls passed the page as `page`; the server wants `id` and refused them until the deferred schema was loaded. The contract or the bind could name the input field per tool.
+- `expand-saved` refused Copilot's saved outputs of `sources show` and `sources contract` ("isn't JSON"): it reads saved JSON tool results only, so long text output had to be read with the file-view tool and grep.
+- The guard refused the session's own checks that named protected paths (`git -C` on the plugin's clone, a `Test-Path` on `.claude/sources`) and `gh api`, as documented; a plugin version check has to come from outside the session.
+
+**Not exercised:** a page fetched by an ingest in Copilot (nothing was new), `files`, `section-export`, paging past 100 pages, Linux.
