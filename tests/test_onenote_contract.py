@@ -314,27 +314,42 @@ def test_legacy_clause():
     assert "makes no `{wiki} file-snapshot` call" in legacy
     assert "`<cache>/ingested/" in legacy and "`<cache>/ingested/_skipped/`" in legacy and "`diff -B -w`" in legacy
     assert "Snapshots are a cache, never part of the repo" in legacy and "is the move" in legacy
-    assert "In a cloud session, a legacy reader (**State**) stops the ingest" in section("Check")
+    assert "take no walk file (no `walk` input in the session's tool list, and none in the instance's `## Reader`)" in legacy
+    assert "In a cloud session, a legacy reader (**State**: its bound read tools take no walk file) stops" in section("Check")
 
 
 def test_check_state_stop():
-    """No state yet: unattended or in a cloud session, Check stops with
-    nothing changed; attended and local, the move."""
+    """No state yet, with a cursor or citations: unattended or in a cloud
+    session, Check stops with nothing changed; attended and local, the
+    move. A never-ingested instance may start anywhere."""
     check = section("Check")
+    assert "and `cursor_<key>` is set or a wiki page cites one of the instance's sections:" in check
     assert ("unattended or in a cloud session, stop with nothing changed and report "
-            "`state not in the repo yet: run one attended ingest`") in check
-    assert "this ingest is the move" in check
+            "`state not in the repo yet: run one attended ingest locally`") in check
+    assert "attended and local, this ingest is the move" in check
+    assert "With neither, go on anywhere: the empty-cursor rule." in check
+
+
+RESEED = ("the reader's token refresh failed: check first that the environment's Allowed domains include "
+          "`graph.microsoft.com` and `login.microsoftonline.com` (a blocked request fails the same way); "
+          "if they do, re-seed the secret (`export-refresh`)")
 
 
 def test_reseed_message():
-    """M5: `working: false` is a failed Check; the reader's refresh error
-    gives the re-seed line; the status fields are in the table."""
+    """M5: `working: false` is a failed Check, with the reader's error; the
+    re-seed message only in the refresh mode, the Allowed domains first;
+    else a new local sign-in. The status fields are in the table."""
     head = TEXT.split("\n## Bind\n")[0]
     probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
-    assert "`working: false`" in probe and "`token refresh failed (…)`" in probe
-    assert 're-seed the secret (`export-refresh`)' in probe
+    assert "`working: false`); show the reader's error with it" in probe and "`token refresh failed (…)`" in probe
+    mode = ("In the refresh mode (`status`'s `source` is `ONENOTE_REFRESH_TOKEN`, with a `refreshMode`; "
+            '**Caveats**, "In a cloud routine"), report "%s"' % RESEED)
+    assert mode in probe
+    assert "Otherwise the local sign-in has lapsed: the user signs in again in a terminal (`signinCommand`)" in probe
+    assert '"%s"' % RESEED in caveat("In a cloud routine")
     row = next(ln for ln in caveat("Reader seen working").splitlines() if ln.startswith("  | show scope |"))
-    for f in ("source", "refreshMode", "working", "error"):
+    assert "`source` in every mode" in row and "`refreshMode` in the refresh mode" in row
+    for f in ("working", "error"):
         assert "`%s`" % f in row, f
 
 
@@ -359,6 +374,8 @@ def test_matrix():
         r"^   \| (.+?) \| (.+?) \| (.+?) \|$", section("List new"), re.M)}
     assert rows["`compare` says"] == ("cited", "uncited")
     assert rows["`new`"][0].startswith("ingested earlier without a row") and "not proposed" in rows["`new`"][0]
+    assert "with the cursor set, **edited?** (below) first" in rows["`new`"][0]
+    assert rows["`new`"][0].endswith("with it empty, as ingested")
     assert rows["`new`"][1].startswith("**new**")
     assert rows["`changed (was unreadable)`"] == ("as `changed`, cited", "**new** (it was never read)")
     assert rows["`changed (was ?)` (a merged repeat) or `changed`"][0] == "**edited?** (below)"
@@ -378,10 +395,12 @@ def test_two_sided_edit_and_skips():
     assert "**Edited?** is two-sided" in ln and "**or** a statement the citing pages make from it is no longer in it" in ln
     assert "such a removed statement is an `unclear` question, never a silent change" in ln
     assert "A page whose citations were all removed (a merge, an audit fix) is uncited, so it counts as skipped" in ln
-    assert "Its `unreadable` row is saved like any other and takes the place of a skipped-as-unreadable record" in ln
+    assert "the `unreadable` row is saved and takes the place of a skipped-as-unreadable record" in ln
+    assert "a failed **read section** leaves an `unreadable` row, a failed **read page** none" in ln
     assert "`_skipped/` snapshot holding only the line" not in ln
     assert "If the differences are only rendering, save the walk (step 4)" in ln
     assert "they get their rows with this ingest" in ln
+    assert "the cursor goes past its section; if the same page fails at a later read of that section, it holds" in ln
     assert "**move to repo state**, once, attended and local" in ln
 
 
@@ -410,3 +429,29 @@ def test_caveats_state_and_cloud():
     assert "`graph.microsoft.com` and `login.microsoftonline.com` allowed" in cloud
     assert "re-seed by day 80" in cloud and "up to 90 days" in cloud and "so read `working`" in cloud
     assert 're-seed the secret (`export-refresh`)' in cloud and "No titles, no text" in cloud
+
+
+def test_retry_and_left_for_later():
+    """Failed pages re-read before compare; no walk, no compare; a saved
+    page that failed keeps its row (its walk rows deleted); a page left for
+    later loses every walk row and holds the cursor; unreadable pages named
+    by id."""
+    ln = section("List new")
+    assert ln.index("Re-read each page the reads report failed with **read page**") < ln.index(
+        "Then run `{wiki} file-snapshot <key> compare --merge`")
+    assert "there is no walk file: skip `compare` and step 4's save for this run" in ln
+    assert ("A page with a saved row (`changed`, token `unreadable`): delete its walk rows before the save "
+            "(step 4), so its saved row stays") in ln
+    step4 = ln[ln.index("\n4. "):]
+    assert ("delete from `<cache>/walk.tsv` every row of a page left for later (a new page not yet decided, "
+            "an edit not yet taken in) and of a saved page that couldn't be read") in step4
+    assert "that the user hasn't moved on from (step 2), or a page left for later, set it instead to one second" in step4
+    assert "Name the unreadable pages by page id" in step4
+
+
+def test_cloud_caveat_accounts_and_fallback():
+    cloud = caveat("In a cloud routine")
+    assert cloud.startswith("- **In a cloud routine** (Claude Code, the machine off; work accounts only, "
+                            "personal accounts in the cloud are not supported yet): ")
+    assert "only if the secret form has no Body parameter, the fallback `ONENOTE_REFRESH_TOKEN=<the token>`" in cloud
+    assert "(it prints both dates)" in cloud
