@@ -38,9 +38,9 @@ The wiki binds the plugin through the MCP server it ships (key `onenote`; `statu
 
 **Moving to repo state:** the `onenote` instance keeps its state (which pages were seen, ingested or skipped) in the wiki's repo, in `raw/state/<key>.tsv`, instead of the local cache, so a local run and a cloud routine share it (`plugins/wiki/cloud/SETUP.md`, "Reader plugins"). Each instance moves once:
 
-1. **Update the wiki plugin on every machine that ingests the wiki first** (`docs/setup.md`, "Per machine"). A machine on an older plugin keeps the cache snapshots and would propose pages again. The reader too: only a copy at or after aitchbar-ai-tools `5dac5c5` writes the walk rows the move needs; with an older one the ingest runs as before and no move happens.
+1. **Update the wiki plugin on every machine that ingests the wiki first** (`docs/setup.md`, "Per machine"). A machine on an older plugin keeps the cache snapshots and would propose pages again. The reader too: only a copy at or after aitchbar-ai-tools `fcdcf2d` writes the walk rows the move needs (a cloud environment needs `5dac5c5`); with an older one the ingest runs as before and no move happens.
 2. `{wiki} save --update`, so the repo is current.
-3. **You** run `/wiki:ingest <key>` in the wiki, locally and attended (a skill only you can start). With no saved state it reads every section once (a one-time cost), compares each page with the old cache snapshots one last time, and commits `raw/state/<key>.tsv` with the ingest. Then `/wiki:save`.
+3. **You** run `/wiki:ingest <key>` in the wiki, locally and attended (a skill only you can start), on the machine whose cache holds the old snapshots (`<cache>/ingested/`): on another machine, pages skipped before would be proposed again. With no saved state it reads every section once (a one-time cost), compares each page with the old cache snapshots one last time, and commits `raw/state/<key>.tsv` with the ingest. Then `/wiki:save`.
 4. Run `/wiki:ingest <key>` again: it should find nothing new.
 
 After the move the old `<cache>/ingested/` snapshots may be deleted. The state file holds URIs, section paths and text hashes only: no titles, no text. Anyone with the repository can still test a guess of a page's whole text against a hash, so keep the repository private.

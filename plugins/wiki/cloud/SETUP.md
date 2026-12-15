@@ -122,7 +122,7 @@ Changing the pinned commit rebuilds the snapshot, like any change to the script.
 - The reader can list the whole notebook, not only the instance's sections. Only the contract keeps a session to those sections.
 - What git gets: page ids, section paths, text hashes and, from the history, when pages changed. Titles and text stay out (`docs/sources.md`, "Moving to repo state").
 
-**The token's life.** Up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
+**The token's life.** Microsoft's figure (that the same seed still works a day later is still to be checked live): up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
 
 **Revoking it**, one step, from Microsoft's documentation; **not yet tested in the cloud**:
 
@@ -133,7 +133,7 @@ Changing the pinned commit rebuilds the snapshot, like any change to the script.
 
 **Committed settings.** A cloud session reads no user settings, so the reader's allow rules and the cache rules must be in the wiki's committed `.claude/settings.json`. The user prints them with `{wiki} sources settings` (a session can't write that protected file) and commits them from a terminal. Check in a session: `{wiki} sources check-settings` reports nothing missing.
 
-**First checks in a session** (user: start it with this wiki only and this environment): the reader's `status` says `source` `ONENOTE_REFRESH_TOKEN`, `refreshMode` `network-secret` and `working` true (`signedIn` is always true in this mode); `{wiki} sources check-settings` and `{wiki} sources show <key>` report nothing missing. Before the first cloud ingest of a source already ingested locally, its state must be in the repo: one attended `/wiki:ingest <key>` on a local machine moves it there (`docs/sources.md` in wiki-tools, "Moving to repo state"); until then a cloud ingest of the source stops with nothing changed. A source never ingested can start in the cloud. The routine: step 5, with the prompt `/wiki:ingest <key> --unattended`.
+**First checks in a session** (user: start it with this wiki only and this environment): the reader's `status` says `source` `ONENOTE_REFRESH_TOKEN`, `refreshMode` `network-secret` and `working` true (`signedIn` is always true in this mode); `{wiki} sources check-settings` and `{wiki} sources show <key>` report nothing missing. Before the first cloud ingest of a source already ingested locally, its state must be in the repo: one attended `/wiki:ingest <key>` on a local machine moves it there (`docs/sources.md` in wiki-tools, "Moving to repo state"); until then a cloud ingest of the source stops with nothing changed. A source never ingested can start in an attended cloud session (an unattended run refuses a first ingest). The routine: step 5, with the prompt `/wiki:ingest <key> --unattended`.
 
 ### Keeping the plugin current
 

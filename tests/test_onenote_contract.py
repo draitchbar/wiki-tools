@@ -316,7 +316,9 @@ def test_legacy_clause():
     assert "Snapshots are a cache, never part of the repo" in legacy and "is the move" in legacy
     assert "take no walk file (no `walk` input in the tool's schema, and none in the instance's `## Reader`" in legacy
     assert "load the schema before deciding" in legacy
-    assert "the plugin copy is older than `5dac5c5`: update the reader; there is no fallback" in legacy
+    assert "A listed page with no walk row after that (a read cut short) is read with **read page** too" in TEXT
+    assert "If that leaves `<cache>/walk.tsv` empty and there is no state file yet, don't save" in TEXT
+    assert "the plugin copy is too old (walk rows came with aitchbar-ai-tools `fcdcf2d`): update the reader; there is no fallback" in legacy
     assert "In a cloud session, a legacy reader (**State**: its bound read tools take no walk file) stops" in section("Check")
 
 
@@ -442,7 +444,7 @@ def test_retry_and_left_for_later():
     ln = section("List new")
     assert ln.index("Re-read each page the reads report failed with **read page**") < ln.index(
         "Then run `{wiki} file-snapshot <key> compare --merge`")
-    assert "there is no walk file: skip `compare`" in ln
+    assert "there is no walk file or an empty one: skip `compare`" in ln
     step4 = ln[ln.index("\n4. "):]
     assert ("delete from `<cache>/walk.tsv` every row of a page left for later (a new page not yet decided, "
             "an edit not yet taken in) and of a page whose saved hash must stay") in step4

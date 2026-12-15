@@ -436,7 +436,8 @@ def test_repo_story(fs):
     assert _out(fss("repo-notes", "compare", "--merge"), t) == (1, "", (
         "raw/state/repo-notes.tsv line 1 is not URI<TAB>path<TAB>token: garbage\n"
         "file-snapshot: raw/state/repo-notes.tsv is malformed; restore it from git "
-        "(git checkout -- raw/state/repo-notes.tsv, or an earlier commit).\n"))
+        "(git checkout -- raw/state/repo-notes.tsv, or an earlier commit;"
+        " in an unfinished merge, resolve its conflict first).\n"))
     assert fss("repo-notes", "save", "--merge").rc == 1 and state.read_bytes() == b"garbage\n"
     state.unlink()
 
