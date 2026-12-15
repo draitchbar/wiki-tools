@@ -89,7 +89,7 @@ def test_conflict_rules_in_one_place():
     assert "skills/save/SKILL.md" in ingest and "**Conflicts**" in ingest
     assert "| `raw/sync-log.md` |" not in ingest, "the rule table lives in the save skill only"
     assert "| `raw/state/*.tsv` |" not in ingest
-    assert "| `raw/state/*.tsv` | Keep both sides' rows, one row per URI" in rules
+    assert "| `raw/state/*.tsv` | Keep both sides' rows. Where both sides have a row for the same URI" in rules
 
 
 @pytest.mark.checks("save-skill/ingest-state-paths")
