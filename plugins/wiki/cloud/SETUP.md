@@ -30,7 +30,8 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
    | `raw` | Only what is committed: Markdown and text, `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay local. |
    | `gmail`, `google-drive`, `jira`, `ms-teams` | Through the claude.ai connector, bound locally: `{wiki} sources settings` gives each rule under each cloud name too (`mcp__Gmail__*`, `mcp__Microsoft_365__*` and `mcp__Microsoft-365__*`, `mcp__Atlassian_MCP__*` and `mcp__Atlassian-MCP__*`), and those lines are committed in the wiki's settings (`docs/adr.md`, 17, in wiki-tools); no binding in the cloud. Google Drive's cloud name isn't known yet, so a Drive instance can't run in a cloud session yet (Check says so and stops). Jira's find project and list remote links are unavailable there (their dispatcher is denied under its cloud name). Live checks pending (**Still to test**). Gmail is read-only, so an unsaved run writes nothing at Gmail and the next run repeats those threads. |
    | `proton-files` | No: the reader needs a local sign-in. Routes researched: **Still to test**, Proton Drive. |
-   | `local-folder`, `onenote` | No: local folders, local sign-in. |
+   | `onenote` | Through the `onenote` reader plugin, in an environment of its own: **Reader plugins**. Its state is in the wiki's repo (`raw/state/<key>.tsv`), so a routine and a local run share it. |
+   | `local-folder` | No: local folders. |
    | `codebase` | No: the clone would be a second repository, and `gh` has no login there. |
 
    A source that isn't available is skipped by `/wiki:ingest all --unattended` with a note; the spike saw a Proton source fail cleanly because its reader wasn't there.
@@ -41,7 +42,7 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
 
 1. **user: the wiki on GitHub, private.** Check with `git remote -v`. If there is no remote, the user creates a private repository and pushes from a terminal, e.g. `gh repo create <name> --private --source . --push`. A ruleset against force pushes and branch deletion: `docs/setup.md` in wiki-tools, "Optional: the wiki on GitHub".
 2. **user: GitHub access for Claude.** If the Claude GitHub app is installed for selected repositories only, add this one (GitHub, Settings, Applications, Claude, Repository access).
-3. **user: a cloud environment** at claude.ai/code (the environment selector, add environment). One environment can serve several wikis.
+3. **user: a cloud environment** at claude.ai/code (the environment selector, add environment). One environment can serve several wikis, unless one of them uses a reader plugin with a token: that wiki gets an environment of its own (**Reader plugins**).
    - **Name:** e.g. `wikis`.
    - **Network access:** the default. It allows GitHub.
    - **Environment variables:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki`
@@ -51,7 +52,7 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
    - `/wiki:sync-status` runs;
    - `eval "git push --dry-run origin HEAD"` is refused with "wiki guard: git push is not allowed in wiki sessions". **If not, the plugin didn't load and the session is unguarded: stop using it.**
    - `{wiki} wiki-check` passes, except for rules that name a reader by a path on the user's machine (expected: that reader isn't in the cloud);
-   - which plugin it runs: the clone's commit, the current wiki-tools `main`. The guard refuses shell commands naming the clone, `git -C /opt/wiki-tools rev-parse --short HEAD` too, so Read `/opt/wiki-tools/.git/HEAD` (`ref: refs/heads/main`); the commit is in `/opt/wiki-tools/.git/refs/heads/main` (if that file is missing, its line in `/opt/wiki-tools/.git/packed-refs`). The script's own output isn't shown to the session; the update's is, as one line in the session start context.
+   - which plugin it runs: the clone's commit, the current wiki-tools `main`. The guard refuses shell commands naming the clone, `git -C /opt/wiki-tools rev-parse --short HEAD` too, so Read `/opt/wiki-tools/.git/HEAD` (`ref: refs/heads/main`; on a branch for testing, **Reader plugins**, its name); the commit is in `/opt/wiki-tools/.git/refs/heads/main` (if that file is missing, its line in `/opt/wiki-tools/.git/packed-refs`). The script's own output isn't shown to the session; the update's is, as one line in the session start context.
    - GitHub's tools (`mcp__github__*`, among them `push_files`) are refused by the guard itself. A cloud session has every connector of the account, in auto mode, and nothing yet denies the write tools of connectors no source uses (Google Calendar, Meetings, Claude Docs, Claude Data): add deny rules for those you don't want, until the roadmap's "Connector tools opt-in" is built.
 5. **user, optional: a routine** at claude.ai/code/routines: this wiki as its repository, the environment, only the connectors the wiki's sources need (none for a `raw`-only wiki), the prompt `/wiki:ingest all --unattended`, a schedule of hourly or slower. A routine's prompt starts the manual-only `/wiki:ingest` only when the prompt is that one command and nothing else: with any other text around it, or several commands, the model has to start the skill itself, and Claude Code refuses that (`disable-model-invocation`; seen 2026-11-27). For one source at a time, make one routine per source (`/wiki:ingest <key> --unattended`). Each run is a session in the user's history; its results are saved only with step 6.
 6. **user, recommended: turn on saving**, locally, as `/wiki:init`'s **Turning saving on** says (`${CLAUDE_PLUGIN_ROOT}/skills/init/SKILL.md`; wiki-tools `docs/setup.md`, "Optional: saving from Claude"): the ruleset on the default branch (a private repository needs a paid GitHub plan for it to be enforced), the two lines in `.gitignore` and `.gitattributes`, and the committed and pushed `.claude/settings.wiki.json`. In the cloud:
@@ -76,6 +77,59 @@ test -f "$SRC/plugins/wiki/.claude-plugin/plugin.json"
 test -f "$SRC/plugins/wiki/hooks/hooks.json"
 echo "wiki plugin at $SRC/plugins/wiki from wiki-tools $(git -C "$SRC" rev-parse --short HEAD)"
 ```
+
+### Reader plugins
+
+A reader that ships as a plugin with its own MCP server (the `onenote` reader, in `draitchbar/aitchbar-ai-tools`) loads in the cloud next to the wiki plugin. The OneNote reader redeems a refresh token held by the environment, so a routine can ingest with the user's machine off. The contract's Caveats say how the source runs there; this section is the environment.
+
+**An environment of its own**, one per wiki that uses a reader with a token. The network secret below serves every session of its environment, so the plain `wikis` environment above stays free of it, and another wiki's sessions never get it. Keep other sources' scheduled runs (mail, chats) in a different environment: a run that reads mail or chats could otherwise use the token.
+
+**Setup script**, the lines to add after the wiki-tools ones. The reader is cloned at a pinned commit, never a branch: it handles the token. Replace `<tenant>` and `<client-id>` with the reader's app registration (the reader's setup page says how; they are not secrets, but keep them out of the wiki's repo and this page).
+
+```bash
+# reader: the onenote plugin at a pinned commit (it handles the token)
+READER=/opt/aitchbar-ai-tools
+rm -rf "$READER"
+git clone -q https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
+git -C "$READER" checkout -q 5dac5c50fe92c7fc6ca7fd4b3dca8d6f25983637
+test -f "$READER/plugins/onenote/.mcp.json"
+# its config, for the user the session runs as (root, checked 2026-12-15)
+mkdir -p /root/.config/onenote-graph
+chmod 700 /root/.config/onenote-graph
+printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/onenote-graph/config.json
+```
+
+Changing the pinned commit rebuilds the snapshot, like any change to the script.
+
+**Environment variables:**
+
+- `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki:/opt/aitchbar-ai-tools/plugins/onenote` (`:`-separated).
+- `ONENOTE_REFRESH_TOKEN=network-secret`. This is a mode word, not the token: it tells the reader to leave the token out of its request, for the proxy to add.
+- `MCP_TOOL_TIMEOUT=900000`. Without it a cloud session stops waiting for a tool call after 60 seconds, and a `section-export` of a 135-page section took about 150 seconds (checked 2026-12-15: it timed out without the variable and finished with it).
+- Never `ONENOTE_ACCESS_TOKEN`: it wins over the refresh mode and would pin one hour's token.
+
+**Network access:** Limited (the default), and under Allowed domains add `graph.microsoft.com` and `login.microsoftonline.com`. Without Graph the reader's `status` shows `working: false` (the proxy answers 403). The second is listed to match the reader's page; a secret's host is reachable at any level.
+
+**The network secret** (user, in the environment's settings): type **Body parameter**, host `login.microsoftonline.com`, name `refresh_token`. The form may offer a path prefix; setting it to the token path (`/<tenant>/oauth2/v2.0/token`) narrows where the proxy adds the field. The value comes from `export-refresh`, which the user runs **in their own terminal** (the reader's setup page has the command) and pastes straight into the secret form. Never into a session, the wiki, the setup script or a chat: it is a 90-day credential. The form shows the secret never again; to change it, delete it and add it again. If the form has no Body parameter type (Team and Enterprise Admins and Users get a shorter form), the fallback is the variable `ONENOTE_REFRESH_TOKEN=<the token>` in place of `network-secret`; then anyone who uses the environment can read it, the session and its model included. Don't use the fallback in a shared environment.
+
+**The risk** (decision and reasons: `docs/plans/onenote-source.md`, 2.7):
+
+- The secret serves every session of the environment. Any process in a session can send the token request and get a new refresh token back: `curl` to the token host gets the secret added by the proxy. The guard refuses shell text naming the token endpoint; it is a guardrail, not a boundary (Python with a built URL passes). Accepted for the user's own environment and private repository, with the reader's own app registration that holds only `Notes.Read` and `offline_access`.
+- The session runs as `root`, so it can write the reader's clone. The reader is read-only by what it requests, but a changed clone would not be.
+- The reader can list the whole notebook, not only the instance's sections. Only the contract keeps a session to those sections.
+- What git gets: page ids, section paths, text hashes and, from the history, when pages changed. Titles and text stay out (`docs/sources.md`, "Moving to repo state").
+
+**The token's life.** Up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
+
+**Revoking it**, one step, from Microsoft's documentation; **not yet tested in the cloud**:
+
+- A work account: sign out of all sessions (the user's "Sign out everywhere" at mysignins.microsoft.com, or an admin's "Revoke sessions"). It takes effect in minutes.
+- A personal account: remove the app at account.live.com/consent/Manage, or "Sign out everywhere"; up to 24 hours.
+- Either ends every refresh token of the user, local sign-ins too: sign in again locally. Then delete the network secret. An access token already issued lasts about an hour more.
+
+**Testing a branch before it is merged.** The setup script above clones `main`. To try a wiki-tools branch, put `--branch <branch>` in its clone line (the plugin's self-update then leaves it alone, **Keeping the plugin current**). A push to the branch doesn't rebuild the snapshot: change a comment in the script after each push. Then read the clone's commit as step 4 says, to see which commit the session runs. Change the line back to `main` after the merge.
+
+**First checks in a session** (user: start it with this wiki only and this environment): the reader's `status` says `source` `ONENOTE_REFRESH_TOKEN`, `refreshMode` `network-secret` and `working` true (`signedIn` is always true in this mode); `{wiki} sources check-settings` and `{wiki} sources show <key>` report nothing missing. The routine: step 5, with the prompt `/wiki:ingest <key> --unattended`.
 
 ### Keeping the plugin current
 
