@@ -390,4 +390,4 @@ OneNote W2's checks before the code (plan section 8) in a work wiki's private re
 - Page modified times equal their created times, also for edited pages, so only content comparison finds an edit (what W2's repo state does).
 - The reader clone is writable by the session (it runs as `root`), and the `sections` tool lists the whole notebook, not only the instance's sections; only the contract keeps a session inside its sections.
 
-**Not yet run:** C1's day-later redeem of the same seed (due 2026-12-16), then C3's revocation (last; it ends the seed and the local sign-in); the "Not sent" marker text.
+**Not yet run:** C1's day-later redeem of the same seed (due 2026-12-16); C3's revocation, postponed by the user with no date, so "revocation cuts off the cloud token" is untested; the "Not sent" marker text.
