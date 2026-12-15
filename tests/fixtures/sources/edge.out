@@ -36,10 +36,10 @@ sources: invalid key 'a?b'
 == show raw
 rc=0
 -- out
-raw is built in: new or changed files in raw/ that the raw/sync-log.md history does not list. Last checked: never
+raw is built in: new or changed files in raw/ (not raw/state/, which scripts write) that the raw/sync-log.md history does not list. Last checked: never
 -- err
 -- merged
-raw is built in: new or changed files in raw/ that the raw/sync-log.md history does not list. Last checked: never
+raw is built in: new or changed files in raw/ (not raw/state/, which scripts write) that the raw/sync-log.md history does not list. Last checked: never
 == catalog x
 rc=1
 -- out

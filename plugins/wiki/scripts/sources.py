@@ -297,8 +297,8 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
         raise Die("usage: {wiki} sources show <key>")
     k = args[0]
     if k == "raw":
-        out("raw is built in: new or changed files in raw/ that the raw/sync-log.md history "
-            "does not list. Last checked: %s" % w.state_of("raw"))
+        out("raw is built in: new or changed files in raw/ (not raw/state/, which scripts write) "
+            "that the raw/sync-log.md history does not list. Last checked: %s" % w.state_of("raw"))
         return 0
     f, t, c = _instance(w, k)
     why = w.no_reader(c, f)
