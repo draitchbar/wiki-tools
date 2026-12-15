@@ -160,6 +160,16 @@ def ss_raw(tmp_path_factory, cli):
     out["same-day"] = status()
     write(log, "last_checked_raw: 2026-10-21\n")
     out["before"] = status()
+    # raw/state/ is script-written state, not a new download: untracked,
+    # modified, and committed on a day after the check, it is not new.
+    write(w / "raw/state/x.tsv", "a\t1\n")
+    out["state-untracked"] = status()
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "state", date="2026-10-22T12:00:00")
+    write(w / "raw/state/x.tsv", "a\t2\n")
+    out["state-modified"] = status()
+    git(w, "commit", "-qam", "state again", date="2026-10-23T12:00:00")
+    out["state-committed"] = status()
     write(w / ".gitignore", "*.pdf\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "ignore", date="2026-10-01T12:00:00")
@@ -190,6 +200,9 @@ def ss_raw(tmp_path_factory, cli):
     pytest.param("committed", False, id="sync-status/raw-committed"),
     pytest.param("same-day", False, id="sync-status/raw-committed-same-day"),
     pytest.param("before", True, id="sync-status/raw-committed-before"),
+    pytest.param("state-untracked", True, id="sync-status/raw-state-untracked"),
+    pytest.param("state-modified", True, id="sync-status/raw-state-modified"),
+    pytest.param("state-committed", True, id="sync-status/raw-state-committed"),
     pytest.param("ignored", False, id="sync-status/raw-ignored"),
     pytest.param("ignored-old", True, id="sync-status/raw-ignored-old"),
     pytest.param("ignored-dir-old", True, id="sync-status/raw-ignored-dir-old"),
