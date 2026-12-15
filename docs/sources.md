@@ -47,7 +47,7 @@ After the move the old `<cache>/ingested/` snapshots may be deleted. The state f
 
 If the wiki's `.gitignore` hides `raw/`, the file can't be committed and the call refuses. `file-snapshot` says which line hides it and what to add: change `raw/` to `raw/*`, then add `!raw/state/` and `!raw/state/*.tsv` after it (git can't re-include a file below an ignored folder).
 
-Two machines share the state once both are on the same commit; `{wiki} save --update` before an attended ingest. A merge conflict in the file keeps both sides' rows, one per URI (the save skill's rule).
+Two machines share the state once both are on the same commit; `{wiki} save --update` before an attended ingest. A merge conflict in the file keeps both sides' rows; two rows for one URI with different tokens both stay (the next ingest checks that page again).
 
 ## Proton Drive CLI
 
