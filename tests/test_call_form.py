@@ -75,6 +75,11 @@ ACCEPTED = [
      ["lint", "\u00e6\u00f8\u00e5", "\u65e5\u672c\u8a9e", "\u0661\u0662\u0663", "e\u0301", "\u00bd"]),
     ("spaces", " lint   x  ", ["lint", "x"]),
     ("dots-in-word", "lint a..b x.", ["lint", "a..b", "x."]),
+    # file-snapshot's clear and --merge (the repo state; _CF_OPTION).
+    ("file-snapshot-clear", "file-snapshot notes clear", ["file-snapshot", "notes", "clear"]),
+    ("file-snapshot-compare-merge", "file-snapshot notes compare --merge",
+     ["file-snapshot", "notes", "compare", "--merge"]),
+    ("file-snapshot-save-merge", "file-snapshot notes save --merge", ["file-snapshot", "notes", "save", "--merge"]),
 ]
 
 
