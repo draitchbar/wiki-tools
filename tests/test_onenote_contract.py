@@ -8,17 +8,21 @@ renders seven allow rules and the nine denies, `select` picks the right
 name in each client, and the denies refuse the script's sign-in and token
 commands and a call to the token host in every shell, deciding check
 `source_denies`, but pass commands that only name OneNote (plan section 7).
-In-process (docs/adr.md, 6); made-up wiki and values."""
+The state parts (W2, plan 2.6): `snapshot: repo`, the three file-snapshot
+calls, the matrix, the two-sided edit rule, the legacy clause, the stops
+and the cloud caveat; the no-state line the contract quotes is the one
+file-snapshot prints. In-process (docs/adr.md, 6); made-up wiki and values."""
 
 import re
 import shutil
 
 import contract
+import file_snapshot
 import pytest
 import reader_checks
 import readers
 import sourcelib
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from conftest import PLUGIN, TESTS, call_main, copytree, git, posix, write
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 ONENOTE = posix(PLUGIN / "sources" / "onenote" / "SOURCE.md")
@@ -221,6 +225,13 @@ def test_mcp_tools_in_guard(gw):
     assert deciding(copilot("onenote-page", ti), gw) == ""
     assert deciding(copilot("onenote-page", bad), gw) == "reader_inputs"
     assert deciding(copilot("onenote-recent", {}), gw) == "known_tool"
+    # `walk` (W2): in the cache it passes; naming a source folder, refused.
+    walk = dict(ti, walk=CACHE_DIR + "../walk.tsv")
+    in_sources = dict(ti, walk=posix(gw / ".claude" / "sources" / "walk.tsv"))
+    for payload, name in ((claude, LIT + "page"), (copilot, "onenote-page"),
+                          (claude, LIT + "section-export"), (copilot, "onenote-section-export")):
+        assert deciding(payload(name, walk), gw) == "", name
+        assert deciding(payload(name, in_sources), gw) == "reader_inputs", name
 
 
 def test_caveats_text():
@@ -253,3 +264,149 @@ def test_bind_names_denies_and_no_reader_paths():
     assert "**Known reader: the `onenote` plugin's MCP server**" in bind
     assert "never a clone or a script path" in bind
     assert "no `PowerShell(...)` copies" in bind
+
+
+# --- W2: the state in the repo (plan 2.6) ------------------------------------
+
+NO_STATE = "file-snapshot: no saved state raw/state/<key>.tsv yet; every row is new."
+
+
+def test_snapshot_repo_key():
+    """`snapshot: repo` right after `cite_prefix`, outside the probe and
+    operations lines (test_wiki_check's local-type-probe-groups replaces
+    them as one block)."""
+    assert re.search(r"^cite_prefix: OneNote\nsnapshot: repo\nprobe: ", TEXT, re.M)
+    assert TEXT.count("\nsnapshot:") == 1
+
+
+def test_no_state_line_is_file_snapshots(tmp_path):
+    """The line Check quotes is what `compare --merge` prints for an
+    onenote instance with no `raw/state/<key>.tsv` (repo mode from the
+    contract), with the key filled in."""
+    w = tmp_path / "sw"
+    git(tmp_path, "init", "-q", "sw")
+    write(w / INST / "garden.md", "---\nkey: garden\ntype: onenote\nsections:\n  - Home notes > Garden\n---\n")
+    home = tmp_path / "home"
+    write(home / ".cache/wiki-sources/sw/garden/walk.tsv", "1-a\tHome notes > Garden/1-a\tsha256:00\n")
+    r = call_main(file_snapshot.main, ["garden", "compare", "--merge"], cwd=w, env={"HOME": posix(home)})
+    assert r.rc == 0, r.merged
+    assert NO_STATE.replace("<key>", "garden") in r.out.decode("utf-8")
+    assert NO_STATE in section("Check")
+
+
+def test_state_paragraph():
+    """State: rows of id, path and hash in raw/state/<key>.tsv; no titles,
+    no text; the cache keeps no page copies."""
+    head = TEXT.split("\n## Bind\n")[0]
+    state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
+    assert "`raw/state/<key>.tsv`" in state and "`{wiki} file-snapshot`" in state
+    assert "No titles, no text" in state and "a row no wiki page cites is a skipped page" in state
+    assert "`<cache>/walk.tsv`" in state and "the cache keeps no page copies" in state
+    assert "**Snapshots.**" not in TEXT
+
+
+def test_legacy_clause():
+    """A reader without walk rows keeps the old cache snapshots, local only;
+    in a cloud session Check stops and says why (M6 f)."""
+    head = TEXT.split("\n## Bind\n")[0]
+    legacy = next(ln for ln in head.splitlines() if ln.startswith("**Legacy readers**"))
+    assert "writes no walk rows" in legacy and "in local sessions only" in legacy
+    assert "makes no `{wiki} file-snapshot` call" in legacy
+    assert "`<cache>/ingested/" in legacy and "`<cache>/ingested/_skipped/`" in legacy and "`diff -B -w`" in legacy
+    assert "Snapshots are a cache, never part of the repo" in legacy and "is the move" in legacy
+    assert "In a cloud session, a legacy reader (**State**) stops the ingest" in section("Check")
+
+
+def test_check_state_stop():
+    """No state yet: unattended or in a cloud session, Check stops with
+    nothing changed; attended and local, the move."""
+    check = section("Check")
+    assert ("unattended or in a cloud session, stop with nothing changed and report "
+            "`state not in the repo yet: run one attended ingest`") in check
+    assert "this ingest is the move" in check
+
+
+def test_reseed_message():
+    """M5: `working: false` is a failed Check; the reader's refresh error
+    gives the re-seed line; the status fields are in the table."""
+    head = TEXT.split("\n## Bind\n")[0]
+    probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
+    assert "`working: false`" in probe and "`token refresh failed (…)`" in probe
+    assert 're-seed the secret (`export-refresh`)' in probe
+    row = next(ln for ln in caveat("Reader seen working").splitlines() if ln.startswith("  | show scope |"))
+    for f in ("source", "refreshMode", "working", "error"):
+        assert "`%s`" % f in row, f
+
+
+def test_list_new_calls_in_order():
+    """clear, compare --merge, save --merge, then the state file staged;
+    no section picked: no call; the walk, never a glob of the cache (#237)."""
+    ln = section("List new")
+    calls = ["`{wiki} file-snapshot <key> clear`", "`{wiki} file-snapshot <key> compare --merge`",
+             "`{wiki} file-snapshot <key> save --merge`", "`git add raw/state/<key>.tsv`"]
+    at = [ln.index(c) for c in calls]
+    assert at == sorted(at), at
+    assert "If none is picked, read nothing and make no `{wiki} file-snapshot` call" in ln
+    assert "never by globbing `<cache>`" in ln
+    assert "the walk file `<cache>/walk.tsv`" in ln
+    assert "the snapshots hold the list" not in ln and "their rows are in the state file" in ln
+
+
+def test_matrix():
+    """The table of compare's lines against cited and uncited (plan 2.6;
+    R-T4: a merged repeat goes to the two-sided edit check)."""
+    rows = {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(
+        r"^   \| (.+?) \| (.+?) \| (.+?) \|$", section("List new"), re.M)}
+    assert rows["`compare` says"] == ("cited", "uncited")
+    assert rows["`new`"][0].startswith("ingested earlier without a row") and "not proposed" in rows["`new`"][0]
+    assert rows["`new`"][1].startswith("**new**")
+    assert rows["`changed (was unreadable)`"] == ("as `changed`, cited", "**new** (it was never read)")
+    assert rows["`changed (was ?)` (a merged repeat) or `changed`"][0] == "**edited?** (below)"
+    assert rows["`changed (was ?)` (a merged repeat) or `changed`"][1].startswith("a skipped page changed")
+    assert rows["`moved` (another section)"][1] == "nothing"
+    assert rows["no line"] == ("unchanged", "still skipped")
+    assert rows["any line whose token is `unreadable` (not `was unreadable`)"][0] == "**a page that can't be read** (below)"
+
+
+def test_two_sided_edit_and_skips():
+    """Edited? both ways; unattended a removed statement is a question; a
+    page whose citations were all removed counts as skipped (M6 e); the
+    unreadable row replaces the skipped-unreadable record (M6 a); a change
+    of reader saves the walk (M6 b); the empty cursor gives cited pages
+    rows (M6 c)."""
+    ln = section("List new")
+    assert "**Edited?** is two-sided" in ln and "**or** a statement the citing pages make from it is no longer in it" in ln
+    assert "such a removed statement is an `unclear` question, never a silent change" in ln
+    assert "A page whose citations were all removed (a merge, an audit fix) is uncited, so it counts as skipped" in ln
+    assert "Its `unreadable` row is saved like any other and takes the place of a skipped-as-unreadable record" in ln
+    assert "`_skipped/` snapshot holding only the line" not in ln
+    assert "If the differences are only rendering, save the walk (step 4)" in ln
+    assert "they get their rows with this ingest" in ln
+    assert "**move to repo state**, once, attended and local" in ln
+
+
+def test_bind_walk_row():
+    """Bind test 5 checks one walk row."""
+    test5 = next(ln for ln in section("Bind").splitlines() if ln.startswith("5. "))
+    assert "the walk file `<cache>/walk.tsv`" in test5 and "the walk got one row" in test5
+    assert "`<section path>/<page id>`" in test5 and "No row: the reader is a legacy one" in test5
+
+
+def test_caveats_state_and_cloud():
+    """`walk` for page and section-export; `~` on Windows (m10); the cloud
+    caveat: environment, timeout, the seed, never ONENOTE_ACCESS_TOKEN."""
+    seen = caveat("Reader seen working")
+    for op in ("read page", "read section"):
+        row = next(ln for ln in seen.splitlines() if ln.startswith("  | %s |" % op))
+        assert "`walk`" in row, op
+    assert "`~/.cache/wiki-sources/<wiki>/<key>/walk.tsv`" in seen
+    assert "On Windows the reader expands `~` by `USERPROFILE`, while the wiki's cache uses `HOME` first" in seen
+    assert "`compare` says `no walk file` (fail closed)" in seen
+    assert "Never set `ONENOTE_ACCESS_TOKEN` in the cloud" in seen
+    assert "For an unattended run it reads `ONENOTE_ACCESS_TOKEN`" not in TEXT
+    cloud = caveat("In a cloud routine")
+    assert "`{plugin}/cloud/SETUP.md`, **Reader plugins**" in cloud
+    assert "`ONENOTE_REFRESH_TOKEN=network-secret`" in cloud and "`MCP_TOOL_TIMEOUT=900000`" in cloud
+    assert "`graph.microsoft.com` and `login.microsoftonline.com` allowed" in cloud
+    assert "re-seed by day 80" in cloud and "up to 90 days" in cloud and "so read `working`" in cloud
+    assert 're-seed the secret (`export-refresh`)' in cloud and "No titles, no text" in cloud
