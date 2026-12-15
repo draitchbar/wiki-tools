@@ -259,3 +259,36 @@ def test_home_unset(fs):
     """Neither HOME nor USERPROFILE: refused, never /.cache."""
     r = fs[3]("teams", "compare", env={"HOME": None, "USERPROFILE": None})
     assert (r.rc, r.out, r.err) == (1, b"", b"file-snapshot: HOME is not set.\n"), r
+
+
+@pytest.mark.checks("file-snapshot/golden-cache-mode")
+def test_golden_cache_mode(fs):
+    """A pin of the cache mode's whole output (a type without `snapshot:`,
+    no --merge): compare's and save's stdout in full, and files.tsv's bytes
+    as the walk had them (unsorted, a size with a leading zero kept)."""
+    t, _, _, fss = fs
+    write(t / "fsw/.claude/sources/instances/golden.md",
+          "---\nkey: golden\ntype: ms-teams\nfolders:\n  - Files | file:///g!d/\n---\n")
+    d = t / "fshome/.cache/wiki-sources/fsw/golden"
+    walk1 = "g3\tFiles/z.pdf\t30\ng1\tFiles/b.docx\t010\ng2\tFiles/a.md\t5\n"
+    write(d / "walk.tsv", walk1)
+    r = fss("golden", "compare")
+    assert (r.rc, r.err) == (0, b""), r
+    assert r.out.decode() == ("file-snapshot: no files.tsv yet; every file is new.\n"
+                              "new\tFiles/a.md\t5\nnew\tFiles/b.docx\t010\nnew\tFiles/z.pdf\t30\n"
+                              "file-snapshot: summary: 3 new, 0 changed, 0 moved, 0 removed, 0 unchanged\n")
+    r = fss("golden", "save")
+    assert (r.rc, r.err, norm(r.out.decode(), t)) == (
+        0, b"", "file-snapshot: saved 3 files to @TMP@/fshome/.cache/wiki-sources/fsw/golden/files.tsv\n"), r
+    assert (d / "files.tsv").read_bytes() == walk1.encode()
+    assert not (d / "walk.tsv").exists()
+    walk2 = "g4\tFiles/c.txt\t1\ng1\tFiles/b.docx\t10\ng3\tFiles/Old/z.pdf\t30\n"
+    write(d / "walk.tsv", walk2)
+    r = fss("golden", "compare")
+    assert (r.rc, r.err) == (0, b""), r
+    assert r.out.decode() == ("moved\tFiles/Old/z.pdf\tfrom Files/z.pdf\nremoved\tFiles/a.md\t5\nnew\tFiles/c.txt\t1\n"
+                              "file-snapshot: summary: 1 new, 0 changed, 1 moved, 1 removed, 1 unchanged\n")
+    r = fss("golden", "save")
+    assert (r.rc, r.err, norm(r.out.decode(), t)) == (
+        0, b"", "file-snapshot: saved 3 files to @TMP@/fshome/.cache/wiki-sources/fsw/golden/files.tsv\n"), r
+    assert (d / "files.tsv").read_bytes() == walk2.encode()
