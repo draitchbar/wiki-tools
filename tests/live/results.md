@@ -390,4 +390,6 @@ OneNote W2's checks before the code (plan section 8) in a work wiki's private re
 - Page modified times equal their created times, also for edited pages, so only content comparison finds an edit (what W2's repo state does).
 - The reader clone is writable by the session (it runs as `root`), and the `sections` tool lists the whole notebook, not only the instance's sections; only the contract keeps a session inside its sections.
 
+**Timeout, re-run the same day:** with `MCP_TOOL_TIMEOUT=900000` added to the environment's variables (set by the user, not printed by the session), a new session's `section-export` of the same 135-page section was still running at 120 s, when Claude Code moved it to the background, and was found finished at about 152 s: `pageCount` 135, `failed` 0. No control run without the variable; a routine waiting on a backgrounded call is untested.
+
 **Not yet run:** C1's day-later redeem of the same seed (due 2026-12-16); C3's revocation, postponed by the user with no date, so "revocation cuts off the cloud token" is untested; the "Not sent" marker text.
