@@ -36,6 +36,19 @@ The wiki binds the plugin through the MCP server it ships (key `onenote`; `statu
 
 **Moving an existing `onenote` instance (rebind once):** run `/wiki:bind-reader onenote`, install the instance file it drafts, paste the settings lines it gives, and **remove the old seven per-command rules (`Bash(… onenote.sh …)`) from `~/.claude/settings.json` by hand** (`check-settings` doesn't list them as stale). Snapshots, cursor and citations carry over. An older instance with `reader_plugin` or `reader_script` keys stays valid: both keys are ignored, and a `plugin:<command>` item (never drafted) reads as "needs a newer wiki plugin".
 
+**Moving to repo state:** the `onenote` instance keeps its state (which pages were seen, ingested or skipped) in the wiki's repo, in `raw/state/<key>.tsv`, instead of the local cache, so a local run and a cloud routine share it (`plugins/wiki/cloud/SETUP.md`, "Reader plugins"). Each instance moves once:
+
+1. **Update the wiki plugin on every machine that ingests the wiki first** (`docs/setup.md`, "Per machine"). A machine on an older plugin keeps the cache snapshots and would propose pages again.
+2. `{wiki} save --update`, so the repo is current.
+3. **You** run `/wiki:ingest <key>` in the wiki, locally and attended (a skill only you can start). With no saved state it reads every section once (a one-time cost), compares each page with the old cache snapshots one last time, and commits `raw/state/<key>.tsv` with the ingest. Then `/wiki:save`.
+4. Run `/wiki:ingest <key>` again: it should find nothing new.
+
+After the move the old `<cache>/ingested/` snapshots may be deleted. The state file holds URIs, section paths and text hashes only: no titles, no text. Anyone with the repository can still test a guess of a page's whole text against a hash, so keep the repository private.
+
+If the wiki's `.gitignore` hides `raw/`, the file can't be committed and the call refuses. `file-snapshot` says which line hides it and what to add: change `raw/` to `raw/*`, then add `!raw/state/` and `!raw/state/*.tsv` after it (git can't re-include a file below an ignored folder).
+
+Two machines share the state once both are on the same commit; `{wiki} save --update` before an attended ingest. A merge conflict in the file keeps both sides' rows; two rows for one URI with different tokens both stay (the next ingest checks that page again).
+
 ## Proton Drive CLI
 
 The reader for the `proton-files` type, its CLI's recorded syntax, the CLI's setup and the reader's tests live in the `proton` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/proton/README.md`; its design, the decisions and the hardening backlog in `docs/proton-design.md` there), since 2026-11-07. Here: the contract (`plugins/wiki/sources/proton-files/SOURCE.md`) and the guard word `proton-drive`.
