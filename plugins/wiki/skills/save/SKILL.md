@@ -63,6 +63,7 @@ run: <py> -I -S -X utf8 '<root>/scripts/wiki.py' save --allow '<path>' ...
 | File | Rule |
 |---|---|
 | `raw/sync-log.md` | For each source key, its state lines (`<field>_<key>: …`) come from the side whose newest history row for that key is later (same date: keep the remote's state lines); the history table keeps both sides' rows, by date. Items both sides ingested may now be on pages twice; the page rule handles that. |
+| `raw/state/*.tsv` | Keep both sides' rows, one row per URI (either side's; the next ingest re-compares that page). |
 | `open-questions.md` | Keep both sides' blocks. Two blocks with the same ID but different questions: the remote's keeps its ID, this side's gets a new one (`-2`, `-3`, as ingest's **Open questions** says), and its `^[open: <id>]` markers on this side's pages are rewritten to it. The same question on both sides is one block, merged as ingest merges questions. |
 | Pages under `wiki/`, `wiki/index.md` | Combine both sides: every fact, citation and index row from either. Two different figures for the same fact are both kept, each with its citation, and raise a `conflict` question (`open-questions.md`, as ingest's **Open questions** says), whose marker goes after the two figures. `updated:` takes the later date. |
 | Anything else | Combine both sides. Where that isn't possible, keep the remote's version and record what was dropped. |

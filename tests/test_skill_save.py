@@ -88,6 +88,17 @@ def test_conflict_rules_in_one_place():
     ingest = (SKILLS / "ingest" / "SKILL.md").read_text(encoding="utf-8")
     assert "skills/save/SKILL.md" in ingest and "**Conflicts**" in ingest
     assert "| `raw/sync-log.md` |" not in ingest, "the rule table lives in the save skill only"
+    assert "| `raw/state/*.tsv` |" not in ingest
+    assert "| `raw/state/*.tsv` | Keep both sides' rows, one row per URI" in rules
+
+
+@pytest.mark.checks("save-skill/ingest-state-paths")
+def test_ingest_state_paths():
+    ingest = (SKILLS / "ingest" / "SKILL.md").read_text(encoding="utf-8")
+    raw = next(ln for ln in ingest.splitlines() if ln.startswith("**raw**:"))
+    assert "leaving out `raw/state/` and `raw/sync-log.md`" in raw
+    unattended = ingest[ingest.index("## Unattended"):]
+    assert "git status --porcelain -- wiki raw/sync-log.md raw/state open-questions.md" in unattended
 
 
 @pytest.mark.checks("save-skill/permission")
