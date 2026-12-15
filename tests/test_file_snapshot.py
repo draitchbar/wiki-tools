@@ -345,7 +345,8 @@ REPO_NAMES = ["file-snapshot/repo-first-run-note", "file-snapshot/repo-walk-repe
               "file-snapshot/repo-cache-only-walk", "file-snapshot/repo-changed-was-unreadable",
               "file-snapshot/merge-kept", "file-snapshot/repo-removed-without-merge", "file-snapshot/merge-save",
               "file-snapshot/token-numbers", "file-snapshot/token-text", "file-snapshot/state-repeat-was-unknown",
-              "file-snapshot/state-repeat-saved-once", "file-snapshot/repo-bad-token",
+              "file-snapshot/state-repeat-saved-once", "file-snapshot/state-repeat-kept-until-walked",
+              "file-snapshot/repo-ignored-tsv", "file-snapshot/repo-advice-reincludes", "file-snapshot/repo-bad-token",
               "file-snapshot/repo-malformed-restore"]
 
 
@@ -365,27 +366,36 @@ def test_repo_story(fs):
         "new\tB/S/p1\tunreadable\nnew\tB/S/p2\tsha256:b2\n"
         "file-snapshot: summary: 2 new, 0 changed, 0 moved, 0 removed, 0 unchanged, 1 repeated\n"), "")
     assert not (w / "raw").exists()
-    advice = ("so it can't be committed. Add the line !raw/state/ after that pattern; if the pattern ignores the "
-              "folder raw/ itself (raw/), change it to raw/* first: git can't re-include a file below an ignored "
-              "folder.\n")
-    for pattern in ("raw/", "raw/*"):
-        write(w / ".gitignore", "*.pdf\n%s\n" % pattern)
+    advice = ("so it can't be committed. Add the lines !raw/state/ and !raw/state/*.tsv after that pattern; if "
+              "the pattern ignores the folder raw/ itself (raw/), change it to raw/* first: git can't re-include a "
+              "file below an ignored folder.\n")
+    try:
+        for pattern in ("raw/", "raw/*", "*.tsv"):
+            write(w / ".gitignore", "*.pdf\n%s\n" % pattern)
+            assert _out(fss("repo-notes", "save"), t) == (
+                1, "", "file-snapshot: raw/state/repo-notes.tsv is ignored by git (.gitignore:2 %s), %s"
+                % (pattern, advice))
+        (w / ".gitignore").unlink()
+        outside = t / "global-ignore"
+        write(outside, "raw/\n")
+        git(w, "config", "core.excludesFile", posix(outside))
         assert _out(fss("repo-notes", "save"), t) == (1, "", "file-snapshot: raw/state/repo-notes.tsv is ignored "
-                                                            "by git by .gitignore:2 %s, %s" % (pattern, advice))
-    (w / ".gitignore").unlink()
-    outside = t / "global-ignore"
-    write(outside, "raw/\n")
-    git(w, "config", "core.excludesFile", posix(outside))
-    assert _out(fss("repo-notes", "save"), t) == (1, "", "file-snapshot: raw/state/repo-notes.tsv is ignored "
-                                                        "by git by global-ignore:1 raw/, %s" % advice)
-    git(w, "config", "--unset", "core.excludesFile")
-    assert not state.exists() and (d / "walk.tsv").exists()
-    write(w / ".gitignore", "raw/*\n!raw/state/\n")
-    assert _out(fss("repo-notes", "save"), t) == (0, "file-snapshot: saved 2 rows to raw/state/repo-notes.tsv\n",
-                                                  "")
+                                                            "by git (global-ignore:1 raw/), %s" % advice)
+        git(w, "config", "--unset", "core.excludesFile")
+        assert not state.exists() and (d / "walk.tsv").exists()
+        # The advice followed: each pattern re-included.
+        for rules in ("raw/*\n!raw/state/\n!raw/state/*.tsv\n", "raw/**\n!raw/state/\n!raw/state/*.tsv\n"):
+            write(w / ".gitignore", rules)
+            assert file_snapshot.ignore_error(posix(w), "raw/state/repo-notes.tsv") == "", rules
+        write(w / ".gitignore", "*.tsv\n!raw/state/\n!raw/state/*.tsv\n")
+        assert _out(fss("repo-notes", "save"), t) == (
+            0, "file-snapshot: saved 2 rows to raw/state/repo-notes.tsv\n", "")
+    finally:
+        if (w / ".gitignore").exists():
+            (w / ".gitignore").unlink()
+        git(w, "config", "--unset", "core.excludesFile", check=False)
     assert state.read_bytes() == b"p1\tB/S/p1\tunreadable\np2\tB/S/p2\tsha256:b2\n"
     assert sorted(p.name for p in d.iterdir()) == []
-    (w / ".gitignore").unlink()
 
     walk("p3\tB/S/p3\t12\np1\tB/S/p1\tsha256:a1\n")
     assert _out(fss("repo-notes", "compare", "--merge"), t) == (0, (
@@ -401,14 +411,21 @@ def test_repo_story(fs):
         "changed\tB/S/p1\tsha256:A1 (was sha256:a1)",
         "file-snapshot: summary: 0 new, 1 changed, 0 moved, 0 removed, 1 unchanged, 1 kept, 0 repeated", ""]
 
-    write(state, "p2\tB/S/p2\tsha256:b2\np1\tB/S/p1\tsha256:a1\np1\tB/S/p1\tsha256:x9\n")
+    # A repeated URI from a git merge, not in the walk: every row kept.
+    write(state, "p2\tB/S/p2\tsha256:b2\np1\tB/S/p1\tsha256:x9\np1\tB/S/p1\tsha256:a1\n")
+    walk("p2\tB/S/p2\tsha256:b2\n")
+    assert _out(fss("repo-notes", "compare", "--merge"), t) == (0, (
+        "file-snapshot: summary: 0 new, 0 changed, 0 moved, 0 removed, 1 unchanged, 1 kept, 0 repeated\n"), "")
+    assert _out(fss("repo-notes", "save", "--merge"), t) == (
+        0, "file-snapshot: saved 3 rows to raw/state/repo-notes.tsv\n", "")
+    assert state.read_bytes() == b"p1\tB/S/p1\tsha256:a1\np1\tB/S/p1\tsha256:x9\np2\tB/S/p2\tsha256:b2\n"
+    # Then the walk has it: `(was ?)`, saved once.
     walk("p1\tB/S/p1\tsha256:a1\n")
     assert _out(fss("repo-notes", "compare", "--merge"), t)[1].split("\n") == [
         "changed\tB/S/p1\tsha256:a1 (was ?)",
         "file-snapshot: summary: 0 new, 1 changed, 0 moved, 0 removed, 0 unchanged, 1 kept, 0 repeated", ""]
-    walk("p2\tB/S/p2\tsha256:b2\n")
     assert fss("repo-notes", "save", "--merge").rc == 0
-    assert state.read_bytes() == b"p1\tB/S/p1\tsha256:x9\np2\tB/S/p2\tsha256:b2\n"
+    assert state.read_bytes() == b"p1\tB/S/p1\tsha256:a1\np2\tB/S/p2\tsha256:b2\n"
 
     walk("p1\tB/S/p1\tsha 256\n")
     assert _out(fss("repo-notes", "compare"), t) == (1, "", (
@@ -424,7 +441,7 @@ def test_repo_story(fs):
     state.unlink()
 
 
-@pytest.mark.checks("file-snapshot/cache-merge")
+@pytest.mark.checks("file-snapshot/cache-merge", "file-snapshot/cache-merge-repeat-refused")
 def test_cache_merge(fs):
     """--merge without snapshot: repo: the extended rules on the cache's
     files.tsv; a malformed one keeps the cache's advice."""
@@ -443,6 +460,13 @@ def test_cache_merge(fs):
     write(d / "files.tsv", "garbage\n")
     write(d / "walk.tsv", "m3\tF/c\tsha256:cc\n")
     assert "files.tsv is malformed; delete it to start over" in fss("merged", "compare", "--merge").err.decode()
+    # A repeat in files.tsv is damage (no git merge reaches the cache).
+    write(d / "files.tsv", "m1\tF/b\t10\nm1\tF/b\t11\n")
+    for op in ("compare", "save"):
+        r = fss("merged", op, "--merge")
+        assert r.rc == 1 and "files.tsv line 2 repeats URI m1\n" in r.err.decode(), r
+        assert "files.tsv is malformed; delete it to start over" in r.err.decode(), r
+    assert (d / "walk.tsv").exists()
 
 
 @pytest.mark.checks("file-snapshot/repo-link-refused")
@@ -475,7 +499,7 @@ def test_boundary_repo_merge(fs):
     d = t / "fshome/.cache/wiki-sources/fsw/repo-b"
     write(d / "walk.tsv", "u1\tB/S/u1\tsha256:aa\n")
     r = fss("repo-b", "save", "--merge", launcher=True)
-    assert _out(r, t) == (0, "file-snapshot: saved 1 rows to raw/state/repo-b.tsv\n", ""), r
+    assert _out(r, t) == (0, "file-snapshot: saved 1 row to raw/state/repo-b.tsv\n", ""), r
     assert (t / "fsw/raw/state/repo-b.tsv").read_bytes() == b"u1\tB/S/u1\tsha256:aa\n"
     write(d / "walk.tsv", "u2\tB/S/u2\tunreadable\n")
     got, want = fss("repo-b", "compare", "--merge", launcher=True), fss("repo-b", "compare", "--merge")
@@ -490,9 +514,10 @@ def test_boundary_repo_merge(fs):
 @pytest.mark.checks("file-snapshot/core-clean-tokens")
 def test_core_clean_tokens(tmp_path):
     p = write(tmp_path / "s.tsv", "u1\tF/a\tsha256:x\nu1\tF/a\tunreadable\nu2\tF/b\ta b\n")
-    rows, lines, bad = file_snapshot.clean("s.tsv", str(p), tokens=True)
+    rows, lines, bad = file_snapshot.clean("s.tsv", str(p), tokens=True, repeats=True)
     assert rows == [("u1", "F/a", "sha256:x"), ("u1", "F/a", "unreadable")]
     assert bad == ["s.tsv line 3 is not URI<TAB>path<TAB>token: u2\tF/b\ta b"]
+    assert file_snapshot.clean("s.tsv", str(p), tokens=True)[2][0] == "s.tsv line 2 repeats URI u1"
 
 
 @pytest.mark.checks("file-snapshot/core-compare-state")
@@ -510,7 +535,9 @@ def test_core_compare_state():
     assert file_snapshot.differs("10", "010") is False and file_snapshot.differs("10", "1e1") is True
     assert file_snapshot.state_lines(walk, snap) == [
         "u2\tF/B\th:1", "u1\tF/a\t010", "u3\tF/c\th:3", "u4\tF/d\th:4", "u6\tF/f\th:6"]
-    assert file_snapshot.state_lines([("u9", "A/z", "1")], snap, merge=True)[:2] == ["u9\tA/z\t1", "u1\tF/a\t10"]
+    assert file_snapshot.state_lines([("u9", "A/z", "1")], snap, merge=True) == [
+        "u9\tA/z\t1", "u1\tF/a\t10", "u2\tF/b\th:1", "u3\tF/c\th:2", "u3\tF/c\th:3", "u4\tF/d\tunreadable",
+        "u5\tF/e\t1"]
 
 
 @pytest.mark.checks("file-snapshot/contract-snapshot-key")

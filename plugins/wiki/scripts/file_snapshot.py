@@ -27,12 +27,14 @@ Extended rules, with `snapshot: repo` or --merge (without them, exactly
 the cache rules above): the third field is a version token (no
 whitespace; a size, a hash, `unreadable`), two numbers compared as
 numbers, anything else as text; a URI repeated in the walk takes its
-last row (counted as repeated); a URI repeated in the saved state (a git
-merge of two machines' rows) is reported `changed (was ?)` and saved
-once; save writes one row per URI, sorted by path. --merge (compare and
-save) takes the walk as an update: its rows add or replace saved rows by
-URI, saved rows it lacks are kept (counted), never removed. A malformed
-repo state is to be restored from git, never deleted.
+last row (counted as repeated); save writes the rows sorted by path.
+--merge (compare and save) takes the walk as an update: its rows add or
+replace saved rows by URI, saved rows it lacks are kept (counted), never
+removed. In a repo state a repeated URI (a git merge of two machines'
+rows) is no error: compare reports it `changed (was ?)` when the walk
+has it, and its rows are all kept until a walk row replaces them with
+one; in files.tsv a repeat is refused (damage). A malformed repo state
+is to be restored from git, never deleted.
 
 <key> is an instance of an access: tools type (standard or local). On
 Windows, paths in messages are spelled as Python spells them
@@ -74,11 +76,11 @@ Counts = tuple[int, int, int, int, int]  # new, changed, moved, removed, unchang
 Row = tuple[str, str, str]  # uri, path, size or token
 
 
-def clean(name: str, path: str, *, tokens: bool = False) -> tuple[list[Row], list[str], list[str]]:
+def clean(name: str, path: str, *, tokens: bool = False,
+          repeats: bool = False) -> tuple[list[Row], list[str], list[str]]:
     """The file's lines without CRs and blank lines, as (uri, path, size);
-    the lines; and a message per bad line (named name). tokens: the
-    extended rules (a version token for the size; a repeated URI is no
-    error)."""
+    the lines; and a message per bad line (named name). tokens: a version
+    token for the size; repeats: a repeated URI is no error."""
     with open(path, "rb") as fh:
         text = fh.read().decode("utf-8", errors="surrogateescape").replace("\r", "")
     lines = [ln for ln in text.split("\n") if not _BLANK.fullmatch(ln)]
@@ -91,7 +93,7 @@ def clean(name: str, path: str, *, tokens: bool = False) -> tuple[list[Row], lis
         if len(f) != 3 or not f[0] or not f[1] or not third.fullmatch(f[2]):
             bad.append("%s line %d is not URI<TAB>path<TAB>%s: %s" % (name, i, what, ln))
             continue
-        if f[0] in seen and not tokens:
+        if f[0] in seen and not repeats:
             bad.append("%s line %d repeats URI %s" % (name, i, f[0]))
         seen.add(f[0])
         rows.append((f[0], f[1], f[2]))
@@ -194,11 +196,14 @@ def compare_state(walk: list[Row], snap: list[Row], *, merge: bool = False) -> t
 
 
 def state_lines(walk: list[Row], snap: list[Row], *, merge: bool = False) -> list[str]:
-    """What save writes under the extended rules: the walk's rows (merge:
-    over snap's), one per URI, sorted by path."""
-    rows = by_uri(snap)[0] if merge else {}
-    rows.update(by_uri(walk)[0])
-    return sorted(("%s\t%s\t%s" % (u, p, t) for u, (p, t) in rows.items()), key=_key)
+    """What save writes under the extended rules: the walk's rows, one per
+    URI; with merge also every snap row of a URI the walk lacks (a
+    repeated one's rows all, for a later compare's `(was ?)`); sorted by
+    path, then by the whole row."""
+    new = by_uri(walk)[0]
+    rows = {"%s\t%s\t%s" % (u, p, t) for u, (p, t) in new.items()}
+    rows.update("%s\t%s\t%s" % r for r in snap if merge and r[0] not in new)
+    return sorted(rows, key=_key)
 
 
 def snapshot_mode(root: str, key: str) -> str:
@@ -245,10 +250,10 @@ def ignore_error(root: str, rel: str) -> str:
     f = v.stdout.decode("utf-8", errors="replace").split("\0")
     src = f[0].replace("\\", "/")
     src = src.rsplit("/", 1)[-1] if _ABS.match(src) else src
-    where = " by %s:%s %s" % (src, f[1], f[2]) if len(f) >= 3 and f[0] else ""
-    return ("%s is ignored by git%s, so it can't be committed. Add the line !raw/state/ after that pattern; "
-            "if the pattern ignores the folder raw/ itself (raw/), change it to raw/* first: git can't "
-            "re-include a file below an ignored folder." % (rel, where))
+    where = " (%s:%s %s)" % (src, f[1], f[2]) if len(f) >= 3 and f[0] else ""
+    return ("%s is ignored by git%s, so it can't be committed. Add the lines !raw/state/ and "
+            "!raw/state/*.tsv after that pattern; if the pattern ignores the folder raw/ itself (raw/), "
+            "change it to raw/* first: git can't re-include a file below an ignored folder." % (rel, where))
 
 
 def clear(walk: str) -> str:
@@ -269,9 +274,10 @@ def save(snap: str, lines: list[str]) -> None:
         raise Die("cannot write %s" % snap) from None
 
 
-def _read(name: str, path: str, fix: str, *, tokens: bool = False) -> tuple[list[Row], list[str]]:
+def _read(name: str, path: str, fix: str, *, tokens: bool = False,
+          repeats: bool = False) -> tuple[list[Row], list[str]]:
     """clean(name, path), its bad lines on stderr, then Die(fix) if any."""
-    rows, lines, bad = clean(name, path, tokens=tokens)
+    rows, lines, bad = clean(name, path, tokens=tokens, repeats=repeats)
     for b in bad:
         sourcelib.err(b)
     if bad:
@@ -348,20 +354,21 @@ def _main(argv: list[str]) -> int:
     ext = tg.repo or merge
     if not os.path.isfile(walk):
         raise Die("no walk file %s; write this run's folder walk there first." % walk)
-    wrows, wlines = _read("walk.tsv", walk, "fix %s and run it again." % walk, tokens=ext)
+    wrows, wlines = _read("walk.tsv", walk, "fix %s and run it again." % walk, tokens=ext, repeats=ext)
     if not wlines:
         out("file-snapshot: WARNING: walk.tsv is empty; a failed listing is more likely than an emptied "
             "library. Check the walk before saving.")
     srows: list[Row] = []
     if (op == "compare" or merge) and os.path.isfile(tg.path):
-        srows, _ = _read(tg.name, tg.path, tg.fix, tokens=ext)
+        srows, _ = _read(tg.name, tg.path, tg.fix, tokens=ext, repeats=tg.repo)
     elif op == "compare":
         out("file-snapshot: " + tg.none_yet)
     if op == "save":
         lines = state_lines(wrows, srows, merge=merge) if ext else wlines
         write_state(root, tg, lines)
         os.remove(walk)
-        out("file-snapshot: saved %d %s to %s" % (len(lines), "rows" if tg.repo else "files", tg.shown))
+        noun = ("row" if len(lines) == 1 else "rows") if tg.repo else "files"
+        out("file-snapshot: saved %d %s to %s" % (len(lines), noun, tg.shown))
         return 0
     res, counts, kept, rep = compare_state(wrows, srows, merge=merge) if ext else (*compare(wrows, srows), 0, 0)
     for ln in res:
