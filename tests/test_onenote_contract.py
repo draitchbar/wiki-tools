@@ -314,7 +314,9 @@ def test_legacy_clause():
     assert "makes no `{wiki} file-snapshot` call" in legacy
     assert "`<cache>/ingested/" in legacy and "`<cache>/ingested/_skipped/`" in legacy and "`diff -B -w`" in legacy
     assert "Snapshots are a cache, never part of the repo" in legacy and "is the move" in legacy
-    assert "take no walk file (no `walk` input in the session's tool list, and none in the instance's `## Reader`)" in legacy
+    assert "take no walk file (no `walk` input in the tool's schema, and none in the instance's `## Reader`" in legacy
+    assert "load the schema before deciding" in legacy
+    assert "the plugin copy is older than `5dac5c5`: update the reader; there is no fallback" in legacy
     assert "In a cloud session, a legacy reader (**State**: its bound read tools take no walk file) stops" in section("Check")
 
 
@@ -343,6 +345,7 @@ def test_reseed_message():
     probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
     assert "`working: false`); show the reader's error with it" in probe and "`token refresh failed (…)`" in probe
     mode = ("In the refresh mode (`status`'s `source` is `ONENOTE_REFRESH_TOKEN`, with a `refreshMode`; "
+            "with no `source` field, as when the probe is `list notebooks`, a cloud session is the sign of it; "
             '**Caveats**, "In a cloud routine"), report "%s"' % RESEED)
     assert mode in probe
     assert "Otherwise the local sign-in has lapsed: the user signs in again in a terminal (`signinCommand`)" in probe
@@ -359,7 +362,8 @@ def test_list_new_calls_in_order():
     ln = section("List new")
     calls = ["`{wiki} file-snapshot <key> clear`", "`{wiki} file-snapshot <key> compare --merge`",
              "`{wiki} file-snapshot <key> save --merge`", "`git add raw/state/<key>.tsv`"]
-    at = [ln.index(c) for c in calls]
+    step4 = ln.index("\n4. ")
+    at = [ln.index(c) for c in calls[:2]] + [ln.index(c, step4) for c in calls[2:]]
     assert at == sorted(at), at
     assert "If none is picked, read nothing and make no `{wiki} file-snapshot` call" in ln
     assert "never by globbing `<cache>`" in ln
@@ -377,7 +381,8 @@ def test_matrix():
     assert "with the cursor set, **edited?** (below) first" in rows["`new`"][0]
     assert rows["`new`"][0].endswith("with it empty, as ingested")
     assert rows["`new`"][1].startswith("**new**")
-    assert rows["`changed (was unreadable)`"] == ("as `changed`, cited", "**new** (it was never read)")
+    assert rows["`changed (was unreadable)`"] == ("as `changed`, cited",
+                                                  "**new** (it was never read); unattended, in the report only")
     assert rows["`changed (was ?)` (a merged repeat) or `changed`"][0] == "**edited?** (below)"
     assert rows["`changed (was ?)` (a merged repeat) or `changed`"][1].startswith("a skipped page changed")
     assert rows["`moved` (another section)"][1] == "nothing"
@@ -395,12 +400,10 @@ def test_two_sided_edit_and_skips():
     assert "**Edited?** is two-sided" in ln and "**or** a statement the citing pages make from it is no longer in it" in ln
     assert "such a removed statement is an `unclear` question, never a silent change" in ln
     assert "A page whose citations were all removed (a merge, an audit fix) is uncited, so it counts as skipped" in ln
-    assert "the `unreadable` row is saved and takes the place of a skipped-as-unreadable record" in ln
-    assert "a failed **read section** leaves an `unreadable` row, a failed **read page** none" in ln
+    assert "A failed **read section** leaves an `unreadable` row in the walk, a failed **read page** none" in ln
     assert "`_skipped/` snapshot holding only the line" not in ln
     assert "If the differences are only rendering, save the walk (step 4)" in ln
     assert "they get their rows with this ingest" in ln
-    assert "the cursor goes past its section; if the same page fails at a later read of that section, it holds" in ln
     assert "**move to repo state**, once, attended and local" in ln
 
 
@@ -439,13 +442,10 @@ def test_retry_and_left_for_later():
     ln = section("List new")
     assert ln.index("Re-read each page the reads report failed with **read page**") < ln.index(
         "Then run `{wiki} file-snapshot <key> compare --merge`")
-    assert "there is no walk file: skip `compare` and step 4's save for this run" in ln
-    assert ("A page with a saved row (`changed`, token `unreadable`): delete its walk rows before the save "
-            "(step 4), so its saved row stays") in ln
+    assert "there is no walk file: skip `compare`" in ln
     step4 = ln[ln.index("\n4. "):]
     assert ("delete from `<cache>/walk.tsv` every row of a page left for later (a new page not yet decided, "
-            "an edit not yet taken in) and of a saved page that couldn't be read") in step4
-    assert "that the user hasn't moved on from (step 2), or a page left for later, set it instead to one second" in step4
+            "an edit not yet taken in) and of a page whose saved hash must stay") in step4
     assert "Name the unreadable pages by page id" in step4
 
 
@@ -455,3 +455,31 @@ def test_cloud_caveat_accounts_and_fallback():
                             "personal accounts in the cloud are not supported yet): ")
     assert "only if the secret form has no Body parameter, the fallback `ONENOTE_REFRESH_TOKEN=<the token>`" in cloud
     assert "(it prints both dates)" in cloud
+
+
+def test_unreadable_cursor_rules():
+    """B: only a new failure holds the cursor; a saved `unreadable` that
+    still fails doesn't; a saved hash keeps its row and holds it until it
+    reads or the user moves on (then its `unreadable` row is saved); a page
+    that reads again is never ingested unattended if uncited."""
+    ln = section("List new")
+    assert "   - **none** (`new`, token `unreadable`): the row is saved; the failure is new, so the page holds" in ln
+    assert "   - **`unreadable`**, and it still fails (no line): nothing to do; it doesn't hold the cursor." in ln
+    assert "   - **a hash** (`changed`, token `unreadable`): delete its walk rows before the save (step 4), so the hash stays" in ln
+    assert ("It holds the cursor and is reported each run until it reads or, in an attended run, the user moves on "
+            "from it") in ln
+    assert "then keep its `unreadable` row in the walk, so it is saved, and it no longer holds the cursor" in ln
+    assert ("unattended, an uncited one goes to the report only, never ingested (it may be a page skipped on "
+            "purpose); attended, it is proposed as new") in ln
+    assert "If a picked section has a page whose failure holds the cursor (step 2), or a page left for later," in ln
+
+
+def test_unattended_left_out_and_empty_sections():
+    """C: unattended, a raised question counts as taken in, a borderline page
+    left out as skipped; neither holds the cursor. D(2): no walk, no save or
+    git add, and with no state file the cursor stays."""
+    ln = section("List new")
+    assert ("Unattended, a page with a raised question counts as taken in (the question is where it waits), and a "
+            "borderline page left out counts as skipped and is named in the report; neither holds the cursor.") in ln
+    assert "skip `compare`, and step 4's save and `git add raw/state/<key>.tsv`, for this run" in ln
+    assert "With no state file yet, leave `cursor_<key>` as it was too" in ln
