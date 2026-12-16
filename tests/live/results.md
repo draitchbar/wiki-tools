@@ -393,3 +393,25 @@ OneNote W2's checks before the code (plan section 8) in a work wiki's private re
 **Timeout, re-run the same day:** with `MCP_TOOL_TIMEOUT=900000` added to the environment's variables (set by the user, not printed by the session), a new session's `section-export` of the same 135-page section was still running at 120 s, when Claude Code moved it to the background, and was found finished at about 152 s: `pageCount` 135, `failed` 0. No control run without the variable; a routine waiting on a backgrounded call is untested.
 
 **Not yet run:** C1's day-later redeem of the same seed (due 2026-12-16); C3's revocation, postponed by the user with no date, so "revocation cuts off the cloud token" is untested; the "Not sent" marker text.
+
+## W2, the done run (2026-12-16, Claude Code on Windows and in a cloud routine)
+The same work wiki and cloud environment as step 1, after #239's merge: the wiki plugin from a clone (on the W2 branch for the local steps, then `main` at `c0e2c52`), the reader at `5dac5c5` locally and its `main` (`cd8100e`) in the cloud, `MCP_TOOL_TIMEOUT=900000` kept. One instance section. Ids, account, notebook, section and page names left out.
+
+**Passed.**
+- **The move, local and attended** (`/wiki:ingest onenote`, the user's): no saved state, so every section was read with the walk: 1 section, 137 pages, 0 failed (the call went to the background after 120 s and finished). `compare --merge`: 137 new. Against the 135 old cache snapshots: 134 unchanged (131 ingested, 3 skipped), 1 edited, 2 pages without one; 3 pages taken in. `raw/state/onenote.tsv` committed with the ingest, 137 rows, no `unreadable`; `.gitignore` needed no change; `/wiki:save` saved it.
+- **A second local ingest:** nothing new; the section's modified time equalled the cursor, so nothing was read and the state file was unchanged.
+- **Committed settings:** `sources check-settings` found nothing missing; the wiki's settings allow all 7 bound read tools and deny all 9 `reader_deny` items.
+- **C1, the day-later redeem:** a new cloud session a day after the seed: `status` said `source` `ONENOTE_REFRESH_TOKEN`, `refreshMode` `network-secret`, `working` true; `sources check-settings` and `sources show onenote` found nothing missing.
+- **Routine run 1** (`/wiki:ingest onenote --unattended`, a new page added, machine off): the section read fresh, 138 pages, 0 failed; the `section-export` call moved to the background and the run waited for it. Only the new page was new: the 137 rows saved on Windows matched the Linux read. The new page held only a test word and was skipped, its row saved as skipped; the cursor, history row and state committed and saved to the default branch, no holding branch.
+- **Routine run 2:** the section's modified time equalled the cursor: nothing read, nothing re-proposed, a `nothing new` row saved.
+
+**Found and fixed:**
+- `sources show` listed a plugin's tools (`mcp__plugin_…`) as `cloud: unknown`, and reader-selection said such a source can't run in the cloud, though `select` takes them under their bound name: fixed in #239 before the cloud steps (`show` now says "the same, if the cloud environment loads the plugin", which the cloud session confirmed).
+- The cloud guard refuses `git -C` on the reader's clone, so SETUP now says to read its commit from `.git`.
+- A routine run tried `git push` on its session branch because of the cloud's Stop hook (the guard refused it): the ingest skill's unattended Save step now says to decline it.
+
+**Found, left:**
+- At the move, `compare` prints one line per page into the session (137 here); the guard allows no redirect.
+- A first routine run went through every source (the `all` flow) and skipped onenote as checked that day, as `due` says; with the prompt `/wiki:ingest onenote --unattended` the source is read whatever the day.
+
+**Not yet run:** C3's revocation (postponed by the user).

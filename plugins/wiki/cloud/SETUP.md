@@ -86,15 +86,15 @@ A reader that ships as a plugin with its own MCP server (the `onenote` reader, i
 
 **Work accounts only.** The cloud route is for a work account; personal accounts in the cloud are not supported yet.
 
-**Setup script**, the lines to add after the wiki-tools ones. The reader is cloned at a pinned commit, never a branch: it handles the token. Replace `<tenant>` and `<client-id>` with the reader's app registration (the reader's setup page says how; they are not secrets, but keep them out of the wiki's repo and this page).
+**Setup script**, the lines to add after the wiki-tools ones. The reader is cloned from its `main` branch, not pinned (the owner's choice, 2026-12-16): a snapshot holds the reader of `main` when it was built, so anything merged there runs with the token from the next rebuild on, with no step where you choose the commit. To pin it after all, add `git -C "$READER" checkout -q <commit>` after the clone (the refresh mode needs aitchbar-ai-tools `5dac5c5` or later). Replace `<tenant>` and `<client-id>` with the reader's app registration (the reader's setup page says how; they are not secrets, but keep them out of the wiki's repo and this page).
 
 ```bash
-# reader: the onenote plugin at a pinned commit (it handles the token)
+# reader: the onenote plugin from its main branch (not pinned; it handles the token)
 READER=/opt/aitchbar-ai-tools
 rm -rf "$READER"
-git clone -q https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
-git -C "$READER" checkout -q 5dac5c50fe92c7fc6ca7fd4b3dca8d6f25983637
+git clone -q --branch main https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
 test -f "$READER/plugins/onenote/.mcp.json"
+echo "onenote reader at $READER/plugins/onenote from aitchbar-ai-tools $(git -C "$READER" rev-parse --short HEAD)"
 # its config, for the user the session runs as (root, checked 2026-12-15)
 mkdir -p /root/.config/onenote-graph
 chmod 700 /root/.config/onenote-graph
@@ -102,13 +102,13 @@ printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/on
 chmod 600 /root/.config/onenote-graph/config.json
 ```
 
-Changing the pinned commit rebuilds the snapshot, like any change to the script.
+The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: the guard refuses `git -C` on the clone, so Read `/opt/aitchbar-ai-tools/.git/refs/heads/main` (if missing, its line in `.git/packed-refs`), as step 4 does for wiki-tools.
 
 **Environment variables:**
 
 - `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki:/opt/aitchbar-ai-tools/plugins/onenote` (`:`-separated).
 - `ONENOTE_REFRESH_TOKEN=network-secret`. This is a mode word, not the token: it tells the reader to leave the token out of its request, for the proxy to add.
-- `MCP_TOOL_TIMEOUT=900000`. Without it a cloud session stops waiting for a tool call after 60 seconds, and a `section-export` of a 135-page section took about 150 seconds (checked 2026-12-15: it timed out without the variable and finished with it). Checked in an interactive session; a scheduled run waiting on a call that moved to the background is not yet tested.
+- `MCP_TOOL_TIMEOUT=900000`. Without it a cloud session stops waiting for a tool call after 60 seconds, and a `section-export` of a 135-page section took about 150 seconds (checked 2026-12-15: it timed out without the variable and finished with it). Checked in an interactive session, and in a scheduled run (2026-12-16): a 138-page `section-export` moved to the background and the run waited for it.
 - Never `ONENOTE_ACCESS_TOKEN`: it wins over the refresh mode and would pin one hour's token.
 
 **Network access:** Limited (the default), and under Allowed domains add `graph.microsoft.com` and `login.microsoftonline.com`. Without Graph the reader's `status` shows `working: false` (the proxy answers 403). The second is listed to match the reader's page; a secret's host is reachable at any level.
@@ -122,7 +122,7 @@ Changing the pinned commit rebuilds the snapshot, like any change to the script.
 - The reader can list the whole notebook, not only the instance's sections. Only the contract keeps a session to those sections.
 - What git gets: page ids, section paths, text hashes and, from the history, when pages changed. Titles and text stay out (`docs/sources.md`, "Moving to repo state").
 
-**The token's life.** Microsoft's figure (that the same seed still works a day later is still to be checked live): up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
+**The token's life.** Microsoft's figure (the same seed still worked a day later, checked 2026-12-16): up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
 
 **Revoking it**, one step, from Microsoft's documentation; **not yet tested in the cloud**:
 
