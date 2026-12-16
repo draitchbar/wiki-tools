@@ -17,6 +17,7 @@ the canned replies:
   no-ruleset-id      the non_fast_forward rule has no ruleset_id
   many-rules         100 rules (a full page)
   error              every call fails as an HTTP 404
+  forbidden          every call fails as an HTTP 403
   pr-error           as ok, but POST .../pulls fails (422)
 """
 
@@ -47,6 +48,8 @@ if os.environ.get("GH_HOST"):
     fail("fake gh: GH_HOST is set")
 if mode == "error":
     fail("gh: Not Found (HTTP 404)")
+if mode == "forbidden":
+    fail("gh: Forbidden (HTTP 403)")
 if args[:1] != ["api"]:
     fail("fake gh: only api calls")
 path = next((a for a in args if a.startswith("repos/")), "")

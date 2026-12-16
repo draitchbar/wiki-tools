@@ -552,8 +552,11 @@ def protection(g: Git, url: str, base: str) -> str:  # noqa: C901, PLR0912  # do
             if by != "never":
                 raise Refused("%s/%s's ruleset %d lets you bypass it (current_user_can_bypass: %s)"
                               % (o, r, i, by), fix)
-    except _GhError as e:
-        raise Refused("can't check %s/%s's protection of %s: %s" % (o, r, base, e), fix) from None
+    except _GhError as e:  # GitHub answers 404 also for a repository gh's account can't see
+        hint = ("gh's active account may have no access to %s/%s (GitHub answers 404 then too): check "
+                "`gh auth status` and switch with `gh auth switch -u <account>`." % (o, r))
+        raise Refused("can't check %s/%s's protection of %s: %s" % (o, r, base, e),
+                      *([hint] if "HTTP 404" in str(e) else []), fix) from None
     return ""
 
 
