@@ -359,6 +359,8 @@ def _names_block(plugin: str | None, root: str, f: str) -> list[str]:
         cns = sourcelib.cloud_names(p[1], pairs)
         if not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
             where = "the same"
+        elif p[1].startswith("mcp__plugin_"):
+            where = "the same, if the cloud environment loads the plugin"
         elif not cns:
             where = "unknown (no pair in the plugin's sources/connectors.md)"
         elif p[2] and not all(cn in free for cn in cns):
