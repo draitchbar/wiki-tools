@@ -108,7 +108,7 @@ The reader updates only when the snapshot is rebuilt, after any change to the sc
 
 - `CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki:/opt/aitchbar-ai-tools/plugins/onenote` (`:`-separated).
 - `ONENOTE_REFRESH_TOKEN=network-secret`. This is a mode word, not the token: it tells the reader to leave the token out of its request, for the proxy to add.
-- `MCP_TOOL_TIMEOUT=900000`. Without it a cloud session stops waiting for a tool call after 60 seconds, and a `section-export` of a 135-page section took about 150 seconds (checked 2026-12-15: it timed out without the variable and finished with it). Checked in an interactive session; a scheduled run waiting on a call that moved to the background is not yet tested.
+- `MCP_TOOL_TIMEOUT=900000`. Without it a cloud session stops waiting for a tool call after 60 seconds, and a `section-export` of a 135-page section took about 150 seconds (checked 2026-12-15: it timed out without the variable and finished with it). Checked in an interactive session, and in a scheduled run (2026-12-16): a 138-page `section-export` moved to the background and the run waited for it.
 - Never `ONENOTE_ACCESS_TOKEN`: it wins over the refresh mode and would pin one hour's token.
 
 **Network access:** Limited (the default), and under Allowed domains add `graph.microsoft.com` and `login.microsoftonline.com`. Without Graph the reader's `status` shows `working: false` (the proxy answers 403). The second is listed to match the reader's page; a secret's host is reachable at any level.
@@ -122,7 +122,7 @@ The reader updates only when the snapshot is rebuilt, after any change to the sc
 - The reader can list the whole notebook, not only the instance's sections. Only the contract keeps a session to those sections.
 - What git gets: page ids, section paths, text hashes and, from the history, when pages changed. Titles and text stay out (`docs/sources.md`, "Moving to repo state").
 
-**The token's life.** Microsoft's figure (that the same seed still works a day later is still to be checked live): up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
+**The token's life.** Microsoft's figure (the same seed still worked a day later, checked 2026-12-16): up to 90 days from `export-refresh` for an app registered as a public client (Mobile and desktop applications, as the reader's setup does it); 24 hours for a single-page-app registration; less with federated sign-in. A password change ends it. Re-seed by day 80 (`export-refresh` prints both dates), and whenever Check reports a failed refresh ("re-seed the secret"): run `export-refresh` again and replace the secret.
 
 **Revoking it**, one step, from Microsoft's documentation; **not yet tested in the cloud**:
 
