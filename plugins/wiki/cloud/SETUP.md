@@ -86,15 +86,15 @@ A reader that ships as a plugin with its own MCP server (the `onenote` reader, i
 
 **Work accounts only.** The cloud route is for a work account; personal accounts in the cloud are not supported yet.
 
-**Setup script**, the lines to add after the wiki-tools ones. The reader is cloned at a pinned commit, never a branch: it handles the token. Replace `<tenant>` and `<client-id>` with the reader's app registration (the reader's setup page says how; they are not secrets, but keep them out of the wiki's repo and this page).
+**Setup script**, the lines to add after the wiki-tools ones. The reader is cloned from its `main` branch, not pinned (the owner's choice, 2026-12-16): a snapshot holds the reader of `main` when it was built, so anything merged there runs with the token from the next rebuild on, with no step where you choose the commit. To pin it after all, add `git -C "$READER" checkout -q <commit>` after the clone (the refresh mode needs aitchbar-ai-tools `5dac5c5` or later). Replace `<tenant>` and `<client-id>` with the reader's app registration (the reader's setup page says how; they are not secrets, but keep them out of the wiki's repo and this page).
 
 ```bash
-# reader: the onenote plugin at a pinned commit (it handles the token)
+# reader: the onenote plugin from its main branch (not pinned; it handles the token)
 READER=/opt/aitchbar-ai-tools
 rm -rf "$READER"
-git clone -q https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
-git -C "$READER" checkout -q 5dac5c50fe92c7fc6ca7fd4b3dca8d6f25983637
+git clone -q --branch main https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
 test -f "$READER/plugins/onenote/.mcp.json"
+echo "onenote reader at $READER/plugins/onenote from aitchbar-ai-tools $(git -C "$READER" rev-parse --short HEAD)"
 # its config, for the user the session runs as (root, checked 2026-12-15)
 mkdir -p /root/.config/onenote-graph
 chmod 700 /root/.config/onenote-graph
@@ -102,7 +102,7 @@ printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/on
 chmod 600 /root/.config/onenote-graph/config.json
 ```
 
-Changing the pinned commit rebuilds the snapshot, like any change to the script.
+The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: `git -C /opt/aitchbar-ai-tools rev-parse --short HEAD`.
 
 **Environment variables:**
 
