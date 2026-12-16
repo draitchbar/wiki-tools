@@ -375,3 +375,21 @@ The OneNote source's W1 in a real personal wiki on Linux, Claude Code, with the 
 - A shell `ls` to confirm the refused `out_dir` wrote nothing was itself refused (its text named `.claude/sources`), as documented; the Read tool confirmed instead.
 
 **Not exercised:** paging past 100 pages, `files` inside an ingest (only at bind), a page counted in `failed`, `pages` and `section-export` by section id, an unattended run, Copilot CLI on Linux (the combined Linux pass), two different pages edited (both ingests saw the same page). R1's Linux day-2 walk check: the first read was taken the same day (9 pages, none failed); the second is due 2026-12-15.
+
+## W2, step 1: the cloud checks C1-C4 (2026-12-15, Claude Code cloud session and routine)
+OneNote W2's checks before the code (plan section 8) in a work wiki's private repo, in a cloud environment of its own: the setup script cloned the `onenote` reader at `5dac5c5` (aitchbar-ai-tools #31) to `/opt/aitchbar-ai-tools` and wrote its `config.json`; variables `CLAUDE_CODE_PLUGIN_DIRS` (both plugins) and `ONENOTE_REFRESH_TOKEN=network-secret`; a Body-parameter network secret for `login.microsoftonline.com`, name `refresh_token`, seeded by the user with `export-refresh` in their own terminal. A work account, `Notes.Read` only, one notebook. Ids, account, notebook, section and page names left out.
+
+**Passed.**
+- **C1, so far:** the secret form offered **Body parameter**, so no fallback variable. It offers an optional path-prefix field, no method field. With the field omitted (the reader's default), the reader's `status` said `source` `ONENOTE_REFRESH_TOKEN`, `refreshMode` `network-secret`, `working` true, `write` false: the proxy added the field to the form-encoded POST. No placeholder, so no reader change and the pin stays. `ONENOTE_ACCESS_TOKEN` unset; the token's value was in no variable the session could list.
+- **C2:** `sections` through Graph returned the notebook's sections (15), so urllib reached both hosts through the proxy with the system's CA store; no CA variable needed. In the first session `graph.microsoft.com` was not yet an Allowed domain: `status` gave `signedIn` true, `working` false, and Graph answered with the proxy's 403. Adding the domain fixed it.
+- **C3, first part:** the refresh from the cloud passed the work tenant's Conditional Access.
+- **C4:** both plugins loaded from `CLAUDE_CODE_PLUGIN_DIRS` (all nine reader tools listed; the reader's SessionStart line ran without an error); the wiki guard ran (a test command refused); the clone was at `5dac5c5`; the session user is `root`, `HOME=/root`, `config.json` found there. A one-off routine in the environment ran `status` to the end with the same answer as the session; no permission stop was reported. `sources show` and `sources check-settings` gave nothing missing or stale for the instance.
+
+**Found:**
+- `section-export` of a 135-page section timed out at 60 s at the MCP tool call in the cloud (about 2-3 s a page); the server kept writing pages, but its `pageCount` and `failed` never reached the session, so a failed page can't be told from one not written yet. Locally the same call went to the background after 120 s and finished (135 pages, none failed). A cloud ingest of a section that size needs the call to finish under the limit or the limit raised.
+- Page modified times equal their created times, also for edited pages, so only content comparison finds an edit (what W2's repo state does).
+- The reader clone is writable by the session (it runs as `root`), and the `sections` tool lists the whole notebook, not only the instance's sections; only the contract keeps a session inside its sections.
+
+**Timeout, re-run the same day:** with `MCP_TOOL_TIMEOUT=900000` added to the environment's variables (set by the user, not printed by the session), a new session's `section-export` of the same 135-page section was still running at 120 s, when Claude Code moved it to the background, and was found finished at about 152 s: `pageCount` 135, `failed` 0. No control run without the variable; a routine waiting on a backgrounded call is untested.
+
+**Not yet run:** C1's day-later redeem of the same seed (due 2026-12-16); C3's revocation, postponed by the user with no date, so "revocation cuts off the cloud token" is untested; the "Not sent" marker text.

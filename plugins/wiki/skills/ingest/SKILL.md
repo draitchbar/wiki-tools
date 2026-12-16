@@ -49,7 +49,7 @@ Run `{wiki} sources list`.
 
 ## Unattended
 With `--unattended` nobody is there to answer: never ask, never guess, never stop to wait. Everything else is as above.
-1. **Clean start.** Run `git status --porcelain -- wiki raw/sync-log.md open-questions.md`. If it lists anything, end the run: report `uncommitted changes in <paths>; commit or undo them, then run again` (an ingest commit would take them in, and an earlier run that stopped needs the user first). When only `open-questions.md` is listed, report `open-questions.md has uncommitted edits (a typed answer?): run /wiki:clarify` instead.
+1. **Clean start.** Run `git status --porcelain -- wiki raw/sync-log.md raw/state open-questions.md`. If it lists anything, end the run: report `uncommitted changes in <paths>; commit or undo them, then run again` (an ingest commit would take them in, and an earlier run that stopped needs the user first). When only `open-questions.md` is listed, report `open-questions.md has uncommitted edits (a typed answer?): run /wiki:clarify` instead.
    Then bring in the remote's changes: run `{wiki} save --update --unattended` (it merges the wiki's remote branch, never pushes). By its outcome:
    - `updated …`: go on.
    - refused with `saving is off for this wiki …`: go on; this run doesn't save (step 8).
@@ -107,7 +107,7 @@ Never edit the shared files in `{plugin}/schema/`; suggest changes to them for a
 4. **Privacy.** Skip, without quoting or summarising, anything about personnel matters: recruitment and candidates, performance, pay, health, absence, working from home, personal circumstances. When a message mixes such a matter with a work fact, record only the work fact, without the personal part; if they can't be separated, skip the message. Report how many messages or passages were skipped per item, not what they said. The wiki's CLAUDE.md may add its own rules (e.g. customers' personal data).
 5. If a wrapper refuses (outside roots, syntax check, unknown op), stop and show the user the message. Don't try another route.
 
-**raw**: new or changed files in `raw/` that aren't listed in `raw/sync-log.md`'s history. Read them with the same core rules.
+**raw**: new or changed files in `raw/` that aren't listed in `raw/sync-log.md`'s history, leaving out `raw/state/` and `raw/sync-log.md` (scripts write them). Read them with the same core rules.
 
 ## Writing pages
 - Follow the page templates and folder structure in CLAUDE.md, and the frontmatter in the shared wiki layout.

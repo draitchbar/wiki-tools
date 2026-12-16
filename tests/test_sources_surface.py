@@ -72,6 +72,23 @@ def avail(o, k):
     return next(ln for ln in o.split("\n") if ln.startswith("- %s:" % k)).split("available here: ")[1]
 
 
+def test_plugin_tools_in_the_cloud(cli, wiki):
+    """A plugin's MCP tool (mcp__plugin_…) keeps its name in the cloud
+    when the environment loads the plugin: show says so instead of
+    `unknown`, and select in claude-cloud takes it under its bound name."""
+    pre = "mcp__plugin_example_example__"
+    tool = pre + "get_issue"
+    w = wiki({"tracker": jira("tracker", tuple("%s: %s%s" % (op, pre, t) for op, t in (
+        ("search", "search_issues"), ("read issue", "get_issue"), ("list comments", "list_comments"))))})
+    rc, o = src(cli, w, "show", "tracker", env=CLOUD)
+    assert rc == 0, o
+    assert "- read issue: %s; cloud: the same, if the cloud environment loads the plugin\n" % tool in o, o
+    assert "unknown (no pair" not in o, o
+    rc, o = src(cli, w, "select", "tracker", *(pre + t for t in ("search_issues", "get_issue", "list_comments")),
+                env=CLOUD)
+    assert rc == 0 and "read issue: %s\n" % tool in o, o
+
+
 @pytest.mark.checks("sources-surface/mcp-local", "sources-surface/mcp-copilot")
 def test_mcp_items(cli, wiki):
     """mcp: items are configured, unverified in claude-local (show names the

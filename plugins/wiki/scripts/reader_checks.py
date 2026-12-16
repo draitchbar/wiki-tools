@@ -6,7 +6,7 @@ session_start.py.
 Imports go one way: it imports readers, sourcelib and contract, and none of
 them (nor the guard) imports it. No command line.
 
-- A contract's `probe:` and `cursor_groups:` (`contract_errors`,
+- A contract's `probe:`, `cursor_groups:` and `snapshot:` (`contract_errors`,
   `validate_contract`).
 - An instance's contract's probe and groups, mcp: items (and denied MCP
   tools) whose Copilot names collide and a tool bound with and without
@@ -53,11 +53,20 @@ def _probe_errors(c: str, ops: dict[str, str], tools: bool) -> list[str]:
     return res
 
 
+def _snapshot_errors(c: str) -> list[str]:
+    """`snapshot:`, where file-snapshot keeps the saved state: cache (the
+    default) or repo."""
+    if contract.field(c, "snapshot") in ("", "cache", "repo"):
+        return []
+    return ["snapshot must be cache or repo (default cache)"]
+
+
 def contract_errors(c: str) -> list[str]:
-    """What is wrong with contract c's `probe:` and `cursor_groups:`."""
+    """What is wrong with contract c's `probe:`, `cursor_groups:` and
+    `snapshot:`."""
     tools = contract.field(c, "access") == "tools"
     ops = dict(filter(None, map(contract.operation, contract.list_(c, "operations"))))
-    res = _probe_errors(c, ops, tools)
+    res = _probe_errors(c, ops, tools) + _snapshot_errors(c)
     items = contract.list_(c, "cursor_groups")
     if items and not tools:
         return [*res, "only access: tools lists 'cursor_groups'"]

@@ -9,7 +9,8 @@ source was never ingested. Instances in .claude/sources/instances/ that
 have no line yet are listed too, and keys with no instance file are marked
 as manual once the wiki has instances. Research instances (mode: research)
 aren't ingested, so they are left out. A dated raw line says
-"nothing new in raw/" when git shows nothing new there (raw_unchanged).
+"nothing new in raw/" when git shows nothing new there (raw_unchanged;
+raw/sync-log.md and raw/state/ don't count).
 Open questions in open-questions.md (deferred by an unattended ingest) are
 counted in a last line, with the oldest.
 
@@ -94,13 +95,14 @@ def _changed_since(path: str, since: float) -> bool:
 
 
 def raw_unchanged(root: str, d: datetime.date) -> bool:
-    """True when raw/ has no change but raw/sync-log.md since day d: none
+    """True when raw/ has no change but raw/sync-log.md and raw/state/ (written
+    by a script, not a new download) since day d: none
     uncommitted or untracked, no ignored file modified or created that day
     or later (git can't date one, so its file times decide: wikis ignore
     raw/ PDFs), and no commit dated d or later (the whole day counts: a
     check that day may have come before the commit). False when git can't
     tell."""
-    spec = ["--", "raw", ":(exclude)raw/sync-log.md"]
+    spec = ["--", "raw", ":(exclude)raw/sync-log.md", ":(exclude)raw/state"]
     st = git_out(root, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored", *spec)
     if st is None:
         return False
