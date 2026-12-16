@@ -408,10 +408,10 @@ The same work wiki and cloud environment as step 1, after #239's merge: the wiki
 **Found and fixed:**
 - `sources show` listed a plugin's tools (`mcp__plugin_…`) as `cloud: unknown`, and reader-selection said such a source can't run in the cloud, though `select` takes them under their bound name: fixed in #239 before the cloud steps (`show` now says "the same, if the cloud environment loads the plugin", which the cloud session confirmed).
 - The cloud guard refuses `git -C` on the reader's clone, so SETUP now says to read its commit from `.git`.
+- A routine run tried `git push` on its session branch because of the cloud's Stop hook (the guard refused it): the ingest skill's unattended Save step now says to decline it.
 
 **Found, left:**
 - At the move, `compare` prints one line per page into the session (137 here); the guard allows no redirect.
-- A routine run tried `git push` on its session branch because of the cloud's Stop hook; the guard refused it, as SETUP expects.
 - A first routine run went through every source (the `all` flow) and skipped onenote as checked that day, as `due` says; with the prompt `/wiki:ingest onenote --unattended` the source is read whatever the day.
 
 **Not yet run:** C3's revocation (postponed by the user).
