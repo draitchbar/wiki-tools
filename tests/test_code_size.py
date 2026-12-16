@@ -34,7 +34,8 @@ CEILINGS = {
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).
-    "plugins/wiki/scripts/save.py": 1025,
+    # Then to 1028 by issue #216: a gh 404 on the protection check also hints at gh's account.
+    "plugins/wiki/scripts/save.py": 1028,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
     # what cloud_blocked blocks, before any reader call.

@@ -64,6 +64,24 @@ def test_github_refused(mode, why, ghw):
     assert ghw.remote() == before
 
 
+@pytest.mark.parametrize("mode,why,hint", [
+    pytest.param("error", "gh: Not Found (HTTP 404)", True, id="save/refuse-github-404-account-hint"),
+    pytest.param("forbidden", "gh: Forbidden (HTTP 403)", False, id="save/refuse-github-403-no-account-hint"),
+])
+def test_github_api_error_hint(mode, why, hint, ghw):
+    """GitHub answers 404 also when gh's active account can't see the
+    repository: that hint comes before the ruleset fix; other errors keep
+    only the ruleset fix (issue #216)."""
+    ghw.commit("page", "wiki/page.md")
+    r = ghw.save(env={"FAKE_GH_MODE": mode})
+    refused(r, "can't check example/wiki's protection of main: " + why)
+    lines = se(r).split("\n")
+    fix = 'Set up the ruleset as docs/setup.md, "Optional: the wiki on GitHub" shows.'
+    account = ("gh's active account may have no access to example/wiki (GitHub answers 404 then too): "
+               "check `gh auth status` and switch with `gh auth switch -u <account>`.")
+    assert lines[1:3] == ([account, fix] if hint else [fix, ""]), se(r)
+
+
 @pytest.mark.checks("save/refuse-github-no-gh")
 def test_github_no_gh(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _name: None)
