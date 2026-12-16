@@ -162,10 +162,13 @@ C = Claude, Cp = Copilot; L = Linux, W = Windows. Every source's **done** run: i
 Replaced 2026-12-10 by [the OneNote source plan](onenote-source.md), which also covers OneNote ingested unattended in a cloud routine and the work wikis' migration.
 
 ### Step P: `proton-files`
-- **Routes** *(withdrawn 2026-12-10, [onenote-source.md](onenote-source.md) 1.4: the `proton` plugin ships its own MCP server; no `plugin:` items)*: C local, Cp L, Cp W through the `proton` plugin's entry and `plugin:` items; clone bindings stay for Claude.
-- **Outside prerequisites:** `--to` relative to the cache; the `proton-drive` CLI on Windows (unverified). **Prerequisite check:** the Proton plugin ships its own bash PreToolUse hook; whether it runs, fails or blocks under Copilot on Windows (pwsh) is checked before the step starts.
-- **Core:** none. Remote roots start with `/my-files/`, so they travel as `'@roots'`.
-- **Contract:** Fetch and Check with relative `--to` and `@roots`; the probe. `forbidden_tools: Bash(proton-drive *)` already holds in both clients.
+- **Reader:** the `proton` plugin of aitchbar-ai-tools through the MCP server it ships (its PR #35, squash-merged 2026-12-16 as `84fe960`), the route OneNote took ([onenote-source.md](onenote-source.md)): server key `proton`, tools `status`, `list`, `info`, `size`, `changed`, `download`, named `mcp__plugin_proton_proton__<tool>` in Claude and `proton-<tool>` in Copilot. The client starts it as `uv run --no-config --script <plugin>/scripts/mcp_server.py`, so `uv` is a per-machine prerequisite, and the server runs the CLI from the client's `PATH`. Read-only rests on the server: read commands only, no sign-in tool. `forbidden_tools: Bash(proton-drive *)` and `guard_words: proton-drive` stay, in both clients.
+- **Routes:** Claude Code local (Linux, Windows) and Copilot CLI (Linux, Windows), all through the server. The skill's shell route (`proton:drive`) isn't bound: Copilot on Windows has no shell line for it, and the guard refuses commands into plugin folders. The cloud is not in this step: the CLI's sign-in lives in the OS keychain.
+- **Prerequisite check** (the owner's, on Windows, before the step starts): (1) the plugin's own PreToolUse hook, under Copilot CLI in PowerShell 7 in a wiki session, lets ordinary shell calls and file writes through, refuses a direct `proton-drive` call, and doesn't refuse everything for want of Python; (2) `proton-drive.exe` is installed and signed in, and `proton-drive version` works; (3) the server starts in Copilot CLI and in Claude Code: its tools are listed under the names above and `status` answers. A failure in (1) or (3) is fixed in the reader repo, and the step waits for it.
+- **Core:** none expected. `reader_inputs` reads the top-level strings (`path`, `to`, `base`, `since`); `root` is an array and isn't read, and a remote `/my-files/…` path names no protected local path.
+- **Contract:** `## Bind` names both sets, per operation a Claude literal and an `mcp:proton/<tool> @copilot` item (changed since `changed`, list folder `list`, info `info`, size `size`, download `download`, status `status`), and `reader_deny` is empty (the server has no write tool; deny any it shows), with per-reader notes. Every call passes all the instance's roots as `root`, a JSON array; download passes `to` as `~/.cache/wiki-sources/<wiki>/<key>` (the reader accepts `~/` and refuses anything outside the cache) and `base` as the file's root. So the `'@roots'` path file and the `recommended_tools` cache `Edit` rule go: nothing writes a path file any more. `probe: status, changed since`. **changed since** walks every folder (minutes for a large root): if a client times the call out, the contract calls it one root at a time.
+- **Migration:** each Proton wiki rebinds once with `/wiki:bind-reader`, in each client it uses; its old items stay valid until then, and a leftover cache `Edit` item in `reader_allow` is harmless.
+- **Done:** the done run of section 3 in Copilot CLI and Claude Code on Windows, with a Claude regression ingest on Linux; Copilot CLI on Linux in the combined Linux pass.
 
 ### Step K: `codebase` (absorbs the Copilot plan's phase 4)
 - `git.sh`, `gh.sh` ported to `git.py`, `gh.py` on `wrapperlib` (660 bash lines, with `lib-source.sh` 790, for about 550 Python); `lib-source.sh`, `py-run.sh` and the contract parity test go (the `py-launch.sh` tombstone stays). Contract `scripts:` names the `.py` files; `read_tools` lose the `.sh` rules.
@@ -240,7 +243,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 | J jira | J1, J2, J3 | done run, L4, L8 (done 2026-12-06; a fetching Copilot ingest deferred) |
 | T ms-teams | T1 core, T2 contract, T3 and T4 fixes | done run (2026-12-09), re-run after T3 (2026-12-09, Copilot and Claude Code on Windows): done on Windows; Linux: in the combined Linux pass |
 | O onenote | [onenote-source.md](onenote-source.md) | that plan's done runs |
-| P proton-files | one | Proton hook under Copilot on Windows first; done run |
+| P proton-files | one (contract and tests) | the prerequisite check on Windows (the Proton hook, the CLI, the server in both clients) first; done run |
 | K codebase | K1 port, K2 guard and contract | L7, done run |
 | D, G | one each, after the `gws` reader | the `gws` hook under Copilot on Windows first; done runs |
 
@@ -277,7 +280,7 @@ The gain is fewer languages and paths (no shims, launchers or bash wrappers in t
 ## 10. Risks and open checks
 1. **S1, Copilot's name form,** decided that `mcp:` is neutral (passed, 2026-12-03).
 2. **Teams in Copilot** rests on Work IQ (a preview) covering the message operations as one group; S8 showed channel posts, chats and folders (replies seen on one page only; no search operations), and that the model drops channels when asked for many at once: the contract enforces complete walks, one channel at a time. A large result lives in a temp file deleted at session end, so the download must be decoded in the same session. File reading is capped at 4 MB; parity needs the owner's yes.
-3. **Outside readers** (`onenote` and `proton` entries; `gws`) gate steps O, P, D, G; named prerequisites with their own items.
+3. **Outside readers** gate steps O, P, D, G: `onenote`'s server (done, W1) and `proton`'s (merged 2026-12-16, its live check is step P's prerequisite); `gws` for D and G, not built.
 4. **A form fixed early** could prove wrong at a later source; mitigation: the spike covers the plugin layouts (S9 to S11) and Work IQ (S8), the approved plugin validation is taken as it is, and forward tolerance makes an unforeseen `reader` form read as "needs a newer wiki plugin" on J1 copies, not as broken; a future `reader_deny` form still breaks a J1 copy, by design.
 5. **The C4 date** moves if `hooks.json` changes first; a cloud environment not rebuilt in a week fails closed through the tombstone until rebuilt. Gmail, Drive and Proton wikis must be rebound before C4 (C3).
 6. **`@file` arguments** are read at hook time and re-checked at run time; what remains is a guardrail, ADR 3.
