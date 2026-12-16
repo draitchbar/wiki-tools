@@ -102,7 +102,7 @@ printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/on
 chmod 600 /root/.config/onenote-graph/config.json
 ```
 
-The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: `git -C /opt/aitchbar-ai-tools rev-parse --short HEAD`.
+The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: the guard refuses `git -C` on the clone, so Read `/opt/aitchbar-ai-tools/.git/refs/heads/main` (if missing, its line in `.git/packed-refs`), as step 4 does for wiki-tools.
 
 **Environment variables:**
 
