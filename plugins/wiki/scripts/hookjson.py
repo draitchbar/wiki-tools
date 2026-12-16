@@ -100,7 +100,7 @@ import json
 HARMLESS = frozenset((
     "Agent", "Artifact", "AskUserQuestion", "CronCreate", "CronDelete", "CronList",
     "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
-    "ListAgents", "ListMcpResourcesTool", "PushNotification", "ReadMcpResourceTool",
+    "ListAgents", "ListMcpResourcesTool", "PushNotification", "ReadMcpResourceTool", "ReadNotifications",
     "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendFeedback", "SendMessage",
     "SendUserFile", "ShareOnboardingGuide", "Skill", "SubagentHandback", "TaskCreate", "TaskGet",
     "TaskList", "TaskStop", "TaskUpdate", "TaskOutput", "TodoWrite", "ToolSearch",

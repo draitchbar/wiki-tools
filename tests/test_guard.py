@@ -405,6 +405,16 @@ def test_harmless_names():
             "Task", "BashOutput", "KillShell"} <= hookjson.HARMLESS
 
 
+@pytest.mark.checks("hookjson/harmless-read-notifications")
+def test_read_notifications_passes(gw_read, guard_run):
+    """ReadNotifications (reads the session's notification queue, writes and
+    runs nothing) is harmless and passes the guard, not refused as unknown
+    (issue 225, a scheduled cloud session)."""
+    assert hookjson.kind("ReadNotifications") == "harmless"
+    gw = gw_read()
+    assert guard_verdict(guard_run(_bash_input("ReadNotifications", {}), str(gw)))[0] == "allow"
+
+
 # --- hooks.json: one guard command, run as Claude Code runs it ------------
 
 HOOKS = (PLUGIN / "hooks" / "hooks.json").read_text()
