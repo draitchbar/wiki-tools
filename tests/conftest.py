@@ -409,7 +409,7 @@ def cloud_on(w, enabled=True):
     commit limited to those two paths (other staged changes stay staged;
     the wiki's first commit when it has none); the wiki_settings cache
     cleared. A test about cloud names calls it so its wiki keeps them
-    (cloud-setting plan, section 6); in-process callers of off_here or
+    (docs/adr.md, 25); in-process callers of off_here or
     in_cloud still pass env= or monkeypatch CLAUDE_CODE_REMOTE. Returns
     the settings file's path."""
     w = Path(w)

@@ -385,7 +385,7 @@ def test_status_wiki(tmp_path):
     assert context(r) == want.out.decode()
 
 
-# --- status: the cloud stop line (cloud-setting plan, 2.4) -----------------------
+# --- status: the cloud stop line (docs/adr.md, 25) -----------------------------
 
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 STOP_START = "Cloud sessions are off for this wiki ("

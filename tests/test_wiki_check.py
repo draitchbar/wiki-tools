@@ -53,7 +53,7 @@ def good(tmp_path_factory, cli):
     # lists, as `sources settings` prints them with cloud sessions on (in a
     # copy turned on): the good wiki, off itself, carries gmail's cloud-name
     # lines as a wiki that once ran in the cloud does, which pass and aren't
-    # stale (cloud-setting plan, 2.3); a test that turns it on keeps them.
+    # stale (docs/adr.md, 25); a test that turns it on keeps them.
     on = copytree(w, t / "on" / "good")
     cloud_on(on)
     rules = text(cli("sources", "settings", cwd=on))

@@ -1,5 +1,5 @@
 """wiki_settings.py: the `cloud` setting of .claude/settings.wiki.json, read
-from HEAD (docs/plans/cloud-setting.md, 2.1 and 2.2)."""
+from HEAD (docs/adr.md, 25)."""
 
 import json
 import subprocess
