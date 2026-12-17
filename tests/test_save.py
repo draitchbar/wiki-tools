@@ -8,7 +8,7 @@ import subprocess
 import pytest
 import save
 
-from conftest import PLUGIN, git, posix, write
+from conftest import PLUGIN, cloud_on, git, posix, write
 import save_wiki
 from save_wiki import START, Wiki, check, counted, fake_run, file_url, names, out, refused, se, so
 
@@ -273,21 +273,99 @@ def test_no_tags(wk):
     assert out("tag", cwd=wk.bare) == ""
 
 
-@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-matches", "save/git-calls-cloud")
+@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-differs-any-case", "save/cloud-origin-matches",
+                    "save/git-calls-cloud")
 def test_cloud_origin(wk, calls):
     """In the cloud, origin must be the pinned remote; a save reads its URL
-    once (check_url, then track_origin moves origin's main)."""
+    once (check_url, then track_origin moves origin's main). Cloud sessions
+    are on for the wiki (saved first: the settings file needs permission)."""
+    cloud_on(wk.w)
+    assert wk.save("--allow", save.CONFIG).rc == 0
     wk.commit("page", "wiki/page.md")
     git(wk.w, "remote", "add", "origin", file_url(wk.t / "other.git"))
-    r = wk.save(env={"CLAUDE_CODE_REMOTE": "true"})
-    refused(r, "this session's repository is not the wiki's pinned remote")
-    assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
+    for remote in ("true", "TRUE"):  # any case (wiki_settings.in_cloud)
+        r = wk.save(env={"CLAUDE_CODE_REMOTE": remote})
+        refused(r, "this session's repository is not the wiki's pinned remote")
+        assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
     git(wk.w, "remote", "set-url", "origin", wk.url[:-len(".git")] + "/")
     r, got = counted(wk, calls, env={"CLAUDE_CODE_REMOTE": "true"})
     assert r.rc == 0, r
     check(got, 17)
     assert got.count(("ls-remote", "--get-url", "origin")) == 1
     assert origin_ref(wk) == wk.head()
+
+
+CLOUD_OFF_DETAIL = ("Nothing was merged or pushed. Turn them on in a local session (you, not Claude): the "
+                    "plugin's cloud/SETUP.md, \"Turn cloud sessions on\".\n")
+FORMS = [[], ["--check"], ["--update"], ["--unattended"], ["--update", "--unattended"], ["--allow", "wiki/page.md"]]
+
+
+@pytest.mark.parametrize("remote", ["true", "TRUE"], ids=["save/cloud-off-refused", "save/cloud-off-refused-any-case"])
+def test_cloud_off(remote, wk, calls):
+    """In a cloud session with cloud sessions off, every form is refused
+    first (a merge in progress too), after reading HEAD's settings file only:
+    nothing fetched, merged or pushed."""
+    wk.other_push("theirs", "wiki/theirs.md")
+    wk.commit("page", "wiki/page.md")
+    head, before = wk.head(), wk.remote()
+    write(wk.w / ".git/MERGE_HEAD", head + "\n")
+    for form in FORMS:
+        r, got = counted(wk, calls, *form, env={"CLAUDE_CODE_REMOTE": remote})
+        assert se(r) == ("save: refused: cloud sessions are off for this wiki (no `cloud` section in the "
+                         "committed .claude/settings.wiki.json)\n" + CLOUD_OFF_DETAIL), (form, r)
+        assert r.rc == 1 and r.out == b"", (form, r)
+        assert got == [START + ("--verify", "-q", "HEAD^{commit}"), ("cat-file", "blob", "HEAD:" + save.CONFIG)]
+    assert (wk.head(), wk.remote()) == (head, before)
+    assert not (wk.w / ".git/FETCH_HEAD").exists()
+
+
+@pytest.mark.checks("save/cloud-off-why", "save/cloud-off-no-commit")
+def test_cloud_off_why(wk, tmp_path, cli, fakebin):
+    """The reason is the setting's; with no commit, no file at HEAD."""
+    wk.config(commit=True, top={"cloud": {"enabled": "yes"}}, enabled=True, url=wk.url, base="main")
+    refused(wk.save("--check", env={"CLAUDE_CODE_REMOTE": "true"}),
+            "cloud sessions are off for this wiki (the committed .claude/settings.wiki.json is invalid: "
+            "`cloud.enabled` must be true or false)")
+    new = tmp_path / "new"
+    new.mkdir()
+    git(new, "init", "-q")
+    r = Wiki(tmp_path, cli, fakebin, build=False).save(cwd=new, env={"CLAUDE_CODE_REMOTE": "true"})
+    refused(r, "cloud sessions are off for this wiki (no committed .claude/settings.wiki.json)")
+
+
+@pytest.mark.checks("save/cloud-on-local", "save/cloud-off-local")
+def test_cloud_local(wk):
+    """Locally the setting changes nothing: off saves, and on saves."""
+    wk.commit("page", "wiki/page.md")
+    r = wk.save(env={"CLAUDE_CODE_REMOTE": "false"})
+    assert r.rc == 0 and so(r) == "saved %s to main\n" % wk.short(), r
+    cloud_on(wk.w)
+    r = wk.save("--allow", save.CONFIG)
+    assert r.rc == 0 and wk.remote() == wk.head(), r
+
+
+@pytest.mark.checks("save/cloud-on-cloud-session")
+def test_cloud_on(wk):
+    """In a cloud session with cloud sessions on, every form works as
+    before (origin the pinned URL); the call form carries the variable
+    across the process boundary with --e2e."""
+    with_origin(wk, wk.url)
+    cloud_on(wk.w)
+    env = {"CLAUDE_CODE_REMOTE": "true"}
+    assert wk.save("--allow", save.CONFIG, env=env).rc == 0
+    wk.commit("page", "wiki/page.md")
+    r = wk.save("--check", env=env, launcher=True)
+    assert r.rc == 0 and so(r).startswith("checked: would push %s to main\n" % wk.short()), r
+    r = wk.save(env=env, launcher=True)
+    assert r.rc == 0 and so(r) == "saved %s to main\n" % wk.short(), r
+
+
+@pytest.mark.checks("save/cloud-off-call-form")
+def test_cloud_off_call_form(wk):
+    """The refusal through the call form with --e2e: CLAUDE_CODE_REMOTE
+    crosses the process boundary."""
+    r = wk.save("--update", env={"CLAUDE_CODE_REMOTE": "true"}, launcher=True)
+    refused(r, "cloud sessions are off for this wiki (no `cloud` section")
 
 
 def origin_ref(wk):
