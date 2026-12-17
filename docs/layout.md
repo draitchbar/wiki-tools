@@ -19,7 +19,7 @@ plugins/wiki/
   templates/pages/entity.md       shared page template for people and organisations
   skills/{init,add-source,bind-reader,ingest,clarify,research,sync-status,save,commit-themes,lint,audit}/SKILL.md
   agents/{source-researcher,critic}.md  subagents /wiki:research dispatches (read-only research; independent critic)
-  cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
+  cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (turning cloud sessions on for the wiki, environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
   skills/ingest/reading-files.md  core rules for reading fetched files (pdftotext, LibreOffice, OCR)
   skills/ingest/reader-selection.md  select-then-probe steps for a tool-neutral source (ingest, audit, clarify, research, bind-reader)
   hooks/hooks.json                PreToolUse guard + SessionStart cloud update (first; startup and resume), schema and status; every hook has a bash `command` and a `powershell` line, both starting wiki.py
@@ -44,6 +44,7 @@ plugins/wiki/
     lib-source.sh                 jq-free instance reading for the source wrappers and the wikis' local types; validation runs in sourcelib.py
     py-run.sh                     finds Python for the bridge lib-source.sh calls (`_pr_find`, `_pr_call`); sourced only
     sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
+    wiki_settings.py              the one reader of the wiki's `cloud` setting (the `cloud` section of HEAD's .claude/settings.wiki.json; off when missing) and of whether this is a cloud session (`in_cloud`, CLAUDE_CODE_REMOTE); used by sources, save, the session start and wiki-check, never by the guard (docs/adr.md, 25); also home of `CONFIG`, `clean_env` and the cloud-name wording; imports no plugin module
     readers.py                    the session surface (claude-local, claude-cloud, copilot) and what each reader item is there: states, "no reader in this session", `sources show`'s reader lines, and `sources select` (the items a session calls among the tool names it found, the cursor groups out, the probe call; exit 4 for no reader)
     reader_checks.py              validation of the reader forms: contract `probe:`, `cursor_groups:` and `snapshot:`, Copilot-name collisions (`reader_plugin`/`reader_script` are ignored keys since W1), the GitHub refusal at install, newer-form notes
     sources.py                    read-only view of a wiki's sources (`wiki.py sources` list, show, select, due, catalog, contract, settings, check-settings)
