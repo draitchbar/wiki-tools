@@ -219,7 +219,7 @@ class Check:
             self.ok("all permission rules of the sources' types are present")
         else:
             pairs = sourcelib.wiki_pairs(root, self.plugin)
-            tail = ("; " + sourcelib.CLOUD_NOTE
+            tail = ("; " + wiki_settings.CLOUD_NOTE
                     if any(sourcelib.is_cloud(r, pairs) for _, r in miss_l) else "")
             self.fail("source permission rules missing from .claude/settings.json:%s" % miss,
                       "add them as `{wiki} sources settings` prints (allow: read and bookkeeping tools, "
@@ -253,7 +253,7 @@ class Check:
         if e is not None:
             return
         try:
-            need = sourcelib.needed_rules(root, self.plugin)
+            need = sourcelib.needed_rules(root, self.plugin, cloud=True)
         except (sourcelib.ConnectorsError, sourcelib.BindingMixError):
             return  # reported by the source rules' check
         old = sourcelib.stale_rules(need, have)

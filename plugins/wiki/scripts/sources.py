@@ -19,10 +19,13 @@ it, so it is wiki.py's own): messages and filled-in contracts use that spelling,
 through its native form (sourcelib.native). Run it from inside a wiki.
 `show` also says whether this session is local or cloud
 (CLAUDE_CODE_REMOTE) and lists a reader binding's tools with their cloud
-names (sources/connectors.md; docs/adr.md, 17) and, where it matters, what
-this session can use of each item (readers.py); in a cloud session, an
-instance whose cloud-name rules the wiki's settings lack gets a Check
-needed line (`due` skips it), so it can't run with its writes undenied. An
+names (sources/connectors.md; docs/adr.md, 17; none with cloud sessions off
+for the wiki, wiki_settings) and, where it matters, what this session can
+use of each item (readers.py); in a cloud session, an instance whose
+cloud-name rules the wiki's settings lack gets a Check needed line (`due`
+skips it), so it can't run with its writes undenied. In a cloud session
+with cloud sessions off, no source runs: `show` and `select` refuse, `list`
+and `due` say so (catalog, contract and the settings reads still work). An
 instance with no reader in this session's surface (claude-local,
 claude-cloud or copilot; e.g. one whose reader items are all local
 commands, in a cloud session) is not available here (`list`, `show` and
@@ -52,6 +55,7 @@ import reader_checks
 import readers
 import sourcelib
 import sync_status
+import wiki_settings
 from sourcelib import Die, err, git, out
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
@@ -109,6 +113,7 @@ class Wiki:
         self.log = self.root + "/raw/sync-log.md"
         self.idir = contract.instance_dir(self.root)
         self.sess = readers.session()
+        self.cloud_off = wiki_settings.off_here(self.root)  # None locally: no git call
 
     def state_of(self, k: str) -> str:
         """The last_checked value in raw/sync-log.md."""
@@ -173,19 +178,24 @@ def op_list(w: Wiki, args: list[str]) -> int:
     if len(args) != 0:
         raise Die("usage: {wiki} sources list")
     out("Sources of %s (platform: %s):" % (basename(w.root), w.plat))
-    out("- raw: built in (raw/), last checked: %s" % w.state_of("raw"))
+    off = ", available here: no (%s)" % OFF if w.cloud_off else ""
+    if w.cloud_off:
+        out(off_line(w))
+    out("- raw: built in (raw/)%s, last checked: %s" % (off, w.state_of("raw")))
     for k in sourcelib.words(contract.instances(w.root)):
         t = contract.field("%s/%s.md" % (w.idir, k), "type")
         try:
             c = w.contract(t)
         except contract.ContractError:
-            out("- %s: type %s: UNKNOWN TYPE" % (k, t or "?"))
+            out("- %s: type %s: UNKNOWN TYPE%s" % (k, t or "?", off))
             continue
         kind = "standard" if c.startswith(w.plugin + "/") else "local"
         valid, _ = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
         ok = "valid" if valid else "INVALID (run: {wiki} sources show %s)" % k
         why = w.no_reader(c, "%s/%s.md" % (w.idir, k))
-        if not w.platform_ok(c):
+        if w.cloud_off:
+            p = "no (%s)" % OFF
+        elif not w.platform_ok(c):
             p = "no (only %s)" % ",".join(contract.list_(c, "platforms"))
         else:
             p = "no (%s)" % why if why else "yes"
@@ -246,30 +256,18 @@ def check_needed(w: Wiki, k: str, f: str) -> str | None:
     return None
 
 
-def remote() -> bool:
-    """A Claude Code cloud session (docs/adr.md, 17)."""
-    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
+OFF = "cloud sessions are off for this wiki"
 
 
-CLOUD_MISSING = "cloud rules missing from .claude/settings.json"
+def off_line(w: Wiki) -> str:
+    """The first line of list and due in a cloud session with cloud sessions off."""
+    return "Cloud sessions are off for this wiki: no source runs here (%s)." % w.cloud_off
 
 
-def cloud_blocked(w: Wiki, c: str, f: str) -> str | None:
-    """In a cloud session, a bound access: tools instance whose cloud-name
-    rules the wiki's own settings lack runs with its write tools undenied
-    there: the Check needed line that stops it, or None. Fails closed: a
-    wiki whose bindings mix the names is blocked too."""
-    if not remote() or contract.field(c, "access") != "tools" or not contract.list_(f, "reader"):
-        return None
-    try:
-        miss = sourcelib.cloud_missing(w.root, w.plugin, f)
-    except sourcelib.BindingMixError as e:
-        return "Check needed: %s (%s)." % (CLOUD_MISSING, e)
-    if not miss:
-        return None
-    return ("Check needed: %s:%s; run {wiki} sources settings in a local session, paste the lines and commit "
-            ".claude/settings.json; this source can't run in a cloud session until then."
-            % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
+def refuse_off(w: Wiki, k: str) -> None:
+    """show's and select's refusal, first, in a cloud session with cloud sessions off."""
+    if w.cloud_off:
+        raise Die("source '%s' isn't available in this session: %s" % (k, w.cloud_off))
 
 
 def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
@@ -296,6 +294,7 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     if len(args) != 1:
         raise Die("usage: {wiki} sources show <key>")
     k = args[0]
+    refuse_off(w, k)
     if k == "raw":
         out("raw is built in: new or changed files in raw/ (not raw/state/, which scripts write) "
             "that the raw/sync-log.md history does not list. Last checked: %s" % w.state_of("raw"))
@@ -310,8 +309,8 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
         out(msg)
     if contract.field(c, "access") == "tools" and w.sess.name != readers.COPILOT:
         out("Reader surface (this session: %s): call each reader tool under its %s name."
-            % (("cloud", "cloud") if remote() else ("local", "bound")))
-    blocked = cloud_blocked(w, c, f)
+            % (("cloud", "cloud") if wiki_settings.in_cloud() else ("local", "bound")))
+    blocked = readers.cloud_blocked(w.root, w.plugin, c, f)
     if blocked:
         out(blocked)
     if unbound(c, f):
@@ -320,13 +319,13 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
         # is a binding in prose, from before the `reader` list (docs/adr.md, 11).
         # Binding is done locally (docs/adr.md, 17).
         if sourcelib.has_body_section(f, "Reader"):
-            how = ("bind it again in a local session" if remote()
+            how = ("bind it again in a local session" if wiki_settings.in_cloud()
                    else "run /wiki:bind-reader %s again" % k)
             out("Check needed: %s names no tools (access: tools) and this instance's reader binding "
                 "is in prose only (a '## Reader' section, no 'reader' list); %s to make it "
                 "machine-readable." % (t, how))
         else:
-            how = "bind it in a local session" if remote() else "/wiki:bind-reader %s drafts it" % k
+            how = "bind it in a local session" if wiki_settings.in_cloud() else "/wiki:bind-reader %s drafts it" % k
             out("Check needed: %s names no tools (access: tools) and this instance has no reader "
                 "binding yet; %s." % (t, how))
     elif contract.field(c, "access") == "tools":
@@ -347,6 +346,7 @@ def op_select(w: Wiki, args: list[str]) -> int:
     if not args or "" in args[1:]:
         raise Die("usage: {wiki} sources select <key> [<name>...]")
     k = args[0]
+    refuse_off(w, k)
     if k == "raw":
         raise Die("source 'raw' is built in; it has no reader to select.")
     f, t, c = _instance(w, k)
@@ -355,7 +355,7 @@ def op_select(w: Wiki, args: list[str]) -> int:
                   % (k, t, contract.field(c, "access") or "none"))
     if unbound(c, f):
         raise Die("source '%s' has no reader binding yet; its Check runs /wiki:bind-reader %s." % (k, k))
-    blocked = cloud_blocked(w, c, f)  # show's stop, before any reader call
+    blocked = readers.cloud_blocked(w.root, w.plugin, c, f)  # show's stop, before any reader call
     if blocked:
         raise Die(blocked)
     return readers.select_main(readers.select(w.root, w.plugin, f, c, w.sess, set(args[1:])))
@@ -400,9 +400,11 @@ def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     due: list[tuple[datetime.date, str]] = []
     quiet: list[tuple[str, str]] = []
     skipped: list[tuple[str, str]] = []
+    if w.cloud_off:
+        out(off_line(w))
     for k in ["raw"] + sourcelib.words(contract.instances(w.root)):
         f = "%s/%s.md" % (w.idir, k)
-        why = None if k == "raw" else _due_skip(w, k)
+        why = OFF if w.cloud_off else None if k == "raw" else _due_skip(w, k)
         if why:
             skipped.append((k, why))
             continue
@@ -417,8 +419,8 @@ def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
             quiet.append((k, "nothing new in raw/ since %s" % v))
         elif k != "raw" and (check_needed(w, k, f) or unbound(w.contract(contract.field(f, "type")), f)):
             skipped.append((k, "Check needed (/wiki:ingest %s)" % k))
-        elif k != "raw" and cloud_blocked(w, w.contract(contract.field(f, "type")), f):
-            skipped.append((k, "Check needed: %s ({wiki} sources show %s)" % (CLOUD_MISSING, k)))
+        elif k != "raw" and readers.cloud_blocked(w.root, w.plugin, w.contract(contract.field(f, "type")), f):
+            skipped.append((k, "Check needed: %s ({wiki} sources show %s)" % (readers.CLOUD_MISSING, k)))
         else:
             due.append((d, k))
     skipped.extend((k, "manual key (enters via raw/ or user statements)")
@@ -543,8 +545,9 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
     if wide:
         out("\nCache rules are narrowed to this wiki and instance (~/.cache/wiki-sources/<wiki>/<key>/); "
             "a broader rule already in settings.json, e.g. %s, covers them too." % _f(wide[0], 2))
-    if _cloud_lines(w, rules):
-        out("\n%s %s" % (sourcelib.SETTINGS_CLOUD, sourcelib.CLOUD_NOTE))
+    note = readers.settings_note(w.root, w.plugin, rules)
+    if note:
+        out("\n" + note)
     # access: tools types name no tools, so they add nothing above; say so.
     if not types:
         seen: set[str] = set()
@@ -588,15 +591,6 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
     return 0
 
 
-def _cloud_lines(w: Wiki, rules: list[str]) -> set[str]:
-    """The lines of rules (needed_rules form) in a connector's cloud name;
-    the pair table is read only when one of them is an MCP rule."""
-    if not any(_f(ln, 1).startswith("mcp__") for ln in rules):
-        return set()
-    pairs = sourcelib.wiki_pairs(w.root, w.plugin)
-    return {ln for ln in rules if sourcelib.is_cloud(_f(ln, 1), pairs)}
-
-
 def _f(ln: str, n: int) -> str:
     """awk -F'\\t' field n+1 ("" when missing)."""
     fs = ln.split("\t")
@@ -633,7 +627,10 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     reader: set[str] = set()
     aux: set[str] = set()
     need = sourcelib.needed_rules(w.root, w.plugin, reader, aux)
-    cloud = {(_f(ln, 0), _f(ln, 1)) for ln in _cloud_lines(w, need)}
+    used, lines = readers.cloud_check(w.root, w.plugin, need, have)
+    for ln in lines:
+        out(ln)
+    cloud = {(_f(ln, 0), _f(ln, 1)) for ln in readers.cloud_lines(w.root, w.plugin, need)}
     user = sourcelib.user_rules()  # also for recommended rules (recommended_missing)
     if reader:
         out("reader rules (from the instances' reader bindings) count in your user settings too "
@@ -689,7 +686,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     else:
         out("blocked by deny: none")
     # Report only: a leftover allow rule is hygiene, not a broken setup.
-    stale = ["  allow: " + r for r in sorted(sourcelib.stale_rules(need, have), key=contract._bytes_key)]
+    stale = ["  allow: " + r for r in sorted(sourcelib.stale_rules(used, have), key=contract._bytes_key)]
     if stale:
         out("stale (allow rules for source scripts, helper scripts and MCP tools that no source instance uses; "
             "remove any that nothing else needs):\n" + "\n".join(stale))

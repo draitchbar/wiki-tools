@@ -10,7 +10,7 @@ launcher is test_connectors.py's boundary case."""
 
 import pytest
 
-from conftest import TESTS, copytree, git, write
+from conftest import TESTS, cloud_on, copytree, git, write
 
 SHELL = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
 PWSH = "PowerShell(example-drive *)"
@@ -30,7 +30,8 @@ OUT = dict.fromkeys(LOCAL, "its reader is a local command; not in a cloud sessio
 @pytest.fixture
 def wiki(tmp_path):
     """A committed copy of guard-wiki with four proton-files instances, one
-    per reader form, each last checked 2026-10-01 in the same commit."""
+    per reader form, each last checked 2026-10-01 in the same commit; cloud
+    sessions on (the cloud-session cases)."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "cw")
     git(w, "init", "-q")
     for k, reader in READERS.items():
@@ -40,6 +41,7 @@ def wiki(tmp_path):
     write(w / "raw/sync-log.md", "".join("last_checked_%s: 2026-10-01\n" % k for k in READERS))
     git(w, "add", "-A")
     git(w, "commit", "-qm", "init", date="2026-10-01T10:00:00")
+    cloud_on(w)
     return w
 
 

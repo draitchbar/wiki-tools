@@ -30,11 +30,11 @@ may be met in the user's settings too, except their cloud names.
 
 Connector names per surface (docs/adr.md, 17): the pair table
 sources/connectors.md maps a claude.ai connector's local server name
-(mcp__claude_ai_Gmail) to its cloud one (mcp__Gmail). The needed rules
-give each binding rule under its cloud name too (a tool bound only with
-limits: denied there), and those cloud-name rules count only from the
-wiki's own .claude/settings.json, which is all a cloud session reads. The
-table is read only when a binding has an mcp__ rule.
+(mcp__claude_ai_Gmail) to its cloud one (mcp__Gmail). With cloud sessions
+on for the wiki (wiki_settings), the needed rules give each binding rule
+under its cloud name too (a tool bound only with limits: denied there),
+counted only from the wiki's own .claude/settings.json, which is all a
+cloud session reads. The table is read when a binding has an mcp__ rule.
 
 --plugin stands in for lib-source.sh's SRC_PLUGIN (default: this script's
 plugin folder). Exit 3: an internal error (a bug, an unreadable settings
@@ -69,6 +69,7 @@ import difflib
 import json
 
 import contract
+import wiki_settings
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -399,13 +400,6 @@ Pairs = dict[str, tuple[str, ...]]  # {local server: its cloud servers, in the t
 _pairs: dict[str, Pairs] = {}  # plugin -> its table
 
 TABLE_ERR = "can't check its connector names: "  # an instance error from a broken table
-CLOUD_NOTE = ("Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json "
-              "even when the local names are in ~/.claude/settings.json: a cloud session reads no other "
-              "settings file.")
-SETTINGS_CLOUD = ("Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes "
-                  "under its local name and each of its Claude Code cloud names (mcp__Gmail__… for "
-                  "mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud names, "
-                  "where the limit can't hold.")
 
 
 def connector_pairs(plugin: str | None) -> Pairs:
@@ -557,15 +551,18 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: Pairs) -> tuple[str
     return None
 
 
-def cloud_setup(root: str, plugin: str | None) -> tuple[Pairs, set[str]]:
+def cloud_setup(root: str, plugin: str | None, cloud: bool | None = None) -> tuple[Pairs, set[str]]:
     """(pairs, free_cloud) for the wiki's settings rules; ({}, set()) when no
-    binding has an mcp__ rule. Raises BindingMixError (wiki_binding_error)."""
+    binding has an mcp__ rule, or with cloud sessions off (cloud; None: the
+    wiki's setting). Raises BindingMixError (wiki_binding_error), on or off."""
     pairs = wiki_pairs(root, plugin)
     if not pairs:
         return pairs, set()
     mix = wiki_binding_error(root, plugin, pairs)
     if mix:
         raise BindingMixError(*mix)
+    if not (wiki_settings.cloud(root).on if cloud is None else cloud):
+        return {}, set()
     return pairs, free_cloud(root, plugin, pairs)
 
 
@@ -959,7 +956,7 @@ def narrow_rules(lines: Iterable[str], w: str, k: str) -> list[str]:
 
 
 def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
-                 aux: set[str] | None = None) -> list[str]:
+                 aux: set[str] | None = None, cloud: bool | None = None) -> list[str]:
     """src_needed_rules: the rules the wiki's instances need, no repeats:
     their contracts' rules, then the reader bindings of access: tools
     instances (`reader`, `reader_deny`, then `reader_allow`, narrowed). A
@@ -969,11 +966,14 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
     whose narrowed rule is already one of the instance's contract rules, or
     of its earlier `reader_allow` lines, is left out: it stays the
     contract's rule, met only in the wiki's settings. A set passed as aux
-    gets the `reader_allow` lines kept.
+    gets the `reader_allow` lines kept. Cloud names only with cloud
+    sessions on (cloud_setup); a binding written in a cloud name counts
+    as one either way (classified with the table read).
     Raises BindingMixError (wiki_binding_error)."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
     d = contract.instance_dir(root)
-    pairs, free = cloud_setup(root, plugin)
+    pairs, free = cloud_setup(root, plugin, cloud)
+    table = pairs or (wiki_pairs(root, plugin) if reader is not None else {})
     seen: set[str] = set()
     res: list[str] = []
     for k in words(contract.instances(root)):
@@ -997,7 +997,7 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
                 seen.add(ln)
                 res.append(ln)
         if reader is not None:
-            reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], pairs))
+            reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], table))
         if aux is not None:
             aux.update(extra)
     return res
