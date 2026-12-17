@@ -354,28 +354,32 @@ def select_main(sel: Selection) -> int:
 def _names_block(plugin: str | None, root: str, f: str, cloud: bool) -> list[str]:
     """Each `reader` item with a Claude rule and, with cloud sessions on
     (cloud), that rule's cloud names (docs/adr.md, 17): how Check picks the
-    name to use."""
-    if not cloud:
-        return ["Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):"] + [
-            "- " + _shown(it, p[1]) for it, p in ((it, contract.reader_item(it)) for it in contract.list_(f, "reader"))
-            if p is not None]
-    res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):"]
+    name to use. Off, only a limited tool's cloud names, which settings
+    still deny (docs/adr.md, 25)."""
     has_mcp = any(r.startswith("mcp__") for r in sourcelib.binding_rules(f))
     pairs = sourcelib.connector_pairs(plugin) if has_mcp else {}
     free = sourcelib.free_cloud(root, plugin, pairs) if pairs else set()
+    res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):" if cloud else
+           "Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
+           "except the denies a limited tool still needs):"]
     for it in contract.list_(f, "reader"):
         p = contract.reader_item(it)
         if p is None:
             continue
         cns = sourcelib.cloud_names(p[1], pairs)
-        if not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
+        limited = p[1].startswith("mcp__") and not sourcelib.is_cloud(p[1], pairs) and bool(cns) \
+            and bool(p[2]) and not all(cn in free for cn in cns)
+        if limited:
+            where = "denied (%s; the limit holds only under the bound name)" % ", ".join(cns)
+        elif not cloud:
+            res.append("- " + _shown(it, p[1]))
+            continue
+        elif not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
             where = "the same"
         elif p[1].startswith("mcp__plugin_"):
             where = "the same, if the cloud environment loads the plugin"
         elif not cns:
             where = "unknown (no pair in the plugin's sources/connectors.md)"
-        elif p[2] and not all(cn in free for cn in cns):
-            where = "denied (%s; the limit holds only under the bound name)" % ", ".join(cns)
         else:
             where = ", ".join(cns)
         res.append("- %s; cloud: %s" % (_shown(it, p[1]), where))
