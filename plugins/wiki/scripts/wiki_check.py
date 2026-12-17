@@ -18,7 +18,7 @@ of the test suite on both), except:
   the folder's settings enable the plugin;
 - the save config, the `save` section of .claude/settings.wiki.json
   (save.py's own validation), and the .gitignore and .gitattributes
-  lines saving needs;
+  lines saving needs; its `cloud` section (wiki_settings.report);
 - for Copilot CLI (phase 1c): INFO when CLAUDE.md
   lacks the `## Wiki guard` section of /wiki:init's template, when the
   settings lack `extraKnownMarketplaces.wiki-tools` (Claude Code's),
@@ -65,6 +65,7 @@ import save
 import session_start
 import sourcelib
 import sources
+import wiki_settings
 from sourcelib import Die, git, read_text
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
@@ -282,7 +283,7 @@ class Check:
     def save_config(self, root: str) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
         """The save config (save.py checks it the same way) and the lines
         saving needs in .gitignore and .gitattributes."""
-        f = save.CONFIG
+        f = wiki_settings.CONFIG
         gi = root + "/.gitignore"
         lacks = os.path.isfile(gi) and "!" + f not in {ln.rstrip("\r") for ln in _grep_lines(gi)}
         if lacks and git(root, "check-ignore", "-q", "--no-index", "--", f)[0] == 0:
@@ -482,6 +483,13 @@ class Check:
         # 5b. Saving to the wiki's remote (save): opt-in, so only a
         # config that is there can fail.
         self.save_config(root)
+
+        # 5c. Cloud sessions: the `cloud` section of HEAD's settings file.
+        for lvl, text, fix in wiki_settings.report(root):
+            if lvl == "FAIL":
+                self.fail(text, fix)
+            else:
+                (self.ok if lvl == "OK" else self.info)(text)
 
         # 6. Sources in .claude/sources/: every instance valid, available,
         # committed.

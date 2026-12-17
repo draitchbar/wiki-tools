@@ -42,7 +42,9 @@ folder>` and `-c http.sslVerify=true`. Pushes go to the
 explicit URL, `<sha>:refs/heads/<branch>`, never forced, with
 --no-follow-tags. The URL must survive `git ls-remote --get-url` unchanged,
 no url.*.pushInsteadOf may exist, and in a cloud session
-(CLAUDE_CODE_REMOTE=true) origin must be the pinned URL. On github.com the
+(CLAUDE_CODE_REMOTE=true, any case) origin must be the pinned URL; there,
+every form is refused first while the `cloud` section (wiki_settings.py)
+doesn't turn cloud sessions on. On github.com the
 base's ruleset is checked through `gh api` (not with --update). When origin
 is the pinned URL, refs/remotes/origin/<base> follows the remote's base
 after a save to it or an --update (never for a holding branch or --check);
@@ -76,7 +78,12 @@ import sys
 import unicodedata
 from typing import Any, TextIO
 
-CONFIG = ".claude/settings.wiki.json"
+# -I leaves this folder off sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import wiki_settings
+from wiki_settings import CONFIG, clean_env
+
 SECTION = "save"
 DEFAULT_CONTENT = ["wiki/", "raw/", "outputs/", "open-questions.md"]
 KEYS = ("enabled", "url", "base", "content_paths")
@@ -104,8 +111,6 @@ USAGE = ("usage: {wiki} save [--check | --update | --unattended | --update --una
          "| --allow <path>...]")
 FORMS = {(): "save", ("--check",): "check", ("--update",): "update",
          ("--unattended",): "unattended", ("--update", "--unattended"): "update-unattended"}
-_KEEP_GIT = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")
-_DROP_ENV = ("MSYS2_ARG_CONV_EXCL",)
 _NEVER_MODES = ("120000", "160000")
 # Names that configure Claude or git: a path with one of these as a
 # component, at any depth, needs permission even inside content_paths.
@@ -265,22 +270,6 @@ def in_content(path: str, cps: list[str]) -> bool:
 
 # --- git -------------------------------------------------------------------
 
-def clean_env() -> dict[str, str]:
-    """The environment for git and gh: no inherited GIT_* but the TLS ones
-    (the cloud proxy's CA bundle), no prompts. Proxy and GH_* variables
-    stay (the cloud proxy needs them). MSYS2_ARG_CONV_EXCL goes too: on
-    Windows a caller may set it to * for this Python's own arguments, and
-    left in place it would also stop Git Bash's sh, which git runs for a
-    local remote's `git-upload-pack '/C:/x'`, from turning /C:/x into
-    C:/x, and the upload-pack would find no repository there."""
-    env = {k: v for k, v in os.environ.items()
-           if (not k.upper().startswith("GIT_") or k.upper() in _KEEP_GIT)
-           and k.upper() not in _DROP_ENV}
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    return env
-
-
 def hooks_dir() -> str:
     """The plugin's empty hooks folder (core.hooksPath for every git call):
     it holds only its README, never a hook."""
@@ -395,10 +384,9 @@ def parse_args(argv: list[str]) -> tuple[str, list[str]]:
     raise Refused("unknown arguments: %s" % (shlex.join(argv) or "(none)"), USAGE)
 
 
-def load_config(g: Git) -> dict[str, Any]:
-    """HEAD's `save` section, checked; the working tree's copy of the
-    whole file must match HEAD's."""
-    head = g.blob("HEAD:" + CONFIG)
+def load_config(g: Git, head: bytes | None) -> dict[str, Any]:
+    """The `save` section of HEAD's file (head, its bytes), checked; the
+    working tree's copy of the whole file must match HEAD's."""
     if head is None:
         raise Refused("saving is off for this wiki (no committed %s)" % CONFIG)
     # Through git, so line-ending conversion (core.autocrlf) counts as no
@@ -463,7 +451,7 @@ def check_url(g: Git, url: str) -> str | None:
         raise Refused("git rewrites the wiki's URL %s to %s (a url.*.insteadOf setting)" % (url, got),
                       "Remove that setting (you, not Claude): `git config --show-origin "
                       "--get-regexp insteadof` shows where it is.")
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+    if wiki_settings.in_cloud():
         origin = (g.out("ls-remote", "--get-url", "origin") or "").rstrip("\r\n")
         if normal(origin) != normal(url):
             raise Refused("this session's repository is not the wiki's pinned remote",
@@ -889,12 +877,19 @@ def dirty_warning(g: Git) -> None:
 
 def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     g = Git()
+    # In a cloud session, HEAD's settings file is read first: every form is refused while
+    # cloud sessions are off. Elsewhere it is read where the config is (the same call count).
+    remote = wiki_settings.in_cloud()
+    blob = g.blob("HEAD:" + CONFIG) if remote and g.head else None
+    if remote and not (c := wiki_settings.cloud_of(blob)).on:
+        raise Refused("cloud sessions are off for this wiki (%s)" % c.why, "Nothing was merged or pushed. Turn "
+                      "them on in a local session (you, not Claude): %s." % wiki_settings.TURN_ON)
     if os.path.exists(g.merge_head):  # the file: one naming no commit refuses too
         raise Refused("a merge is in progress", "Resolve its conflicts, commit the merge, then save again.")
     head = g.head
     if not head:
         raise Refused("this wiki has no commit yet")
-    cfg = load_config(g)
+    cfg = load_config(g, blob if remote else g.blob("HEAD:" + CONFIG))
     url, base, cps = cfg["url"], cfg["base"], cfg["content_paths"]
     origin = check_url(g, url)
     turl = transport(url)

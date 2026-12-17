@@ -121,19 +121,23 @@ def test_wiki_root(repo, outside, monkeypatch):
 
 @pytest.mark.checks("shared/no-copies")
 def test_no_copies():
-    """The shared helpers are defined once; the guard stays off sourcelib, and
+    """The shared helpers are defined once (wiki_settings.py the one home of
+    clean_env and CONFIG); the guard stays off sourcelib and wiki_settings, and
     nothing below readers.py and reader_checks.py imports them."""
-    own = {"hookjson.py": {"lower"},
+    own = {"hookjson.py": {"lower"}, "wiki_settings.py": {"clean_env", "CONFIG"},
            "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}}
-    shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}
+    shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
+              "clean_env", "CONFIG"}
     for f in sorted(SCRIPTS.glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+        defs |= {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
+                 for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
         assert defs & shared == own.get(f.name, set()), f.name
     guard = ast.parse((SCRIPTS / "guard.py").read_text(encoding="utf-8"))
     mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
-    assert "sourcelib" not in mods and not {"lint", "sources", "sync_status"} & mods
+    assert "sourcelib" not in mods and not {"lint", "sources", "sync_status", "wiki_settings"} & mods
     # readers.py imports contract and sourcelib, reader_checks.py also
     # readers; never the reverse (nor the guard).
     for name, banned in (("guard.py", {"readers", "reader_checks"}), ("contract.py", {"readers", "reader_checks"}),

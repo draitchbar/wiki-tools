@@ -17,7 +17,7 @@ import pytest
 import session_start
 import wiki_check
 
-from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, copytree, git, home_env, posix, write
+from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, cloud_on, copytree, git, home_env, posix, write
 
 
 def text(r):
@@ -110,7 +110,7 @@ def test_good(good, cli, tmp_path):
     assert "outside the wiki layout" not in out
 
 
-GIT_CALLS = 7  # in the wiki; the plugin's commit (a clone's) is one more
+GIT_CALLS = 8  # in the wiki (HEAD's settings file, wiki_settings); the plugin's commit (a clone's) is one more
 
 
 def _counted(cli, w, monkeypatch):
@@ -572,6 +572,109 @@ def test_save_uncommitted(mk, cli):
     assert "- FAIL `.claude/settings.wiki.json` has uncommitted changes" in text(wc(cli, w))
 
 
+# --- cloud sessions (the `cloud` section, wiki_settings.report) -------------------
+
+CLOUD_INFO = ("- INFO cloud sessions are off (%s); turn them on only for a wiki that runs at claude.ai/code or in a "
+              "routine (the plugin's cloud/SETUP.md); `{wiki} sources check-settings` lists cloud-name rules no "
+              "longer needed\n")
+CLOUD_PASS = "- PASS cloud sessions are on (the committed `.claude/settings.wiki.json`)\n"
+
+
+@pytest.mark.parametrize("cfg,want,rc", [
+    pytest.param(None, CLOUD_INFO % "no committed .claude/settings.wiki.json", 0, id="wiki-check/cloud-no-file"),
+    pytest.param('{"cloud": {"enabled": true}}\n', CLOUD_PASS, 0, id="wiki-check/cloud-on"),
+    pytest.param(SAVE_GOOD, CLOUD_INFO % "no `cloud` section in the committed .claude/settings.wiki.json", 0,
+                 id="wiki-check/cloud-no-section"),
+    pytest.param('{"cloud": {"enabled": false}}\n',
+                 CLOUD_INFO % "`cloud.enabled` isn't true in the committed .claude/settings.wiki.json", 0,
+                 id="wiki-check/cloud-disabled"),
+    pytest.param('{"cloud": {"enabled": "true"}}\n',
+                 "- FAIL `.claude/settings.wiki.json` is invalid: `cloud.enabled` must be true or false. Fix: "
+                 "correct it (you, not Claude); until then cloud sessions are off\n", 1,
+                 id="wiki-check/cloud-enabled-not-boolean"),
+    pytest.param('{"cloud": "on"}\n',
+                 "- FAIL `.claude/settings.wiki.json` is invalid: `cloud` must be a JSON object. Fix: "
+                 "correct it (you, not Claude); until then cloud sessions are off\n", 1,
+                 id="wiki-check/cloud-not-object"),
+    pytest.param('{"cloud": {"enabled": true, "x": 1}}\n',
+                 CLOUD_PASS + "- INFO `.claude/settings.wiki.json` has unknown key(s) `cloud.x`; cloud sessions "
+                 "ignore them\n", 0, id="wiki-check/cloud-unknown-key"),
+])
+def test_cloud(cfg, want, rc, mk, cli):
+    """The setting's line, from HEAD's file, after the save config's."""
+    w = mk("c0")
+    if cfg is not None:
+        _saving(w, cfg)
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == rc, out
+    assert want in out, out
+    assert out.index(want) > out.index("settings.wiki.json`"), out
+    assert "this session" not in out and "working-tree" not in out, out
+
+
+@pytest.mark.checks("wiki-check/cloud-not-json-one-fail")
+def test_cloud_not_json(mk, cli):
+    """The file's JSON error is save_config's FAIL; the cloud line only says off."""
+    w = mk("c1")
+    _saving(w, "{enabled}\n")
+    out = text(wc(cli, w))
+    assert CLOUD_INFO % "the committed .claude/settings.wiki.json is not UTF-8 JSON" in out, out
+    assert out.count("- FAIL ") == 1, out
+
+
+@pytest.mark.checks("wiki-check/cloud-worktree-on", "wiki-check/cloud-worktree-off")
+def test_cloud_worktree_differs(mk, cli):
+    """Only the committed file counts; an uncommitted copy that turns cloud
+    sessions on or off is named, beside the FAIL for the uncommitted file."""
+    w = mk("c2")
+    _saving(w, '{"cloud": {"enabled": false}}\n')
+    write(w / SAVE, '{"cloud": {"enabled": true}}\n')
+    out = text(wc(cli, w))
+    assert CLOUD_INFO % "`cloud.enabled` isn't true in the committed .claude/settings.wiki.json" in out, out
+    assert ("- INFO the working-tree `.claude/settings.wiki.json` turns cloud sessions on, the committed one "
+            "doesn't: commit it (you, not Claude); only the committed file counts\n") in out, out
+    assert "- FAIL `.claude/settings.wiki.json` has uncommitted changes" in out, out
+    git(w, "commit", "-qam", "on")
+    write(w / SAVE, '{"cloud": {"enabled": false}}\n')
+    out = text(wc(cli, w))
+    assert CLOUD_PASS in out, out
+    assert "- INFO the working-tree `.claude/settings.wiki.json` turns cloud sessions off, the committed" in out, out
+
+
+@pytest.mark.checks("wiki-check/cloud-session-off", "wiki-check/cloud-session-on")
+def test_cloud_session(mk, cli):
+    """In a cloud session with cloud sessions off, one more INFO: no source
+    runs here; none with them on, and none locally."""
+    line = "- INFO no source runs in this session: cloud sessions are off for this wiki\n"
+    w = mk("c3")
+    assert line not in text(wc(cli, w))
+    assert line in text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "TRUE"}))
+    cloud_on(w)
+    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
+    assert CLOUD_PASS in out and line not in out, out
+
+
+@pytest.mark.checks("wiki-check/cloud-on-helper", "wiki-check/cloud-on-keeps-save")
+def test_cloud_on_helper(mk, cli):
+    """conftest's cloud_on: the wiki passes with the file committed (the
+    .gitignore line added, as the good wiki ignores .claude/*), and an
+    existing `save` section is kept."""
+    w = mk("c4")
+    cloud_on(w)
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0, out
+    assert CLOUD_PASS in out and "- PASS `.claude/settings.wiki.json` is committed" in out, out
+    assert (w / ".gitignore").read_text().endswith("\n!.claude/settings.wiki.json\n")
+    w = mk("c5")
+    _saving(w)
+    cloud_on(w)
+    out = text(wc(cli, w))
+    assert CLOUD_PASS in out and "- PASS saving is on: `main` at https://example.com/wiki.git" in out, out
+    assert (w / ".gitignore").read_text().count("!.claude/settings.wiki.json") == 1
+
+
 # --- phase 1c: the guard section, the marketplace, stale rules, the root --------
 
 def _empty_home(tmp_path):
@@ -614,7 +717,7 @@ def test_stale_read_sh(mk, cli, tmp_path):
     empty now: the call form needs no rule) is reported as no longer
     needed, as INFO; the wiki still passes."""
     env = _empty_home(tmp_path)
-    assert "no longer needed" not in text(wc(cli, mk("st0"), env))
+    assert "allow rules in .claude/settings.json no longer needed" not in text(wc(cli, mk("st0"), env))
     w = mk("st1")
     s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["Bash(bash */sources/local-folder/read.sh *)", ', 1)
     write(w / SETTINGS, s)

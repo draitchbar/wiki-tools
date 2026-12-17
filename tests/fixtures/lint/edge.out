@@ -298,6 +298,7 @@ Failures: 22.
 - FAIL `.claude/settings.json` isn't committed. Fix: `git add -- .claude/settings.json && git commit` (you, not Claude)
 - INFO `.gitignore` lacks `!.claude/settings.wiki.json`, so the save config can't be committed; add the line before turning saving on
 - INFO saving to the wiki's remote is off (no `.claude/settings.wiki.json`)
+- INFO cloud sessions are off (no committed .claude/settings.wiki.json); turn them on only for a wiki that runs at claude.ai/code or in a routine (the plugin's cloud/SETUP.md); `{wiki} sources check-settings` lists cloud-name rules no longer needed
 - FAIL source `bad` doesn't validate: unknown source type 'nosuch' (looked in @PLUGIN@/sources/nosuch/SOURCE.md and .claude/sources/types/nosuch/SOURCE.md). Fix: correct `.claude/sources/instances/bad.md` (you, not Claude)
 - FAIL `.claude/sources/instances/bad.md` isn't committed. Fix: `git add -- .claude/sources/instances/bad.md && git commit` (you, not Claude)
 - PASS source `gmail` (type gmail) is valid
@@ -344,6 +345,7 @@ Failures: 10.
 - FAIL no page templates in `templates/`. Fix: add templates/<type>.md for each page type named in CLAUDE.md
 - FAIL `.claude/settings.json` is missing. Fix: paste the settings shown by /wiki:init, then commit it
 - INFO saving to the wiki's remote is off (no `.claude/settings.wiki.json`)
+- INFO cloud sessions are off (no committed .claude/settings.wiki.json); turn them on only for a wiki that runs at claude.ai/code or in a routine (the plugin's cloud/SETUP.md); `{wiki} sources check-settings` lists cloud-name rules no longer needed
 - INFO no sources besides `raw/` (no files in `.claude/sources/instances/`)
 - PASS lint finds no structural errors
 - PASS setup files are committed
