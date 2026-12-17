@@ -22,7 +22,7 @@ No command line of its own: `sources select` prints through `select_main`.
 - What `sources show` prints of a binding (`show_lines`): with cloud
   sessions off for the wiki (wiki_settings), no cloud names.
 - The cloud names in `sources` (docs/adr.md, 17): the stop for an instance
-  whose cloud-name rules the wiki's settings lack (`cloud_blocked`), the
+  whose cloud-name rules the wiki's settings lack (`cloud_blocked`, `cloud_missing`), the
   note of `settings` (`settings_note`) and check-settings' cloud part
   (`cloud_lines`, `cloud_check`).
 """
@@ -473,7 +473,7 @@ def cloud_blocked(root: str, plugin: str | None, c: str, f: str) -> str | None:
     if not wiki_settings.in_cloud() or contract.field(c, "access") != "tools" or not contract.list_(f, "reader"):
         return None
     try:
-        miss = sourcelib.cloud_missing(root, plugin, f)
+        miss = cloud_missing(root, plugin, f)
     except sourcelib.BindingMixError as e:
         return "Check needed: %s (%s)." % (CLOUD_MISSING, e)
     if not miss:
@@ -481,6 +481,24 @@ def cloud_blocked(root: str, plugin: str | None, c: str, f: str) -> str | None:
     return ("Check needed: %s:%s; run {wiki} sources settings in a local session, paste the lines and commit "
             ".claude/settings.json; this source can't run in a cloud session until then."
             % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
+
+
+def cloud_missing(root: str, plugin: str | None, f: str) -> list[tuple[str, str]]:
+    """The cloud-name lines of instance f's binding (reader_rules, as the
+    wiki's settings give them; none with cloud sessions off) that the
+    wiki's own .claude/settings.json lacks: [(list, rule)]. A missing or
+    invalid settings file lacks them all (fail closed). Raises
+    BindingMixError (cloud_setup)."""
+    pairs, free, on = sourcelib.cloud_setup(root, plugin)
+    if not pairs or not on:
+        return []
+    lines = [ln for ln in sourcelib.reader_rules(f, pairs, free) if sourcelib.is_cloud(sourcelib._fields(ln)[1], pairs)]
+    have, e = sourcelib.settings_rules(sourcelib.read_text(root + "/.claude/settings.json"))
+    res: list[tuple[str, str]] = []
+    for m in sourcelib.missing_rules(lines, have if e is None else []):
+        if m not in res:
+            res.append(m)
+    return res
 
 
 def cloud_lines(root: str, plugin: str | None, rules: list[str]) -> set[str]:
@@ -507,17 +525,18 @@ def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str])
     stale_rules counts as used: need with cloud sessions on, so a cloud-name
     line is never stale; the lines to print). The lines only when the
     bindings name a paired connector: the setting, and with cloud sessions
-    off the cloud-name lines the bindings would need with them on that have
-    holds (D11: never a failure; a hand-written one for another connector
-    isn't listed)."""
+    off the cloud-name lines the bindings would need only with them on that
+    have holds (never a failure; a hand-written one for another connector
+    isn't listed; a limited tool's cloud-name deny is needed either way:
+    docs/adr.md, 25)."""
     full = sourcelib.needed_rules(root, plugin, cloud=True)
     pairs = sourcelib.wiki_pairs(root, plugin)
     if not pairs:
         return full, []
     if wiki_settings.cloud(root).on:
         return full, ["cloud sessions: on for this wiki"]
-    res = ["cloud sessions: off for this wiki, so no cloud-name rules are added for its bindings "
-           "(.claude/settings.wiki.json, `cloud`)"]
+    res = ["cloud sessions: off for this wiki, so its bindings get no cloud-name rules but the denies of tools "
+           "bound only with a limit (.claude/settings.wiki.json, `cloud`)"]
     held = {tuple(ln.split("\t", 2)[:2]) for ln in have}
     gone: list[str] = []
     for ln in full:

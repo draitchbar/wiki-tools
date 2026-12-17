@@ -621,7 +621,7 @@ def test_show_lines_new_forms(tmp_path, on):
 @pytest.mark.checks("readers/show-cloud-off")
 def test_show_lines_cloud_off(tmp_path, monkeypatch):
     """With cloud sessions off for the wiki, show's names block lists each
-    item without its cloud names, under a heading that says why (D17);
+    item without its cloud names, under a heading that says why (docs/adr.md, 25);
     the rest as with them on."""
     _cloud(monkeypatch, False)
     f = GUARD_WIKI + "/.claude/sources/instances/gmail.md"

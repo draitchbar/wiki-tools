@@ -203,6 +203,23 @@ def test_limited_cloud_denied(tmp_path):
         assert "deny\t%sexecuteRead\t%sexecuteRead" % (AC, AC) not in need, need
 
 
+def test_limited_cloud_denied_off(tmp_path):
+    """Cloud sessions off: a tool bound only with limits is still denied
+    under each cloud name (the guard's limits hold only under the bound
+    name; docs/adr.md, 25), and no other cloud-name line is needed (the
+    guard denies reader_deny under every cloud name itself). Bound free in
+    a second instance, it gets none. On: as before."""
+    limited = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
+    w = wiki(tmp_path, "lim", {"t1": limited})
+    cloud = [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+    assert cloud == ["deny\t%sexecuteRead\t%sexecuteRead" % (c, c) for c in (AC, AH)], cloud
+    on = sourcelib.needed_rules(w, P, cloud=True)
+    assert set(cloud) < set(on) and "deny\t%sexecuteWrite\t%sexecuteWrite" % (AH, AH) in on, on
+    assert "allow\t%sgetJiraIssue\t%sgetJiraIssue" % (AC, AC) in on, on
+    w = wiki(tmp_path, "free", {"t1": limited, "t2": jira("t2", AT, ["count: %sexecuteRead" % AT])})
+    assert not [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+
+
 def test_server_only_rule(tmp_path):
     f = posix(write(tmp_path / "x.md", "---\nkey: x\ntype: gmail\nreader_deny:\n  - mcp__claude_ai_Gmail\n---\n"))
     assert sourcelib.reader_rules(f, pairs()) == ["deny\tmcp__claude_ai_Gmail\tmcp__claude_ai_Gmail",

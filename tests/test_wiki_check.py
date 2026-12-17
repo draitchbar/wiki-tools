@@ -472,8 +472,8 @@ SAVE_GOOD = '{"save": {"enabled": true, "url": "https://example.com/wiki.git", "
 def test_save_off(good, cli):
     out = text(wc(cli, good[1]))
     assert "- INFO saving to the wiki's remote is off (no `.claude/settings.wiki.json`)" in out
-    assert ("- INFO `.gitignore` lacks `!.claude/settings.wiki.json`, so the save config can't be "
-            "committed; add the line before turning saving on") in out
+    assert ("- INFO `.gitignore` lacks `!.claude/settings.wiki.json`, so it can't be committed; add the line "
+            "before turning saving or cloud sessions on") in out
     assert "Failures: 0." in out
 
 

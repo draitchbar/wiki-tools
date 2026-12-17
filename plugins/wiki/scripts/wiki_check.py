@@ -287,8 +287,8 @@ class Check:
         gi = root + "/.gitignore"
         lacks = os.path.isfile(gi) and "!" + f not in {ln.rstrip("\r") for ln in _grep_lines(gi)}
         if lacks and git(root, "check-ignore", "-q", "--no-index", "--", f)[0] == 0:
-            self.info("`.gitignore` lacks `!%s`, so the save config can't be committed; add the line "
-                      "before turning saving on" % f)
+            self.info("`.gitignore` lacks `!%s`, so it can't be committed; add the line before turning "
+                      "saving or cloud sessions on" % f)
         if not os.path.isfile(root + "/" + f):
             self.info("saving to the wiki's remote is off (no `%s`)" % f)
             return
