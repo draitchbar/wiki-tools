@@ -2,6 +2,7 @@
 from HEAD (docs/plans/cloud-setting.md, 2.1 and 2.2)."""
 
 import json
+import subprocess
 
 import pytest
 import wiki_settings
@@ -200,15 +201,53 @@ def test_report(repo):
     write(repo / "CLAUDE.md", "x\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
-    assert [lvl for lvl, _, _ in wiki_settings.report(str(repo))] == ["INFO"]
+    assert [lvl for lvl, _, _ in wiki_settings.report(str(repo), {})] == ["INFO"]
     assert [lvl for lvl, _, _ in wiki_settings.report(str(repo), {"CLAUDE_CODE_REMOTE": "true"})] == ["INFO", "INFO"]
     write(repo / wiki_settings.CONFIG, '{"cloud": {"enabled": 1, "x": true}}\n')
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "bad")
     wiki_settings._cloud.clear()
-    got = wiki_settings.report(str(repo))
+    got = wiki_settings.report(str(repo), {})
     assert [lvl for lvl, _, _ in got] == ["FAIL", "INFO"]
     assert got[0][2] == "correct it (you, not Claude); until then cloud sessions are off"
     cloud_on(repo)
     assert wiki_settings.report(str(repo), {"CLAUDE_CODE_REMOTE": "true"}) == [
         ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")]
+
+
+@pytest.mark.checks("settings/head-relative-to-root")
+def test_root_is_a_subfolder(repo):
+    """root binds HEAD's file and the working-tree copy alike: a wiki in a
+    repository's subfolder reads its own file, not the top level's."""
+    sub = repo / "wiki"
+    write(sub / wiki_settings.CONFIG, '{"cloud": {"enabled": true}}\n')
+    write(repo / wiki_settings.CONFIG, '{"cloud": {"enabled": false}}\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "init")
+    assert _read(sub).on
+    assert not _read(repo).on
+    assert wiki_settings.report(str(sub), {}) == [
+        ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")]
+
+
+@pytest.mark.checks("settings/report-worktree-deleted")
+def test_report_worktree_deleted(repo):
+    """A deleted (or unreadable) working-tree copy gives no working-tree
+    line: the save config reports the uncommitted change."""
+    cloud_on(repo)
+    (repo / wiki_settings.CONFIG).unlink()
+    assert wiki_settings.report(str(repo), {}) == [
+        ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")]
+
+
+@pytest.mark.checks("settings/cloud-on-path-limited")
+def test_cloud_on_path_limited(repo):
+    """conftest's cloud_on commits only the settings file (and .gitignore):
+    other staged changes stay staged, also for a first commit."""
+    write(repo / "other.md", "x\n")
+    git(repo, "add", "other.md")
+    cloud_on(repo)
+    staged = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"],
+                            capture_output=True, check=True).stdout.decode().split()
+    assert staged == ["other.md"]
+    assert _read(repo).on

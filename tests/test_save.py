@@ -273,7 +273,8 @@ def test_no_tags(wk):
     assert out("tag", cwd=wk.bare) == ""
 
 
-@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-matches", "save/git-calls-cloud")
+@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-differs-any-case", "save/cloud-origin-matches",
+                    "save/git-calls-cloud")
 def test_cloud_origin(wk, calls):
     """In the cloud, origin must be the pinned remote; a save reads its URL
     once (check_url, then track_origin moves origin's main). Cloud sessions
@@ -282,9 +283,10 @@ def test_cloud_origin(wk, calls):
     assert wk.save("--allow", save.CONFIG).rc == 0
     wk.commit("page", "wiki/page.md")
     git(wk.w, "remote", "add", "origin", file_url(wk.t / "other.git"))
-    r = wk.save(env={"CLAUDE_CODE_REMOTE": "true"})
-    refused(r, "this session's repository is not the wiki's pinned remote")
-    assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
+    for remote in ("true", "TRUE"):  # any case (wiki_settings.in_cloud)
+        r = wk.save(env={"CLAUDE_CODE_REMOTE": remote})
+        refused(r, "this session's repository is not the wiki's pinned remote")
+        assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
     git(wk.w, "remote", "set-url", "origin", wk.url[:-len(".git")] + "/")
     r, got = counted(wk, calls, env={"CLAUDE_CODE_REMOTE": "true"})
     assert r.rc == 0, r

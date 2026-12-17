@@ -89,11 +89,11 @@ def cloud_of(blob: bytes | None) -> Cloud:  # noqa: PLR0911  # docs/adr.md, 22: 
 
 
 def _head_blob(root: str) -> bytes | None:
-    """HEAD's settings file in root, or None for any failure (no repo, no
+    """HEAD's settings file under root (HEAD:./, relative to root), or None for any failure (no repo, no
     commit, no file, no git). cat-file runs no hook and no filter; the
     cleaned environment keeps an inherited GIT_DIR from pointing elsewhere."""
     try:
-        r = subprocess.run(["git", "-C", root, "cat-file", "blob", "HEAD:" + CONFIG],
+        r = subprocess.run(["git", "-C", root, "cat-file", "blob", "HEAD:./" + CONFIG],
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                            env=clean_env(), timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -102,7 +102,9 @@ def _head_blob(root: str) -> bytes | None:
 
 
 def cloud(root: str) -> Cloud:
-    """The setting of the wiki at root, from HEAD; read once per process."""
+    """The setting of the wiki at root (the wiki's top folder, where the
+    settings file sits: HEAD's file at root/CONFIG, as report's working-tree
+    copy), from HEAD; read once per process."""
     if root not in _cloud:
         _cloud[root] = cloud_of(_head_blob(root))
     return _cloud[root]
@@ -148,7 +150,8 @@ def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, s
     if c.unknown:
         lines.append(("INFO", "%s has unknown key(s) %s; cloud sessions ignore them"
                       % (f, " ".join("`%s`" % k for k in c.unknown)), ""))
-    if cloud_of(_worktree(root)).on != c.on:
+    here = _worktree(root)  # None: deleted or unreadable, the save config's to report
+    if here is not None and cloud_of(here).on != c.on:
         lines.append(("INFO", "the working-tree %s turns cloud sessions %s, the committed one doesn't: commit it "
                       "(you, not Claude); only the committed file counts" % (f, "off" if c.on else "on"), ""))
     if in_cloud(env) and not c.on:

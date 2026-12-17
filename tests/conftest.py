@@ -405,9 +405,10 @@ def cloud_on(w, enabled=True):
     work tree): `{"cloud": {"enabled": enabled}}` in its
     .claude/settings.wiki.json, merged into the file's other top-level keys
     (a `save` section stays); `!.claude/settings.wiki.json` appended to
-    .gitignore only when git would ignore the file; both committed, with
-    anything else already staged (the wiki's first commit when it has
-    none); the wiki_settings cache cleared. A test about cloud names calls it so its wiki keeps them
+    .gitignore only when git would ignore the file; both committed by a
+    commit limited to those two paths (other staged changes stay staged;
+    the wiki's first commit when it has none); the wiki_settings cache
+    cleared. A test about cloud names calls it so its wiki keeps them
     (cloud-setting plan, section 6); in-process callers of off_here or
     in_cloud still pass env= or monkeypatch CLAUDE_CODE_REMOTE. Returns
     the settings file's path."""
@@ -420,8 +421,9 @@ def cloud_on(w, enabled=True):
         gi = w / ".gitignore"
         old = gi.read_text(encoding="utf-8") if gi.exists() else ""
         write(gi, old + ("" if not old or old.endswith("\n") else "\n") + "!" + wiki_settings.CONFIG + "\n")
-    git(w, "add", "-f", "--", wiki_settings.CONFIG, *([".gitignore"] if (w / ".gitignore").exists() else []))
-    git(w, "commit", "-q", "--allow-empty", "-m", "cloud sessions %s" % ("on" if enabled else "off"))
+    paths = [wiki_settings.CONFIG] + ([".gitignore"] if (w / ".gitignore").exists() else [])
+    git(w, "add", "-f", "--", *paths)
+    git(w, "commit", "-q", "--allow-empty", "-m", "cloud sessions %s" % ("on" if enabled else "off"), "--", *paths)
     wiki_settings._cloud.clear()
     return f
 
