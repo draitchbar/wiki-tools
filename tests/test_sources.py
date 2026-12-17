@@ -16,7 +16,7 @@ import pytest
 
 import sourcelib
 import sources
-from conftest import PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, copytree, git, norm, posix, recorded, story_assert, write
+from conftest import PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, cloud_on, copytree, git, norm, posix, recorded, story_assert, write
 
 HOST = {"linux": "linux", "darwin": "macos"}.get(sys.platform, "windows")
 OTHER = "macos" if HOST == "linux" else "linux"
@@ -283,6 +283,7 @@ def story(tmp_path_factory, cli, pydata, request):
     t = tmp_path_factory.mktemp("src")
     sw = copytree(TESTS / "guard-wiki", t / "sw")
     git(sw, "init", "-q")
+    cloud_on(sw)  # its cloud-name checks and edge cases (off: test_sources_cloud_off.py)
     write(sw / "raw/sync-log.md", "last_checked_gmail: 2026-10-01\nlast_checked_raw: never\nlast_checked_web: 2026-10-02\n")
     st = Story()
     inst = sw / ".claude/sources/instances"

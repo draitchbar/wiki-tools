@@ -16,6 +16,7 @@ import contract
 import reader_checks
 import readers
 import sourcelib
+import wiki_settings
 from conftest import PLUGIN, TESTS, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
@@ -70,6 +71,18 @@ class Wiki:
 @pytest.fixture
 def wiki(tmp_path):
     return Wiki(tmp_path)
+
+
+def _cloud(monkeypatch, on):
+    """Cloud sessions on or off for every wiki (wiki_settings.cloud): these
+    wikis are no git repos, so they'd read as off."""
+    c = wiki_settings.Cloud(True, "", [], []) if on else wiki_settings.Cloud(False, "no committed x", [], [])
+    monkeypatch.setattr(wiki_settings, "cloud", lambda root: c)
+
+
+@pytest.fixture
+def on(monkeypatch):
+    _cloud(monkeypatch, True)
 
 
 @pytest.mark.parametrize("env,name", [
@@ -542,7 +555,7 @@ def _edge_block():
 
 
 @pytest.mark.parametrize("s", [LOCAL, CLOUD], ids=["local", "cloud"])
-def test_show_lines_today(s):
+def test_show_lines_today(s, on):
     """Gmail's literal bindings print as sources.reader_names did, byte for
     byte, with no surface block in Claude sessions. Jira's contract has
     `probe:` (J3), so the tracker's `show` adds the surface block and the
@@ -579,7 +592,7 @@ def test_show_lines_today(s):
     assert lines[-1] == "Probe: site access (the contract's probe: site access, search)"
 
 
-def test_show_lines_new_forms(tmp_path):
+def test_show_lines_new_forms(tmp_path, on):
     w = Wiki(tmp_path, contract_text(extra="probe: list posts, search\n"))
     f = w.inst("k", ["search: mcp:ex_local/find", "search: mcp:ex_cp/find @copilot", "read item: mcp__ex_local__r",
                      "read item: plugin:read", "list posts: mcp:ex_local/run name=posts", "list posts: x:y"],
@@ -603,6 +616,31 @@ def test_show_lines_new_forms(tmp_path):
     assert "- read item: mcp__ex_local__r: configured, unverified (as mcp__ex_cloud__r)" in cloud
     assert cloud[-1] == "Probe: search (the contract's probe: list posts, search)"
     assert not any("Reader surface" in ln for ln in readers.show_lines(w.root, w.plugin, f, w.c, COPILOT))
+
+
+@pytest.mark.checks("readers/show-cloud-off")
+def test_show_lines_cloud_off(tmp_path, monkeypatch):
+    """With cloud sessions off for the wiki, show's names block lists each
+    item without its cloud names, under a heading that says why (docs/adr.md, 25);
+    the rest as with them on."""
+    _cloud(monkeypatch, False)
+    f = GUARD_WIKI + "/.claude/sources/instances/gmail.md"
+    c = contract.contract(GUARD_WIKI, "gmail", posix(PLUGIN))
+    on_lines = _edge_block()
+    off = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, LOCAL)
+    assert off == ["Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):"] + [
+        ln.split("; cloud: ")[0] for ln in on_lines[1:]], off
+    assert not any("cloud:" in ln or "mcp__Gmail__" in ln for ln in off), off
+    w = Wiki(tmp_path, contract_text(extra="probe: list posts, search\n"))
+    f = w.inst("k", ["search: mcp:ex_local/find", "search: mcp:ex_cp/find @copilot", "read item: mcp__ex_local__r",
+                     "read item: plugin:read", "list posts: mcp:ex_local/run name=posts", "list posts: x:y"])
+    got = readers.show_lines(w.root, w.plugin, f, w.c, LOCAL)
+    assert got[:4] == [
+        "Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):",
+        "- search: mcp:ex_local/find (mcp__ex_local__find)",
+        "- read item: mcp__ex_local__r",
+        "- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run)"], got
+    assert got[4] == "Reader items in this session (claude-local):", got
 
 
 def test_show_lines_copilot_and_probe_only(tmp_path):

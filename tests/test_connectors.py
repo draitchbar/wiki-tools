@@ -16,7 +16,9 @@ import pytest
 import sources
 import sourcelib
 import wiki_check
-from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, copytree, git, home_env,
+from wiki_settings import CLOUD_NOTE
+from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, cloud_on, copytree, git,
+                      home_env,
                       msys, posix, reset_modules, write)
 
 P = posix(PLUGIN)
@@ -163,8 +165,9 @@ def test_is_cloud(rule, want):
 def test_settings_every_cloud_name(t, key, server, deny, read, tmp_path, cli):
     """`sources settings <type> --key <key>` gives a denied tool and a
     bound one under the local name and every cloud name of its connector,
-    the underscore and the hyphen spelling alike."""
+    the underscore and the hyphen spelling alike (cloud sessions on)."""
     w = gw(tmp_path)
+    cloud_on(w)
     o = cli("sources", "settings", t, "--key", key, cwd=w).out.decode("utf-8", "surrogateescape")
     allow, denied = o[o.index('"allow"'):o.index('"deny"')], o[o.index('"deny"'):]
     cloud = server[len("claude_ai_"):]
@@ -196,9 +199,56 @@ def test_limited_cloud_denied(tmp_path):
         w = wiki(tmp_path, name, {"tracker": tracker, "t2": t2})
         ok, _ = sourcelib.quietly(sourcelib.validate_instance, w, "t2", P)
         assert ok == (name == "valid")
-        need = sourcelib.needed_rules(w, P)
+        need = sourcelib.needed_rules(w, P, cloud=True)
         assert "allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC) in need, need
         assert "deny\t%sexecuteRead\t%sexecuteRead" % (AC, AC) not in need, need
+
+
+def test_limited_cloud_denied_off(tmp_path):
+    """Cloud sessions off: a tool bound only with limits is still denied
+    under each cloud name (the guard's limits hold only under the bound
+    name; docs/adr.md, 25), and no other cloud-name line is needed (the
+    guard denies reader_deny under every cloud name itself). Bound free in
+    a second instance, it gets none. On: as before."""
+    limited = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
+    w = wiki(tmp_path, "lim", {"t1": limited})
+    cloud = [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+    assert cloud == ["deny\t%sexecuteRead\t%sexecuteRead" % (c, c) for c in (AC, AH)], cloud
+    on = sourcelib.needed_rules(w, P, cloud=True)
+    assert set(cloud) < set(on) and "deny\t%sexecuteWrite\t%sexecuteWrite" % (AH, AH) in on, on
+    assert "allow\t%sgetJiraIssue\t%sgetJiraIssue" % (AC, AC) in on, on
+    w = wiki(tmp_path, "free", {"t1": limited, "t2": jira("t2", AT, ["count: %sexecuteRead" % AT])})
+    assert not [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+
+
+def test_limited_cloud_binding_off(tmp_path):
+    """A binding written in a cloud name with a limit, cloud sessions off:
+    taken as it is, one allow line (the guard limits it under that name),
+    no deny for it and no other name."""
+    w = wiki(tmp_path, "cl", {"t1": jira("t1", AC, ["count: %sexecuteRead name=countJiraIssues" % AC])})
+    need = sourcelib.needed_rules(w, P, cloud=False)
+    assert [ln for ln in need if "executeRead" in ln] == ["allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC)], need
+    assert not [ln for ln in need if ln.split("\t")[1].startswith((AT, AH))], need
+
+
+@pytest.mark.checks("connectors/install-limited-off")
+def test_install_limited_off(tmp_path, run):
+    """install-source-file, cloud sessions off (no commit, so no committed
+    setting): a limited tool's cloud-name denies among the lines to add,
+    with the note on where cloud names go; no other cloud name."""
+    git(tmp_path, "init", "-q", "lw")
+    w = tmp_path / "lw"
+    write(w / "CLAUDE.md", "# W\n")
+    text = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
+    r = run(ISF + ["instances/t1.md"], cwd=w, input=text.encode(),
+            env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
+    o = r.out.decode("utf-8", "surrogateescape")
+    assert r.rc == 0 and "Installed .claude/sources/instances/t1.md." in o, (r, r.err)
+    deny = o.split('under "permissions" -> "deny":\n', 1)[1]
+    for c in (AC, AH):
+        assert '      "%sexecuteRead",\n' % c in deny, o
+    assert "\n  " + CLOUD_NOTE + "\n" in o, o
+    assert "%sexecuteWrite" % AC not in o and "%sgetJiraIssue" % AC not in o and AH + "getJiraIssue" not in o, o
 
 
 def test_server_only_rule(tmp_path):
@@ -217,15 +267,16 @@ def test_unpaired_unchanged(tmp_path):
 def test_cloud_binding_literal(tmp_path):
     """A binding in cloud names (the old advice for cloud wikis) validates and
     is taken as it is: one line per rule, all counted only from the wiki's
-    settings."""
+    settings; with cloud sessions off (the wiki's setting: no git here) and on."""
     w = wiki(tmp_path, "cw", {"gmail": gmail(GC)})
     ok, errs = sourcelib.quietly(sourcelib.validate_instance, w, "gmail", P)
     assert ok, errs
-    reader = set()
-    need = sourcelib.needed_rules(w, P, reader)
-    assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
-                    + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY])
-    assert reader == set()
+    for cloud in (None, True):
+        reader = set()
+        need = sourcelib.needed_rules(w, P, reader, cloud=cloud)
+        assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
+                        + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY]), cloud
+        assert reader == set(), cloud
 
 
 @pytest.mark.parametrize("reader,deny", [
@@ -379,6 +430,7 @@ def test_broken_table(tmp_path, broken):
     # A wiki whose only binding is a shell reader never reads the table.
     pw = tmp_path / "pw"
     git(tmp_path, "init", "-q", "pw")
+    cloud_on(pw)  # the cloud-name column, for a shell reader
     write(pw / ".claude/sources/instances/proton.md", "---\nkey: proton\ntype: proton-files\nroots:\n"
           "  - /my-files/Projects/alpha\nstate:\n  - last_checked\nreader:\n"
           + "".join("  - %s: %s\n" % (op, SHELL) for op in ("changed since", "list folder", "info", "size",
@@ -393,6 +445,7 @@ def test_broken_table(tmp_path, broken):
 
 def test_show_cloud_names(tmp_path, cli):
     w = gw(tmp_path)
+    cloud_on(w)
     inst = w / ".claude/sources/instances"
     g = "mcp__claude_ai_Google_Drive__"
     write(inst / "drive.md", "---\nkey: drive\ntype: google-drive\nfolders:\n  - Receipts (1AbCdEf)\nstate:\n"
@@ -432,8 +485,10 @@ def test_show_cloud_names(tmp_path, cli):
 @pytest.mark.boundary("connectors/boundary-show-surface", "success: exit 0, CLAUDE_CODE_REMOTE passed through bash picks the surface")
 def test_show_unbound_cloud(tmp_path, cli):
     """The session line comes for an unbound instance too, and in a cloud
-    session the hint is to bind locally, not /wiki:bind-reader."""
+    session the hint is to bind locally, not /wiki:bind-reader (cloud
+    sessions on for the wiki)."""
     w = gw(tmp_path)
+    cloud_on(w)
     for remote, surface, hint in ((True, "cloud", "this instance has no reader binding yet; bind it in a local "
                                                   "session.\n"),
                                   (False, "local", "this instance has no reader binding yet; /wiki:bind-reader proton "
@@ -452,12 +507,14 @@ MISSING = "Check needed: cloud rules missing from .claude/settings.json:"
 
 @pytest.fixture
 def gated(tmp_path, cli):
-    """A committed test wiki with gmail last checked 2026-10-01, and the
-    settings `sources settings` prints (not committed: no matter here)."""
+    """A committed test wiki with gmail last checked 2026-10-01, cloud
+    sessions on, and the settings `sources settings` prints (not committed:
+    no matter here)."""
     w = gw(tmp_path)
     write(w / "raw/sync-log.md", "last_checked_gmail: 2026-10-01\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "init")
+    cloud_on(w)
     o = cli("sources", "settings", cwd=w).out.decode()
     return w, o[o.index("{"):o.index("\n}\n") + 3]
 

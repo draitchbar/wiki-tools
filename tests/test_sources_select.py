@@ -14,7 +14,7 @@ import pytest
 import contract
 import readers
 import sourcelib
-from conftest import git, posix, write
+from conftest import cloud_on, git, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
 OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
@@ -257,10 +257,12 @@ def test_shell_not_found_shadows(core):
 @pytest.fixture
 def wiki(tmp_path):
     """mk({key: text}, ctype): a git wiki with the local type notes-box
-    (extra frontmatter ctype) and these instances."""
+    (extra frontmatter ctype) and these instances, cloud sessions on (the
+    claude-cloud cases)."""
     def mk(files, ctype=""):
         w = tmp_path / "sw"
         git(tmp_path, "init", "-q", "sw")
+        cloud_on(w)
         write(w / "CLAUDE.md", "# W\n")
         write(w / ".claude/sources/types/notes-box/SOURCE.md", box_type(ctype))
         write(w / ".claude/sources/types/notes-dir/SOURCE.md",

@@ -52,6 +52,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import contract  # noqa: E402
 import sourcelib  # noqa: E402
+import wiki_settings  # noqa: E402
 
 
 def posix(p):
@@ -399,6 +400,34 @@ def git(cwd, *args, date=None, check=True):
                           stderr=subprocess.DEVNULL, check=check, env=env).returncode
 
 
+def cloud_on(w, enabled=True):
+    """Turn cloud sessions on (enabled=True) for the test wiki at w (a git
+    work tree): `{"cloud": {"enabled": enabled}}` in its
+    .claude/settings.wiki.json, merged into the file's other top-level keys
+    (a `save` section stays); `!.claude/settings.wiki.json` appended to
+    .gitignore only when git would ignore the file; both committed by a
+    commit limited to those two paths (other staged changes stay staged;
+    the wiki's first commit when it has none); the wiki_settings cache
+    cleared. A test about cloud names calls it so its wiki keeps them
+    (docs/adr.md, 25); in-process callers of off_here or
+    in_cloud still pass env= or monkeypatch CLAUDE_CODE_REMOTE. Returns
+    the settings file's path."""
+    w = Path(w)
+    f = w / wiki_settings.CONFIG
+    data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    data["cloud"] = {"enabled": enabled}
+    write(f, json.dumps(data) + "\n")
+    if git(w, "check-ignore", "-q", "--", wiki_settings.CONFIG, check=False) == 0:
+        gi = w / ".gitignore"
+        old = gi.read_text(encoding="utf-8") if gi.exists() else ""
+        write(gi, old + ("" if not old or old.endswith("\n") else "\n") + "!" + wiki_settings.CONFIG + "\n")
+    paths = [wiki_settings.CONFIG] + ([".gitignore"] if (w / ".gitignore").exists() else [])
+    git(w, "add", "-f", "--", *paths)
+    git(w, "commit", "-q", "--allow-empty", "-m", "cloud sessions %s" % ("on" if enabled else "off"), "--", *paths)
+    wiki_settings._cloud.clear()
+    return f
+
+
 class Story:
     """Checks of a section that replays a sequence of steps on one wiki, in
     order, as the bash runner did: each step records its checks by name;
@@ -456,6 +485,7 @@ def reset_modules():
     sourcelib._shown.clear()
     sourcelib._pairs.clear()
     sourcelib._sink = None
+    wiki_settings._cloud.clear()
 
 
 def call_main(fn, argv, cwd=None, env=None, input=b""):

@@ -131,7 +131,7 @@ With saving on, Claude saves the wiki's commits to its remote with `/wiki:save`,
    - **A bare repository you host** (a server or a shared folder): `git -C <repo.git> config receive.denyNonFastForwards true` and `git -C <repo.git> config receive.denyDeletes true`.
    - On these other hosts `wiki.py save` can't check and prints a reminder with each save: confirm the setting once, when you turn saving on.
 3. **Two lines in the wiki.** `.gitignore`: `!.claude/settings.wiki.json` (without it the config can't be committed); `.gitattributes`: `wiki/log.md merge=union` (both sides of a merge prepend to the log; git's built-in union driver keeps both, with no setup on any machine). `/wiki:init` writes both into new wikis; in an older wiki Claude adds them and commits them.
-4. **The config,** which you write (it is protected; Claude shows the content): the `save` section of `.claude/settings.wiki.json`, the wiki's settings file (one section per feature; other top-level keys are left for later features)
+4. **The config,** which you write (it is protected; Claude shows the content): the `save` section of `.claude/settings.wiki.json`, the wiki's settings file (one section per feature: `save` here, `cloud` for cloud sessions, below; other top-level keys are left for later features)
    ```json
    {
      "save": {
@@ -160,6 +160,8 @@ Conflicts are merged, never rebased: Claude resolves them by fixed rules and log
 ## Cloud sessions
 
 A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phone, or a routine on a schedule) when its environment brings the plugin: a setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads `plugins/wiki/`. The guided setup, what was checked and what is still untested: `plugins/wiki/cloud/SETUP.md`. In a wiki session, ask Claude to walk you through it; it reads the page from the plugin. A cloud session's commits last only once saved: turn on saving (Optional: saving from Claude, above). To reach a wiki on your own machine from the web or phone instead, Remote Control works unchanged.
+
+Cloud sessions are off for a wiki until you turn them on (`docs/adr.md`, 25): `{"cloud": {"enabled": true}}` in the wiki's committed `.claude/settings.wiki.json`, beside any `save` section, written and committed by you (it is protected), with `!.claude/settings.wiki.json` in `.gitignore` if git ignores the file (`plugins/wiki/cloud/SETUP.md`, step 3, "Turn cloud sessions on"). Only the committed file counts. While they are off, a cloud session opened on the wiki anyway starts with a line telling Claude to stop, `{wiki} sources` runs no source there and `{wiki} save` refuses; locally, `{wiki} sources settings` prints no cloud-name rules but the denies of a tool bound only with a limit (the guard's limits hold only under the bound name) and `sources show` lists no cloud names. `{wiki} wiki-check` reports the setting. It keeps a wiki from being worked on in the cloud by mistake; it is not a privacy boundary: the repository is in the cloud VM before any hook runs, through the Claude GitHub app's repository access or a `claude --cloud` upload, so those decide what reaches the cloud.
 
 ## Known issues
 

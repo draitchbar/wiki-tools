@@ -9,7 +9,7 @@ import pytest
 
 import contract
 import sourcelib
-from conftest import GMAIL_DENY, PLUGIN, TESTS, copytree, git, posix, write
+from conftest import GMAIL_DENY, PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 
 SOURCES = PLUGIN / "sources"
 SKILL = PLUGIN / "skills" / "bind-reader" / "SKILL.md"
@@ -246,9 +246,11 @@ QUOTED = {
 
 
 def _show_cloud(tmp_path):
-    """`sources show` of a gmail, a jira and a google-drive instance in a cloud session."""
+    """`sources show` of a gmail, a jira and a google-drive instance in a
+    cloud session, cloud sessions on for the wiki."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     git(w, "init", "-q")
+    cloud_on(w)
     g = "mcp__claude_ai_Google_Drive__"
     write(w / ".claude/sources/instances/drive.md",
           "---\nkey: drive\ntype: google-drive\nfolders:\n  - Receipts (1AbCdEf)\nstate:\n  - last_checked\nreader:\n"

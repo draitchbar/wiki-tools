@@ -18,7 +18,7 @@ of the test suite on both), except:
   the folder's settings enable the plugin;
 - the save config, the `save` section of .claude/settings.wiki.json
   (save.py's own validation), and the .gitignore and .gitattributes
-  lines saving needs;
+  lines saving needs; its `cloud` section (wiki_settings.report);
 - for Copilot CLI (phase 1c): INFO when CLAUDE.md
   lacks the `## Wiki guard` section of /wiki:init's template, when the
   settings lack `extraKnownMarketplaces.wiki-tools` (Claude Code's),
@@ -65,6 +65,7 @@ import save
 import session_start
 import sourcelib
 import sources
+import wiki_settings
 from sourcelib import Die, git, read_text
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
@@ -218,7 +219,7 @@ class Check:
             self.ok("all permission rules of the sources' types are present")
         else:
             pairs = sourcelib.wiki_pairs(root, self.plugin)
-            tail = ("; " + sourcelib.CLOUD_NOTE
+            tail = ("; " + wiki_settings.CLOUD_NOTE
                     if any(sourcelib.is_cloud(r, pairs) for _, r in miss_l) else "")
             self.fail("source permission rules missing from .claude/settings.json:%s" % miss,
                       "add them as `{wiki} sources settings` prints (allow: read and bookkeeping tools, "
@@ -252,7 +253,7 @@ class Check:
         if e is not None:
             return
         try:
-            need = sourcelib.needed_rules(root, self.plugin)
+            need = sourcelib.needed_rules(root, self.plugin, cloud=True)
         except (sourcelib.ConnectorsError, sourcelib.BindingMixError):
             return  # reported by the source rules' check
         old = sourcelib.stale_rules(need, have)
@@ -282,12 +283,12 @@ class Check:
     def save_config(self, root: str) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
         """The save config (save.py checks it the same way) and the lines
         saving needs in .gitignore and .gitattributes."""
-        f = save.CONFIG
+        f = wiki_settings.CONFIG
         gi = root + "/.gitignore"
         lacks = os.path.isfile(gi) and "!" + f not in {ln.rstrip("\r") for ln in _grep_lines(gi)}
         if lacks and git(root, "check-ignore", "-q", "--no-index", "--", f)[0] == 0:
-            self.info("`.gitignore` lacks `!%s`, so the save config can't be committed; add the line "
-                      "before turning saving on" % f)
+            self.info("`.gitignore` lacks `!%s`, so it can't be committed; add the line before turning "
+                      "saving or cloud sessions on" % f)
         if not os.path.isfile(root + "/" + f):
             self.info("saving to the wiki's remote is off (no `%s`)" % f)
             return
@@ -482,6 +483,13 @@ class Check:
         # 5b. Saving to the wiki's remote (save): opt-in, so only a
         # config that is there can fail.
         self.save_config(root)
+
+        # 5c. Cloud sessions: the `cloud` section of HEAD's settings file.
+        for lvl, text, fix in wiki_settings.report(root):
+            if lvl == "FAIL":
+                self.fail(text, fix)
+            else:
+                (self.ok if lvl == "OK" else self.info)(text)
 
         # 6. Sources in .claude/sources/: every instance valid, available,
         # committed.

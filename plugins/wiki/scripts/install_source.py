@@ -73,6 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import reader_checks
 import sourcelib
+import wiki_settings
 from sourcelib import Die
 
 _FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
@@ -290,7 +291,7 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # d
         # settings_check got this far, so the table read (if any) worked and is cached.
         pairs = sourcelib.wiki_pairs(root, plugin)
         if any(sourcelib.is_cloud(r, pairs) for _, r in miss or []):
-            sourcelib.out("  " + sourcelib.CLOUD_NOTE)
+            sourcelib.out("  " + wiki_settings.CLOUD_NOTE)
     elif miss is not None and not blocked:
         sourcelib.out("\n.claude/settings.json has every rule these sources need.")
     if blocked:
