@@ -356,7 +356,7 @@ def _names_block(plugin: str | None, root: str, f: str, cloud: bool) -> list[str
     (cloud), that rule's cloud names (docs/adr.md, 17): how Check picks the
     name to use."""
     if not cloud:
-        return ["Reader tools (cloud sessions are off for this wiki, so no cloud names):"] + [
+        return ["Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):"] + [
             "- " + _shown(it, p[1]) for it, p in ((it, contract.reader_item(it)) for it in contract.list_(f, "reader"))
             if p is not None]
     res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):"]
@@ -511,12 +511,15 @@ def cloud_lines(root: str, plugin: str | None, rules: list[str]) -> set[str]:
 
 
 def settings_note(root: str, plugin: str | None, rules: list[str]) -> str | None:
-    """`sources settings`' note on the cloud names in rules, with cloud
-    sessions on; None without any, or off (a binding written in a cloud
-    name is then just its own rule)."""
-    if cloud_lines(root, plugin, rules) and wiki_settings.cloud(root).on:
+    """`sources settings`' note on the cloud names in rules: where they go,
+    and with cloud sessions on how they come; None without any. Off, they
+    are a limited tool's denies or a binding written in a cloud name, which
+    go in the wiki's settings all the same (docs/adr.md, 25)."""
+    if not cloud_lines(root, plugin, rules):
+        return None
+    if wiki_settings.cloud(root).on:
         return "%s %s" % (wiki_settings.SETTINGS_CLOUD, wiki_settings.CLOUD_NOTE)
-    return None
+    return wiki_settings.CLOUD_NOTE
 
 
 def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str]) -> tuple[list[str], list[str]]:

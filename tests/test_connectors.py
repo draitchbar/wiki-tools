@@ -16,6 +16,7 @@ import pytest
 import sources
 import sourcelib
 import wiki_check
+from wiki_settings import CLOUD_NOTE
 from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, cloud_on, copytree, git,
                       home_env,
                       msys, posix, reset_modules, write)
@@ -218,6 +219,36 @@ def test_limited_cloud_denied_off(tmp_path):
     assert "allow\t%sgetJiraIssue\t%sgetJiraIssue" % (AC, AC) in on, on
     w = wiki(tmp_path, "free", {"t1": limited, "t2": jira("t2", AT, ["count: %sexecuteRead" % AT])})
     assert not [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+
+
+def test_limited_cloud_binding_off(tmp_path):
+    """A binding written in a cloud name with a limit, cloud sessions off:
+    taken as it is, one allow line (the guard limits it under that name),
+    no deny for it and no other name."""
+    w = wiki(tmp_path, "cl", {"t1": jira("t1", AC, ["count: %sexecuteRead name=countJiraIssues" % AC])})
+    need = sourcelib.needed_rules(w, P, cloud=False)
+    assert [ln for ln in need if "executeRead" in ln] == ["allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC)], need
+    assert not [ln for ln in need if ln.split("\t")[1].startswith((AT, AH))], need
+
+
+@pytest.mark.checks("connectors/install-limited-off")
+def test_install_limited_off(tmp_path, run):
+    """install-source-file, cloud sessions off (no commit, so no committed
+    setting): a limited tool's cloud-name denies among the lines to add,
+    with the note on where cloud names go; no other cloud name."""
+    git(tmp_path, "init", "-q", "lw")
+    w = tmp_path / "lw"
+    write(w / "CLAUDE.md", "# W\n")
+    text = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
+    r = run(ISF + ["instances/t1.md"], cwd=w, input=text.encode(),
+            env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
+    o = r.out.decode("utf-8", "surrogateescape")
+    assert r.rc == 0 and "Installed .claude/sources/instances/t1.md." in o, (r, r.err)
+    deny = o.split('under "permissions" -> "deny":\n', 1)[1]
+    for c in (AC, AH):
+        assert '      "%sexecuteRead",\n' % c in deny, o
+    assert "\n  " + CLOUD_NOTE + "\n" in o, o
+    assert "%sexecuteWrite" % AC not in o and "%sgetJiraIssue" % AC not in o and AH + "getJiraIssue" not in o, o
 
 
 def test_server_only_rule(tmp_path):
