@@ -35,7 +35,12 @@ needs no CLAUDE.md import and no fixed clone path. Claude Code caps each
 hook's context at 10,000 characters; the tests keep each part's text
 under 9,000 bytes with a 120-character root.
 
-status: sync_status.main([]), how long ago each source was checked, as
+status: in a cloud session (CLAUDE_CODE_REMOTE=true) in a wiki (the
+project folder holds raw/sync-log.md, sync-status's marker) whose committed
+.claude/settings.wiki.json doesn't turn cloud sessions on: only the stop
+line (cloud_stop), in place of the rest; a folder outside any repository, a
+repository that isn't a wiki, and a local session get what follows.
+Otherwise sync_status.main([]), how long ago each source was checked, as
 the text; then, when instances of the wiki don't validate (the check
 `sources list` marks them with), one line naming their keys and
 `{wiki} sources show <key>`. Only for a new session: the hook's input (stdin, JSON, read
@@ -193,9 +198,39 @@ def invalid() -> str:
             % ", ".join(bad))
 
 
+def cloud_stop() -> str:
+    """The stop line when this is a cloud session in a wiki with cloud
+    sessions off, else ""; never fails (an error gives the line, with its
+    reason). The wiki is the project folder with raw/sync-log.md; the
+    setting is read at its git top folder."""
+    import sourcelib
+    import sync_status
+    import wiki_settings
+    if not wiki_settings.in_cloud():
+        return ""
+    try:
+        root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
+        top = sourcelib.toplevel(root) if root and os.path.isfile(root + "/raw/sync-log.md") else ""
+        if not top:
+            return ""
+        c = wiki_settings.cloud(top)
+        if c.on:
+            return ""
+        why = c.why
+    except Exception as e:  # a hook: a soft stop, never a failure
+        why = "the setting could not be read: %s" % type(e).__name__
+    return ("Cloud sessions are off for this wiki (%s). Do no wiki work in this session: stop and tell the "
+            "user. Cloud sessions are turned on in a local session (%s); a new cloud session then picks it up.\n"
+            % (why, wiki_settings.TURN_ON))
+
+
 def main(argv: list[str]) -> int:
     if argv == ["status"]:
         if not new_session():
+            return 0
+        stop = cloud_stop()
+        if stop:
+            emit(stop)
             return 0
         rc, text = status()
         emit(text + invalid())
