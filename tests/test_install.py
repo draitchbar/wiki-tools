@@ -15,10 +15,10 @@ import sys
 import install_source
 import pytest
 
-from sourcelib import CLOUD_NOTE
+from wiki_settings import CLOUD_NOTE
 
-from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, git, posix, story_assert,
-                      write)
+from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, cloud_on, git, posix,
+                      story_assert, write)
 
 # The user's line: the call form, the content on stdin.
 ISF = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "install-source-file"]
@@ -86,6 +86,7 @@ def story(tmp_path_factory, run):
     iw = t / "iw"
     git(t, "init", "-q", "iw")
     write(iw / "CLAUDE.md", "# W\n")
+    cloud_on(iw)  # install/gmail-rules-cloud (off: fixtures/install/edge.out)
     write(iw / ".claude/settings.json",
           '{\n  "permissions": {\n    "allow": [\n      "mcp__claude_ai_Gmail__search_threads"\n    ]\n  }\n}\n')
     st = Story()

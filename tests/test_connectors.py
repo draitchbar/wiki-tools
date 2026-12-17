@@ -16,7 +16,8 @@ import pytest
 import sources
 import sourcelib
 import wiki_check
-from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, copytree, git, home_env,
+from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, cloud_on, copytree, git,
+                      home_env,
                       msys, posix, reset_modules, write)
 
 P = posix(PLUGIN)
@@ -163,8 +164,9 @@ def test_is_cloud(rule, want):
 def test_settings_every_cloud_name(t, key, server, deny, read, tmp_path, cli):
     """`sources settings <type> --key <key>` gives a denied tool and a
     bound one under the local name and every cloud name of its connector,
-    the underscore and the hyphen spelling alike."""
+    the underscore and the hyphen spelling alike (cloud sessions on)."""
     w = gw(tmp_path)
+    cloud_on(w)
     o = cli("sources", "settings", t, "--key", key, cwd=w).out.decode("utf-8", "surrogateescape")
     allow, denied = o[o.index('"allow"'):o.index('"deny"')], o[o.index('"deny"'):]
     cloud = server[len("claude_ai_"):]
@@ -196,7 +198,7 @@ def test_limited_cloud_denied(tmp_path):
         w = wiki(tmp_path, name, {"tracker": tracker, "t2": t2})
         ok, _ = sourcelib.quietly(sourcelib.validate_instance, w, "t2", P)
         assert ok == (name == "valid")
-        need = sourcelib.needed_rules(w, P)
+        need = sourcelib.needed_rules(w, P, cloud=True)
         assert "allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC) in need, need
         assert "deny\t%sexecuteRead\t%sexecuteRead" % (AC, AC) not in need, need
 
@@ -379,6 +381,7 @@ def test_broken_table(tmp_path, broken):
     # A wiki whose only binding is a shell reader never reads the table.
     pw = tmp_path / "pw"
     git(tmp_path, "init", "-q", "pw")
+    cloud_on(pw)  # the cloud-name column, for a shell reader
     write(pw / ".claude/sources/instances/proton.md", "---\nkey: proton\ntype: proton-files\nroots:\n"
           "  - /my-files/Projects/alpha\nstate:\n  - last_checked\nreader:\n"
           + "".join("  - %s: %s\n" % (op, SHELL) for op in ("changed since", "list folder", "info", "size",
@@ -393,6 +396,7 @@ def test_broken_table(tmp_path, broken):
 
 def test_show_cloud_names(tmp_path, cli):
     w = gw(tmp_path)
+    cloud_on(w)
     inst = w / ".claude/sources/instances"
     g = "mcp__claude_ai_Google_Drive__"
     write(inst / "drive.md", "---\nkey: drive\ntype: google-drive\nfolders:\n  - Receipts (1AbCdEf)\nstate:\n"
@@ -432,8 +436,10 @@ def test_show_cloud_names(tmp_path, cli):
 @pytest.mark.boundary("connectors/boundary-show-surface", "success: exit 0, CLAUDE_CODE_REMOTE passed through bash picks the surface")
 def test_show_unbound_cloud(tmp_path, cli):
     """The session line comes for an unbound instance too, and in a cloud
-    session the hint is to bind locally, not /wiki:bind-reader."""
+    session the hint is to bind locally, not /wiki:bind-reader (cloud
+    sessions on for the wiki)."""
     w = gw(tmp_path)
+    cloud_on(w)
     for remote, surface, hint in ((True, "cloud", "this instance has no reader binding yet; bind it in a local "
                                                   "session.\n"),
                                   (False, "local", "this instance has no reader binding yet; /wiki:bind-reader proton "
@@ -452,12 +458,14 @@ MISSING = "Check needed: cloud rules missing from .claude/settings.json:"
 
 @pytest.fixture
 def gated(tmp_path, cli):
-    """A committed test wiki with gmail last checked 2026-10-01, and the
-    settings `sources settings` prints (not committed: no matter here)."""
+    """A committed test wiki with gmail last checked 2026-10-01, cloud
+    sessions on, and the settings `sources settings` prints (not committed:
+    no matter here)."""
     w = gw(tmp_path)
     write(w / "raw/sync-log.md", "last_checked_gmail: 2026-10-01\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "init")
+    cloud_on(w)
     o = cli("sources", "settings", cwd=w).out.decode()
     return w, o[o.index("{"):o.index("\n}\n") + 3]
 

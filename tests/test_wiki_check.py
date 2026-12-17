@@ -49,8 +49,15 @@ def good(tmp_path_factory, cli):
           "created: YYYY-MM-DD\nupdated: YYYY-MM-DD\n---\n")
     write(w / "outputs/.gitkeep", "")
     write(w / "wiki/notes/.gitkeep", "")
-    # Template plus the rules of the two source types, in its allow and deny lists.
-    rules = text(cli("sources", "settings", cwd=w))
+    # Template plus the rules of the two source types, in its allow and deny
+    # lists, as `sources settings` prints them with cloud sessions on (in a
+    # copy turned on): the good wiki, off itself, carries gmail's cloud-name
+    # lines as a wiki that once ran in the cloud does, which pass and aren't
+    # stale (cloud-setting plan, 2.3); a test that turns it on keeps them.
+    on = copytree(w, t / "on" / "good")
+    cloud_on(on)
+    rules = text(cli("sources", "settings", cwd=on))
+    assert '"mcp__Gmail__send_message"' in rules, rules
     al, dn = ",".join(_rules(rules, "allow")), ",".join(_rules(rules, "deny"))
     tpl = (PLUGIN / "templates/project-settings.json").read_text()
     tpl = tpl.replace('"allow": [', '"allow": [' + (al + "," if al else ""), 1)
@@ -289,8 +296,9 @@ FAULTS = [  # name, change, text
      "FAIL source `scans` has no `last_checked_scans` line"),
     ("source-rule-missing", _edit(SETTINGS, lambda s: s.replace('"mcp__claude_ai_Gmail__send_message",', "", 1)),
      'FAIL source permission rules missing from .claude/settings.json: "mcp__claude_ai_Gmail__send_message"'),
-    # A cloud name (docs/adr.md, 17): the fix says where those lines go.
-    ("cloud-rule-missing", _edit(SETTINGS, lambda s: s.replace('"mcp__Gmail__send_message",', "", 1)),
+    # A cloud name (docs/adr.md, 17), with cloud sessions on: the fix says where those lines go.
+    ("cloud-rule-missing", lambda w: (_edit(SETTINGS, lambda s: s.replace('"mcp__Gmail__send_message",', "", 1))(w),
+                                      cloud_on(w)),
      CLOUD_MISSING),
     ("settings-not-json", _edit(SETTINGS, lambda s: s.replace('"allow": [', '"allow": [,', 1)),
      'FAIL `.claude/settings.json` is not valid JSON: unexpected ","'),
@@ -717,7 +725,11 @@ def test_stale_read_sh(mk, cli, tmp_path):
     empty now: the call form needs no rule) is reported as no longer
     needed, as INFO; the wiki still passes."""
     env = _empty_home(tmp_path)
-    assert "allow rules in .claude/settings.json no longer needed" not in text(wc(cli, mk("st0"), env))
+    # Nor are gmail's cloud-name allow lines, with cloud sessions off (stale
+    # counts them as needed with cloud sessions on; check-settings lists them).
+    out = text(wc(cli, mk("st0"), env))
+    assert '"mcp__Gmail__search_threads"' in (tmp_path / "st0" / SETTINGS).read_text(), out
+    assert "allow rules in .claude/settings.json no longer needed" not in out and "cloud sessions are off" in out, out
     w = mk("st1")
     s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["Bash(bash */sources/local-folder/read.sh *)", ', 1)
     write(w / SETTINGS, s)

@@ -15,7 +15,7 @@ import sync_status
 from conftest import SCRIPTS, git, posix, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
-SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py")
+SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py", "wiki_settings.py")  # sourcelib imports wiki_settings
 
 
 def text(r):

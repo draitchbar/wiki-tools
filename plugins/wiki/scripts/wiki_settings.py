@@ -10,7 +10,8 @@ Malformed (`cloud` not an object, `cloud.enabled` not a boolean, the file
 over 64 KiB as the guard caps its read): off, and a FAIL in wiki-check.
 
 Also the home of what save.py and this module share: CONFIG and
-clean_env(). Imports no plugin module. No printing.
+clean_env(), and of the cloud-name wording (CLOUD_NOTE, SETTINGS_CLOUD).
+Imports no plugin module. No printing.
 """
 
 from __future__ import annotations
@@ -28,6 +29,15 @@ CONFIG = ".claude/settings.wiki.json"
 MAX_BYTES = 65536
 TURN_ON = "the plugin's cloud/SETUP.md, \"Turn cloud sessions on\""
 CLOUD_OFF = "cloud sessions are off for this wiki (%s); turn them on in a local session: " + TURN_ON
+# The cloud-name wording of `sources settings`, check-settings, wiki-check
+# and install-source-file (docs/adr.md, 17), printed only with cloud on.
+CLOUD_NOTE = ("Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json "
+              "even when the local names are in ~/.claude/settings.json: a cloud session reads no other "
+              "settings file.")
+SETTINGS_CLOUD = ("Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes "
+                  "under its local name and each of its Claude Code cloud names (mcp__Gmail__… for "
+                  "mcp__claude_ai_Gmail__…); a tool bound with a limit is denied under its cloud names, "
+                  "where the limit can't hold.")
 _KEEP_GIT = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")
 _DROP_ENV = ("MSYS2_ARG_CONV_EXCL",)
 _COMMITTED = "the committed " + CONFIG

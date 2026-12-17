@@ -12,7 +12,7 @@ import pytest
 
 import contract
 import sourcelib
-from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, copytree, git, home_env, posix, write
+from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, home_env, posix, write
 
 JIRA = posix(PLUGIN / "sources" / "jira" / "SOURCE.md")
 GMAIL = posix(PLUGIN / "sources" / "gmail" / "SOURCE.md")
@@ -324,8 +324,11 @@ def test_recommended_missing_any_item(tmp_path):
 
 @pytest.fixture
 def rw(tmp_path, cli):
+    """The test wiki, cloud sessions on (the cloud-name cases), and the
+    settings `sources settings` prints."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "rw")
     git(w, "init", "-q")
+    cloud_on(w)
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     # A real folder, so HOME too: through the launcher on Windows, Git Bash

@@ -15,7 +15,8 @@ import pytest
 import sources
 import sourcelib
 import wiki as wiki_py
-from conftest import GMAIL_READER, PLUGIN_BASH, call_main, git, posix, write
+import wiki_settings
+from conftest import GMAIL_READER, PLUGIN_BASH, call_main, cloud_on, git, posix, write
 
 COPILOT = {"COPILOT_CLI": "1"}
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
@@ -51,10 +52,11 @@ def box_type(extra=""):
 @pytest.fixture
 def wiki(tmp_path):
     """mk({key: text}): a git wiki with the local type notes-box and these
-    instances."""
+    instances, cloud sessions on (the surfaces' cloud names)."""
     def mk(files, ctype=""):
         w = tmp_path / "sw"
         git(tmp_path, "init", "-q", "sw")
+        cloud_on(w)
         write(w / "CLAUDE.md", "# W\n")
         write(w / ".claude/sources/types/notes-box/SOURCE.md", box_type(ctype))
         for k, text in files.items():
@@ -238,7 +240,7 @@ def test_settings_mcp(tmp_path, wiki):
     assert rc == 0, o
     assert '"mcp__ex_local__search"' in o and '"mcp__ex_cloud__search"' in o, o
     assert "__read" not in o, o
-    assert sourcelib.SETTINGS_CLOUD in o, o
+    assert wiki_settings.SETTINGS_CLOUD in o, o
 
 
 FORBID = ["mcp:ex_srv/purge", "mcp:ex_cp/wipe @copilot", "mcp__ex_lit__drop", NEVER]

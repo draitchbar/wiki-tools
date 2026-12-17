@@ -19,7 +19,12 @@ No command line of its own: `sources select` prints through `select_main`.
   found in its live tool list (a shell item: usable here), then required
   operations and cursor groups as `view`, and the probe call.
 - A contract's probe (`probe_ops`) and cursor groups (`cursor_groups`).
-- What `sources show` prints of a binding (`show_lines`).
+- What `sources show` prints of a binding (`show_lines`): with cloud
+  sessions off for the wiki (wiki_settings), no cloud names.
+- The cloud names in `sources` (docs/adr.md, 17): the stop for an instance
+  whose cloud-name rules the wiki's settings lack (`cloud_blocked`), the
+  note of `settings` (`settings_note`) and check-settings' cloud part
+  (`cloud_lines`, `cloud_check`).
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
+import wiki_settings
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -345,9 +351,14 @@ def select_main(sel: Selection) -> int:
 
 # sources show.
 
-def _names_block(plugin: str | None, root: str, f: str) -> list[str]:
-    """Each `reader` item with a Claude rule and that rule's cloud names
-    (docs/adr.md, 17): how Check picks the name to use."""
+def _names_block(plugin: str | None, root: str, f: str, cloud: bool) -> list[str]:
+    """Each `reader` item with a Claude rule and, with cloud sessions on
+    (cloud), that rule's cloud names (docs/adr.md, 17): how Check picks the
+    name to use."""
+    if not cloud:
+        return ["Reader tools (cloud sessions are off for this wiki, so no cloud names):"] + [
+            "- " + _shown(it, p[1]) for it, p in ((it, contract.reader_item(it)) for it in contract.list_(f, "reader"))
+            if p is not None]
     res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):"]
     has_mcp = any(r.startswith("mcp__") for r in sourcelib.binding_rules(f))
     pairs = sourcelib.connector_pairs(plugin) if has_mcp else {}
@@ -367,10 +378,14 @@ def _names_block(plugin: str | None, root: str, f: str) -> list[str]:
             where = "denied (%s; the limit holds only under the bound name)" % ", ".join(cns)
         else:
             where = ", ".join(cns)
-        e = contract.reader_entry(it)
-        shown = "%s (%s)" % (it, p[1]) if not isinstance(e, str) and e[1] == contract.MCP else it
-        res.append("- %s; cloud: %s" % (shown, where))
+        res.append("- %s; cloud: %s" % (_shown(it, p[1]), where))
     return res
+
+
+def _shown(it: str, rule: str) -> str:
+    """A `reader` item as show lists it: an mcp: item with its Claude rule."""
+    e = contract.reader_entry(it)
+    return "%s (%s)" % (it, rule) if not isinstance(e, str) and e[1] == contract.MCP else it
 
 
 def _family(e: Entry) -> str | None:
@@ -415,7 +430,7 @@ def show_lines(root: str, plugin: str | None, f: str, c: str, sess: Session) -> 
     contract with a probe or cursor groups, or a copilot session, each
     item's state in sess, the cursor groups out and the probe; then the
     reader notes of this session's usable items."""
-    res = _names_block(plugin, root, f)
+    res = _names_block(plugin, root, f, wiki_settings.cloud(root).on)
     v = view(root, plugin, f, c, sess)
     probe = probe_ops(c)
     new = any(i.entry[1] != contract.RULE for i in v.items)
@@ -443,3 +458,74 @@ def show_lines(root: str, plugin: str | None, f: str, c: str, sess: Session) -> 
             res.append("Reader notes (### %s):" % fam)
             res.extend(notes)
     return res
+
+
+# The cloud names in sources (docs/adr.md, 17).
+
+CLOUD_MISSING = "cloud rules missing from .claude/settings.json"
+
+
+def cloud_blocked(root: str, plugin: str | None, c: str, f: str) -> str | None:
+    """In a cloud session, a bound access: tools instance f (contract c)
+    whose cloud-name rules the wiki's own settings lack runs with its write
+    tools undenied there: the Check needed line that stops it, or None.
+    Fails closed: a wiki whose bindings mix the names is blocked too."""
+    if not wiki_settings.in_cloud() or contract.field(c, "access") != "tools" or not contract.list_(f, "reader"):
+        return None
+    try:
+        miss = sourcelib.cloud_missing(root, plugin, f)
+    except sourcelib.BindingMixError as e:
+        return "Check needed: %s (%s)." % (CLOUD_MISSING, e)
+    if not miss:
+        return None
+    return ("Check needed: %s:%s; run {wiki} sources settings in a local session, paste the lines and commit "
+            ".claude/settings.json; this source can't run in a cloud session until then."
+            % (CLOUD_MISSING, "".join(' "%s"' % r for _, r in miss)))
+
+
+def cloud_lines(root: str, plugin: str | None, rules: list[str]) -> set[str]:
+    """The lines of rules (needed_rules form) in a connector's cloud name;
+    the pair table is read only when one of them is an MCP rule."""
+    if not any(sourcelib._fields(ln)[1].startswith("mcp__") for ln in rules):
+        return set()
+    pairs = sourcelib.wiki_pairs(root, plugin)
+    return {ln for ln in rules if sourcelib.is_cloud(sourcelib._fields(ln)[1], pairs)}
+
+
+def settings_note(root: str, plugin: str | None, rules: list[str]) -> str | None:
+    """`sources settings`' note on the cloud names in rules, with cloud
+    sessions on; None without any, or off (a binding written in a cloud
+    name is then just its own rule)."""
+    if cloud_lines(root, plugin, rules) and wiki_settings.cloud(root).on:
+        return "%s %s" % (wiki_settings.SETTINGS_CLOUD, wiki_settings.CLOUD_NOTE)
+    return None
+
+
+def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str]) -> tuple[list[str], list[str]]:
+    """check-settings' cloud part, for the needed rules need (needed_rules,
+    as the setting gives them) and the settings' rules have: (the rules
+    stale_rules counts as used: need with cloud sessions on, so a cloud-name
+    line is never stale; the lines to print). The lines only when the
+    bindings name a paired connector: the setting, and with cloud sessions
+    off the cloud-name lines the bindings would need with them on that have
+    holds (D11: never a failure; a hand-written one for another connector
+    isn't listed)."""
+    full = sourcelib.needed_rules(root, plugin, cloud=True)
+    pairs = sourcelib.wiki_pairs(root, plugin)
+    if not pairs:
+        return full, []
+    if wiki_settings.cloud(root).on:
+        return full, ["cloud sessions: on for this wiki"]
+    res = ["cloud sessions: off for this wiki, so its cloud-name rules aren't needed "
+           "(.claude/settings.wiki.json, `cloud`)"]
+    held = {tuple(ln.split("\t", 2)[:2]) for ln in have}
+    gone: list[str] = []
+    for ln in full:
+        lst, r, _ = sourcelib._fields(ln)
+        m = "  %s: %s" % (lst, r)
+        if ln not in need and sourcelib.is_cloud(r, pairs) and (lst, r) in held and m not in gone:
+            gone.append(m)
+    if gone:
+        res.append("no longer needed (cloud sessions are off for this wiki; remove them, or keep them for when "
+                   "you turn cloud sessions on):")
+    return full, res + gone
