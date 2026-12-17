@@ -621,14 +621,14 @@ def test_show_lines_new_forms(tmp_path, on):
 @pytest.mark.checks("readers/show-cloud-off")
 def test_show_lines_cloud_off(tmp_path, monkeypatch):
     """With cloud sessions off for the wiki, show's names block lists each
-    item without its cloud names, under a heading that says why (D17);
+    item without its cloud names, under a heading that says why (docs/adr.md, 25);
     the rest as with them on."""
     _cloud(monkeypatch, False)
     f = GUARD_WIKI + "/.claude/sources/instances/gmail.md"
     c = contract.contract(GUARD_WIKI, "gmail", posix(PLUGIN))
     on_lines = _edge_block()
     off = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, LOCAL)
-    assert off == ["Reader tools (cloud sessions are off for this wiki, so no cloud names):"] + [
+    assert off == ["Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):"] + [
         ln.split("; cloud: ")[0] for ln in on_lines[1:]], off
     assert not any("cloud:" in ln or "mcp__Gmail__" in ln for ln in off), off
     w = Wiki(tmp_path, contract_text(extra="probe: list posts, search\n"))
@@ -636,7 +636,7 @@ def test_show_lines_cloud_off(tmp_path, monkeypatch):
                      "read item: plugin:read", "list posts: mcp:ex_local/run name=posts", "list posts: x:y"])
     got = readers.show_lines(w.root, w.plugin, f, w.c, LOCAL)
     assert got[:4] == [
-        "Reader tools (cloud sessions are off for this wiki, so no cloud names):",
+        "Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):",
         "- search: mcp:ex_local/find (mcp__ex_local__find)",
         "- read item: mcp__ex_local__r",
         "- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run)"], got

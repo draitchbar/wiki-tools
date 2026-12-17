@@ -30,8 +30,9 @@ MAX_BYTES = 65536
 TURN_ON = "the plugin's cloud/SETUP.md, \"Turn cloud sessions on\""
 CLOUD_OFF = "cloud sessions are off for this wiki (%s); turn them on in a local session: " + TURN_ON
 # The cloud-name wording of `sources settings`, check-settings, wiki-check
-# and install-source-file (docs/adr.md, 17), printed only with cloud on, or
-# for a binding written in a cloud name.
+# and install-source-file (docs/adr.md, 17), printed for cloud-name lines:
+# with cloud on, or off for a limited tool's denies or a binding written
+# in a cloud name (docs/adr.md, 25); SETTINGS_CLOUD only with cloud on.
 CLOUD_NOTE = ("Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json "
               "even when the local names are in ~/.claude/settings.json: a cloud session reads no other "
               "settings file.")

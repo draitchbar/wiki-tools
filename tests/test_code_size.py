@@ -30,7 +30,8 @@ CEILINGS = {
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
-    "plugins/wiki/scripts/sourcelib.py": 1418,
+    # Lowered to 1406 by the cloud setting's review: cloud_missing moved to readers.py.
+    "plugins/wiki/scripts/sourcelib.py": 1406,
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).

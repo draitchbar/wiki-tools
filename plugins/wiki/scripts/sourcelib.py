@@ -32,8 +32,9 @@ Connector names per surface (docs/adr.md, 17): the pair table
 sources/connectors.md maps a claude.ai connector's local server name
 (mcp__claude_ai_Gmail) to its cloud one (mcp__Gmail). With cloud sessions
 on for the wiki (wiki_settings), the needed rules give each binding rule
-under its cloud name too (a tool bound only with limits: denied there),
-counted only from the wiki's own .claude/settings.json, which is all a
+under its cloud name too (a tool bound only with limits: denied there);
+off, only those denies, which the guard has no counterpart for (docs/adr.md,
+25). Counted only from the wiki's own .claude/settings.json, which is all a
 cloud session reads. The table is read when a binding has an mcp__ rule.
 
 --plugin stands in for lib-source.sh's SRC_PLUGIN (default: this script's
@@ -551,36 +552,19 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: Pairs) -> tuple[str
     return None
 
 
-def cloud_setup(root: str, plugin: str | None, cloud: bool | None = None) -> tuple[Pairs, set[str]]:
-    """(pairs, free_cloud) for the wiki's settings rules; ({}, set()) when no
-    binding has an mcp__ rule, or with cloud sessions off (cloud; None: the
-    wiki's setting). Raises BindingMixError (wiki_binding_error), on or off."""
+def cloud_setup(root: str, plugin: str | None, cloud: bool | None = None) -> tuple[Pairs, set[str], bool]:
+    """(pairs, free_cloud, on) for the wiki's settings rules (reader_rules):
+    on, cloud sessions (cloud; None: the wiki's setting); ({}, set(), False)
+    when no binding has an mcp__ rule (the setting unread). Raises
+    BindingMixError (wiki_binding_error), on or off."""
     pairs = wiki_pairs(root, plugin)
     if not pairs:
-        return pairs, set()
+        return pairs, set(), False
     mix = wiki_binding_error(root, plugin, pairs)
     if mix:
         raise BindingMixError(*mix)
-    if not (wiki_settings.cloud(root).on if cloud is None else cloud):
-        return {}, set()
-    return pairs, free_cloud(root, plugin, pairs)
-
-
-def cloud_missing(root: str, plugin: str | None, f: str) -> list[tuple[str, str]]:
-    """The cloud-name lines of instance f's binding (reader_rules, as the
-    wiki's settings give them) that the wiki's own .claude/settings.json
-    lacks: [(list, rule)]. A missing or invalid settings file lacks them
-    all (fail closed). Raises BindingMixError (cloud_setup)."""
-    pairs, free = cloud_setup(root, plugin)
-    if not pairs:
-        return []
-    lines = [ln for ln in reader_rules(f, pairs, free) if is_cloud(_fields(ln)[1], pairs)]
-    have, e = settings_rules(read_text(root + "/.claude/settings.json"))
-    res: list[tuple[str, str]] = []
-    for m in missing_rules(lines, have if e is None else []):
-        if m not in res:
-            res.append(m)
-    return res
+    on = wiki_settings.cloud(root).on if cloud is None else cloud
+    return pairs, free_cloud(root, plugin, pairs), on
 
 
 # The bridged functions.
@@ -858,14 +842,18 @@ def has_body_section(f: str, name: str) -> bool:
     return False
 
 
-def reader_rules(f: str, pairs: Pairs | None = None, free: Container[str] | None = None) -> list[str]:
+def reader_rules(f: str, pairs: Pairs | None = None, free: Container[str] | None = None,
+                 on: bool = True) -> list[str]:
     """An instance's binding as needed_rules lines: allow each bound rule
     (an MCP tool once, whatever its limits), deny each reader_deny rule.
     With the pair table, each line whose rule has cloud names is followed
     by a line per cloud name: denied for a reader_deny rule, and for a tool
     bound with a limit unless its cloud name is in free (the cloud names
     bound without a limit; default: this instance's own), since a limit
-    holds only under the bound name (docs/adr.md, 17)."""
+    holds only under the bound name (docs/adr.md, 17). With cloud sessions
+    off (not on), only the latter denies: the guard denies reader_deny
+    rules under every cloud name itself, but has no such deny for a
+    limited tool (docs/adr.md, 25)."""
     if pairs and free is None:
         free = _free_of(f, pairs)
     res: list[str] = []
@@ -876,10 +864,11 @@ def reader_rules(f: str, pairs: Pairs | None = None, free: Container[str] | None
         res.append("allow\t%s\t%s" % (p[1], p[1]))
         for cn in cloud_names(p[1], pairs) if pairs else []:
             lst = "allow" if not p[2] or (free is not None and cn in free) else "deny"
-            res.append("%s\t%s\t%s" % (lst, cn, cn))
+            if on or lst == "deny":
+                res.append("%s\t%s\t%s" % (lst, cn, cn))
     for r in filter(None, map(contract.deny_rule, contract.list_(f, "reader_deny"))):
         res.append("deny\t%s\t%s" % (r, r))
-        res.extend("deny\t%s\t%s" % (cn, cn) for cn in (cloud_names(r, pairs) if pairs else []))
+        res.extend("deny\t%s\t%s" % (cn, cn) for cn in (cloud_names(r, pairs) if pairs and on else []))
     return res
 
 
@@ -966,14 +955,13 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
     whose narrowed rule is already one of the instance's contract rules, or
     of its earlier `reader_allow` lines, is left out: it stays the
     contract's rule, met only in the wiki's settings. A set passed as aux
-    gets the `reader_allow` lines kept. Cloud names only with cloud
-    sessions on (cloud_setup); a binding written in a cloud name counts
-    as one either way (classified with the table read).
+    gets the `reader_allow` lines kept. Cloud names as cloud_setup and
+    reader_rules give them (off: only a limited tool's denies); a binding
+    written in a cloud name counts as one either way.
     Raises BindingMixError (wiki_binding_error)."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
     d = contract.instance_dir(root)
-    pairs, free = cloud_setup(root, plugin, cloud)
-    table = pairs or (wiki_pairs(root, plugin) if reader is not None else {})
+    pairs, free, on = cloud_setup(root, plugin, cloud)
     seen: set[str] = set()
     res: list[str] = []
     for k in words(contract.instances(root)):
@@ -991,13 +979,13 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
                 if _fields(ln)[:2] not in taken:
                     taken.add(_fields(ln)[:2])
                     extra.append(ln)
-        bound = reader_rules(f, pairs, free) + extra if tools else []
+        bound = reader_rules(f, pairs, free, on) + extra if tools else []
         for ln in own + bound:
             if ln not in seen:
                 seen.add(ln)
                 res.append(ln)
         if reader is not None:
-            reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], table))
+            reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], pairs))
         if aux is not None:
             aux.update(extra)
     return res

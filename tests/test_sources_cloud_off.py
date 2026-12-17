@@ -1,7 +1,8 @@
 """Cloud sessions off for a wiki (the `cloud` section of its committed
 .claude/settings.wiki.json, wiki_settings; docs/adr.md, 17): `sources
-settings`, `check-settings` and a local `show` give no cloud names, and
-in a cloud session no source runs (`list` and `due` say so, `show` and
+settings`, `check-settings` and a local `show` give no cloud names but
+the denies of a tool bound only with a limit (docs/adr.md, 25), and in a
+cloud session no source runs (`list` and `due` say so, `show` and
 `select` refuse first). With them on, as before (the cloud-name tests
 elsewhere turn their wikis on). Made-up data; the real pair table, since
 the cloud names are its own (Gmail, Microsoft 365)."""
@@ -11,6 +12,7 @@ import sys
 
 import pytest
 
+import readers
 import sourcelib
 from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, home_env, posix, write
 
@@ -21,8 +23,12 @@ TURN_ON = "turn them on in a local session: the plugin's cloud/SETUP.md, \"Turn 
 OFF = "cloud sessions are off for this wiki (%s); " + TURN_ON
 NOTE = "Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json"
 SETTINGS_CLOUD = "Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes"
-OFF_LINE = ("cloud sessions: off for this wiki, so no cloud-name rules are added for its bindings "
-            "(.claude/settings.wiki.json, `cloud`)\n")
+OFF_LINE = ("cloud sessions: off for this wiki, so its bindings get no cloud-name rules but the denies of tools "
+            "bound only with a limit (.claude/settings.wiki.json, `cloud`)\n")
+# The tracker instance binds executeRead only with limits: its cloud names
+# are denied whatever the setting (the guard's limits hold only under the
+# bound name).
+LIMITED = ["mcp__Atlassian_MCP__executeRead", "mcp__Atlassian-MCP__executeRead"]
 GONE = ("no longer needed (cloud sessions are off for this wiki; remove them, or keep them for when you turn cloud "
         "sessions on):\n")
 OTHER = "mcp__Microsoft_365__teams_send_chat_message"  # a cloud name no source of the wiki uses
@@ -57,16 +63,23 @@ def _json(o):
 @pytest.mark.checks("sources-cloud-off/settings", "sources-cloud-off/settings-key",
                     "sources-cloud-off/settings-worktree-only", "sources-cloud-off/settings-on")
 def test_settings(ow, cli):
-    """Off: local names only, no note; a working-tree copy that turns them
-    on doesn't count; committed on: the cloud names and the note."""
+    """Off: local names only, but a limited tool's cloud-name denies, with
+    the note on where cloud names go (not how they come); a working-tree copy that turns them on doesn't count; committed
+    on: the cloud names and the note."""
     w, env, _ = ow
-    for args in (["settings"], ["settings", "gmail", "--key", "gmail"]):
+    pairs = sourcelib.connector_pairs(posix(PLUGIN))
+    for args in (["settings"], ["settings", "gmail", "--key", "gmail"], ["settings", "jira", "--key", "tracker"]):
         o = _o(cli("sources", *args, cwd=w, env=env))
-        assert '"%ssend_message"' % GMAIL_T in o and '"%ssearch_threads"' % GMAIL_T in o, o
-        assert GC not in o and "mcp__Atlassian_MCP__" not in o and "mcp__Atlassian-MCP__" not in o, o
-        assert NOTE not in o and SETTINGS_CLOUD not in o, o
+        perms = json.loads(_json(o))["permissions"]
+        assert not [r for r in perms["allow"] if sourcelib.is_cloud(r, pairs)], o
+        assert [r for r in perms["deny"] if sourcelib.is_cloud(r, pairs)] == ([] if args[1:2] == ["gmail"] else LIMITED), o
+        if args[1:2] != ["jira"]:
+            assert '"%ssend_message"' % GMAIL_T in o and '"%ssearch_threads"' % GMAIL_T in o, o
+        # The note on where cloud names go, for the limited tool's denies only.
+        assert (NOTE in o) == (args[1:2] != ["gmail"]) and SETTINGS_CLOUD not in o, o
     write(w / ".claude/settings.wiki.json", '{"cloud": {"enabled": true}}\n')
-    assert GC not in _o(cli("sources", "settings", cwd=w, env=env))
+    o = _o(cli("sources", "settings", cwd=w, env=env))
+    assert GC not in o and "mcp__Atlassian_MCP__getJiraIssue" not in o, o
     cloud_on(w)
     for args in (["settings"], ["settings", "gmail", "--key", "gmail"]):
         o = _o(cli("sources", *args, cwd=w, env=env))
@@ -75,13 +88,15 @@ def test_settings(ow, cli):
 
 
 @pytest.mark.checks("sources-cloud-off/check-settings-unneeded", "sources-cloud-off/check-settings-local-only",
-                    "sources-cloud-off/check-settings-on")
+                    "sources-cloud-off/check-settings-limited", "sources-cloud-off/check-settings-on")
 def test_check_settings(ow, cli):
     """Off: the settings `settings` printed with cloud sessions on pass;
     their cloud-name lines are listed as no longer needed (not as stale),
-    never a hand-written cloud deny for a connector no source uses; exit
-    0. The local-only settings pass with the off line alone. On: the
-    on line, and a missing cloud name fails as before."""
+    but a limited tool's cloud-name denies, which stay needed, and never a
+    hand-written cloud deny for a connector no source uses; exit 0. The
+    settings printed off pass with the off line alone; without a limited
+    tool's cloud-name deny they fail. On: the on line, and a missing cloud
+    name fails as before."""
     w, env, _ = ow
     cloud_on(w)
     full = json.loads(_json(_o(cli("sources", "settings", cwd=w, env=env))))
@@ -97,12 +112,20 @@ def test_check_settings(ow, cli):
     assert "  allow: mcp__Atlassian_MCP__getJiraIssue\n" in block and "Microsoft" not in block, o
     pairs = sourcelib.connector_pairs(posix(PLUGIN))
     want = {"  %s: %s" % (lst, r) for lst in ("allow", "deny") for r in full["permissions"][lst]
-            if sourcelib.is_cloud(r, pairs) and r != OTHER}
+            if sourcelib.is_cloud(r, pairs) and r != OTHER and r not in LIMITED}
     assert sorted(block.strip("\n").split("\n")) == sorted(want), block  # each once
+    assert all(r in full["permissions"]["deny"] for r in LIMITED), full
     o = _o(cli("sources", "settings", cwd=w, env=env))
     write(w / ".claude/settings.json", _json(o))
     r = cli("sources", "check-settings", cwd=w, env=env)
     assert r.rc == 0 and OFF_LINE in _o(r) and "no longer needed" not in _o(r), _o(r)
+    local = json.loads(_json(o))
+    local["permissions"]["deny"] = [r for r in local["permissions"]["deny"] if r not in LIMITED]
+    write(w / ".claude/settings.json", json.dumps(local, indent=2) + "\n")
+    r = cli("sources", "check-settings", cwd=w, env=env)
+    assert r.rc == 1 and "no longer needed" not in _o(r), _o(r)
+    assert "missing (rules your sources need):\n%s" % "".join(
+        "  deny: %s (cloud name)\n" % c for c in LIMITED) in _o(r), _o(r)
     cloud_on(w)
     r = cli("sources", "check-settings", cwd=w, env=env)
     assert r.rc == 1 and "misspelled keys: none\ncloud sessions: on for this wiki\n" in _o(r), _o(r)
@@ -122,8 +145,9 @@ def test_check_settings_no_pairs(ow, cli):
 
 @pytest.mark.checks("sources-cloud-off/cloud-name-binding")
 def test_cloud_name_binding(ow, cli):
-    """A binding written in a cloud name, off: its lines as written, no
-    note, met only from the wiki's own settings (not the user's)."""
+    """A binding written in a cloud name, off: its lines as written, the
+    note on where cloud names go (not how they come), met only from the
+    wiki's own settings (not the user's)."""
     w, env, home = ow
     write(w / ".claude/sources/instances/gmail.md",
           "---\nkey: gmail\ntype: gmail\nlabels: Receipts\nstate:\n  - last_checked\nreader:\n"
@@ -131,7 +155,7 @@ def test_cloud_name_binding(ow, cli):
           + "reader_deny:\n" + "".join("  - %s%s\n" % (GC, t) for t in GMAIL_DENY) + "---\n")
     o = _o(cli("sources", "settings", cwd=w, env=env))
     assert '"%ssearch_threads"' % GC in o and '"%ssend_message"' % GC in o and GMAIL_T not in o, o
-    assert NOTE not in o and SETTINGS_CLOUD not in o, o
+    assert NOTE in o and SETTINGS_CLOUD not in o, o
     sjson = _json(o)
     write(w / ".claude/settings.json", sjson.replace('      "%sget_thread",\n' % GC, ""))
     write(home / ".claude/settings.json", '{"permissions": {"allow": ["%sget_thread"]}}\n' % GC)
@@ -144,13 +168,16 @@ def test_cloud_name_binding(ow, cli):
 @pytest.mark.checks("sources-cloud-off/binding-mix", "sources-cloud-off/settings-check")
 def test_sourcelib_off(ow):
     """In-process: settings_check (wiki-check's and install-source-file's)
-    needs no cloud name off; a binding mix is still an error."""
+    needs no cloud name off but a limited tool's cloud-name denies; a
+    binding mix is still an error."""
     w, _, _ = ow
     root = posix(w)
+    pairs = sourcelib.connector_pairs(posix(PLUGIN))
     miss, _, _ = sourcelib.settings_check(root, posix(PLUGIN), root + "/.claude/settings.json")
-    assert any(r == GMAIL_T + "send_message" for _, r in miss) and not any(r.startswith(GC) for _, r in miss), miss
-    assert not any(sourcelib.is_cloud(r, sourcelib.connector_pairs(posix(PLUGIN)))
-                   for r in (ln.split("\t")[1] for ln in sourcelib.needed_rules(root, posix(PLUGIN))))
+    assert any(r == GMAIL_T + "send_message" for _, r in miss), miss
+    assert [m for m in miss if sourcelib.is_cloud(m[1], pairs)] == [("deny", r) for r in LIMITED], miss
+    assert [ln for ln in sourcelib.needed_rules(root, posix(PLUGIN)) if sourcelib.is_cloud(ln.split("\t")[1], pairs)
+            ] == ["deny\t%s\t%s" % (r, r) for r in LIMITED]
     write(w / ".claude/sources/instances/g2.md", "---\nkey: g2\ntype: gmail\nlabels: X\nstate:\n  - last_checked\n"
           "reader:\n  - search threads: %ssearch_threads\n---\n" % GC)
     for cloud in (None, False, True):
@@ -165,7 +192,7 @@ def test_show_local(ow, cli):
     r = cli("sources", "show", "gmail", cwd=w, env=env)
     head = _o(r).split("=====")[0]
     assert r.rc == 0 and "Reader surface (this session: local)" in head, head
-    assert ("Reader tools (cloud sessions are off for this wiki, so no cloud names):\n"
+    assert ("Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):\n"
             "- search threads: %ssearch_threads\n" % GMAIL_T) in head, head
     assert "cloud:" not in head and GC not in head, head
 
@@ -246,3 +273,34 @@ def test_due_cloud(ow, cli):
         "- %s: %s\n" % (k, SKIP) for k in keys) + "- notes: manual key (enters via raw/ or user statements)\n", o
     r = cli("sources", "due", cwd=w, env=env)
     assert r.rc == 0 and SKIP not in _o(r) and "- gmail: last checked 2026-10-01\n" in _o(r), _o(r)
+
+
+@pytest.mark.checks("sources-cloud-off/wiki-check-limited")
+def test_wiki_check_limited(ow, cli):
+    """Off: wiki-check fails while the wiki's settings lack a limited tool's
+    cloud-name denies, with the note on where they go; with them, no
+    source rule is missing."""
+    w, env, _ = ow
+    full = json.loads(_json(_o(cli("sources", "settings", cwd=w, env=env))))
+    local = dict(full, permissions=dict(full["permissions"], deny=[
+        r for r in full["permissions"]["deny"] if r not in LIMITED]))
+    write(w / ".claude/settings.json", json.dumps(local, indent=2) + "\n")
+    o = _o(cli("wiki-check", cwd=w, env=env))
+    want = "- FAIL source permission rules missing from .claude/settings.json:%s." % "".join(' "%s"' % r for r in LIMITED)
+    assert want in o and NOTE in o.split(want)[1].split("\n")[0], o
+    write(w / ".claude/settings.json", json.dumps(full, indent=2) + "\n")
+    o = _o(cli("wiki-check", cwd=w, env=env))
+    assert "source permission rules missing" not in o, o
+
+
+@pytest.mark.checks("sources-cloud-off/cloud-missing-off")
+def test_cloud_missing_off(ow):
+    """Off, a limited tool's cloud-name denies are settings rules, but the
+    cloud stop (cloud_missing) has nothing to ask for: the off stop comes
+    first. On, the same wiki without settings lacks them."""
+    w, _, _ = ow
+    root, f = posix(w), posix(w / ".claude/sources/instances/tracker.md")
+    assert readers.cloud_missing(root, posix(PLUGIN), f) == []
+    cloud_on(w)
+    miss = readers.cloud_missing(root, posix(PLUGIN), f)
+    assert all(("deny", r) in miss for r in LIMITED), miss
