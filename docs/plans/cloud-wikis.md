@@ -1,6 +1,6 @@
 # Plan: the remaining live checks for wikis in a cloud session
 
-Status: 2026-11-27; pruned 2026-12-16 to the checks still worth running. Wikis run in Claude Code cloud sessions and routines: the plugin comes from the environment (`docs/adr.md`, 20) and updates itself (19), connector rules carry both names (17), and saving pushes through `save.sh` (18). The guided setup and its user-facing "Still to test" are in `plugins/wiki/cloud/SETUP.md`. This page is only what is left to check live, with how each is run and when it passes. Indexed in [the roadmap](../roadmap.md).
+Status: 2026-11-27; pruned 2026-12-16 to the checks still worth running. Wikis run in Claude Code cloud sessions and routines: the plugin comes from the environment (`docs/adr.md`, 20) and updates itself (19), connector rules carry both names (17) in each wiki that turns cloud sessions on (25), and saving pushes through `save.sh` (18). The guided setup and its user-facing "Still to test" are in `plugins/wiki/cloud/SETUP.md`. This page is only what is left to check live, with how each is run and when it passes. Indexed in [the roadmap](../roadmap.md).
 
 Record each run in `tests/live/results.md`, "Cloud sessions", with the Claude Code version, and tick it off here; a check that fails gets an issue, and a decision it changes is amended in `docs/adr.md`. When every check is done or moved to an issue, this page is deleted.
 
@@ -18,6 +18,10 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 ## Connectors (17)
 
 4. **Google Drive's cloud name,** once the connector is attached in a cloud session; then its pair is added by pull request.
+
+## The cloud setting (25)
+
+5. **Remote Control.** Whether a Remote Control session (a local wiki with cloud sessions off, reached from the web or phone with `claude --remote-control`) sets `CLAUDE_CODE_REMOTE`. The docs imply it doesn't (it sets `CLAUDE_CODE_BRIDGE_SESSION_ID`). Passes if `{wiki} sources show <key>` says `this session: local` and nothing says cloud sessions are off. If it fails, the session start tells Claude to stop and every source and save refuses with "cloud sessions are off for this wiki"; the fix goes in `wiki_settings.in_cloud()` alone (false while `CLAUDE_CODE_BRIDGE_SESSION_ID` is set), with its test.
 
 ## Not checks
 
