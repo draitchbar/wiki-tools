@@ -16,8 +16,9 @@ import pytest
 import session_start
 import sync_status
 import wiki
+import wiki_settings
 
-from conftest import GMAIL_READER, PLUGIN, TESTS, call_main, git, posix, write
+from conftest import GMAIL_READER, PLUGIN, TESTS, call_main, cloud_on, git, posix, write
 
 PARTS = ("wiki-conventions", "wiki-layout")
 CLIENTS = TESTS / "fixtures" / "clients"
@@ -382,6 +383,137 @@ def test_status_wiki(tmp_path):
     assert r.rc == 0 and r.err == want.err
     assert "- notes: never checked" in context(r)
     assert context(r) == want.out.decode()
+
+
+# --- status: the cloud stop line (cloud-setting plan, 2.4) -----------------------
+
+CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
+STOP_START = "Cloud sessions are off for this wiki ("
+STOP_END = ("). Do no wiki work in this session: stop and tell the user. Cloud sessions are turned on in a "
+            "local session (the plugin's cloud/SETUP.md, \"Turn cloud sessions on\"); a new cloud session "
+            "then picks it up.\n")
+
+
+def _cloud_wiki(tmp_path):
+    git(tmp_path, "init", "-q", "w")
+    write(tmp_path / "w" / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
+    return tmp_path / "w"
+
+
+@pytest.mark.checks("session-start/status-cloud-off")
+@pytest.mark.parametrize("remote", ["true", "TRUE"])
+def test_status_cloud_off(remote, tmp_path):
+    """A cloud session in a wiki without the setting: the stop line with its
+    reason replaces the sync status; valid ASCII JSON, exit 0."""
+    w = _cloud_wiki(tmp_path)
+    r = hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": remote})
+    assert (r.rc, r.err) == (0, b"")
+    assert context(r) == STOP_START + "no committed .claude/settings.wiki.json" + STOP_END
+
+
+@pytest.mark.checks("session-start/status-cloud-off-false")
+def test_status_cloud_off_false(tmp_path):
+    w = _cloud_wiki(tmp_path)
+    cloud_on(w, enabled=False)
+    text = context(hook("status", cwd=w, env=CLOUD))
+    assert text == STOP_START + "`cloud.enabled` isn't true in the committed .claude/settings.wiki.json" + STOP_END
+
+
+@pytest.mark.checks("session-start/status-cloud-on")
+def test_status_cloud_on(tmp_path):
+    """Cloud on: today's output, the sync status."""
+    w = _cloud_wiki(tmp_path)
+    cloud_on(w)
+    text = context(hook("status", cwd=w, env=CLOUD))
+    assert "- notes: never checked" in text and "Cloud sessions are off" not in text
+
+
+@pytest.mark.checks("session-start/status-cloud-local")
+def test_status_cloud_off_local(tmp_path):
+    """A local session in an off wiki: today's output, the sync status."""
+    w = _cloud_wiki(tmp_path)
+    text = context(hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None}))
+    assert "- notes: never checked" in text and "Cloud sessions are off" not in text
+
+
+@pytest.mark.checks("session-start/status-cloud-not-wiki")
+def test_status_cloud_not_wiki(tmp_path):
+    """A repository with a CLAUDE.md but no raw/sync-log.md (a code repo),
+    and a folder outside any repository: today's output (nothing)."""
+    git(tmp_path, "init", "-q", "code")
+    write(tmp_path / "code" / "CLAUDE.md", "# Code\n")
+    write(tmp_path / "plain" / "raw" / "sync-log.md", "# Sync log\n")
+    for d in ("code", "plain"):
+        r = hook("status", cwd=tmp_path / d, env=CLOUD)
+        want = hook("status", cwd=tmp_path / d, env={"CLAUDE_CODE_REMOTE": None})
+        # the plugin's own working-tree note may be the only output
+        assert (r.rc, r.out, r.err) == (want.rc, want.out, want.err)
+        assert b"Cloud sessions are off" not in r.out
+
+
+@pytest.mark.checks("session-start/status-cloud-subfolder")
+def test_status_cloud_subfolder(tmp_path):
+    """The project folder is a subfolder of the repository: the setting is
+    read at the git top folder (on there: today's output; off: the line)."""
+    w = _cloud_wiki(tmp_path)
+    sub = w / "sub"
+    write(sub / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
+    env = dict(CLOUD, CLAUDE_PROJECT_DIR=str(sub))
+    assert context(hook("status", cwd=tmp_path, env=env)).startswith(STOP_START)
+    cloud_on(w)
+    assert "- notes: never checked" in context(hook("status", cwd=tmp_path, env=env))
+
+
+@pytest.mark.checks("session-start/status-cloud-unreadable")
+def test_status_cloud_unreadable(tmp_path, monkeypatch):
+    """The setting can't be read (an exception): the line with the reason,
+    exit 0, never a failure."""
+    w = _cloud_wiki(tmp_path)
+
+    def boom(root):
+        raise OSError("x")
+    monkeypatch.setattr(wiki_settings, "cloud", boom)
+    r = hook("status", cwd=w, env=CLOUD)
+    assert r.rc == 0
+    assert context(r) == STOP_START + "the setting could not be read: OSError" + STOP_END
+
+
+@pytest.mark.checks("session-start/status-cloud-before-marker")
+def test_status_cloud_before_marker(tmp_path, monkeypatch):
+    """A failure before the wiki is confirmed (project_root raising, git
+    unusable so there is no top folder) is not a wiki: today's output, no
+    stop line."""
+    w = _cloud_wiki(tmp_path)
+    want = hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None})
+
+    def boom(*a):
+        raise OSError("x")
+    monkeypatch.setattr(sync_status, "project_root", boom)
+    r = hook("status", cwd=w, env=CLOUD)
+    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
+    monkeypatch.undo()
+    import sourcelib
+    monkeypatch.setattr(sourcelib, "toplevel", lambda root: "")
+    r = hook("status", cwd=w, env=CLOUD)
+    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
+    assert want.rc == 0
+
+
+@pytest.mark.checks("session-start/status-cloud-git-missing")
+def test_status_cloud_git_missing(tmp_path, monkeypatch):
+    """No usable git for the setting: off, the stop line, exit 0."""
+    w = _cloud_wiki(tmp_path)
+    monkeypatch.setattr(wiki_settings, "_head_blob", lambda root: None)
+    assert context(hook("status", cwd=w, env=CLOUD)).startswith(STOP_START)
+
+
+@pytest.mark.checks("session-start/status-cloud-resume")
+@pytest.mark.parametrize("fixture", ["claude-session-start-resume.json", "claude-session-start-compact.json"])
+def test_status_cloud_resume(fixture, tmp_path):
+    """Resume and compact print nothing, as today."""
+    w = _cloud_wiki(tmp_path)
+    r = hook("status", cwd=w, env=CLOUD, input=(CLIENTS / fixture).read_bytes())
+    assert (r.rc, r.out, r.err) == (0, b"", b"")
 
 
 def _wiki_with(tmp_path, instances):

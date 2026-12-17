@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 import session_start
 
-from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
+from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, cloud_on, copytree, git, guard_verdict, hooks_entries,
                       hooks_guard_command, hooks_powershell_command, posix, write)
 
 # The tails' message (M3), as hooks.json prints it on a failure.
@@ -272,6 +272,16 @@ def test_session_start_hook(kind, name, exe, run, wiki, hook_python):
     ctx = json.loads(r.out)
     assert ctx["additionalContext"] == ctx["hookSpecificOutput"]["additionalContext"]
     assert "- notes: never checked" in ctx["additionalContext"]
+    # In a cloud session (the variable crosses the process boundary): an
+    # off wiki gets the stop line in place of the sync status, an on one
+    # the sync status.
+    cloud = dict(_env(hook_python, wiki), CLAUDE_CODE_REMOTE="true")
+    r = _hook(run, kind, exe, line, cloud, resume.replace(b'"resume"', b'"new"'))
+    assert r.rc == 0 and r.err == b"", r
+    assert json.loads(r.out)["additionalContext"].startswith("Cloud sessions are off for this wiki (no committed")
+    cloud_on(wiki)
+    r = _hook(run, kind, exe, line, cloud, resume.replace(b'"resume"', b'"new"'))
+    assert r.rc == 0 and "- notes: never checked" in json.loads(r.out)["additionalContext"], r
 
 
 @pytest.mark.checks("hooks-e2e/real-python")
