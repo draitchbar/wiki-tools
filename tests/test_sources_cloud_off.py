@@ -21,8 +21,8 @@ TURN_ON = "turn them on in a local session: the plugin's cloud/SETUP.md, \"Turn 
 OFF = "cloud sessions are off for this wiki (%s); " + TURN_ON
 NOTE = "Cloud names (the plugin's sources/connectors.md) go in this wiki's .claude/settings.json"
 SETTINGS_CLOUD = "Each rule for a claude.ai connector listed in the plugin's sources/connectors.md comes"
-OFF_LINE = ("cloud sessions: off for this wiki, so its cloud-name rules aren't needed (.claude/settings.wiki.json, "
-            "`cloud`)\n")
+OFF_LINE = ("cloud sessions: off for this wiki, so no cloud-name rules are added for its bindings "
+            "(.claude/settings.wiki.json, `cloud`)\n")
 GONE = ("no longer needed (cloud sessions are off for this wiki; remove them, or keep them for when you turn cloud "
         "sessions on):\n")
 OTHER = "mcp__Microsoft_365__teams_send_chat_message"  # a cloud name no source of the wiki uses

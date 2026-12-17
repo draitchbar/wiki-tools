@@ -516,7 +516,7 @@ def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str])
         return full, []
     if wiki_settings.cloud(root).on:
         return full, ["cloud sessions: on for this wiki"]
-    res = ["cloud sessions: off for this wiki, so its cloud-name rules aren't needed "
+    res = ["cloud sessions: off for this wiki, so no cloud-name rules are added for its bindings "
            "(.claude/settings.wiki.json, `cloud`)"]
     held = {tuple(ln.split("\t", 2)[:2]) for ln in have}
     gone: list[str] = []

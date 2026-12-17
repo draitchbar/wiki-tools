@@ -139,7 +139,10 @@ def story(tmp_path_factory, run):
     iexpect("gmail-new", "New file .claude/sources/instances/gmail.md", 0, "instances/gmail.md", GM)
     o = iexpect("gmail-rules", '"mcp__claude_ai_Gmail__send_message",', 0, "instances/gmail.md", GM + "More.\n")
     # Its cloud name too (docs/adr.md, 17), and where those lines go.
-    st.check("install/gmail-rules-cloud", '"mcp__Gmail__send_message",' in o and "\n  " + CLOUD_NOTE + "\n" in o, o)
+    # Cloud sessions on: the missing lists hold cloud names, under allow and deny.
+    miss = json.loads(settings_with(o))["permissions"]
+    st.check("install/gmail-rules-cloud", '"mcp__Gmail__send_message",' in o and "\n  " + CLOUD_NOTE + "\n" in o
+             and "mcp__Gmail__send_message" in miss["deny"] and "mcp__Gmail__get_thread" in miss["allow"], o)
     o, _ = inst("instances/gmail.md", GM + "More.\n")
     st.check("install/present-rule-omitted", '"mcp__claude_ai_Gmail__search_threads"' not in o, o)
     cbi = "---\nkey: code\ntype: codebase\nroots:\n  - %s\n---\n" % posix(iw)

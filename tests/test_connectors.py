@@ -219,15 +219,16 @@ def test_unpaired_unchanged(tmp_path):
 def test_cloud_binding_literal(tmp_path):
     """A binding in cloud names (the old advice for cloud wikis) validates and
     is taken as it is: one line per rule, all counted only from the wiki's
-    settings."""
+    settings; with cloud sessions off (the wiki's setting: no git here) and on."""
     w = wiki(tmp_path, "cw", {"gmail": gmail(GC)})
     ok, errs = sourcelib.quietly(sourcelib.validate_instance, w, "gmail", P)
     assert ok, errs
-    reader = set()
-    need = sourcelib.needed_rules(w, P, reader)
-    assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
-                    + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY])
-    assert reader == set()
+    for cloud in (None, True):
+        reader = set()
+        need = sourcelib.needed_rules(w, P, reader, cloud=cloud)
+        assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
+                        + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY]), cloud
+        assert reader == set(), cloud
 
 
 @pytest.mark.parametrize("reader,deny", [
