@@ -478,6 +478,27 @@ def test_status_cloud_unreadable(tmp_path, monkeypatch):
     assert context(r) == STOP_START + "the setting could not be read: OSError" + STOP_END
 
 
+@pytest.mark.checks("session-start/status-cloud-before-marker")
+def test_status_cloud_before_marker(tmp_path, monkeypatch):
+    """A failure before the wiki is confirmed (project_root raising, git
+    unusable so there is no top folder) is not a wiki: today's output, no
+    stop line."""
+    w = _cloud_wiki(tmp_path)
+    want = hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None})
+
+    def boom(*a):
+        raise OSError("x")
+    monkeypatch.setattr(sync_status, "project_root", boom)
+    r = hook("status", cwd=w, env=CLOUD)
+    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
+    monkeypatch.undo()
+    import sourcelib
+    monkeypatch.setattr(sourcelib, "toplevel", lambda root: "")
+    r = hook("status", cwd=w, env=CLOUD)
+    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
+    assert want.rc == 0
+
+
 @pytest.mark.checks("session-start/status-cloud-git-missing")
 def test_status_cloud_git_missing(tmp_path, monkeypatch):
     """No usable git for the setting: off, the stop line, exit 0."""

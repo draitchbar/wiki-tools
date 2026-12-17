@@ -200,9 +200,12 @@ def invalid() -> str:
 
 def cloud_stop() -> str:
     """The stop line when this is a cloud session in a wiki with cloud
-    sessions off, else ""; never fails (an error gives the line, with its
-    reason). The wiki is the project folder with raw/sync-log.md; the
-    setting is read at its git top folder."""
+    sessions off, else "". The wiki is the project folder with
+    raw/sync-log.md; the setting is read at its git top folder. Anything
+    that fails before the wiki is confirmed, git unusable in the folder
+    included (no top folder), counts as not a wiki: today's output. Only
+    reading the setting, inside a confirmed wiki, fails closed: the line
+    with the reason. Never raises."""
     import sourcelib
     import sync_status
     import wiki_settings
@@ -211,8 +214,11 @@ def cloud_stop() -> str:
     try:
         root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
         top = sourcelib.toplevel(root) if root and os.path.isfile(root + "/raw/sync-log.md") else ""
-        if not top:
-            return ""
+    except Exception:  # not a confirmed wiki
+        return ""
+    if not top:
+        return ""
+    try:
         c = wiki_settings.cloud(top)
         if c.on:
             return ""

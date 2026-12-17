@@ -42,11 +42,11 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
 
 1. **user: the wiki on GitHub, private.** Check with `git remote -v`. If there is no remote, the user creates a private repository and pushes from a terminal, e.g. `gh repo create <name> --private --source . --push`. A ruleset against force pushes and branch deletion: `docs/setup.md` in wiki-tools, "Optional: the wiki on GitHub".
 2. **user: GitHub access for Claude.** If the Claude GitHub app is installed for selected repositories only, add this one (GitHub, Settings, Applications, Claude, Repository access).
-3. **user: turn cloud sessions on**, locally, for this wiki. A wiki works in a cloud session only when its committed `.claude/settings.wiki.json` has a `cloud` section with `"enabled": true`; without it the session start tells Claude to stop, `{wiki} sources` refuses every source and `{wiki} save` refuses. Add the section, keeping any `save` section as it is (a wiki without saving: just this):
+3. **user: Turn cloud sessions on**, locally, for this wiki. A wiki works in a cloud session only when its committed `.claude/settings.wiki.json` has a `cloud` section with `"enabled": true`; without it the session start tells Claude to stop, `{wiki} sources` refuses every source and `{wiki} save` refuses. Add the section, keeping any `save` section as it is (a wiki without saving: just this):
    ```json
    {"cloud": {"enabled": true}}
    ```
-   If saving is off, `.gitignore` ignores the file: `git check-ignore -v .claude/settings.wiki.json` prints a rule then, and the line `!.claude/settings.wiki.json` must be added to `.gitignore`. Commit and push from a terminal (only the committed file counts): `git add -- .gitignore .claude/settings.wiki.json && git commit -m "Turn on cloud sessions" && git push`. Then run `{wiki} sources settings` again and commit the new cloud-name lines it prints into the wiki's `.claude/settings.json` (you, not Claude: the file is protected); `{wiki} sources check-settings` passes when they are all there. Check: `{wiki} wiki-check` says `cloud sessions are on`. To turn cloud sessions off again, commit `"enabled": false`; the cloud-name lines may stay, `{wiki} sources check-settings` lists them as no longer needed.
+   If `git check-ignore -v .claude/settings.wiki.json` prints a rule (a wiki set up before saving existed), add the line `!.claude/settings.wiki.json` to `.gitignore`. Commit and push from a terminal (only the committed file counts): `git add -- .gitignore .claude/settings.wiki.json && git commit -m "Turn on cloud sessions" && git push`. Then run `{wiki} sources settings` again and commit and push the new cloud-name lines it prints into the wiki's `.claude/settings.json` (you, not Claude: the file is protected); `{wiki} sources check-settings` passes when they are all there. Check: `{wiki} wiki-check` says `cloud sessions are on`. To turn cloud sessions off again, commit `"enabled": false`; the cloud-name lines may stay, `{wiki} sources check-settings` lists them as no longer needed.
 4. **user: a cloud environment** at claude.ai/code (the environment selector, add environment). One environment can serve several wikis, unless one of them uses a reader plugin with a token: that wiki gets an environment of its own (**Reader plugins**).
    - **Name:** e.g. `wikis`.
    - **Network access:** the default. It allows GitHub.
@@ -107,7 +107,7 @@ printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/on
 chmod 600 /root/.config/onenote-graph/config.json
 ```
 
-The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: the guard refuses `git -C` on the clone, so Read `/opt/aitchbar-ai-tools/.git/refs/heads/main` (if missing, its line in `.git/packed-refs`), as step 4 does for wiki-tools.
+The reader updates only when the snapshot is rebuilt, after any change to the script (a comment will do); a push to its `main` doesn't reach a built snapshot. A session's reader commit: the guard refuses `git -C` on the clone, so Read `/opt/aitchbar-ai-tools/.git/refs/heads/main` (if missing, its line in `.git/packed-refs`), as step 5 does for wiki-tools.
 
 **Environment variables:**
 
