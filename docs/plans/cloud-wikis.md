@@ -19,10 +19,6 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 
 4. **Google Drive's cloud name,** once the connector is attached in a cloud session; then its pair is added by pull request.
 
-## The cloud setting (25)
-
-5. **Remote Control.** Whether a Remote Control session (a local wiki with cloud sessions off, reached from the web or phone with `claude --remote-control`) sets `CLAUDE_CODE_REMOTE`. The docs imply it doesn't (it sets `CLAUDE_CODE_BRIDGE_SESSION_ID`). Passes if `{wiki} sources show <key>` says `this session: local` and nothing says cloud sessions are off. If it fails, the session start tells Claude to stop and every source and save refuses with "cloud sessions are off for this wiki"; the fix goes in `wiki_settings.in_cloud()` alone (false while `CLAUDE_CODE_BRIDGE_SESSION_ID` is set), with its test.
-
 ## Not checks
 
 Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard; `platforms` and `sources.sh` in the cloud (a source with a local reader is reported available); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote ([plan](onenote-source.md)).

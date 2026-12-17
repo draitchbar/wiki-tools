@@ -192,7 +192,8 @@ def test_show_local(ow, cli):
     r = cli("sources", "show", "gmail", cwd=w, env=env)
     head = _o(r).split("=====")[0]
     assert r.rc == 0 and "Reader surface (this session: local)" in head, head
-    assert ("Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed):\n"
+    assert ("Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
+        "except the denies a limited tool still needs):\n"
             "- search threads: %ssearch_threads\n" % GMAIL_T) in head, head
     assert "cloud:" not in head and GC not in head, head
 

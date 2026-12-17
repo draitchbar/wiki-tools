@@ -414,4 +414,20 @@ The same work wiki and cloud environment as step 1, after #239's merge: the wiki
 - At the move, `compare` prints one line per page into the session (137 here); the guard allows no redirect.
 - A first routine run went through every source (the `all` flow) and skipped onenote as checked that day, as `due` says; with the prompt `/wiki:ingest onenote --unattended` the source is read whatever the day.
 
+## The cloud setting (2026-12-17, Claude Code 2.1.352, Windows and a cloud session)
+A work wiki after #247's merge (`a63d72d`), first with no `cloud` section, then with `"cloud": {"enabled": true}` committed. Wiki and issue names left out.
+
+**Passed.**
+- **Off, local:** `wiki-check` said cloud sessions are off (INFO, no failure); `sources check-settings` listed 80 cloud-name lines as no longer needed (Gmail, Atlassian and Microsoft 365, both spellings) and still required the two cloud-name denies of jira's `executeRead`, bound only with limits.
+- **On, local:** `wiki-check` "PASS cloud sessions are on"; `check-settings` required the 80 lines again, nothing missing.
+- **On, cloud session:** `wiki-check` passed; a jira ingest read and saved its changes to the default branch, skipping remote links (`executeRead` is denied under its cloud names) and saying so.
+- **Remote Control** (`/remote-control` in a running local session on Windows): `CLAUDE_CODE_REMOTE` was unset, and `sources due` ran as local. Remote Control was attached after the session started, so its session-start text wasn't seen.
+
+**Found:**
+- `sources show` with cloud off didn't list a limited tool's cloud-name denies, which settings still need: fixed (the off block lists them).
+- The Atlassian connector's default view under its cloud name dropped `issuetype`, `parent`, `issuelinks`, `subtasks`, `created`, `resolution`, `resolutiondate` and `components`; the ingest re-read with `view: full`. jira's `SOURCE.md` now names that view for the connector too.
+- `sources list` in the cloud called a codebase source with a Windows root available: #248.
+
+**Not run:** a scheduled routine after the merge; a new cloud session on a wiki with cloud off.
+
 **Not yet run:** C3's revocation (postponed by the user).
