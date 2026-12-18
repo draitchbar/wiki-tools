@@ -215,13 +215,33 @@ def test_parity(local, cloud, cp, ti, want, cw, guard_run):
                  id="literal-only"),
     # A GitHub server, bound in an old instance: refused in both clients.
     pytest.param("mcp__ex_GitHub__search_code", "ex_GitHub-search_code", "no_push", id="github-server"),
-    # Copilot's own connector names: no mcp: item renders them.
-    pytest.param(None, "github-copilot-connector-0a1b2c3d-fetch", None, id="github-copilot-connector"),
+    # Copilot's own connector names: no mcp: item renders them (only
+    # Microsoft 365's read tools pass, test_copilot_reads).
+    pytest.param(None, "github-copilot-connector-0a1b2c3d-getJiraIssue", None, id="github-copilot-connector"),
 ])
 def test_unbound_refused_in_copilot(local, cp, in_claude, cw, guard_run):
     if local:
         assert outcome(guard_run, claude(local, {}), cw) == in_claude
     assert outcome(guard_run, copilot(cp, {}), cw) == "known_tool"
+
+
+@pytest.mark.parametrize("cp,want", [
+    pytest.param("workiq-fetch", "allow", id="workiq-read"),
+    pytest.param("github-copilot-connector-0a1b2c3d-search_paths", "allow", id="connector-read"),
+    pytest.param("browser-use-list_tabs", "allow", id="browser-read"),
+    pytest.param("workiq-do_action", "known_tool", id="workiq-write"),
+    pytest.param("github-copilot-connector-0a1b2c3d-create_entity", "known_tool", id="connector-write"),
+    pytest.param("browser-use-run_javascript", "known_tool", id="browser-acts"),
+    pytest.param("github-copilot-connector-x-fetch", "known_tool", id="connector-not-hex"),
+    # A deny of workiq's tool holds for the connector too.
+    pytest.param("github-copilot-connector-0a1b2c3d-retrieve", "source_denies", id="connector-denied"),
+])
+def test_copilot_reads(cp, want, tmp_path, guard_run):
+    """Copilot's read tools of workiq, its connector and browser-use pass
+    unbound, checked as Claude's call (a deny holds); their other tools
+    stay refused."""
+    w = _wiki(tmp_path, {"a": _inst("a", deny=["mcp:workiq/retrieve"])})
+    assert outcome(guard_run, copilot(cp, {}), w) == want
 
 
 @pytest.mark.parametrize("out_dir", [

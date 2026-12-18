@@ -223,6 +223,8 @@ def test_patch_child():
     ("task_complete", "harmless"),
     # Its memory tool, from a live denial: writes only to Copilot Memory.
     ("store_memory", "harmless"),
+    # Its session tools, from a live denial: the owner's call.
+    ("list_sessions", "harmless"), ("send_session_message", "harmless"),
     # Its Agent is Claude's; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
     ("Agent", "harmless"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),

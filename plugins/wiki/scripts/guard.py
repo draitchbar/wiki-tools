@@ -52,7 +52,10 @@ not, and a newer-form item's), any refusal refusing; the name's own
 denies (below) hold first. An unopened name of a newer-form item's tool
 gets the unread refusal. Exact names only: a literal item opens none,
 nor does a name whose possible server holds "github"; every other
-dashed name stays unknown and refused.
+dashed name stays unknown and refused, except Copilot's read tools of
+workiq, Microsoft 365's connector (github-copilot-connector-<hex>-<tool>,
+as workiq's) and browser-use (copilot_read), each judged as Claude's
+mcp__<server>__<tool>.
 A refusal names the tool as Copilot called it too.
 
 Source denies (source_denies), in both clients, besides the deny rules
@@ -2692,15 +2695,37 @@ def copilot_unread(call: HookCall, ctx: Context) -> str | None:
     return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
 
 
+# Copilot MCP read tools the guard lets through unbound, as Claude's guard
+# lets an unbound MCP tool through: {server: tools}. Microsoft 365's
+# connector (github-copilot-connector-<hex>-<tool>) is Work IQ's tools.
+_COPILOT_READS = {"workiq": frozenset(("ask", "fetch", "fetch_blob", "get_schema", "list_agents", "retrieve",
+                                       "search_paths")),
+                  "browser-use": frozenset(("list_browser", "list_tabs"))}
+_CONNECTOR = re.compile(r"github-copilot-connector-[0-9a-f]+-([a-z_]+)", re.ASCII)
+
+
+def copilot_read(call: HookCall) -> list[str]:
+    """[Claude's mcp__<server>__<tool>] of an unknown tool that is a
+    Copilot read tool of _COPILOT_READS (the connector's as workiq's), so
+    decide checks it as Claude's call; [] otherwise."""
+    if call.kind != "unknown":
+        return []
+    m = _CONNECTOR.fullmatch(call.tool)
+    server, tool = ("workiq", m.group(1)) if m else next(
+        ((s, call.tool[len(s) + 1:]) for s in _COPILOT_READS if call.tool.startswith(s + "-")), ("", ""))
+    return ["mcp__%s__%s" % (server, tool)] if tool in _COPILOT_READS.get(server, ()) else []
+
+
 def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tuple[None, None]:
     """(check, reason) for the first check in CHECKS that refuses the call,
     or (None, None). An unknown tool: first its own source denies and
     copilot_unread; then, for a Copilot MCP name the bindings know
-    (copilot_names), the checks once per canonical name, the call becoming
-    that kind mcp call (call is changed), a reason naming the call too."""
+    (copilot_names), or a Copilot read tool (copilot_read), the checks once
+    per canonical name, the call becoming that kind mcp call (call is
+    changed), a reason naming the call too."""
     if ctx is None:
         ctx = Context(call)
-    names = copilot_names(call, ctx)
+    names = copilot_names(call, ctx) or copilot_read(call)
     called = call.tool
     for pre in (source_denies, copilot_unread) if call.kind == "unknown" else ():
         reason = pre(call, ctx)
