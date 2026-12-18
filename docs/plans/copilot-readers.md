@@ -175,6 +175,7 @@ Replaced 2026-12-10 by [the OneNote source plan](onenote-source.md), which also 
 - **Guard:** stops accepting plain calls of *standard* `.sh` wrappers; wikis' local `.sh` types stay accepted through `run-wrapper.sh` and `wiki-check` suggests `{wiki} run`. `agent_only` checked as today.
 - **L7 first** (background and nested children carry `agent_id`; Copilot honours agent `tools:`): `agent_only` rests on it. A failure keeps codebase Claude-only and is reported.
 - **Routes:** every local route through `{wiki} run codebase git.py …`; no Git Bash for Copilot on Windows after it. C cloud unchanged.
+- **Availability (issue #248):** `sources list`, `due` and `select` report a codebase instance available only where its root is a folder on this machine (a Windows root in a cloud session or on Linux: `available here: no (root isn't a folder on this machine)`, and `due` and an `all` ingest skip it). Built as a per-type availability check the core asks, so a source with a local reader (the cloud roadmap item's `platforms` open work) can use it too.
 - **Other files:** `.claude/skills/new-source-type/SKILL.md` stops naming `lib-source.sh`; `plugins/wiki/agents/source-researcher.md` (`:11`, `:17`) stops naming `git.sh`; `.shellcheckrc` loses the sourced-library line; `AGENTS.md` lists `git.py`, `gh.py`, and its bash wrapper `read_tools` sentence narrows to wikis' local types.
 - **Done:** `/wiki:research` and `--critique` in Cp L and Cp W, plus Claude.
 - **Migration:** old `Bash(bash */sources/codebase/*.sh *)` rules reported INFO.
