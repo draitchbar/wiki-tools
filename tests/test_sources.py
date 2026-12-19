@@ -451,7 +451,7 @@ def test_every_check_run(story):
 NO_ROOT = "available here: no (no root is on this machine)"
 REFUSED = ("sources: source '%s' (type %s) isn't available here: no root is on this machine.\nTo use it here, add "
            "this machine's path to its roots: (drafted, installed with {wiki} install-source-file, committed); "
-           "see the type's contract.\n")
+           "see {wiki} sources contract %s.\n")
 
 
 @pytest.fixture
@@ -536,7 +536,7 @@ def test_available_cloud_session(cli, aw):
     show refuses, not a wrapper failure later."""
     rc, o, _ = src(cli, aw, "list", remote=True)
     assert rc == 0 and NO_ROOT in line(o, "scans") and NO_ROOT in line(o, "code"), o
-    assert src(cli, aw, "show", "scans", remote=True) == (1, "", REFUSED % ("scans", "local-folder"))
+    assert src(cli, aw, "show", "scans", remote=True) == (1, "", REFUSED % ("scans", "local-folder", "local-folder"))
 
 
 @pytest.mark.checks("sources/available-tools-type-roots-unaffected")
@@ -548,5 +548,40 @@ def test_available_tools_roots(cli, aw):
 
 @pytest.mark.checks("sources/show-refused-no-root")
 def test_show_refused_no_root(cli, aw):
-    assert src(cli, aw, "show", "code") == (1, "", REFUSED % ("code", "codebase"))
-    assert src(cli, aw, "show", "scans") == (1, "", REFUSED % ("scans", "local-folder"))
+    assert src(cli, aw, "show", "code") == (1, "", REFUSED % ("code", "codebase", "codebase"))
+    assert src(cli, aw, "show", "scans") == (1, "", REFUSED % ("scans", "local-folder", "local-folder"))
+
+
+@pytest.mark.checks("sources/available-home-unset")
+def test_available_home_unset(cli, aw):
+    """A `~/` root with no home folder (HOME and USERPROFILE unset) is not
+    here, not taken as `/<rest>` (`~/tmp` is no `/tmp`, which exists on Linux)."""
+    folder_instance(aw, "tilde", "~/tmp")
+    r = cli("sources", "list", cwd=aw, env={"HOME": None, "USERPROFILE": None})
+    assert r.rc == 0 and NO_ROOT in line(r.out.decode("utf-8", "surrogateescape"), "tilde"), r
+
+
+@pytest.mark.checks("sources/available-unrecorded")
+def test_available_unrecorded(tmp_path):
+    """The root check converts a Git Bash drive path without recording it
+    in sourcelib's (native, as given) pairs, which would turn printed
+    paths back into the root's spelling (`/C/...` in show's headers)."""
+    p = posix(tmp_path)
+    given = "/%s%s" % (p[0].upper(), p[2:]) if IS_WIN else p
+    before = list(sourcelib._shown)
+    assert sources.here(given) and sourcelib._shown == before
+    assert not sources.here(given + "/nowhere")
+
+
+@pytest.mark.checks("sources/available-broken-link")
+def test_available_broken_link(cli, aw, tmp_path):
+    """A root that is a link to nothing counts as here (os.path.lexists), as
+    local-folder's read.py finds it: sources and the wrapper agree."""
+    link = tmp_path / "gone"
+    try:
+        link.symlink_to(tmp_path / "nothing")
+    except OSError:
+        pytest.skip("no symlinks here (Windows without the privilege)")
+    folder_instance(aw, "dangling", posix(link))
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0 and "valid, available here: yes" in line(o, "dangling"), o

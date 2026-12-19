@@ -107,16 +107,16 @@ NO_ROOT = "no root is on this machine"
 
 
 def here(p: str) -> bool:
-    """Root p, as roots: holds it, exists on this machine, folder or file.
-    Expanded as wrapperlib.Root does; a Git Bash path on Windows, a drive
-    path elsewhere and `~/` without a home folder are not here."""
+    """Root p exists here (lexists, as read.py), expanded as wrapperlib.Root
+    but unrecorded (sourcelib.native's pairs change printed paths): not a Git
+    Bash path on Windows but /c/x, a drive path elsewhere, `~/` without home."""
     if p.replace("\\", "/").startswith("~/") and not contract._home():
         return False
-    try:
-        n = sourcelib.native(contract.expand(p))
-    except sourcelib.GitBashPath:
-        return False
-    return os.path.isabs(n) and os.path.exists(n)
+    n = contract.expand(p)
+    if os.name == "nt" and n.startswith("/"):
+        m = re.match(r"/([A-Za-z])(/|$)", n)
+        n = m.group(1) + ":/" + n[3:] if m else ""
+    return os.path.isabs(n) and os.path.lexists(n)
 
 
 class Wiki:
@@ -314,8 +314,8 @@ def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
     if w.no_reader(c, f) == NO_ROOT:
         raise Die("source '%s' (type %s) isn't available here: %s.\nTo use it here, add this machine's path to "
-                  "its roots: (drafted, installed with {wiki} install-source-file, committed); see the type's "
-                  "contract." % (k, t, NO_ROOT))
+                  "its roots: (drafted, installed with {wiki} install-source-file, committed); see {wiki} sources "
+                  "contract %s." % (k, t, NO_ROOT, t))
     return f, t, c
 
 

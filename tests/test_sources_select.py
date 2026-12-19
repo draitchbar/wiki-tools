@@ -399,7 +399,7 @@ def test_refused_no_root(cli, wiki, tmp_path):
     rc, o, e = run(cli, w, "dir")
     assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) isn't available here: no root is on this "
                                  "machine.\nTo use it here, add this machine's path to its roots: (drafted, installed "
-                                 "with {wiki} install-source-file, committed); see the type's contract.\n"), e
+                                 "with {wiki} install-source-file, committed); see {wiki} sources contract notes-dir.\n"), e
     write(w / ".claude/sources/instances/dir.md", dirf % posix(tmp_path))
     rc, o, e = run(cli, w, "dir")
     assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) has no reader to select "
