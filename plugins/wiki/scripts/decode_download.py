@@ -20,11 +20,12 @@ such file is there, below the key's cache folder
 a leading ./ is dropped. An absolute one (`/x`, `~/x` taken literally,
 `C:/x`) is taken as it is. Copilot CLI's saved tool output (a result
 over about 20 KB, written to <temp>/<ms>-copilot-tool-output-<32 hex>.txt
+or, since 1.0.129 at the latest, to <temp>/copilot-<uuid>/ under that name,
 and deleted when the session ends) is passed by that bare name: if neither
 folder has it, it is read from the temp folder (TMPDIR, TEMP, TMP, then
 Python's temp folder, /tmp on POSIX), only a file of that name directly
-in it (no link out or to another name); nothing else is ever read from
-there.
+in it or in such a copilot-<uuid> folder (no link out or to another name);
+nothing else is ever read from there.
 
 <input file> is either plain base64 (written with Write; line breaks and
 spaces are ignored) or a tool result Claude Code or Copilot CLI saved to
@@ -79,6 +80,7 @@ _KEYS = ("content", "base64Content")
 _CONTENT = re.compile(r'(?:base64C|c)ontent\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _SAVED = re.compile(r"[0-9]+-copilot-tool-output-[0-9a-fA-F]{32}\.txt", re.ASCII)
+_SESSION = re.compile(r"copilot-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", re.ASCII)
 
 
 def _contents(v: object, out: list[str]) -> None:
@@ -167,21 +169,31 @@ def _temp_dirs() -> Iterator[str]:
         yield "/tmp"
 
 
+def _session_dirs(top: str) -> list[str]:
+    """Copilot CLI's session folders (copilot-<uuid>) in temp folder top."""
+    try:
+        return sorted(d for d in os.listdir(top) if _SESSION.fullmatch(d))
+    except OSError:
+        return []
+
+
 def saved_output(name: str, tried: list[str]) -> str | None:
     """Copilot CLI's saved tool output name, a file of that name directly in
-    a temp folder (resolved, so no link out or to another name, and 8.3
-    names compare), or None; each folder looked in is added to tried, as
-    given, once."""
+    a temp folder or one of its session folders (resolved, so no link out
+    or to another name, and 8.3 names compare), or None; each temp folder
+    looked in is added to tried, as given, once."""
     seen: set[str] = set()
     for d in _temp_dirs():
-        top, f = os.path.realpath(d), os.path.realpath(os.path.join(d, name))
+        top = os.path.realpath(d)
         if os.path.normcase(top) in seen:
             continue
         seen.add(os.path.normcase(top))
         tried.append(d)
-        if (os.path.isfile(f) and _SAVED.fullmatch(os.path.basename(f))
-                and os.path.normcase(os.path.dirname(f)) == os.path.normcase(top)):
-            return f
+        for folder in (top, *(os.path.join(top, s) for s in _session_dirs(top))):
+            f = os.path.realpath(os.path.join(folder, name))
+            if (os.path.isfile(f) and _SAVED.fullmatch(os.path.basename(f))
+                    and os.path.normcase(os.path.dirname(f)) == os.path.normcase(folder)):
+                return f
     return None
 
 

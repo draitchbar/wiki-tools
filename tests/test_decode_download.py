@@ -300,6 +300,7 @@ def test_core_at_file_link(dw, tmp_path, monkeypatch):
 # Copilot CLI's saved tool output: by bare name, from the temp folder.
 
 SAVED = "1765180800000-copilot-tool-output-" + "0123456789abcdef" * 2 + ".txt"
+SESSION = "copilot-4e057ad7-0000-4000-8000-0123456789ab"
 # The folders a miss names: the fake temp folder (@TMP@) once, in any
 # spelling, then /tmp on POSIX.
 GONE = ("no input file '%%s' below the wiki, the cache folder of gmail or the temp folder (%s); Copilot CLI "
@@ -330,8 +331,24 @@ def test_decode_saved_output(name, dd, tmpd):
     assert dd.out.read_text() == WANT
 
 
+@pytest.mark.checks("decode-download/saved-output-session-folder")
+def test_decode_saved_output_session(dd, tmpd):
+    """Copilot CLI 1.0.129 saves into the session's copilot-<uuid> folder in
+    the temp folder: the bare name finds it there, beside other sessions'."""
+    t, env = tmpd
+    (t / SESSION.replace("4e05", "0a0b")).mkdir()
+    write(t / SESSION / SAVED, INPUTS["b64content.json"])
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
 @pytest.mark.parametrize("name,where,msg", [
     pytest.param(SAVED, None, GONE % SAVED, id="decode-download/saved-output-gone"),
+    pytest.param(SAVED, "copilot-x/" + SAVED, GONE % SAVED, id="decode-download/saved-output-other-folder"),
+    pytest.param(SAVED, SESSION + "/sub/" + SAVED, GONE % SAVED, id="decode-download/saved-output-too-deep"),
+    pytest.param(SESSION + "/" + SAVED, SESSION + "/" + SAVED, NOT_FOUND % (SESSION + "/" + SAVED),
+                 id="decode-download/saved-output-session-path"),
     pytest.param(SAVED.replace("abcdef", "ABCDEF"), None, GONE % SAVED.replace("abcdef", "ABCDEF"),
                  id="decode-download/saved-output-upper-hex-gone"),
     pytest.param("other.txt", "other.txt", NOT_FOUND % "other.txt", id="decode-download/saved-output-other-name"),
@@ -363,6 +380,24 @@ def test_decode_saved_output_link(target, dd, tmpd, tmp_path):
     out = write(tmp_path / target, INPUTS["b64content.json"])
     try:
         (t / SAVED).symlink_to(out)
+    except OSError:
+        pytest.skip("no symlinks here")
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, norm(r.err, t)) == (1, "decode-download: %s\n" % (GONE % SAVED)), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/saved-output-session-link")
+def test_decode_saved_output_session_link(dd, tmpd, tmp_path):
+    """Neither a session folder that is a link out nor a link inside a real
+    one is followed."""
+    t, env = tmpd
+    out = write(tmp_path / "elsewhere" / SAVED, INPUTS["b64content.json"])
+    real = t / SESSION.replace("4e05", "0a0b")
+    real.mkdir()
+    try:
+        (t / SESSION).symlink_to(out.parent, target_is_directory=True)
+        (real / SAVED).symlink_to(out)
     except OSError:
         pytest.skip("no symlinks here")
     r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
