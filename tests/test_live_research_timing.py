@@ -4,6 +4,7 @@ the transcripts are made up, with a planted marker that must never be printed.""
 
 import importlib.util
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,7 +23,7 @@ ANSWER = f"C1: a claim {MARK}\nC2: another\n- x/y.java#L1-L5 @abc1234567ab\n- z.
 
 
 def at(sec):
-    return f"2026-12-01T10:{sec // 60:02d}:{sec % 60:02d}.000Z"
+    return (datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=sec)).isoformat()
 
 
 def human(sec, text=f"question {MARK}"):
@@ -91,7 +92,8 @@ def folder(tmp_path):
 
 
 def test_metrics_of_a_constructed_run(folder):
-    run, bad, unreadable = rt.analyse(folder / f"{SID}.jsonl")
+    runs, bad, unreadable = rt.analyse(folder / f"{SID}.jsonl")
+    (run,) = runs
     assert (bad, unreadable) == (1, 0)
     assert run.sid == "abcdef12"
     cells = dict(zip(rt.HEADER, rt.row(run), strict=True))
@@ -105,7 +107,7 @@ def test_metrics_of_a_constructed_run(folder):
     assert cells["grep_share"] == "28%"
     assert cells["refused"] == "1"
     assert cells["refused_share"] == "25%"
-    assert cells["calls_per_turn"] == "0.8"  # 4 calls over 5 agent turns
+    assert cells["calls_per_turn"] == "0.8"  # 4 agent calls over 5 agent turns (distinct assistant messages)
     assert cells["claims"] == "2"
     assert cells["cites"] == "2"
 
@@ -128,7 +130,7 @@ def test_user_question_wait_is_taken_out(tmp_path):
         text(100, "m3"),
     ]
     dump(tmp_path / f"{SID}.jsonl", entries)
-    run, _, _ = rt.analyse(tmp_path / f"{SID}.jsonl")
+    (run,) = rt.analyse(tmp_path / f"{SID}.jsonl")[0]
     assert rt.row(run)[2] == "0.7"  # 100 s minus the 60 s question
 
 
@@ -141,7 +143,7 @@ def test_background_notices_are_not_user_waits(tmp_path):
         text(110, "m3"),
     ]
     dump(tmp_path / f"{SID}.jsonl", entries)
-    run, _, _ = rt.analyse(tmp_path / f"{SID}.jsonl")
+    (run,) = rt.analyse(tmp_path / f"{SID}.jsonl")[0]
     assert rt.row(run)[2] == "1.8"
 
 
@@ -163,14 +165,14 @@ def test_a_session_file_given_directly(folder, capsys):
 def test_run_id_of_an_odd_file_name_is_not_the_name(tmp_path):
     entries = [human(0), use(1, "m1", ("w1", *write(f"{RUN_DIR}/plan.md")))]
     dump(tmp_path / f"{MARK}.jsonl", entries)
-    run, _, _ = rt.analyse(tmp_path / f"{MARK}.jsonl")
+    (run,) = rt.analyse(tmp_path / f"{MARK}.jsonl")[0]
     assert len(run.sid) == 8 and MARK[:8] not in run.sid
 
 
 def test_plan_written_by_shell_marks_a_run(tmp_path):
     entries = [human(0), use(1, "m1", ("b1", *bash(f"cat > {RUN_DIR}/plan.md <<'X'\nplan\nX")))]
     dump(tmp_path / f"{SID}.jsonl", entries)
-    assert rt.analyse(tmp_path / f"{SID}.jsonl")[0] is not None
+    assert len(rt.analyse(tmp_path / f"{SID}.jsonl")[0]) == 1
 
 
 @pytest.mark.parametrize(("rest", "want"), [
@@ -190,3 +192,155 @@ def test_grep_pathspecs(rest, want):
 def test_no_arguments_prints_usage(capsys):
     assert rt.main([]) == 0
     assert capsys.readouterr().out.startswith("usage:")
+
+
+def cmd(sec, name="wiki:research"):
+    return human(sec, f"<command-message>{name} is running</command-message>\n<command-name>/{name}</command-name>")
+
+
+def active_of(tmp_path, entries, sid=SID):
+    dump(tmp_path / f"{sid}.jsonl", entries)
+    runs, _, _ = rt.analyse(tmp_path / f"{sid}.jsonl")
+    return runs
+
+
+def test_slash_commands_are_the_users_and_a_run_starts_at_its_first_input(tmp_path):
+    # /clear 09:00, /research 10:00 (plan), done 10:01, second /research 12:01, done 12:02
+    (run,) = active_of(tmp_path, [
+        human(0, "<command-name>/clear</command-name>"),
+        cmd(3600),
+        use(3605, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+        text(3660, "m2"),
+        cmd(3660 + 7200),
+        text(3660 + 7260, "m3"),
+    ])
+    assert rt.row(run)[1:3] == ["122.0", "2.0"]
+
+
+def test_notices_and_local_command_output_do_not_hide_the_next_wait(tmp_path):
+    (run,) = active_of(tmp_path, [
+        human(0),
+        use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+        text(10, "m2"),
+        human(20, "<local-command-caveat>x</local-command-caveat>"),
+        human(30, "<task-notification>x</task-notification>"),
+        human(40, "<local-command-stdout>x</local-command-stdout>"),
+        human(600, "next question"),
+        text(610, "m3"),
+    ])
+    assert rt.row(run)[1:3] == ["10.2", "0.3"]  # the wait runs from the last turn end (10 s) to 600 s
+
+
+def test_compact_summary_is_not_a_user_message(tmp_path):
+    summary = {**human(100, "This session is being continued..."), "isCompactSummary": True}
+    (run,) = active_of(tmp_path, [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+                                  text(10, "m2"), summary, text(110, "m3")])
+    assert rt.row(run)[2] == "1.8"
+
+
+def test_agent_wall_is_busy_time_not_first_to_last(tmp_path):
+    agent = [human(100, "go"), use(101, "b1", ("f", *bash(f"{G} fetch")), side="b"), result(701, "f", side="b"),
+             text(702, "b2", side="b"),
+             human(5000, "resume"), text(5030, "b3", side="b")]
+    sub = tmp_path / SID / "subagents"
+    dump(sub / "agent-b.jsonl", [{**e, "isSidechain": True} for e in agent])
+    (run,) = active_of(tmp_path, [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(6000, "m2")])
+    # first span 100 to 702 s (the 600 s fetch counts), second 5000 to 5030 s; the gap between is idle
+    assert rt.row(run)[3:5] == ["1", f"{(602 + 30) / 60:.1f}"]
+
+
+def test_claims_and_citations_forms_and_edits(tmp_path):
+    first = "C1: a\nC2. b\n- C3) c\nC4 - d\nC5 \u2013 e\n**C6**: f\nC7\n"
+    cites = "p/q.java#L10 @abcdef1234\nr.java#L1-L2 @worktree\ns.java#L3-L4 @abcdef1234\nt.java#L5-L6\n"
+    edit = {"old_string": "C7\n", "new_string": "C7: g\n"}
+    (run,) = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+        use(2, "m2", ("a", *write(f"{RUN_DIR}/answer.md", first + cites))),
+        use(3, "m3", ("e", "Edit", {"file_path": f"{RUN_DIR}/answer.md", **edit})),
+        use(4, "m4", ("x", "MultiEdit", {"file_path": f"{RUN_DIR}/answer.md", "edits": [
+            {"old_string": "s.java#L3-L4", "new_string": "u.java#L3"}]})),
+        text(10, "m5"),
+    ])
+    assert rt.row(run)[-2:] == ["7", "3"]
+
+
+def test_answer_written_by_shell_is_unknown_not_zero(tmp_path):
+    (run,) = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+        use(2, "m2", ("a", *write(f"{RUN_DIR}/answer.md", "C1: x\n"))),
+        use(3, "m3", ("b", *bash(f"cat > {RUN_DIR}/answer.md <<'X'\nC1: y\nX"))),
+        text(10, "m4"),
+    ])
+    assert rt.row(run)[-2:] == ["-", "-"]
+
+
+def test_odd_transcripts_are_skipped_not_fatal(tmp_path, capsys):
+    # message as a string, a time without a zone, a plan write whose input is not an object
+    dump(tmp_path / f"{SID}.jsonl", [
+        {"type": "user", "timestamp": at(0), "message": "just text"},
+        {"type": "assistant", "timestamp": at(5).removesuffix("+00:00"), "message": {"content": [
+            {"type": "tool_use", "id": "w", "name": "Write", "input": {"file_path": f"{RUN_DIR}/plan.md"}}]}},
+        {"type": "assistant", "timestamp": at(60), "message": {"content": [{"type": "tool_use", "id": "z", "input": 7}]}},
+    ])
+    runs, _, _ = rt.analyse(tmp_path / f"{SID}.jsonl")
+    assert len(runs) == 1 and rt.row(runs[0])[1] == "1.0"
+    dump(tmp_path / "99999999-0000.jsonl", [
+        {"type": "user", "timestamp": at(0), "message": {"content": [7, None, "x"]}},
+        {"type": "assistant", "timestamp": at(5), "message": [1, 2]},
+        {"type": "assistant", "timestamp": at(6), "message": {"content": [
+            {"type": "tool_use", "id": "w", "name": "Write", "input": {"file_path": 5}}]}},
+        {"type": "user", "timestamp": ["x"], "message": {}},
+    ])
+    assert rt.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "Traceback" not in out and str(tmp_path) not in out
+
+
+def test_an_analysis_error_counts_the_transcript_as_skipped(tmp_path, capsys, monkeypatch):
+    dump(tmp_path / f"{SID}.jsonl", [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md")))])
+
+    def boom(*_):
+        raise RuntimeError(str(tmp_path))
+
+    monkeypatch.setattr(rt, "main_waits", boom)
+    assert rt.main([str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "runs 0;" in out and "transcripts skipped 1" in out and str(tmp_path) not in out
+
+
+def test_a_session_with_two_run_folders_is_two_runs(tmp_path):
+    other = RUN_DIR.replace("-slug", "-other")
+    runs = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(60, "m2"),
+        human(120), use(121, "m3", ("v", *write(f"{other}/plan.md"))),
+        use(122, "m4", ("a", *write(f"{other}/answer.md", "C1: z\n"))), text(240, "m5"),
+        human(300), use(301, "m6", ("u", *write(f"{RUN_DIR}/plan.md"))), text(310, "m7"),
+    ])
+    assert [r.sid for r in runs] == ["abcdef12", "abcdef12-2"]
+    first, second = (dict(zip(rt.HEADER, rt.row(r), strict=True)) for r in runs)
+    assert (first["total_min"], second["total_min"]) == ("1.0", "3.2")  # each ends at its last main entry
+    assert (first["claims"], second["claims"]) == ("-", "1")
+
+
+def test_one_agent_has_one_key_in_both_shapes(tmp_path):
+    inline = [use(60, "a1", ("g", *bash(f'{G} show abc "x"')), side="b"), result(61, "g", side="b"), text(70, "a2", side="b")]
+    dump(tmp_path / SID / "subagents" / "agent-b.jsonl", [{**e, "isSidechain": True} for e in [text(80, "a3", side="b")]])
+    (run,) = active_of(tmp_path, [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(100, "m2"), *inline])
+    assert rt.row(run)[3] == "1"
+
+
+def test_agents_without_an_id_get_separate_keys(tmp_path):
+    def anon(e):
+        return {**e, "isSidechain": True}
+    (run,) = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(1000, "m2"),
+        anon(human(10, "task one")), anon(text(20, "a1")),
+        anon(human(500, "task two")), anon(text(530, "a2")),
+    ])
+    assert rt.row(run)[3:5] == ["2", "0.7"]  # 10 s + 30 s
+
+
+def test_grep_value_flags_are_not_pathspecs():
+    assert rt.grep_pathspecs(" abc -A 3 foo") == []
+    assert rt.grep_pathspecs(" abc -x 'test/*' foo 'app/*'") == ["app/*"]
+    assert rt.grep_pathspecs(" abc foo -l -n") == []

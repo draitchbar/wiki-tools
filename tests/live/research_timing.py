@@ -5,10 +5,11 @@
 Reads Claude Code session transcripts (JSONL). A research run is a main
 session that writes `.../runs/<YYYY-MM-DD>-<slug>/plan.md`. Subagents are read
 both as `isSidechain` entries in the session file and as the files under
-`<session>/subagents/`. Prints numbers and run IDs only: the run ID is the first
-8 characters of the main session's UUID. No slug, path or transcript text is
-ever printed. Standard library only; always exits 0 (a transcript it can't
-parse is counted and skipped).
+`<session>/subagents/`. A session that starts several runs is split at each new
+run folder. Prints numbers and run IDs only: the run ID is the first 8
+characters of the main session's UUID (`-2`, `-3` for later runs in the same
+session). No slug, path or transcript text is ever printed. Standard library
+only; always exits 0 (a transcript it can't parse is counted and skipped).
 """
 
 from __future__ import annotations
@@ -19,22 +20,31 @@ import re
 import shlex
 import statistics
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
-PLAN_RE = re.compile(r"runs[/\\]\d{4}-\d\d-\d\d-[^/\\\s\"']+[/\\]plan\.md")
+PLAN_RE = re.compile(r"runs[/\\](\d{4}-\d\d-\d\d-[^/\\\s\"']+)[/\\]plan\.md")
 WRAPPER_RE = re.compile(r"(?:\bgit\.sh|\brun\s+codebase\s+git\.py)\s+(\S+)\s+([a-z][a-z-]*)\b(.*)", re.S)
-CLAIM_RE = re.compile(r"^\W*C\d+:", re.M)
-CITE_RE = re.compile(r"\S+#L\d+-L\d+ @[0-9a-fA-F]{7,40}")
-NOT_HUMAN = ("<task-notification", "<system-reminder", "<command-", "<local-command")
-GREP_VALUE_FLAGS = {"-m", "-A", "-B", "-C"}
+CLAIM_RE = re.compile(r"^\W*C\d+\**\s*[:.)\u2013\u2014-]", re.M)
+CITE_RE = re.compile(r"\S+#L\d+(?:-L\d+)? @(?:[0-9a-fA-F]{7,40}|worktree)")
+ANSWER_RE = re.compile(r"[/\\]answer\.md$")
+ANSWER_SHELL_RE = re.compile(r">\s*\S*answer\.md|tee\b.*answer\.md|sed\s+-i.*answer\.md|\b(?:cp|mv)\b.*answer\.md")
+# Not the user: background notices, hook and command output. A typed slash command
+# (<command-name>, <command-message>) is the user's message.
+NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<command-stdout")
+# Flags of `grep` that take a value in the forms K3 adds (-A/-B/-C a line count, -x a
+# path to exclude; -e, a pattern, is handled apart). Every other flag is read as a
+# bare one (-l, -n, -w, -F, -i), so a value after it would count as a pathspec.
+GREP_VALUE_FLAGS = {"-A", "-B", "-C", "-x"}
 
 
 def when(entry: dict) -> datetime | None:
+    """The entry's time, in UTC (a time without a zone is taken as UTC)."""
     try:
-        return datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00"))
-    except (KeyError, ValueError):
+        t = datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError, TypeError):
         return None
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def read_jsonl(path: Path) -> tuple[list[dict], int]:
@@ -56,8 +66,13 @@ def read_jsonl(path: Path) -> tuple[list[dict], int]:
     return entries, bad
 
 
+def content_of(entry: dict) -> object:
+    message = entry.get("message")
+    return message.get("content") if isinstance(message, dict) else message
+
+
 def blocks(entry: dict) -> list[dict]:
-    content = (entry.get("message") or {}).get("content")
+    content = content_of(entry)
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
@@ -68,15 +83,19 @@ def result_text(block: dict) -> str:
     return str(body)
 
 
-def is_human(entry: dict) -> bool:
-    if entry.get("type") != "user" or entry.get("isMeta"):
+def is_prompt(entry: dict) -> bool:
+    """A message the user (or the parent agent, for a subagent) typed."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
         return False
-    content = (entry.get("message") or {}).get("content")
+    content = content_of(entry)
     if isinstance(content, str):
-        return bool(content.strip()) and not content.lstrip().startswith(NOT_HUMAN)
-    texts = [str(b.get("text", "")) for b in blocks(entry) if b.get("type") == "text"]
-    return bool(texts) and not any(b.get("type") == "tool_result" for b in blocks(entry)) \
-        and not texts[0].lstrip().startswith(NOT_HUMAN)
+        texts = [content]
+    else:
+        parts = blocks(entry)
+        if any(b.get("type") == "tool_result" for b in parts):
+            return False
+        texts = [str(b.get("text", "")) for b in parts if b.get("type") == "text"]
+    return bool(texts) and bool(texts[0].strip()) and not texts[0].lstrip().startswith(NOT_USER)
 
 
 def grep_pathspecs(rest: str) -> list[str] | None:
@@ -105,104 +124,232 @@ def grep_pathspecs(rest: str) -> list[str] | None:
 
 
 class Run:
-    def __init__(self, sid: str) -> None:
+    def __init__(self, sid: str, folder: str, start: datetime) -> None:
         self.sid = sid
-        self.times: list[datetime] = []
-        self.wait = 0.0
-        self.agents: dict[str, list[datetime]] = {}
-        self.turns: set[str] = set()
+        self.folder = folder
+        self.start = start
+        self.end: datetime | None = None  # the next run's start
+        self.last = start
+        self.waits: list[tuple[datetime, datetime]] = []
+        self.agents = 0
+        self.agent_wall = 0.0
         self.agent_calls = 0
+        self.turns: set[str] = set()
         self.wrapper = 0
         self.refused = 0
         self.greps: list[float] = []
         self.answer = ""
-        self.is_run = False
-        self.pending: dict[str, tuple[datetime, str, str]] = {}
+        self.answer_written = False
+        self.answer_known = True
+
+    def holds(self, t: datetime) -> bool:
+        return self.start <= t and (self.end is None or t < self.end)
+
+    def wait(self) -> float:
+        """Seconds of user wait inside this run (a wait may begin in the run before)."""
+        total = 0.0
+        for begin, end in self.waits:
+            lo = max(begin, self.start)
+            hi = min(end, self.end) if self.end else end
+            total += max((hi - lo).total_seconds(), 0.0)
+        return total
+
+    def total(self) -> float:
+        return (self.last - self.start).total_seconds()
+
+    def active(self) -> float:
+        return max(self.total() - self.wait(), 0.0)
 
 
-def scan(run: Run, entries: list[dict], agent: str | None) -> None:
-    """Fold one transcript (the main session, or one subagent) into the run."""
+def plan_folder(block: dict) -> str | None:
+    inp = block.get("input") if isinstance(block.get("input"), dict) else {}
+    name = block.get("name")
+    if name in ("Write", "Edit") and (m := PLAN_RE.search(str(inp.get("file_path", "")))):
+        return m.group(1)
+    if name == "Bash" and (m := re.search(r">\s*\S*" + PLAN_RE.pattern, str(inp.get("command", "")))):
+        return m.group(1)
+    return None
+
+
+def find_runs(sid: str, main: list[dict]) -> list[Run]:
+    """One run per new run folder; it starts at the user message before the first plan write."""
+    runs: list[Run] = []
+    seen: set[str] = set()
+    started: datetime | None = None
+    for entry in main:
+        t = when(entry)
+        assert t is not None
+        if is_prompt(entry):
+            started = t
+        for b in blocks(entry):
+            folder = plan_folder(b) if b.get("type") == "tool_use" else None
+            if folder and folder not in seen:
+                seen.add(folder)
+                start = started if started and (not runs or started > runs[-1].start) else t
+                runs.append(Run(sid if not runs else f"{sid}-{len(runs) + 1}", folder, start))
+    for a, b in zip(runs, runs[1:], strict=False):
+        a.end = b.start
+    return runs
+
+
+def run_at(runs: list[Run], t: datetime) -> Run | None:
+    return next((r for r in reversed(runs) if r.holds(t)), None)
+
+
+def main_waits(runs: list[Run], main: list[dict]) -> None:
+    """Waits for the user: an assistant turn that ended, until the user's next message."""
     prev: dict | None = None
+    asked: dict[str, datetime] = {}
+    for entry in main:
+        t = when(entry)
+        assert t is not None
+        if entry.get("type") == "assistant":
+            prev = entry
+            asked.update({str(b.get("id")): t for b in blocks(entry) if b.get("name") == "AskUserQuestion"})
+        elif is_prompt(entry):
+            if prev and not any(b.get("type") == "tool_use" for b in blocks(prev)):
+                begin = when(prev)
+                assert begin is not None
+                note_wait(runs, begin, t)
+            prev = entry
+        else:
+            for b in blocks(entry):
+                if b.get("type") == "tool_result" and (begin := asked.pop(str(b.get("tool_use_id")), None)):
+                    note_wait(runs, begin, t)
+            if any(b.get("type") == "tool_result" for b in blocks(entry)):
+                prev = entry
+        if r := run_at(runs, t):
+            r.last = max(r.last, t)
+
+
+def note_wait(runs: list[Run], begin: datetime, end: datetime) -> None:
+    for r in runs:
+        r.waits.append((begin, end))
+
+
+def busy_seconds(entries: list[dict]) -> float:
+    """Summed busy spans: a new prompt (a resume) starts a span, so idle time between a return and a resume is left out."""
+    total = 0.0
+    start = last = None
     for entry in entries:
         t = when(entry)
         assert t is not None
-        side = agent if agent is not None else (str(entry.get("agentId") or "sidechain") if entry.get("isSidechain") else None)
-        if side is not None:
-            run.agents.setdefault(side, []).append(t)
+        if start is None or last is None:
+            start = last = t
+        elif is_prompt(entry):
+            total += (last - start).total_seconds()
+            start = last = t
         else:
-            run.times.append(t)
-            if is_human(entry) and prev and prev.get("type") == "assistant" \
-                    and not any(b.get("type") == "tool_use" for b in blocks(prev)):
-                run.wait += (t - when(prev)).total_seconds()  # type: ignore[operator]
-            if entry.get("type") in ("user", "assistant"):
-                prev = entry
+            last = max(last, t)
+    return total + ((last - start).total_seconds() if start and last else 0.0)
+
+
+def fold_agents(runs: list[Run], groups: dict[str, list[dict]]) -> None:
+    for entries in groups.values():
+        entries.sort(key=lambda e: when(e) or datetime.min.replace(tzinfo=UTC))
+        t = when(entries[0])
+        assert t is not None
+        if r := run_at(runs, t):
+            r.agents += 1
+            r.agent_wall += busy_seconds(entries)
+
+
+def fold_calls(runs: list[Run], stream: list[tuple[dict, bool]]) -> None:
+    pending: dict[str, tuple[datetime, str, Run]] = {}
+    for n, (entry, in_agent) in enumerate(stream):
+        t = when(entry)
+        assert t is not None
+        r = run_at(runs, t)
+        if r is None:
+            continue
+        if in_agent and entry.get("type") == "assistant":
+            message = entry.get("message")
+            r.turns.add(str(message.get("id") if isinstance(message, dict) and message.get("id") else f"#{n}"))
         for b in blocks(entry):
             if b.get("type") == "tool_use":
-                note(run, b, t, side is not None)
+                note_call(r, b, t, in_agent, pending)
             elif b.get("type") == "tool_result":
-                done(run, b, t, side is not None)
+                note_result(b, t, pending)
 
 
-def note(run: Run, block: dict, t: datetime, in_agent: bool) -> None:
+def note_call(run: Run, block: dict, t: datetime, in_agent: bool, pending: dict) -> None:
     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
     name = str(block.get("name"))
     cmd = str(inp.get("command", "")) if name == "Bash" else ""
-    target = str(inp.get("file_path", "")) if name in ("Write", "Edit") else ""
-    if PLAN_RE.search(target) or (cmd and re.search(r">\s*\S*" + PLAN_RE.pattern, cmd)):
-        run.is_run = True
-    if name == "Write" and re.search(r"[/\\]answer\.md$", target):
-        run.answer = str(inp.get("content", ""))
     if in_agent:
         run.agent_calls += 1
-    kind = ""
-    if name == "AskUserQuestion":
-        kind = "ask"
-    elif m := WRAPPER_RE.search(cmd):
+    elif name in ("Write", "Edit", "MultiEdit") and ANSWER_RE.search(str(inp.get("file_path", ""))):
+        replay(run, name, inp)
+    elif ANSWER_SHELL_RE.search(cmd):
+        run.answer_written, run.answer_known = True, False
+    if m := WRAPPER_RE.search(cmd):
         run.wrapper += 1
         kind = "wrapper"
         if m.group(2) in ("grep", "igrep"):
             specs = grep_pathspecs(m.group(3))
             if specs is not None and (not specs or "." in specs):
                 kind = "grep"
-    if kind:
-        run.pending[str(block.get("id"))] = (t, kind, "")
+        pending[str(block.get("id"))] = (t, kind, run)
 
 
-def done(run: Run, block: dict, t: datetime, in_agent: bool) -> None:
-    started = run.pending.pop(str(block.get("tool_use_id")), None)
+def replay(run: Run, name: str, inp: dict) -> None:
+    """The text of answer.md after a Write, with later Edits applied."""
+    if name == "Write":
+        run.answer, run.answer_written, run.answer_known = str(inp.get("content", "")), True, True
+        return
+    edits = inp.get("edits") if name == "MultiEdit" and isinstance(inp.get("edits"), list) else [inp]
+    for e in edits:
+        if isinstance(e, dict) and run.answer_known:
+            count = -1 if e.get("replace_all") else 1
+            run.answer = run.answer.replace(str(e.get("old_string", "")), str(e.get("new_string", "")), count)
+
+
+def note_result(block: dict, t: datetime, pending: dict) -> None:
+    started = pending.pop(str(block.get("tool_use_id")), None)
     if not started:
         return
-    seconds = (t - started[0]).total_seconds()
-    if started[1] == "ask" and not in_agent:
-        run.wait += seconds
-    elif started[1] in ("wrapper", "grep"):
-        if started[1] == "grep":
-            run.greps.append(seconds)
-        if "wiki guard:" in result_text(block):
-            run.refused += 1
+    begun, kind, run = started
+    if kind == "grep":
+        run.greps.append((t - begun).total_seconds())
+    if "wiki guard:" in result_text(block):
+        run.refused += 1
 
 
-def assistant_turns(entries: list[dict], run: Run, tag: str) -> None:
-    for entry in entries:
-        if entry.get("type") == "assistant":
-            run.turns.add(tag + str((entry.get("message") or {}).get("id") or id(entry)))
+def session_id(stem: str) -> str:
+    if re.fullmatch(r"[0-9a-fA-F]{8}[0-9a-fA-F-]*", stem):
+        return stem[:8]
+    return hashlib.sha1(stem.encode()).hexdigest()[:8]
 
 
-def analyse(path: Path) -> tuple[Run | None, int, int]:
-    """(the run or None, malformed lines, unreadable transcripts)."""
+def analyse(path: Path) -> tuple[list[Run], int, int]:
+    """(the runs of a session, malformed lines, unreadable transcripts). Any failure skips the transcript."""
+    try:
+        return _analyse(path)
+    except Exception:  # a transcript of an unknown shape is counted, never a traceback
+        return [], 0, 1
+
+
+def _analyse(path: Path) -> tuple[list[Run], int, int]:
     try:
         entries, bad = read_jsonl(path)
     except (OSError, UnicodeDecodeError):
-        return None, 0, 1
+        return [], 0, 1
     if not entries:
-        return None, bad, 1 if bad else 0
-    stem = path.stem
-    sid = stem[:8] if re.fullmatch(r"[0-9a-fA-F]{8}[0-9a-fA-F-]*", stem) else hashlib.sha1(stem.encode()).hexdigest()[:8]
-    run = Run(sid)
-    scan(run, entries, None)
-    assistant_turns([e for e in entries if e.get("isSidechain")], run, "s")
+        return [], bad, 1 if bad else 0
+    main = [e for e in entries if not e.get("isSidechain")]
+    runs = find_runs(session_id(path.stem), main)
+    if not runs:
+        return [], bad, 0
+    stream = [(e, bool(e.get("isSidechain"))) for e in entries]
+    groups: dict[str, list[dict]] = {}
+    loose = 0
+    for e in entries:
+        if e.get("isSidechain"):
+            if not e.get("agentId") and is_prompt(e):
+                loose += 1
+            groups.setdefault(str(e.get("agentId") or f"sidechain-{max(loose, 1)}"), []).append(e)
     unreadable = 0
-    for sub in sorted((path.parent / stem / "subagents").glob("agent-*.jsonl")):
+    for sub in sorted((path.parent / path.stem / "subagents").glob("agent-*.jsonl")):
         try:
             sub_entries, sub_bad = read_jsonl(sub)
         except (OSError, UnicodeDecodeError):
@@ -210,9 +357,12 @@ def analyse(path: Path) -> tuple[Run | None, int, int]:
             continue
         bad += sub_bad
         if sub_entries:
-            scan(run, sub_entries, sub.stem)
-            assistant_turns(sub_entries, run, sub.stem)
-    return (run if run.is_run else None), bad, unreadable
+            groups.setdefault(sub.stem.removeprefix("agent-"), []).extend(sub_entries)
+            stream += [(e, True) for e in sub_entries]
+    main_waits(runs, main)
+    fold_agents(runs, groups)
+    fold_calls(runs, stream)
+    return runs, bad, unreadable
 
 
 def transcripts(args: list[str]) -> list[Path]:
@@ -228,15 +378,16 @@ def minutes(seconds: float) -> str:
 
 
 def row(run: Run) -> list[str]:
-    total = (max(run.times) - min(run.times)).total_seconds() if run.times else 0.0
-    wall = sum((max(v) - min(v)).total_seconds() for v in run.agents.values())
+    wall = run.agent_wall
     grep = sum(run.greps)
-    cites = len(CITE_RE.findall(run.answer))
     turns = len(run.turns)
-    return [run.sid, minutes(total), minutes(max(total - run.wait, 0.0)), str(len(run.agents)), minutes(wall),
+    known = run.answer_written and run.answer_known
+    return [run.sid, minutes(run.total()), minutes(run.active()), str(run.agents), minutes(wall),
             str(run.wrapper), str(len(run.greps)), f"{grep:.0f}", f"{100 * grep / wall:.0f}%" if wall else "-",
             str(run.refused), f"{100 * run.refused / run.wrapper:.0f}%" if run.wrapper else "-",
-            f"{run.agent_calls / turns:.1f}" if turns else "-", str(len(CLAIM_RE.findall(run.answer))), str(cites)]
+            f"{run.agent_calls / turns:.1f}" if turns else "-",
+            str(len(CLAIM_RE.findall(run.answer))) if known else "-",
+            str(len(CITE_RE.findall(run.answer))) if known else "-"]
 
 
 HEADER = ["run", "total_min", "active_min", "agents", "agent_min", "wrapper", "whole_greps", "grep_s",
@@ -250,15 +401,13 @@ def main(argv: list[str]) -> int:
     runs: list[Run] = []
     bad = unreadable = 0
     for path in transcripts(argv):
-        run, b, u = analyse(path)
+        found, b, u = analyse(path)
+        runs += found
         bad += b
         unreadable += u
-        if run:
-            runs.append(run)
-    rows = [row(r) for r in runs]
-    for line in [HEADER, *rows]:
+    for line in [HEADER, *[row(r) for r in runs]]:
         sys.stdout.write("\t".join(line) + "\n")
-    active = [max((max(r.times) - min(r.times)).total_seconds() - r.wait, 0.0) for r in runs if r.times]
+    active = [r.active() for r in runs]
     median = statistics.median(active) if active else 0.0
     sys.stdout.write(f"runs {len(runs)}; active median {minutes(median)} min, summed {minutes(sum(active))} min; "
                      f"malformed lines skipped {bad}; transcripts skipped {unreadable}\n")
