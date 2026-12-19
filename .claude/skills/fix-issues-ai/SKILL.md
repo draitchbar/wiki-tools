@@ -28,7 +28,7 @@ Read each issue with its comments, then the code it names: check that the proble
 
 **A stale proposal.** If the issue's fix no longer fits (a number now taken, a function since moved), keep its intent and adapt; say so in the pull request body.
 
-**The model for the fix.** For each issue to fix, pick the model its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: `haiku`, `sonnet` or `opus` (the `fable` row is for reviews, not fixes). An issue whose first attempt failed (step 5) is retried one row down; on `opus` already, there is no retry.
+**The model for the fix.** For each issue to fix, pick the model its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: `haiku`, `sonnet` or `opus` (the review row is for reviews, not fixes). An issue whose first attempt failed (step 5) is retried one row down; on `opus` already, there is no retry.
 
 Show the user one table before going on (issue, severity, cost of maintenance, verdict: fix, won't fix or roadmap, model, open choices decided), then carry on without waiting.
 
