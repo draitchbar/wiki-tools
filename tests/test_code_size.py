@@ -53,7 +53,9 @@ CEILINGS = {
     "plugins/wiki/scripts/sources.py": 767,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
-    "plugins/wiki/scripts/wiki_check.py": 642,
+    # Raised from 642 by step K (k2-retire): a local .sh wrapper that sources the removed bash
+    # library is a FAIL with its fix, in the local-types loop that already reads them.
+    "plugins/wiki/scripts/wiki_check.py": 646,
 }
 
 

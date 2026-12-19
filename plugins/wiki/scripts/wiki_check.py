@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     Ts = TypeVarTuple("Ts")
 
 _SCHEMA_IMPORT = re.compile(r"@.*/schema/wiki-(conventions|layout)\.md")
+_LIB_SOURCE = re.compile(r"[ \t]*(\.|source)[ \t].*lib-source\.sh")  # the bash library step K removed
 _TEMPLATE_RULE = re.compile(r'"(mcp__[A-Za-z_]+|Bash\([^"]*\)|Read\([^"]*\))"')
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _SPACE = re.compile(r"[ \t\n\v\f\r]")
@@ -556,6 +557,9 @@ class Check:
                 elif tf in self.dirty:
                     self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
                               "%s && git commit` (you, not Claude)" % tf)
+                if s.endswith(".sh") and any(_LIB_SOURCE.match(ln) for ln in contract._lines(root + "/" + tf)):
+                    self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
+                              "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
 
         # 7. Structural lint (errors only; warnings are normal on a young wiki).
         if os.path.isdir(root + "/wiki"):

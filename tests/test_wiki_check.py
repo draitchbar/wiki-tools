@@ -17,7 +17,7 @@ import pytest
 import session_start
 import wiki_check
 
-from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, cloud_on, copytree, git, home_env, posix, write
+from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, TESTS, cloud_on, copytree, git, home_env, posix, write
 
 
 def text(r):
@@ -181,6 +181,32 @@ def test_renamed(mk, cli, monkeypatch):
     assert "scans" not in out, out
     assert "FAIL `.claude/sources/types/tool/read.py` has uncommitted changes" in out, out
     assert "PASS `.claude/settings.json` is committed" in out, out
+
+
+@pytest.mark.parametrize("body,fails", [
+    pytest.param('. "${0%/*}/../../../../../plugin/scripts/lib-source.sh"\necho x\n', True,
+                 id="wiki-check/local-sh-sources-lib-source"),
+    pytest.param('#!/usr/bin/env bash\n  source "$HOME/x/lib-source.sh"\n', True,
+                 id="wiki-check/local-sh-sources-lib-source-source"),
+    pytest.param('#!/usr/bin/env bash\n# once used lib-source.sh\necho "lib-source.sh"\n', False,
+                 id="wiki-check/local-sh-plain"),
+])
+def test_local_sh_lib_source(body, fails, mk, cli):
+    """A wiki's local .sh wrapper that sources lib-source.sh (gone from the
+    plugin in step K) is a FAIL with the fix; one that only names it, or a
+    plain .sh wrapper, isn't."""
+    w = mk("lsh")
+    t = w / ".claude/sources/types/bookish"
+    write(t / "SOURCE.md", (TESTS / "guard-wiki/.claude/sources/types/bookish/SOURCE.md").read_bytes())
+    write(t / "fetch.sh", body)
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "bookish")
+    out = text(wc(cli, w))
+    assert "PASS local source type `bookish` is valid" in out, out
+    line = ("- FAIL `.claude/sources/types/bookish/fetch.sh` sources lib-source.sh, which the plugin no longer "
+            "has. Fix: port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)\n")
+    assert (line in out) == fails, out
+    assert ("FAIL" in out) == fails, out
 
 
 def _fake_python(d, sh, cmd):
