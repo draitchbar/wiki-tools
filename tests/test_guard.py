@@ -13,8 +13,9 @@ is a git repository: the guard allows a wiki.py call only in the wiki. A
 <case>.msg beside it holds the exact message, the reply's reason (@PLUGIN@
 the plugin folder as bash prints it,
 @PLUGIN_DRIVE@ as Claude Code substitutes it on Windows, C:/...; @WIKI@ the
-test wiki). They run on a copy of tests/guard-wiki with HOME=/home/u, the
-home the fixtures use, in-process in both modes. A few chosen fixtures
+test wiki, @WIKI_BASH@ as Git Bash spells it, /c/..., and @WIKI_WIN@ with
+backslashes, JSON-escaped). They run on a copy of tests/guard-wiki with
+HOME=/home/u, the home the fixtures use, in-process in both modes. A few chosen fixtures
 (BOUNDARY) and the launcher tests below run through hooks.json's command
 (wiki.py hook guard), in both modes (docs/adr.md, 6).
 """
@@ -45,6 +46,7 @@ CF_RUN = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase git.py code st
 
 def subst(text, wiki):
     return (text.replace("@PLUGIN_DRIVE@", PLUGIN_P).replace("@PLUGIN@", PLUGIN_BASH)
+            .replace("@WIKI_BASH@", msys(wiki)).replace("@WIKI_WIN@", json.dumps(wiki.replace("/", "\\"))[1:-1])
             .replace("@WIKI@", wiki))
 
 

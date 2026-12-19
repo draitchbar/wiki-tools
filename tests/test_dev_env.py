@@ -7,13 +7,14 @@ own `uv sync --locked`."""
 
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from conftest import BASH, FLOOR, SCRIPTS, TESTS, git, msys, posix, write
+from conftest import BASH, FLOOR, IS_WIN, SCRIPTS, TESTS, git, msys, posix, write
 
 REPO = TESTS.parent
 COPY = ["scripts/dev-env.sh", "scripts/dev-lint.sh", "tests/run-tests.sh"]
@@ -175,6 +176,20 @@ def test_override(run, dev, tmp_path):
                                           pytest_cmd(root, " -x")]
 
 
+def _tools_only(tmp_path):
+    """A PATH folder with the programs run-tests.sh needs before Python
+    (bash, dirname) and no Python: links to them elsewhere (Linux's
+    python3 sits beside bash in /usr/bin); on Windows Git's usr/bin, which
+    has none (links there need a privilege)."""
+    if IS_WIN:
+        return str(Path(BASH).parent)
+    d = tmp_path / "tools"
+    d.mkdir()
+    for t in ("bash", "dirname"):
+        os.symlink(shutil.which(t), d / t)
+    return str(d)
+
+
 @pytest.mark.parametrize("probe", [
     pytest.param({"FAKE_PROBE": "old"}, id="dev-env/override-old-python"),
     pytest.param({"FAKE_PROBE_PATH": "/x/WindowsApps/stub.exe"}, id="dev-env/override-store-alias"),
@@ -186,10 +201,9 @@ def test_override_no_python(probe, run, dev, tmp_path):
     exit 1, pytest never started."""
     root, env = dev
     exe(tmp_path / "ovr" / "python", FAKE_PY)
-    env = dict(env, WIKI_TOOLS_DEV_VENV="off", PATH=str(tmp_path / "ovr") + os.pathsep + str(Path(BASH).parent),
+    env = dict(env, WIKI_TOOLS_DEV_VENV="off", PATH=str(tmp_path / "ovr") + os.pathsep + _tools_only(tmp_path),
                **probe)
-    if run(["bash", "-c", "command -v python3 || command -v py"], env=env).rc == 0:
-        pytest.skip("a python3 or py beside bash")
+    assert run(["bash", "-c", "command -v python3 || command -v py"], env=env).rc != 0
     r = run(["bash", root / "tests" / "run-tests.sh"], env=env)
     assert r.rc == 1, r
     assert b"run-tests: no Python 3.11 or later found (tried python, python3, py -3)" in r.err

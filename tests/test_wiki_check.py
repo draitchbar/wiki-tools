@@ -188,7 +188,11 @@ def test_renamed(mk, cli, monkeypatch):
                  id="wiki-check/local-sh-sources-lib-source"),
     pytest.param('#!/usr/bin/env bash\n  source "$HOME/x/lib-source.sh"\n', True,
                  id="wiki-check/local-sh-sources-lib-source-source"),
-    pytest.param('#!/usr/bin/env bash\n# once used lib-source.sh\necho "lib-source.sh"\n', False,
+    pytest.param('#!/usr/bin/env bash\ncd "${0%/*}" && . ../lib-source.sh\n', True,
+                 id="wiki-check/local-sh-sources-lib-source-after-and"),
+    pytest.param('#!/usr/bin/env bash\nset -u; source lib-source.sh\n', True,
+                 id="wiki-check/local-sh-sources-lib-source-after-semicolon"),
+    pytest.param('#!/usr/bin/env bash\n# once used lib-source.sh\necho "lib-source.sh"; echo . lib\n', False,
                  id="wiki-check/local-sh-plain"),
 ])
 def test_local_sh_lib_source(body, fails, mk, cli):
