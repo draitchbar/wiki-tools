@@ -1,0 +1,323 @@
+"""gitrepo.py: a codebase instance's clone, for its wrappers (git.py,
+gh.py) and gitcite.py: the `roots:` and `gh_user` alternatives, git and gh
+run by path with an explicit environment, the argument checks, and the
+fetch marker. A sibling module of the type's folder (docs/adr.md, 4): never
+run, never in the contract's `scripts:`; it imports only wrapperlib, which
+the wrapper has put on sys.path.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import wrapperlib
+from wrapperlib import Instance, Refused, out
+
+LINE_CAP = 300
+FETCH_MAX_AGE = 7200  # seconds; a fetch-running marker older than this is stale
+
+_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", re.ASCII)
+_RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
+_DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
+_GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
+# What git.sh unset: nothing from the environment that runs programs or pages.
+_UNSET = ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "PAGER", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+          "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
+def text(b: bytes) -> str:
+    return b.decode("utf-8", "surrogateescape")
+
+
+def lines(b: bytes) -> list[str]:
+    """Output lines as awk reads them: a last line without a newline too."""
+    return text(b).split("\n")[:-1] if b.endswith(b"\n") else text(b).split("\n") if b else []
+
+
+def err(b: bytes) -> None:
+    """A child's stderr, after our stdout."""
+    if b:
+        sys.stdout.flush()
+        sys.stdout.buffer.flush()
+        sys.stderr.buffer.write(b)
+        sys.stderr.buffer.flush()
+
+
+def run(argv: list[str], env: dict[str, str], data: bytes = b"") -> tuple[int, bytes, bytes]:
+    """argv with env (never os.environ's changes), stdin data: (exit, out, err)."""
+    try:
+        r = subprocess.run(argv, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as e:
+        raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
+    return r.returncode, r.stdout, r.stderr
+
+
+def _same(p: str) -> str:
+    return os.path.normcase(os.path.realpath(p))
+
+
+def tool(name: str) -> str | None:
+    """name on PATH, as its absolute path (B1: run by path, never by name,
+    which on Windows searches system folders first); None if missing or
+    found only in the current folder (which Windows searches before PATH)."""
+    exe = shutil.which(name)
+    if not exe:
+        return None
+    where = _same(os.path.dirname(os.path.abspath(exe)))
+    if where == _same(os.getcwd()) and not any(
+            p and _same(p) == where for p in os.environ.get("PATH", "").split(os.pathsep)):
+        return None
+    return os.path.abspath(exe)
+
+
+def git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _UNSET}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    env.update(extra or {})
+    return env
+
+
+def github_repo(url: str) -> str:
+    """owner/repo of a GitHub remote URL, else ""."""
+    m = _GITHUB.fullmatch(url)
+    if not m:
+        return ""
+    repo = m.group(2) + "/" + m.group(3)
+    return repo[:-4] if repo.endswith(".git") else repo
+
+
+def gh_token(gh: str, user: str) -> str:
+    """`gh auth token -u <user>` (local, never gh auth status), "" if none."""
+    rc, o, _ = run([gh, "auth", "token", "-u", user], dict(os.environ, GH_PROMPT_DISABLED="1"))
+    return text(o).strip() if rc == 0 else ""
+
+
+def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
+    """The first of the instance's gh_user alternatives with a token, and the token."""
+    for u in users:
+        tok = gh_token(gh, u)
+        if tok:
+            return u, tok
+    return None
+
+
+def _not_here(p: str) -> bool:
+    """A root written for another platform: a /home/... (Git Bash or Linux)
+    path on Windows, which native() couldn't convert; a C:/... on Linux."""
+    return p.startswith("/") if os.name == "nt" else bool(_DRIVE.match(p))
+
+
+def pick_root(inst: Instance, git: str, env: dict[str, str],
+              sha: str | None = None) -> tuple[str, str, str, list[str]]:
+    """(root, top, prefix, skipped) for the first usable `roots:` item: a
+    folder here, inside a git work tree; with sha, the first usable one
+    that has it, else the first usable one. skipped: '<root> (<why>)' for
+    each item before it that isn't usable. None usable: Refused."""
+    skipped: list[tuple[str, str]] = []
+    usable: list[tuple[str, str, str, int]] = []
+    for i, given in enumerate(inst.values("roots")):
+        p = wrapperlib.Root(i + 1, given).path
+        rc, o = 1, b""
+        if _not_here(p):
+            why = "is not a path on this machine"
+        elif not os.path.isdir(p):
+            why = "is not a folder on this machine"
+        else:
+            rc, o, _ = run([git, "-C", p, "rev-parse", "--show-toplevel", "--show-prefix"], env)
+            why = "is not inside a git work tree"
+        if rc != 0:
+            skipped.append((p, why))
+            continue
+        top, _, prefix = text(o).rstrip("\n").partition("\n")
+        usable.append((p, top, prefix, len(skipped)))
+        if sha is None or run([git, "-C", top, "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
+                              env)[0] == 0:
+            break
+    else:
+        if not usable and len(skipped) == 1:
+            raise Refused("root '%s' of '%s' %s." % (skipped[0][0], inst.key, skipped[0][1]))
+        if not usable:
+            raise Refused("no root of '%s' is usable on this machine: %s." % (
+                inst.key, "; ".join("'%s' %s" % s for s in skipped)))
+        usable.append(usable[0])  # the SHA is in none: the first usable one
+    p, top, prefix, before = usable[-1]
+    return p, top, prefix, ["%s (%s)" % s for s in skipped[:before]]
+
+
+class Repo:
+    """The instance's clone: its root, the repository's top folder, the
+    root's folder in it, the ref, and git run there."""
+
+    def __init__(self, inst: Instance, sha: str | None = None) -> None:
+        self.inst, self.key = inst, inst.key
+        git = tool("git")
+        if not git:
+            raise Refused("git not found on PATH.")
+        self.exe, self.env = git, git_env()
+        self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha)
+        self.pre = prefix[:-1] if prefix.endswith("/") else prefix  # "" or "sub/dir"
+        self.here = self.pre or "."                                 # the root as a path
+        self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
+        self.iref = inst.field("ref") or self._default_ref()
+
+    def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
+        return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
+                   env or self.env, data)
+
+    def out1(self, *args: str) -> str | None:
+        """git's stdout as $(...) gives it (trailing newlines dropped), None on failure."""
+        rc, o, _ = self.g(*args)
+        return text(o).rstrip("\n") if rc == 0 else None
+
+    def _default_ref(self) -> str:
+        """The remote's default branch."""
+        r = self.out1("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+        if r:
+            return r
+        for r in ("origin/main", "origin/master"):
+            if self.out1("rev-parse", "--verify", "--quiet", r + "^{commit}") is not None:
+                return r
+        raise Refused("can't tell the default branch; set 'ref' in %s (e.g. origin/main)." % self.inst.file)
+
+    def remote(self) -> str:
+        """The ref's remote if the clone has it, else origin."""
+        r = self.iref.split("/", 1)[0]
+        return r if r in (self.out1("remote") or "").split("\n") else "origin"
+
+    def cache(self) -> str:
+        """The instance's cache folder, made if missing."""
+        return os.path.dirname(wrapperlib.cache_path(self.inst, "x"))
+
+    def rev(self, arg: str) -> str:
+        """The full commit SHA of a checked revision."""
+        r = self.iref if arg == "ref" else arg
+        if not _REF.fullmatch(r):
+            raise Refused("'%s' is not a SHA or a plain ref name." % arg)
+        if "/../" in "/%s/" % r or "/./" in "/%s/" % r or ".." in r:
+            raise Refused("'%s' is not a plain ref name." % arg)
+        sha = self.out1("rev-parse", "--verify", "--quiet", r + "^{commit}")
+        if not sha:
+            raise Refused("'%s' is not a commit in this clone (fetch first?)." % arg)
+        return sha
+
+    def path_ok(self, p: str, glob: bool = False) -> str:
+        """A path relative to the repository's top folder, inside the root."""
+        if not p or p[0] in "-:/~" or "\\" in p:
+            raise Refused("'%s' must be a path relative to the repository's top folder (no leading -, :, "
+                          "/ or ~, no backslashes)." % p)
+        if _DRIVE.match(p):
+            raise Refused("'%s' must be relative to the repository's top folder." % p)
+        if wrapperlib.has_dots(p):
+            raise Refused("'.' and '..' are not allowed in paths.")
+        p = p[:-1] if p.endswith("/") else p
+        if not glob and re.search(r"[*?[]", p):
+            raise Refused("'%s': wildcards are only allowed in a grep pathspec." % p)
+        if self.pre and p != self.pre and not p.startswith(self.pre + "/"):
+            raise Refused("'%s' is outside the root of '%s' (%s/)." % (p, self.key, self.pre))
+        return p
+
+    def is_blob(self, sha: str, p: str) -> bool:
+        return self.out1("cat-file", "-t", "%s:%s" % (sha, p)) == "blob"
+
+    def date(self, sha: str) -> str:
+        rc, o, e = self.g("log", "-1", "--format=%cs", sha)
+        err(e)
+        return text(o).rstrip("\n")
+
+    def fetch_state(self) -> tuple[int, str, str]:
+        """(state, pid, when) of a fetch by this wrapper, from its marker
+        <cache>/fetch-running ("<pid> <epoch> <YYYY-MM-DD HH:MM>", removed
+        when the fetch ends): 0 one runs (its process is alive and the
+        marker is younger than FETCH_MAX_AGE, which guards against a
+        reused PID), 1 no marker, 2 stale (killed before removing it)."""
+        f = self.cache() + "/fetch-running"
+        if not os.path.isfile(f):
+            return 1, "", ""
+        parts = firstline(f).split(None, 2)
+        pid, epoch, when = (parts + ["", "", ""])[:3]
+        if not (pid + epoch).isascii() or not (pid + epoch).isdigit():
+            return 2, pid, when.strip()
+        if int(time.time()) - int(epoch) < FETCH_MAX_AGE and alive(int(pid)):
+            return 0, pid, when.strip()
+        return 2, pid, when.strip()
+
+    def git_path(self, name: str) -> str:
+        p = self.out1("rev-parse", "--git-path", name) or name
+        return p if p.startswith("/") or _DRIVE.match(p) else self.top + "/" + p
+
+    def fetch_note(self) -> None:
+        """When the remote refs were last fetched (status, drift-all).
+        FETCH_HEAD only says when something fetched: the user's own git
+        fetch touches it too, so it never stands for a fetch by this wrapper."""
+        fh, cache = self.git_path("FETCH_HEAD"), self.cache()
+        stamp, failed = cache + "/last-fetch", cache + "/fetch-failed"
+        st, pid, when = self.fetch_state()
+        if os.path.isfile(stamp):
+            out("last fetch: completed " + firstline(stamp))
+        elif os.path.isfile(fh):
+            out("last fetch: none by git.py")
+        else:
+            out("last fetch: never")
+        if st == 1 and os.path.isfile(fh) and newer(fh, stamp):
+            out("remote refs: fetched %s outside git.py (e.g. by the user); the ref above is as of then"
+                % time.strftime("%Y-%m-%d %H:%M", time.localtime(os.stat(fh).st_mtime)))
+        if st == 0:
+            out("fetch: running since %s (pid %s); wait for it, then run status again" % (when, pid))
+        elif st == 2:
+            out("fetch: one started %s did not complete (its process is gone, or it is over %d hours old); "
+                "safe to fetch again" % (when or "?", FETCH_MAX_AGE // 3600))
+        if os.path.isfile(failed) and newer(failed, stamp):
+            out("fetch: the last attempt failed: " + firstline(failed))
+
+
+def firstline(f: str) -> str:
+    with open(f, "rb") as fh:
+        return text(fh.readline().rstrip(b"\n"))
+
+
+def newer(a: str, b: str) -> bool:
+    """a exists and b is missing or older (test's -nt)."""
+    return not os.path.isfile(b) or os.stat(a).st_mtime_ns > os.stat(b).st_mtime_ns
+
+
+def alive(pid: int) -> bool:
+    """kill -0, without os.kill's signal 0, which on Windows terminates."""
+    if sys.platform == "win32":
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def rng(s: str) -> tuple[int, int]:
+    """Lx-Ly: (x, y)."""
+    m = _RANGE.fullmatch(s)
+    if not m:
+        raise Refused("'%s' is not a line range Lx-Ly." % s)
+    x = int(m.group(1))
+    y = int(m.group(3) or m.group(1))
+    if x < 1 or y < x:
+        raise Refused("'%s': the range must start at 1 or later and not end before it starts." % s)
+    return x, y
+
+
+def cut(t: str) -> str:
+    return t[:LINE_CAP] + " …" if len(t) > LINE_CAP else t

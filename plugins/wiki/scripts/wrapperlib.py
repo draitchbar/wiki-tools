@@ -19,7 +19,9 @@ starts with this idiom, never inserting an empty string:
   import wrapperlib
 
 and imports nothing else of the plugin's: the modules behind this one
-(contract, sourcelib) may change or split. The public names below are an
+(contract, sourcelib) may change or split. A wrapper may also import
+modules of its own type folder (never listed in `scripts:`), after
+putting that folder on sys.path itself, as -I leaves it off. The public names below are an
 interface wikis depend on: keep them, their arguments and their messages;
 add, don't change. A standard type's read.py is the model wrapper.
 
