@@ -1,0 +1,110 @@
+== bare-cr.md
+title list nosuch_key
+has_fm 0
+-- title
+ab
+-- list
+c
+-- nosuch_key
+== bom.md
+nosuch_key
+has_fm 1
+-- nosuch_key
+== crlf.md
+title key tab empty list Foo other state parameters nosuch_key
+has_fm 0
+-- title
+padded value
+-- key
+value
+-- tab
+x
+-- empty
+-- list
+a
+tabbed
+nospace
+nested
+trailing
+-- Foo
+upper
+under-foo
+-- other
+x
+-- state
+last_checked: 2026-01-02
+cursor: tok
+-- parameters
+shelf (required): shelf name
+-- nosuch_key
+== dup-keys.md
+title list nosuch_key
+has_fm 0
+-- title
+first
+-- list
+a
+b
+-- nosuch_key
+== empty.md
+nosuch_key
+has_fm 1
+-- nosuch_key
+== no-close.md
+type nosuch_key
+has_fm 1
+-- type
+x
+-- nosuch_key
+== no-fence.md
+nosuch_key
+has_fm 1
+-- nosuch_key
+== no-final-newline.md
+title nosuch_key
+has_fm 0
+-- title
+x
+-- nosuch_key
+== non-utf8.md
+title list nosuch_key
+has_fm 0
+-- title
+café
+-- list
+ÿþ
+ok
+-- nosuch_key
+== open-no-newline.md
+title nosuch_key
+has_fm 1
+-- title
+y
+-- nosuch_key
+== spaces.md
+title key tab empty list Foo other state parameters nosuch_key
+has_fm 0
+-- title
+padded value
+-- key
+value
+-- tab
+x
+-- empty
+-- list
+a
+tabbed
+nospace
+nested
+trailing
+-- Foo
+upper
+under-foo
+-- other
+x
+-- state
+last_checked: 2026-01-02
+cursor: tok
+-- parameters
+shelf (required): shelf name
+-- nosuch_key

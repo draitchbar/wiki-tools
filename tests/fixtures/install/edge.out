@@ -305,8 +305,6 @@ Installed .claude/sources/instances/code.md.
 
 .claude/settings.json still lacks rules these sources need. Add them by hand:
   under "permissions" -> "allow":
-      "Bash(bash */sources/codebase/git.sh *)",
-      "Bash(bash */sources/codebase/gh.sh *)",
       "Read(~/.cache/wiki-sources/iew/code/**)",
       "Edit(~/.cache/wiki-sources/iew/code/**)",
       "mcp__claude_ai_Gmail__search_threads",
@@ -405,8 +403,6 @@ Installed .claude/sources/types/bookish/SOURCE.md.
 
 .claude/settings.json still lacks rules these sources need. Add them by hand:
   under "permissions" -> "allow":
-      "Bash(bash */sources/codebase/git.sh *)",
-      "Bash(bash */sources/codebase/gh.sh *)",
       "Read(~/.cache/wiki-sources/iew/code/**)",
       "Edit(~/.cache/wiki-sources/iew/code/**)",
       "mcp__claude_ai_Gmail__search_threads",

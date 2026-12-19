@@ -1,8 +1,7 @@
-"""sourcelib.py: the lib-source.sh functions the scripts call, in Python.
-
-Contract and instance validation, the rules a wiki's sources need, and
-settings parsing, each one call of this script through py-run.sh (the
-bridge lib-source.sh's bash wrappers use), and imported by the commands. Edge cases are recorded in
+"""sourcelib.py: contract and instance validation, the rules a wiki's
+sources need, and settings parsing, imported by the commands. Its command
+line below has no caller in the plugin (the bash bridge that used it went
+in step K); the tests use it as a seam, and its edge cases are recorded in
 tests/fixtures/lib-source/ (tests/test_lib_source_edge.py). Built on
 contract.py, which stays the guard's lean import.
 
@@ -10,17 +9,7 @@ contract.py, which stays the guard's lean import.
   sourcelib.py [--plugin DIR] validate-instance ROOT KEY errors on stderr, exit 0|1
   sourcelib.py [--plugin DIR] needed-rules ROOT          "<list>\t<rule>\t<as written>"
   sourcelib.py [--plugin DIR] settings-rules FILE        "<list>\t<rule>", or ERROR line, exit 1
-  sourcelib.py [--plugin DIR] instance-fields ROOT KEY FIELD...  lines, exit 0 (below)
   sourcelib.py [--plugin DIR] missing-rules ROOT FILE    "<list>\t<rule>" the settings lack
-
-instance-fields is what a type's wrapper needs from an instance file, in
-one start instead of one per value: 1 if src_validate_instance passes (its
-messages dropped, as a wrapper's `2>/dev/null` would) else 0, then per
-FIELD a scalar's value as written (an empty line if absent), or, for a
-FIELD written NAME[], a list's: two lines, the number of items and the
-first one (empty if none), read as src_values reads it. Values are
-printed as read, without the path mapping. A FIELD that isn't [a-z_]+
-(with an optional []) is a usage error, exit 2.
 
 missing-rules is the one coverage check for sources check-settings,
 wiki-check and install-source-file: a needed rule is
@@ -37,8 +26,7 @@ off, only those denies, which the guard has no counterpart for (docs/adr.md,
 25). Counted only from the wiki's own .claude/settings.json, which is all a
 cloud session reads. The table is read when a binding has an mcp__ rule.
 
---plugin stands in for lib-source.sh's SRC_PLUGIN (default: this script's
-plugin folder). Exit 3: an internal error (a bug, an unreadable settings
+--plugin names the plugin folder (default: this script's). Exit 3: an internal error (a bug, an unreadable settings
 file, or a Git Bash path on Windows), never "invalid". Exit 1 from
 needed-rules and missing-rules: the wiki's bindings name one connector
 under its local and its cloud name (BindingMixError), message on stderr.
@@ -567,7 +555,7 @@ def cloud_setup(root: str, plugin: str | None, cloud: bool | None = None) -> tup
     return pairs, free_cloud(root, plugin, pairs), on
 
 
-# The bridged functions.
+# The validators and rule lists.
 
 def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     """src_validate_contract: one error per line on stderr; True if valid."""
@@ -877,25 +865,6 @@ def allow_rules(f: str, w: str, k: str) -> list[str]:
     (allow), narrowed to wiki w and key k; quoted, invalid (reader_errors
     reports them) and legacy helper items (legacy_allow) skipped."""
     return narrow_rules(["allow\t" + r for r in contract.list_(f, "reader_allow") if cache_allow_ok(r)], w, k)
-
-
-FIELD_ARG_RE = re.compile(r"([a-z_]+)(\[\])?", re.ASCII)
-
-
-def instance_fields(root: str, k: str, fields: list[str], plugin: str | None) -> list[str]:
-    """The lines of instance-fields (see the docstring); fields already
-    checked against FIELD_ARG_RE."""
-    f = "%s/%s.md" % (contract.instance_dir(root), k)
-    ok, _ = quietly(validate_instance, root, k, plugin)
-    res = ["1" if ok else "0"]
-    for a in fields:
-        name = a.removesuffix("[]")
-        if name == a:
-            res.append(contract.field(f, name))
-            continue
-        vs = contract.values(f, name)
-        res.extend([str(len(vs)), vs[0] if vs else ""])
-    return res
 
 
 def manual_keys(root: str) -> list[str]:
@@ -1377,11 +1346,6 @@ def _main(argv: list[str]) -> int:  # noqa: C901, PLR0911  # docs/adr.md, 22
     if op == "missing-rules" and len(args) == 2:
         for lst, r in settings_check(native(args[0]), plugin, native(args[1]))[0]:
             out("%s\t%s" % (lst, r))
-        return 0
-    if (op == "instance-fields" and len(args) >= 3
-            and all(FIELD_ARG_RE.fullmatch(a) for a in args[2:])):
-        for v in instance_fields(native(args[0]), args[1], args[2:], plugin):
-            sys.stdout.buffer.write(v.encode("utf-8", errors="surrogateescape") + b"\n")
         return 0
     if op == "settings-rules" and len(args) == 1:
         with open(native(args[0]), "rb") as fh:

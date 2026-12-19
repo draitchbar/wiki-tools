@@ -26,7 +26,7 @@ _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
-# What git.sh unset: nothing from the environment that runs programs or pages.
+# What the old bash wrapper unset: nothing from the environment that runs programs or pages.
 _UNSET = ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "PAGER", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
           "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
@@ -109,7 +109,7 @@ _GH_DROP = ("GH_HOST", "GH_REPO", "GITHUB_TOKEN", "GH_TOKEN")
 
 def gh_env(**extra: str) -> dict[str, str]:
     """The environment for gh: none of the caller's host, repository or
-    token variables (as gh.sh unset them), extra set over it."""
+    token variables (as the old bash wrapper unset them), extra set over it."""
     env = {k: v for k, v in os.environ.items() if k.upper() not in _GH_DROP}
     env.update(extra)
     return env

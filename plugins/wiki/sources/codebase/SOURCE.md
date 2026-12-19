@@ -13,8 +13,6 @@ state:
   - last_checked: date of the newest research run (YYYY-MM-DD, or never)
 cite_prefix: Codebase
 read_tools:
-  - Bash(bash */sources/codebase/git.sh *)
-  - Bash(bash */sources/codebase/gh.sh *)
   - Read(~/.cache/wiki-sources/**)
   - Edit(~/.cache/wiki-sources/**)
 bookkeeping_tools:
@@ -35,8 +33,6 @@ forbidden_tools:
   - Bash(gh auth *)
 guard_words:
 scripts:
-  - git.sh
-  - gh.sh
   - git.py
   - gh.py
 mode: research

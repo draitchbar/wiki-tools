@@ -288,8 +288,6 @@ rc=0
   "permissions": {
     "allow": [
       "Bash(bash .claude/sources/types/bookish/fetch.sh *)",
-      "Bash(bash */sources/codebase/git.sh *)",
-      "Bash(bash */sources/codebase/gh.sh *)",
       "Read(~/.cache/wiki-sources/sw/code/**)",
       "Edit(~/.cache/wiki-sources/sw/code/**)",
       "mcp__claude_ai_Gmail__search_threads",
@@ -459,8 +457,6 @@ proton-files (access: tools) names no tools, so it adds no tool rules here (only
   "permissions": {
     "allow": [
       "Bash(bash .claude/sources/types/bookish/fetch.sh *)",
-      "Bash(bash */sources/codebase/git.sh *)",
-      "Bash(bash */sources/codebase/gh.sh *)",
       "Read(~/.cache/wiki-sources/sw/code/**)",
       "Edit(~/.cache/wiki-sources/sw/code/**)",
       "mcp__claude_ai_Gmail__search_threads",
@@ -637,6 +633,7 @@ Source types (platform: @HOST@):
 - onenote (standard, tools): OneNote
 - proton-files (standard, tools): Proton Drive
 - bookish (local, script, not available on @HOST@): Bookish (local test type)
+- vault (local, filesystem): Vault (local agent_only test type)
 -- err
 -- merged
 Source types (platform: @HOST@):
@@ -649,6 +646,7 @@ Source types (platform: @HOST@):
 - onenote (standard, tools): OneNote
 - proton-files (standard, tools): Proton Drive
 - bookish (local, script, not available on @HOST@): Bookish (local test type)
+- vault (local, filesystem): Vault (local agent_only test type)
 == list
 rc=0
 -- out

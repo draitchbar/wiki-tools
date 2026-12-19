@@ -12,9 +12,9 @@
 # The modules run in parallel, one module per worker (-n auto --dist
 # loadfile: a module's story fixture runs once); -n 0 runs serially.
 #
-# WIKI_TOOLS_DEV_VENV=off runs pytest from the Python the plugin's scripts
-# would find (py-run.sh), outside uv.lock; it then needs pytest installed
-# there (pytest-xdist optional):
+# WIKI_TOOLS_DEV_VENV=off runs pytest from the first Python 3.11 or later
+# on PATH (python, python3, py -3; dev-env.sh's _de_find_py), outside
+# uv.lock; it then needs pytest installed there (pytest-xdist optional):
 #   python -m pip install --user --upgrade pytest   (Windows: py -3 -m pip ...)
 #   sudo apt install python3-pytest                 (Debian/Ubuntu's own Python)
 
@@ -25,13 +25,15 @@ _de_venv run-tests || rc=$?
 if [ "$rc" -eq 0 ]; then
   py=$_de_py
 elif [ "$rc" -eq 2 ]; then
-  . "$here/../plugins/wiki/scripts/py-run.sh"
-  _pr_find || { printf 'run-tests: %s\n' "$_pr_nopy" >&2; exit 1; }
-  if ! "$_pr_py" -c 'import pytest' 2>/dev/null; then
-    printf 'run-tests: pytest is not installed for %s. Install it:\n  %s -m pip install --user --upgrade pytest\n(Debian/Ubuntu system Python: sudo apt install python3-pytest)\n' "$_pr_py" "$_pr_py" >&2
+  _de_find_py || {
+    printf 'run-tests: no Python %s or later found (tried python, python3, py -3). Install it (Windows: from python.org, and turn off the python3 App execution alias)\n' "$_de_floor" >&2
+    exit 1
+  }
+  if ! "$_de_py" -c 'import pytest' 2>/dev/null; then
+    printf 'run-tests: pytest is not installed for %s. Install it:\n  %s -m pip install --user --upgrade pytest\n(Debian/Ubuntu system Python: sudo apt install python3-pytest)\n' "$_de_py" "$_de_py" >&2
     exit 1
   fi
-  py=$_pr_py
+  py=$_de_py
 else
   exit 1
 fi
