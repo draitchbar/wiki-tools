@@ -5,6 +5,8 @@
 # answers every other call as gh would, with JSON (a diff for pr diff) whose
 # title holds "FAKE gh <args> token=<GH_TOKEN>", so the tests see what
 # reached gh and never touch GitHub.
+# `auth token -u reader` answers tok-from-env if the caller's GH_TOKEN,
+# GITHUB_TOKEN, GH_HOST or GH_REPO reached it.
 # FAKE_GH_SYNTAX=changed simulates a gh whose pr view syntax changed;
 # FAKE_GH_DIFF_LINES=<n> makes pr diff print n more lines; pr view 99
 # fails as gh does for a missing PR.
@@ -32,7 +34,9 @@ case "$*" in
     printf 'USAGE\n  gh issue view {<number> | <url>} [flags]\n\nFLAGS\n      --json fields\n' ;;
   "issue list --help")
     printf 'USAGE\n  gh issue list [flags]\n\nFLAGS\n  -S, --search query\n  -s, --state string\n' ;;
-  "auth token -u reader") echo tok-reader ;;
+  "auth token -u reader")
+    # A token, host or repository from the caller would win over the account.
+    if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_HOST:-}${GH_REPO:-}" ]; then echo tok-from-env; else echo tok-reader; fi ;;
   "auth token -u other") echo tok-other ;;
   "auth token -u "*) echo "no oauth token found for github.com account" >&2; exit 1 ;;
   "api -X GET "*)

@@ -257,7 +257,7 @@ def _patfile(r: Repo, arg: str) -> tuple[list[str], str]:
                       "starting with @, use -e." % (arg, r.cshow))
     if wrapperlib.has_dots(pf):
         raise Refused("'.' and '..' are not allowed in a pattern file path.")
-    f = r.cache() + "/" + pf
+    f = r.cached(pf)
     if not os.path.isfile(f):
         raise Refused("pattern file '%s/%s' not found (a leading @ names a pattern file; for a regex "
                       "starting with @, use -e)." % (r.cshow, pf))
@@ -292,16 +292,16 @@ def op_grep(r: Repo, args: list[str], op: str) -> int:
     flags = ["-n", "-I", "--no-color", "-E"] + (["-i"] if op == "igrep" else [])
     shown += "|".join(p.replace("\r", "") for p in pats if p.replace("\r", ""))
     out("@%s grep %s in %s" % (sha[:12], shown, " ".join(specs)))
-    found = lines(r.g("grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs)[1])
-    for ln in found[:GREP_CAP]:
+    found, more = r.head(GREP_CAP, "grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs)
+    for ln in found:
         rest_ = ln.split(":", 1)[-1]  # drop "<sha>:"
         p, _, rest_ = rest_.partition(":")
         n, _, t = rest_.partition(":")
         out("%s#L%s: %s" % (p, n, gitrepo.cut(t)))
     if not found:
         out("no matches")
-    elif len(found) > GREP_CAP:
-        out("(%d more matches not shown; narrow the regex or the path)" % (len(found) - GREP_CAP))
+    elif more:  # git is stopped there, so the rest is not counted
+        out("(more matches not shown; narrow the regex or the path)")
     return 0
 
 

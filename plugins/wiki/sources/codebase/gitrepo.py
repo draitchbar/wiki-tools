@@ -76,6 +76,18 @@ def tool(name: str) -> str | None:
     return os.path.abspath(exe)
 
 
+def git_tool() -> str:
+    """git on PATH; on Windows only a .exe (a git.cmd or .bat would hand
+    the arguments, regexes included, to cmd.exe)."""
+    git = tool("git")
+    if not git:
+        raise Refused("git not found on PATH.")
+    if os.name == "nt" and not git.lower().endswith(".exe"):
+        raise Refused("git on PATH is %s, not a program (.exe); put Git for Windows' git.exe first on PATH."
+                      % git)
+    return git
+
+
 def git_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k.upper() not in _UNSET}
     env["GIT_OPTIONAL_LOCKS"] = "0"
@@ -92,9 +104,20 @@ def github_repo(url: str) -> str:
     return repo[:-4] if repo.endswith(".git") else repo
 
 
+_GH_DROP = ("GH_HOST", "GH_REPO", "GITHUB_TOKEN", "GH_TOKEN")
+
+
+def gh_env(**extra: str) -> dict[str, str]:
+    """The environment for gh: none of the caller's host, repository or
+    token variables (as gh.sh unset them), extra set over it."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _GH_DROP}
+    env.update(extra)
+    return env
+
+
 def gh_token(gh: str, user: str) -> str:
     """`gh auth token -u <user>` (local, never gh auth status), "" if none."""
-    rc, o, _ = run([gh, "auth", "token", "-u", user], dict(os.environ, GH_PROMPT_DISABLED="1"))
+    rc, o, _ = run([gh, "auth", "token", "-u", user], gh_env(GH_PROMPT_DISABLED="1"))
     return text(o).strip() if rc == 0 else ""
 
 
@@ -156,9 +179,7 @@ class Repo:
 
     def __init__(self, inst: Instance, sha: str | None = None) -> None:
         self.inst, self.key = inst, inst.key
-        git = tool("git")
-        if not git:
-            raise Refused("git not found on PATH.")
+        git = git_tool()
         self.exe, self.env = git, git_env()
         self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha)
         self.pre = prefix[:-1] if prefix.endswith("/") else prefix  # "" or "sub/dir"
@@ -169,6 +190,24 @@ class Repo:
     def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
         return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
                    env or self.env, data)
+
+    def head(self, n: int, *args: str) -> tuple[list[str], bool]:
+        """The first n lines of git's stdout (stderr dropped), and whether
+        there were more: git is stopped once it prints line n + 1."""
+        argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
+        got: list[str] = []
+        try:
+            p = subprocess.Popen(argv, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL)
+        except OSError as e:
+            raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
+        with p:
+            for raw in p.stdout or ():
+                if len(got) == n:
+                    p.kill()
+                    return got, True
+                got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
+        return got, False
 
     def out1(self, *args: str) -> str | None:
         """git's stdout as $(...) gives it (trailing newlines dropped), None on failure."""
@@ -191,8 +230,17 @@ class Repo:
         return r if r in (self.out1("remote") or "").split("\n") else "origin"
 
     def cache(self) -> str:
-        """The instance's cache folder, made if missing."""
+        """The instance's cache folder, made if missing (fetch)."""
         return os.path.dirname(wrapperlib.cache_path(self.inst, "x"))
+
+    def cached(self, rel: str) -> str:
+        """<cache folder>/rel, the folder never made (status, drift-all and
+        pattern files only look); "" (never a file) without a home folder."""
+        h = (os.environ.get("HOME") or os.environ.get("USERPROFILE") or "").replace("\\", "/").rstrip("/")
+        try:
+            return "%s/.cache/wiki-sources/%s/%s/%s" % (wrapperlib.native(h), self.inst.wiki, self.key, rel) if h else ""
+        except Refused:
+            return ""
 
     def rev(self, arg: str) -> str:
         """The full commit SHA of a checked revision."""
@@ -236,7 +284,7 @@ class Repo:
         when the fetch ends): 0 one runs (its process is alive and the
         marker is younger than FETCH_MAX_AGE, which guards against a
         reused PID), 1 no marker, 2 stale (killed before removing it)."""
-        f = self.cache() + "/fetch-running"
+        f = self.cached("fetch-running")
         if not os.path.isfile(f):
             return 1, "", ""
         parts = firstline(f).split(None, 2)
@@ -255,8 +303,7 @@ class Repo:
         """When the remote refs were last fetched (status, drift-all).
         FETCH_HEAD only says when something fetched: the user's own git
         fetch touches it too, so it never stands for a fetch by this wrapper."""
-        fh, cache = self.git_path("FETCH_HEAD"), self.cache()
-        stamp, failed = cache + "/last-fetch", cache + "/fetch-failed"
+        fh, stamp, failed = self.git_path("FETCH_HEAD"), self.cached("last-fetch"), self.cached("fetch-failed")
         st, pid, when = self.fetch_state()
         if os.path.isfile(stamp):
             out("last fetch: completed " + firstline(stamp))
@@ -287,22 +334,25 @@ def newer(a: str, b: str) -> bool:
 
 
 def alive(pid: int) -> bool:
-    """kill -0, without os.kill's signal 0, which on Windows terminates."""
-    if sys.platform == "win32":
-        import ctypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not h:
-            return ctypes.get_last_error() == 5  # access denied: it exists
-        code = ctypes.c_ulong()
-        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
-        k.CloseHandle(h)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    """kill -0, without os.kill's signal 0, which on Windows terminates.
+    A PID outside 1..2^31-1, or any error, is not alive (a stale marker)."""
+    if not 1 <= pid <= 2**31 - 1:
+        return False
     try:
+        if sys.platform == "win32":
+            import ctypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return ctypes.get_last_error() == 5  # access denied: it exists
+            code = ctypes.c_ulong()
+            ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+            k.CloseHandle(h)
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
         os.kill(pid, 0)
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return False
     return True
 

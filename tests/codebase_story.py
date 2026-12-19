@@ -140,7 +140,11 @@ class Ctx:
         self.cache.mkdir(parents=True)
         git(cb, "config", "-f", posix(cbhome / ".gitconfig"), "url.%s.insteadOf" % posix(remote),
             "https://github.com/acme/widgets.git")
-        self.env = dict(extra, HOME=posix(cbhome), PATH=path)
+        # Git's global and system config: the test home's only, so a
+        # developer's own (an insteadOf, a credential helper) can't send a
+        # fetch to the network.
+        self.env = dict(extra, HOME=posix(cbhome), PATH=path, GIT_CONFIG_GLOBAL=posix(cbhome / ".gitconfig"),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=posix(cb / "no-system-config"))
         found = self.wrapper_gh()
         if not found or _same(found) != _same(self.fakegh):
             pytest.exit("ABORT: the wrappers would run %s, not the fake gh." % found, 3)
@@ -168,7 +172,9 @@ class Ctx:
     def ghn(self, *args, extra=None):
         """gh.py: (merged output, exit code). Its HOME has no .gitconfig,
         whose insteadOf would turn hub's GitHub remote into the local one."""
-        return self.call(cb_gh.main, args, dict({"HOME": posix(self.cb / "ghhome")}, **(extra or {})))
+        home = posix(self.cb / "ghhome")
+        return self.call(cb_gh.main, args, dict({"HOME": home, "GIT_CONFIG_GLOBAL": home + "/.gitconfig"},
+                                                **(extra or {})))
 
     def ghx(self, *args):
         return str(self.ghn(*args)[1])

@@ -157,7 +157,18 @@ def story(ctx):
     bare_double_dash(c)
     call_form_core(c)
     shallow(c)
+    no_cache_folder(c)
     return c.st
+
+
+def no_cache_folder(c):
+    """Only fetch makes the cache folder: status, a pattern file and
+    drift-all look in it, as git.sh's [ -f ] did."""
+    sub = c.cbhome / ".cache/wiki-sources/cbw/sub"
+    o = c.out("sub", "status") + c.out("sub", "grep", "ref", "@p.txt") + c.out("sub", "drift-all", "@a.md")
+    c.chk("codebase/no-cache-folder-made", not sub.exists() and "last fetch: none by git.py" in o
+          and "pattern file '~/.cache/wiki-sources/cbw/sub/p.txt' not found" in o
+          and "/.cache/wiki-sources/cbw/sub/a.md' not found." in o, o)
 
 
 def shallow(c):
@@ -248,6 +259,17 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+@pytest.mark.checks("codebase/git-exe-only")
+def test_git_exe_only(ctx, tmp_path):
+    """On Windows only a git.exe runs: a git.cmd first on PATH (which would
+    hand regexes to cmd.exe) is refused."""
+    if not IS_WIN:
+        pytest.skip("PATHEXT and batch files are Windows'")
+    write(tmp_path / "git.cmd", "@exit /b 0\n")
+    o, rc = ctx.cbn("code", "status", extra={"PATH": str(tmp_path) + os.pathsep + ctx.path})
+    assert (rc, "not a program (.exe)" in o) == (1, True), o
 
 
 # --- end to end: the call form in a real shell --------------------------------

@@ -88,7 +88,7 @@ def check_arg(op: str, arg: str) -> None:
 def check_syntax(gh: str, op: str) -> None:
     for name in ("auth", op):
         cmd, wants = SYNTAX[name]
-        rc, o, e = run([gh, *cmd, "--help"], dict(os.environ))
+        rc, o, e = run([gh, *cmd, "--help"], gitrepo.gh_env())
         help_ = text(o + e)
         for want in wants:
             if want not in help_:
@@ -185,13 +185,9 @@ def shown(op: str, o: bytes) -> list[str]:
     return fmt_list(v, "mergedAt" if op == "pr-search" else "")
 
 
-def _main(argv: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
-    argv = [a for a in argv if a != "--"]
-    if len(argv) != 3:
-        raise Refused("usage: gh.py <key> <%s> <arg>" % "|".join(OPS))
-    key, op, arg = argv
-    check_arg(op, arg)
-    # The instance, its repository and its gh accounts; the checks keep git.sh's order.
+def _repo(key: str, op: str, arg: str) -> tuple[list[str], str, str]:
+    """(gh accounts, owner/repo, the commit for pr-of) of the instance; the
+    checks keep gh.sh's order."""
     inst = wrapperlib.instance(key, "codebase")
     users = inst.values("gh_user")
     if not users:
@@ -200,11 +196,8 @@ def _main(argv: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
     for u in users:
         if not LOGIN.fullmatch(u):
             raise Refused("gh_user '%s' is not a GitHub login." % u)
-    git = tool("git")
-    if not git:
-        raise Refused("git not found on PATH.")
-    genv = gitrepo.git_env()
-    root, top, _, _ = gitrepo.pick_root(inst, git, genv, arg if op == "pr-of" else None)
+    git, genv = gitrepo.git_tool(), gitrepo.git_env()
+    _, top, _, _ = gitrepo.pick_root(inst, git, genv, arg if op == "pr-of" else None)
     rc, o, _ = run([git, "-C", top, "remote", "get-url", "origin"], genv)
     if rc != 0:
         raise Refused("the root of '%s' has no 'origin' remote." % key)
@@ -212,12 +205,33 @@ def _main(argv: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
     repo = github_repo(url)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo, re.ASCII):
         raise Refused("origin (%s) is not a GitHub repository." % url)
-    sha = ""
-    if op == "pr-of":
-        rc, o, _ = run([git, "-C", top, "rev-parse", "--verify", "--quiet", arg + "^{commit}"], genv)
-        if rc != 0:
-            raise Refused("'%s' is not a commit in this clone." % arg)
-        sha = text(o).strip()
+    if op != "pr-of":
+        return users, repo, ""
+    rc, o, _ = run([git, "-C", top, "rev-parse", "--verify", "--quiet", arg + "^{commit}"], genv)
+    if rc != 0:
+        raise Refused("'%s' is not a commit in this clone." % arg)
+    return users, repo, text(o).strip()
+
+
+def _token(gh: str, users: list[str]) -> str:
+    picked = gitrepo.pick_account(gh, users)
+    if picked:
+        return picked[1]
+    if len(users) == 1:
+        raise Refused("gh has no token for account '%s' (gh auth status lists the accounts; the user logs "
+                      "in with gh auth login)." % users[0])
+    raise Refused("gh has no token for any of the accounts %s, so PR and issue context is off (gh auth "
+                  "status lists the accounts; the user logs in with gh auth login)."
+                  % ", ".join("'%s'" % u for u in users))
+
+
+def _main(argv: list[str]) -> int:
+    argv = [a for a in argv if a != "--"]
+    if len(argv) != 3:
+        raise Refused("usage: gh.py <key> <%s> <arg>" % "|".join(OPS))
+    key, op, arg = argv
+    check_arg(op, arg)
+    users, repo, sha = _repo(key, op, arg)
     # gh present and still speaking the syntax this wrapper was written for.
     gh = tool("gh")
     if not gh:
@@ -226,17 +240,8 @@ def _main(argv: list[str]) -> int:  # noqa: C901, PLR0912  # docs/adr.md, 22
         raise Refused("gh is a batch file (%s); the query has a character cmd.exe would interpret "
                       "(& | < > ^ %% ! \" ( )); leave it out." % gh)
     check_syntax(gh, op)
-    picked = gitrepo.pick_account(gh, users)
-    if not picked:
-        if len(users) == 1:
-            raise Refused("gh has no token for account '%s' (gh auth status lists the accounts; the user logs "
-                          "in with gh auth login)." % users[0])
-        raise Refused("gh has no token for any of the accounts %s, so PR and issue context is off (gh auth "
-                      "status lists the accounts; the user logs in with gh auth login)."
-                      % ", ".join("'%s'" % u for u in users))
-    env = {k: v for k, v in os.environ.items() if k.upper() not in ("GH_HOST", "GH_REPO", "GITHUB_TOKEN")}
-    env.update(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", GH_PAGER="cat", NO_COLOR="1",
-               GH_TOKEN=picked[1])
+    env = gitrepo.gh_env(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", GH_PAGER="cat", NO_COLOR="1",
+                         GH_TOKEN=_token(gh, users))
     # Run. Nothing from the caller reaches gh except the checked values.
     rc, o, e = run([gh, *gh_call(op, arg, repo, sha)], env)
     if rc != 0:

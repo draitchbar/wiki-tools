@@ -8,8 +8,8 @@ has/chk/eq."""
 
 import pytest
 
-from codebase_story import build, names
-from conftest import spellings, story_assert, write
+from codebase_story import build, names, rev
+from conftest import git, spellings, story_assert, write
 
 NAMES = names(__file__)
 
@@ -82,6 +82,13 @@ def story(tmp_path_factory, run):
     has("codebase/patfile-missing-hint", o, "for a regex starting with @, use -e")
     chk("codebase/cache-shown-as-tilde", "'~/.cache/wiki-sources/cbw/code/nosuch.txt' not found" in o
         and not any(s in o for s in spellings(cbhome)), o)
+    # The cap: git grep is stopped after 200 lines.
+    write(c.clone / "lib/many.txt", "".join("m%d\n" % i for i in range(250)))
+    git(c.clone, "add", "lib/many.txt")
+    git(c.clone, "commit", "-qm", "many")
+    o = out("code", "grep", rev(c.clone), "^m", "lib/many.txt")
+    chk("codebase/grep-cap", o.count("\nlib/many.txt#L") == 200 and o.endswith(
+        "lib/many.txt#L200: m199\n(more matches not shown; narrow the regex or the path)\n"), o[-300:])
     return c.st
 
 

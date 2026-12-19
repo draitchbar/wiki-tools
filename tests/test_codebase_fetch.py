@@ -15,14 +15,19 @@ import time
 import pytest
 
 from codebase_story import _same, build, gitrepo, names
-from conftest import story_assert, write
+from conftest import IS_WIN, story_assert, write
 
 NAMES = names(__file__)
 
 
 @pytest.fixture(scope="module")
-def story(tmp_path_factory, run):
-    c = build(tmp_path_factory, run, "cbf")
+def ctx(tmp_path_factory, run):
+    return build(tmp_path_factory, run, "cbf")
+
+
+@pytest.fixture(scope="module")
+def story(ctx):
+    c = ctx
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     ghn, ghx = c.ghn, c.ghx
     clone, cb, remote, inst, cache, c1 = c.clone, c.cb, c.remote, c.inst, c.cache, c.c1
@@ -67,6 +72,8 @@ def story(tmp_path_factory, run):
     has("codebase/status-fetch-stale-dead", out("code", "status"), "fetch: one started 2026-11-12 10:00 did not complete")
     has("codebase/fetch-after-stale", out("code", "fetch"), "fetched origin")
     chk("codebase/fetch-after-stale-gone", not cbm.exists())
+    write(cbm, "%d %d 2026-11-12 10:00\n" % (10 ** 20, int(time.time())))
+    has("codebase/status-fetch-stale-huge-pid", out("code", "status"), "fetch: one started 2026-11-12 10:00 did not complete")
     write(cbm, "garbled\n")
     has("codebase/status-fetch-stale-garbled", out("code", "status"), "fetch: one started ? did not complete")
     cbm.unlink()
@@ -109,6 +116,8 @@ def story(tmp_path_factory, run):
         "FAKE gh issue list -R acme/widgets --state all --search is:open bug")
     o, rc = ghn("hub", "pr", "99")
     eq("gh/gh-fails-exit", "GraphQL: Could not resolve to a PullRequest with the number of 99.\n|1", "%s|%d" % (o, rc))
+    has("gh/token-ignores-caller-env", ghn("hub", "pr-search", "x", extra={
+        "GH_TOKEN": "leak", "GITHUB_TOKEN": "leak", "GH_HOST": "gh.invalid", "GH_REPO": "o/r"})[0], "token=tok-reader")
     eq("gh/refuse-no-gh-user", "1", ghx("code", "pr", "12"))
     code = inst / "code.md"
     write(code, code.read_text().replace("key: code\n", "key: code\ngh_user: reader\n", 1))
@@ -137,6 +146,16 @@ def story(tmp_path_factory, run):
 @pytest.mark.parametrize("name", [pytest.param(n, id=n) for n in NAMES])
 def test_codebase(name, story):
     story_assert(story, name)
+
+
+@pytest.mark.checks("gh/refuse-batch-metachar")
+def test_batch_metachar(ctx, story):
+    """On Windows the fake is gh.cmd: a query with a cmd.exe metacharacter
+    is refused before gh runs."""
+    if not IS_WIN:
+        pytest.skip("the fake is a batch file only on Windows")
+    o, rc = ctx.ghn("hub", "pr-search", "a&b")
+    assert (rc, "gh is a batch file" in o, "FAKE" in o) == (1, True, False), o
 
 
 @pytest.mark.checks("codebase/fetch-every-check-run")

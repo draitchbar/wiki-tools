@@ -102,14 +102,15 @@ def one(r: Repo, op: str, args: list[str]) -> int:
 def all_(r: Repo, op: str, args: list[str]) -> int:
     """Every citation <path>#L<x>[-L<y>] @<sha> in a file, checked one by one."""
     f = args[0]
-    pf, base = (f[1:], r.cache()) if f.startswith("@") else (f, r.inst.root)
+    pf = f[1:] if f.startswith("@") else f
     if not _FILE.fullmatch(pf):
         raise Refused("'%s': give @<path below %s/> or a path relative to the wiki." % (f, r.cshow))
     if wrapperlib.has_dots(pf):
         raise Refused("'.' and '..' are not allowed in the file path.")
-    if not os.path.isfile(base + "/" + pf):
-        raise Refused("'%s/%s' not found." % (base, pf))
-    with open(base + "/" + pf, "rb") as fh:
+    path = r.cached(pf) if f.startswith("@") else r.inst.root + "/" + pf
+    if not os.path.isfile(path):
+        raise Refused("'%s' not found." % (path or r.cshow + "/" + pf))
+    with open(path, "rb") as fh:
         body = fh.read().replace(b"\r", b"").decode("utf-8", "surrogateescape")
     cites = list(dict.fromkeys(_CITE.findall(body)))
     if not cites:
