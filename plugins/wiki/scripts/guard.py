@@ -157,7 +157,7 @@ Shell tools (Bash, PowerShell, Monitor's command):
   its realpath; a drive path on Windows, an absolute one elsewhere), in
   '...' or bare; <command> one of MODEL_CALLABLE (run: a wrapper the
   type's contract lists; an agent_only type's only main_ops in the main
-  session); every argument a plain word, an option or '<text>' that
+  session); every argument a plain word, an option, -- or '<text>' that
   bash, Git Bash and PowerShell 7 all pass unchanged; the call run in
   the wiki (its working folder's git top level is the wiki root). Such a
   call, when no check refuses it, gets the JSON allow: no client prompts
@@ -475,7 +475,7 @@ _WIKI_PY_TOKEN = re.compile(r"/scripts/wiki\.py(?=[ \t\n\v\f\r;&|<>()`'\"]|\Z)",
 _CF_ROOT_BARE = re.compile(r"[A-Za-z0-9_.:+%/-]+", re.ASCII)
 _CF_COMMAND = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 _CF_WORD = re.compile(r"[A-Za-z0-9_.:+%-]+", re.ASCII)
-_CF_OPTION = re.compile(r"-[A-Za-z]|--[a-z0-9-]+(?:=([A-Za-z0-9_.:+%-]+))?", re.ASCII)
+_CF_OPTION = re.compile(r"-[A-Za-z]|--(?:[a-z0-9-]+(?:=([A-Za-z0-9_.:+%-]+))?)?", re.ASCII)
 _CF_DRIVE = re.compile(r"[A-Za-z]:/", re.ASCII)
 _CF_DOTDOT = re.compile(r"(?:\A|[/=:,@ ])\.\.(?=\Z|[/=:,@ ])")
 _CF_PY = ((("py", False), ("-3", False)), (("python3", False),))
@@ -483,7 +483,7 @@ _CF_FLAGS = [("-I", False), ("-S", False), ("-X", False), ("utf8", False)]
 # Inside '...': ASCII letters, digits, space and these; any other
 # character only as a letter, mark or digit (Unicode L, M, N) that isn't
 # invisible (Hangul fillers, variation selectors and the like).
-_CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
+_CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#^\\{}")
 _CF_INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0"
                            "\U000e0100-\U000e01ef]")
 CANARY = ("guard canary: the guard ran and refused this call, as it always does; the wiki guard "
@@ -677,7 +677,7 @@ def first_line(path: str) -> str:
 #   <root>    '...' (anything but ') or bare [A-Za-z0-9_.:+%/-]; not
 #             starting with ~ or $ (whose folder it is: Context.own_wiki_py)
 #   <command> [a-z][a-z0-9-]*
-#   <arg>     <word> [A-Za-z0-9_.:+%-]+ | <option> -[A-Za-z] or
+#   <arg>     <word> [A-Za-z0-9_.:+%-]+ | <option> -[A-Za-z], -- or
 #             --[a-z0-9-]+ (=<word>)? | '<text>': not empty, only
 #             _CF_TEXT_ASCII and visible Unicode letters, marks, digits
 #   every word, option value and text: not starting with - (but an
@@ -783,7 +783,7 @@ def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: PLR0911  # docs/adr.m
     if a.startswith("-"):
         m = _CF_OPTION.fullmatch(a)
         if not m:
-            return "'%s' is not an option (-x, --name or --name=<word>)" % a
+            return "'%s' is not an option (-x, --, --name or --name=<word>)" % a
         return _cf_value_problem(a, m.group(1)) if m.group(1) else ""
     if not _CF_WORD.fullmatch(a):
         return "'%s' is not a plain word (letters, digits, _ . : + %% -); text goes in '...'" % a
@@ -1426,7 +1426,8 @@ class Context:
             return None, ("the wiki.py call is not in the call form: %s. Write it as <py> -I -S -X "
                           "utf8 '<plugin>/scripts/wiki.py' <command> <arguments> (<py>: py -3 or "
                           "python3), one call per tool call, each argument a plain word, an option "
-                          "or '<text>'; anything else goes in a file passed as '@<path>'." % why)
+                          "or '<text>'; anything else goes in a file passed as '@<path>'.%s" % (
+                              why, self.text_form(cmd[m.end():], why or "")))
         # The wiki's git top level: CLAUDE_PROJECT_DIR may be a folder in it.
         if not self.wiki_root or not same_folder(self.cwd_top(), git_top(self.wiki_root) or self.wiki_root):
             return None, ("the wiki.py call runs in '%s', which is not in this wiki ('%s'). Run it "
@@ -1436,6 +1437,22 @@ class Context:
             if why:
                 return None, why
         return argv, None
+
+    def text_form(self, rest: str, why: str) -> str:
+        """For a run call (rest: the command after wiki.py, normalised)
+        whose '<text>' the grammar refused for a character: the form to
+        use, from the type's contract, as chained_message; else ""."""
+        m = re.match(r"['\"]?[ \t]+run[ \t]+([a-z0-9-]+)", rest)
+        if not m or "which '<text>' may not" not in why:
+            return ""
+        try:
+            c = C.contract(self.wiki_root, m.group(1), self.plugin)
+        except C.ContractError:
+            return ""
+        if any("pattern file" in ln.lower() for ln in C._lines(c)):
+            return (" In a run of %s, give each alternative of a regex as its own -e, or the regex in "
+                    "a pattern file passed as '@runs/<run>/p1.txt' (see its SOURCE.md)." % m.group(1))
+        return " For an argument that needs it, see %s's SOURCE.md." % m.group(1)
 
     def run_problem(self, args: list[str]) -> str:
         """What keeps `wiki.py run <args>` from running a wrapper the
@@ -1920,7 +1937,7 @@ def no_gh_write(call: HookCall, ctx: Context) -> str | None:
     GitHub past git (api, pr, repo, release, workflow, secret, variable,
     gist): the same protection as no_push, so right after it. A plain call
     of an allowed script (a source's wrapper around gh) or a valid wiki.py
-    call (wiki.py run <type> gh.sh ...) passes."""
+    call (wiki.py run <type> gh.py ...) passes."""
     if call.kind != "shell":
         return None
     if not any(_GH_CMD.search(norm(t)) for t in texts(call)) or args_are_data(call, ctx):

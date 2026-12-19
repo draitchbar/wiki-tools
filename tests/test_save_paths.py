@@ -320,8 +320,11 @@ def test_allow_path_matches_guard_generated():
 @pytest.mark.checks("save/call-form-constants-as-guard")
 def test_call_form_constants_match_guard():
     """save.py can't import the guard's call-form grammar (a hook module):
-    its copies are equal by test."""
-    assert save._CF_TEXT_ASCII == guard._CF_TEXT_ASCII
+    its copies are equal by test, but for the text set: save's is a subset,
+    narrower by exactly the guard's R1 characters ^ \\ { } (copilot-readers
+    step K), which a path save is given never needs."""
+    assert save._CF_TEXT_ASCII <= guard._CF_TEXT_ASCII
+    assert guard._CF_TEXT_ASCII - save._CF_TEXT_ASCII == frozenset("^\\{}")
     for name in ("_CF_INVISIBLE", "_CF_DRIVE", "_CF_DOTDOT"):
         assert getattr(save, name).pattern == getattr(guard, name).pattern, name
 
