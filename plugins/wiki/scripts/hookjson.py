@@ -113,6 +113,9 @@ HARMLESS = frozenset((
     # Copilot's memory tool, from a live denial: it writes only to Copilot Memory,
     # any scope (the owner's call), never to the wiki, its sources or git.
     "store_memory",
+    # Copilot's session tools, from a live denial. send_session_message sends text
+    # to another session, which the guard doesn't cover there: the owner's call.
+    "list_sessions", "send_session_message",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",

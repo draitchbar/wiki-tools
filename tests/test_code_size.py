@@ -26,7 +26,9 @@ CEILINGS = {
     # Then to 2721 by issue #217: Copilot's saved approvals and session-loaded files protected.
     # Raised from 2721 by W1 (onenote-source): reader_inputs, the string inputs of bound MCP reader tools
     # checked against protected paths and source roots (Sources.bound, with paired cloud names).
-    "plugins/wiki/scripts/guard.py": 2757,
+    # Raised from 2757 by Copilot's read tools of workiq, its connector and browser-use, passed unbound
+    # as Claude's (copilot_read), from a live denial.
+    "plugins/wiki/scripts/guard.py": 2782,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
