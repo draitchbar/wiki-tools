@@ -170,7 +170,7 @@ Replaced 2026-12-10 by [the OneNote source plan](onenote-source.md), which also 
 - **Reader version:** the contract needs the plugin at `f93580f` or later (aitchbar-ai-tools #42: a name holding `\/` lands at the reported path, `changed` prints the right path for a root that is such a file, `download` refuses a Proton Doc or Sheet, and a call cancelled with `notifications/cancelled` stops); each machine updates the plugin in each client before it rebinds.
 - **Migration:** each Proton wiki rebinds once with `/wiki:bind-reader`, in each client it uses, after the plugin update; its old items stay valid until then, and a leftover cache `Edit` item in `reader_allow` is harmless.
 - **Done:** the done run of section 3 in Copilot CLI and Claude Code on Windows, with a Claude regression ingest on Linux; Copilot CLI on Linux in the combined Linux pass. The done run records how long `changed` with `never` takes on the real root in each client. It also has, in Copilot, a `changed` with `never` over 20 KB, saved, read to its end with the reader's notes seen; and a name holding `\/` if the real drive has one. It also checks, in each client, whether a timed-out `changed` sends `notifications/cancelled` (the next call then doesn't wait behind the walk), and the contract's timeout note is narrowed to what it finds.
-- **Progress:** contract done 2026-12-17 (this pull request: `proton-files/SOURCE.md` bound to the server, `tests/test_proton_contract.py`; no core change), the done run pending.
+- **Progress:** contract done 2026-12-17 (this pull request: `proton-files/SOURCE.md` bound to the server, `tests/test_proton_contract.py`; no core change). The done run on Windows passed 2026-12-19 in Claude Code and Copilot CLI (`tests/live/results.md`, "Step P"): a new file fetched in both, a `changed never` of about 26 KB read to its end in Copilot; `changed never` takes about 30 s on the real root; no timeout and no `\/` name seen, so the contract's timeout note stands. The Linux regression ingest in Claude Code is recorded with #256; Copilot CLI on Linux is in the combined Linux pass.
 
 ### Step K: `codebase` (absorbs the Copilot plan's phase 4)
 - `git.sh`, `gh.sh` ported to `git.py`, `gh.py` on `wrapperlib` (660 bash lines, with `lib-source.sh` 790, for about 550 Python); `lib-source.sh`, `py-run.sh` and the contract parity test go (the `py-launch.sh` tombstone stays). Contract `scripts:` names the `.py` files; `read_tools` lose the `.sh` rules.
@@ -246,7 +246,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 | J jira | J1, J2, J3 | done run, L4, L8 (done 2026-12-06; a fetching Copilot ingest deferred) |
 | T ms-teams | T1 core, T2 contract, T3 and T4 fixes | done run (2026-12-09), re-run after T3 (2026-12-09, Copilot and Claude Code on Windows): done on Windows; Linux: in the combined Linux pass |
 | O onenote | [onenote-source.md](onenote-source.md) | that plan's done runs |
-| P proton-files | one (contract and tests) | the prerequisite check on Windows (the Proton hook, the CLI, the server in both clients; passed 2026-12-17); done run |
+| P proton-files | one (contract and tests) | the prerequisite check on Windows (the Proton hook, the CLI, the server in both clients; passed 2026-12-17); done run (Windows, both clients, 2026-12-19) |
 | K codebase | K1 port, K2 guard and contract | L7, done run |
 | D, G | one each, after the `gws` reader | the `gws` hook under Copilot on Windows first; done runs |
 
