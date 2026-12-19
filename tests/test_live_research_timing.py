@@ -189,6 +189,17 @@ def test_grep_pathspecs(rest, want):
     assert rt.grep_pathspecs(rest) == want
 
 
+@pytest.mark.parametrize("cmd, op", [
+    ("bash /p/sources/codebase/git.sh code grep abc -e x", "grep"),
+    ("bash /p/sources/codebase/gh.sh code pr-of abc", "pr-of"),
+    ("py -3 /p/scripts/wiki.py run codebase git.py code status", "status"),
+    ("py -3 /p/scripts/wiki.py run codebase gh.py code issue 12", "issue"),
+])
+def test_wrapper_calls_of_both_scripts_are_counted(cmd, op):
+    m = rt.WRAPPER_RE.search(cmd)
+    assert m and m.group(1) == "code" and m.group(2) == op
+
+
 def test_no_arguments_prints_usage(capsys):
     assert rt.main([]) == 0
     assert capsys.readouterr().out.startswith("usage:")

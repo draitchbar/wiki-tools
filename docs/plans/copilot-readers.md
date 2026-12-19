@@ -65,7 +65,7 @@ As planned (ruff `C901`, `PLR0911/0912/0913/0915`, `RUF100`; a `noqa` per offend
 | Copilot MCP names in the guard (exact names) | J2 | `guard.py`, `hookjson.py` |
 | Reader probe; merged bind flow | J3 | skills `ingest`, `audit`, `clarify`, `research`, `bind-reader`; schema |
 | Plugin readers: through the reader plugin's MCP server ([onenote-source.md](onenote-source.md)) | that plan | |
-| `git.py`, `gh.py` on `wrapperlib`; `lib-source.sh`, `py-run.sh` gone | K1 | `sources/codebase/`, `scripts/` |
+| `git.py`, `gh.py` on `wrapperlib`; `lib-source.sh`, `py-run.sh` gone | K2 | `sources/codebase/`, `scripts/` |
 
 **Module sizes.** `contract.py` (308 lines, imported by the guard on every call) takes only what the guard needs: item parsing and name expansion. Validation of the new forms, the Claude rule rendering, the surface and the reader runtime go in `readers.py` (about 300 lines by O2), with imports one way: the callers (`sources.py`, `install_source.py`, `wiki_check.py`) call `readers.py`, and `readers.py` imports `sourcelib` (its `out`, `Die`, `cache_dir`, the pair table), never the reverse. `sourcelib.reader_errors` and `reader_rules` keep today's forms; the callers add the new forms' errors and rules from `readers.py`. So `sourcelib.py` gains nothing in J1, and `sources.py` only call sites. The approved plan's "no `reader.py`" predates the size ADR (listed under "Changed"). `guard.py`'s ceiling, lowered by C4, is raised in J2 and O2, each saying why (the size ADR: its ceiling shows growth).
 

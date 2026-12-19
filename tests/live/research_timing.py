@@ -24,7 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 PLAN_RE = re.compile(r"runs[/\\](\d{4}-\d\d-\d\d-[^/\\\s\"']+)[/\\]plan\.md")
-WRAPPER_RE = re.compile(r"(?:\bgit\.sh|\brun\s+codebase\s+git\.py)\s+(\S+)\s+([a-z][a-z-]*)\b(.*)", re.S)
+WRAPPER_RE = re.compile(r"(?:\bg(?:it|h)\.sh|\brun\s+codebase\s+g(?:it|h)\.py)\s+(\S+)\s+([a-z][a-z-]*)\b(.*)", re.S)
 # A claim line: `C<n>` at the start of a line, after an optional list marker, heading
 # marker or bold (`C1: x`, `- C2 x`, `**C3**: x`, `1. C4) x`).
 CLAIM_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|#+[ \t]+)?(?:\*\*|__)?C\d+\b", re.M)
