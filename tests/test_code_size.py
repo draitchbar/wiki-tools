@@ -28,7 +28,11 @@ CEILINGS = {
     # checked against protected paths and source roots (Sources.bound, with paired cloud names).
     # Raised from 2757 by Copilot's read tools of workiq, its connector and browser-use, passed unbound
     # as Claude's (copilot_read), from a live denial.
-    "plugins/wiki/scripts/guard.py": 2782,
+    # Raised from 2782 by R1 (copilot-readers step K2): `^ \ { }` and a bare `--` in the call form;
+    # refusals name the form (text_form: a run call's refused text names -e and a pattern file
+    # from the type's contract, which needs the type of a call the grammar refused; form_hint
+    # shared with chained_message), a text ending in a backslash refused, ^ in save's paths.
+    "plugins/wiki/scripts/guard.py": 2801,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

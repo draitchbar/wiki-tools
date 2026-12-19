@@ -350,7 +350,7 @@ def _lines(b: bytes) -> list[str]:
 _ALLOW_BAD = re.compile(r"""[\s*?\[\]\\{}()~#="'!$`&|;<>^]""")
 # The call form's quoted argument '<text>' (guard.py's _CF_TEXT_ASCII,
 # _CF_INVISIBLE, _CF_DRIVE and _CF_DOTDOT, which a hook can't share with
-# this script; a test checks they are equal): ASCII letters, digits, space
+# this script; a test checks they are equal, the text set a subset): ASCII letters, digits, space
 # and these; any other character only as a visible Unicode letter, mark or
 # digit.
 _CF_TEXT_ASCII = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _.,:+@%=/-*?[]#")
