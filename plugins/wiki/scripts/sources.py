@@ -230,9 +230,11 @@ def check_needed(w: Wiki, k: str, f: str) -> str | None:
     # later of the last commit that added a history row of this key (every
     # ingest adds one; a second ingest on one day leaves the last_checked
     # line as it is) and the last that changed its last_checked line (a log
-    # with other rows); by date if neither was ever committed. The patterns
-    # read the same as basic and as extended regex ([|], no {n}), and a key
-    # ([a-z0-9-]) needs no escaping; the cell borders keep other keys out.
+    # with other rows); by date if neither was ever committed. A key cell may
+    # hold a note after the key ("| <day> | proton (moved) |"). The patterns
+    # read the same as basic and as extended regex ([|], no {n} and no |
+    # alternation), and a key ([a-z0-9-]) needs no escaping; the cell
+    # border, or a space and "(", keeps other keys out.
     _, changed = git(w.root, "log", "-1", "--format=%ct %cs", "--", rel)
     changed = changed.rstrip("\n")
     if not changed:
@@ -240,7 +242,8 @@ def check_needed(w: Wiki, k: str, f: str) -> str | None:
     ct, _, cs = changed.partition(" ")
     day = "-".join("[0-9]" * n for n in (4, 2, 2))
     stamped: list[str] = []
-    for pat in ("^[|] *%s *[|] *%s *[|]" % (day, k), "^last_checked_%s:" % k):
+    row = "^[|] *%s *[|] *%s" % (day, k)
+    for pat in (row + " *[|]", row + " [(]", "^last_checked_%s:" % k):
         _, o = git(w.root, "log", "-1", "--format=%ct", "-G" + pat, "--", "raw/sync-log.md")
         if o.rstrip("\n"):
             stamped.append(o.rstrip("\n"))
