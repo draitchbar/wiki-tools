@@ -134,7 +134,10 @@ def test_literal_copilot(cli, wiki):
 @pytest.mark.checks("sources-surface/shell-copilot")
 def test_shell_copilot(cli, wiki):
     """A shell item stays usable in Copilot; show prints no Reader surface
-    line there (J2's), but each item's state."""
+    line there (J2's), but each item's state. Locally the surface line
+    comes, and, as proton-files has a probe, each item's state and the
+    probe too (the local no-probe case: test_readers.py's
+    test_show_lines_copilot_and_probe_only)."""
     w = wiki({"drive": "---\nkey: drive\ntype: proton-files\nroots:\n  - /my-files/alpha\nstate:\n  - last_checked\n"
                        + items("reader", ["%s: %s" % (o, NEVER) for o in
                                           ("changed since", "list folder", "info", "size", "download")]) + "---\n"})
@@ -145,7 +148,9 @@ def test_shell_copilot(cli, wiki):
     assert "- info: %s: configured, unverified (example-never-on-path not found on PATH)\n" % NEVER in head, o
     rc, o = src(cli, w, "show", "drive")
     head = o.split("=====")[0]
-    assert rc == 0 and "Reader surface (this session: local)" in head and "Reader items in" not in head, o
+    assert rc == 0 and "Reader surface (this session: local)" in head, o
+    assert "Reader items in this session (claude-local):\n" in head, o
+    assert "\nProbe: changed since (the contract's probe: status, changed since)\n" in head, o
 
 
 @pytest.mark.checks("sources-surface/copilot-only-required")

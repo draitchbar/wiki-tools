@@ -1,0 +1,248 @@
+"""The proton-files contract's reader parts (docs/plans/copilot-readers.md,
+step P; plugins/wiki/sources/proton-files/SOURCE.md): the `proton`
+plugin's MCP server bound with a Claude literal and an `@copilot` item per
+operation, no denies, and the probe. The binding is read from the
+contract's own text, so the text and the tests can't drift: the binding
+validates, `sources settings --key` renders the six literals and the
+narrowed cache rule, `select` picks the right name in each client, the
+guard checks a bound tool's text inputs (a `download` into the cache
+passes, one naming a protected path is refused) with no core change, and
+the CLI stays denied in every shell. In-process (docs/adr.md, 6); made-up
+wiki and values."""
+
+import re
+import shutil
+
+import contract
+import pytest
+import reader_checks
+import readers
+import sourcelib
+from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from test_guard_copilot_names import INST, claude, copilot, deciding
+
+PROTON = posix(PLUGIN / "sources" / "proton-files" / "SOURCE.md")
+TEXT = (PLUGIN / "sources" / "proton-files" / "SOURCE.md").read_text(encoding="utf-8")
+LIT = "mcp__plugin_proton_proton__"
+LOCAL = readers.Session("claude-local", False, lambda _: "/bin/x")
+CLOUD = readers.Session("claude-cloud", False, lambda _: "/bin/x")
+COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
+ROOT = "/my-files/Projects/alpha/plan 2026"
+CACHE_RULE = "Edit(~/.cache/wiki-sources/*/*/**)"
+OPS = {"status": "status", "changed since": "changed", "list folder": "list", "info": "info", "size": "size",
+       "download": "download"}
+
+
+def section(name):
+    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), TEXT, re.M | re.S)
+    assert m, name
+    return m.group(1)
+
+
+def caveat(head):
+    """The Caveats bullet starting with **<head>**, with its indented lines."""
+    m = re.search(r"^- \*\*%s.*?(?=^- |\Z)" % re.escape(head), section("Caveats"), re.M | re.S)
+    assert m, head
+    return m.group(0)
+
+
+def tools():
+    """{operation: tool} from the Caveats table of the reader seen working."""
+    return dict(re.findall(r"^  \| ([a-z ]+) \| `([a-z-]+)` \|", caveat("Reader seen working"), re.M))
+
+
+def bind_items():
+    """{operation: (tool, copilot item)} from the `## Bind` bullets."""
+    rows = re.findall(r"^- \*\*([a-z ]+)\*\*: `([a-z-]+)` \(`([^`]+)`\)$", section("Bind"), re.M)
+    return {op: (t, item) for op, t, item in rows}
+
+
+def reader_items():
+    return [item for op, t in tools().items()
+            for item in ("%s: %s%s" % (op, LIT, t), "%s: mcp:proton/%s @copilot" % (op, t))]
+
+
+def instance(reader=None):
+    reader = reader_items() if reader is None else reader
+    return ("---\nkey: proton\ntype: proton-files\nroots:\n  - %s\nstate:\n  - last_checked\nreader:\n%s"
+            "reader_allow:\n  - %s\n---\n\n## Reader\nMade-up reader notes.\n"
+            % (ROOT, "".join("  - %s\n" % i for i in reader), CACHE_RULE))
+
+
+def wiki_of(tmp_path, text):
+    w = tmp_path / "pw"
+    git(tmp_path, "init", "-q", "pw")
+    write(w / "CLAUDE.md", "# W\n")
+    write(w / INST / "proton.md", text)
+    return posix(w)
+
+
+def select(w, sess, present):
+    contract._cache.clear()
+    c = contract.contract(w, "proton-files", posix(PLUGIN))
+    return readers.select(w, posix(PLUGIN), "%s/proton.md" % contract.instance_dir(w), c, sess, set(present))
+
+
+@pytest.fixture(scope="module")
+def gw(tmp_path_factory):
+    """A copy of the guard-wiki with only the proton instance, bound as
+    bind-reader drafts it (the shared guard-wiki's proton.md is untouched)."""
+    w = copytree(TESTS / "guard-wiki", tmp_path_factory.mktemp("pr") / "gw")
+    shutil.rmtree(w / INST)
+    write(w / INST / "proton.md", instance())
+    return w
+
+
+def test_contract_text_reads():
+    """The table and the Bind bullets map the six operations alike, each
+    with its `mcp:proton/<tool> @copilot` item; Bind holds no shell item
+    and no spelled-out literal (test_bind_reader's server pairing)."""
+    assert tools() == OPS
+    assert bind_items() == {op: (t, "%s: mcp:proton/%s @copilot" % (op, t)) for op, t in OPS.items()}
+    bind = section("Bind")
+    assert not re.search(r"^- `Bash\(", bind, re.M)
+    assert LIT not in bind
+    assert "`mcp__plugin_<plugin>_<server>__<tool>`, with plugin and server `proton`" in bind
+
+
+def test_contract_validates(capsys):
+    """The contract with its probe validates; the probe is status, then
+    changed since (required); the cache rule is still recommended."""
+    assert reader_checks.contract_errors(PROTON) == []
+    assert reader_checks.validate_contract(PROTON)
+    assert capsys.readouterr().err == ""
+    assert readers.probe_ops(PROTON) == ["status", "changed since"]
+    assert re.search(r"^cite_prefix: Proton\nprobe: status, changed since\noperations:$", TEXT, re.M)
+    assert "recommended_tools:\n  - %s (download)\n" % CACHE_RULE in TEXT
+
+
+def test_binding_validates(tmp_path):
+    """The two-client binding (six literal and `@copilot` pairs) with no
+    denies validates."""
+    w = wiki_of(tmp_path, instance())
+    contract._cache.clear()
+    assert reader_checks.instance_errors(w, "proton", posix(PLUGIN)) == []
+    assert sourcelib.quietly(reader_checks.validate_instance, w, "proton", posix(PLUGIN)) == (True, [])
+    assert len(reader_items()) == 2 * len(OPS)
+
+
+def test_select_per_client(tmp_path):
+    """Claude (local and cloud) picks the literals, Copilot the dashed names
+    of the `@copilot` items; the probe is status."""
+    w = wiki_of(tmp_path, instance())
+    for sess in (LOCAL, CLOUD):
+        sel = select(w, sess, [LIT + t for t in OPS.values()])
+        assert sel.out is None and dict(sel.picked) == {o: LIT + t for o, t in OPS.items()}
+        assert sel.probe == ("status", LIT + "status")
+    sel = select(w, COPILOT, ["proton-" + t for t in OPS.values()])
+    assert sel.out is None and dict(sel.picked) == {o: "proton-" + t for o, t in OPS.items()}
+    assert sel.probe == ("status", "proton-status")
+
+
+def test_select_probe_without_status(tmp_path):
+    """An instance binding only the required operations probes with changed since."""
+    w = wiki_of(tmp_path, instance([i for i in reader_items() if not i.startswith("status")]))
+    sel = select(w, COPILOT, ["proton-" + t for t in OPS.values()])
+    assert sel.probe == ("changed since", "proton-changed")
+
+
+def test_settings_key(tmp_path, cli):
+    """`sources settings proton-files --key proton`: the six literals and
+    the cache rule narrowed to the wiki and key as allow rules; the CLI's
+    deny; no Copilot names, no literal denied."""
+    w = wiki_of(tmp_path, instance())
+    o = cli("sources", "settings", "proton-files", "--key", "proton", cwd=w).out.decode("utf-8")
+    allow = o[o.index('"allow"'):o.index('"deny"')]
+    deny = o[o.index('"deny"'):]
+    assert sorted(re.findall(r'"(%s[a-z-]+)"' % re.escape(LIT), allow)) == sorted(LIT + t for t in OPS.values())
+    assert '"Edit(~/.cache/wiki-sources/pw/proton/**)"' in allow
+    assert '"Bash(proton-drive *)"' in deny
+    assert "proton-drive" not in allow
+    assert not re.search(r'"proton-[a-z]+"', allow) and LIT not in deny
+
+
+def test_mcp_tools_in_guard(gw):
+    """The binding as the guard sees it, with no core change: a bound
+    `download` into the cache with the root as base passes, and `changed`
+    with a `root` array; a `to` naming the wiki's settings or the plugins
+    folder is refused by `reader_inputs`. Copilot refuses an unbound
+    `proton-` tool by name; Claude leaves an unbound literal to its
+    settings."""
+    ok = {"path": ROOT + "/offers/a.pdf", "to": "~/.cache/wiki-sources/gw/proton", "base": ROOT}
+    walk = {"since": "2026-12-01", "root": [ROOT, "/my-files/Projects/beta"]}
+    bad = [dict(ok, to=posix(gw / ".claude" / "settings.json")), dict(ok, to="~/.claude/plugins/x")]
+    for payload, pre in ((claude, LIT), (copilot, "proton-")):
+        assert deciding(payload(pre + "download", ok), gw) == "", pre
+        assert deciding(payload(pre + "changed", walk), gw) == "", pre
+        for ti in bad:
+            assert deciding(payload(pre + "download", ti), gw) == "reader_inputs", (pre, ti["to"])
+    assert deciding(copilot("proton-trash", {"path": ROOT}), gw) == "known_tool"
+    assert deciding(claude(LIT + "trash", {"path": ROOT}), gw) == ""
+
+
+SHELLS = [("claude-bash", claude, "Bash"), ("claude-powershell", claude, "PowerShell"),
+          ("copilot-shell", copilot, "Bash")]
+
+
+def test_shell_still_denied(gw):
+    """With the instance bound to the server, the CLI stays denied in every shell."""
+    for name, payload, tool in SHELLS:
+        assert deciding(payload(tool, {"command": "proton-drive filesystem list /"}), gw) == "source_denies", name
+
+
+def test_probe_paragraph():
+    head = TEXT.split("\n## Bind\n")[0]
+    probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
+    assert "the first of `status`, `changed since`" in probe
+    assert "a failed Check" in probe and "in a terminal" in probe and "never in this session" in probe
+    assert "counts as that step's" in probe
+    assert "`never` when this run checks the source (Check's step 2), otherwise `\"<last_checked_<key>>\"`" in probe
+    assert "A run with neither Check nor List new (an audit, a clarify re-read) uses today's date instead" in probe
+    assert "run **status** if it is bound in this session and report its result, else report the error" in probe
+
+
+def test_changed_since_timeout():
+    """The walk takes minutes: the user raises the client's timeout (named
+    only in Caveats), this session goes per root, then asks for a narrower
+    root; skipped names make the walk incomplete."""
+    op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
+    assert "ask the user to raise the client's tool timeout and restart the client" in op
+    assert "MCP_TOOL_TIMEOUT" not in op and "the next call waits for that walk to finish" in op
+    assert "in this session, call it once per root" in op
+    assert "call it once per root, each with that one root, and merge the lists by date" in op
+    assert "ask the user for a narrower root" in op and "the walk is incomplete" in op
+    assert "timeout of 10 minutes" not in TEXT
+
+
+def test_caveats_text():
+    """Caveats: both tool-name forms, the plugin's server, `to` in the
+    cache and the root as `base`, the prerequisites, `\\/` as printed, saved results, the
+    server start, the OCR path file, the old user rule; the clone and shell
+    routes are gone."""
+    seen = caveat("Reader seen working")
+    assert "`mcp__plugin_proton_proton__<tool>`" in seen and "`proton-<tool>`" in seen
+    assert "`download: mcp:proton/download @copilot`" in seen and "key `proton`" in seen
+    assert "never from a clone or a script path" in seen
+    assert all("`%s%s`" % (LIT, t) in seen for t in OPS.values())
+    assert '`"~/.cache/wiki-sources/<wiki>/<key>"`' in seen and "`base`: the file's root" in seen
+    assert "the reader must receive `/my-files/a\\/b.pdf`, one backslash, exactly as printed" in seen
+    assert "only where you write the value as JSON text, such as an item of the `root` array, is that `\\\\/`" in seen
+    assert "in JSON write it" not in TEXT and "`proton: downloaded to <local path>`" in seen
+    assert "Not signed in: only `status` says so" in seen and "so run `status` to tell" in seen
+    assert "(or any call)" not in TEXT
+    assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
+    assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
+    assert "`expand-saved: wrote <path> (<n> lines, longest <m> characters)`" in seen
+    assert "past that (a `changed` with `never` on a large root), call it once per root" in seen
+    assert "the client's MCP tool timeout is the user's to raise" in seen and "`MCP_TOOL_TIMEOUT`" in seen
+    assert "Copilot CLI on Linux isn't claimed by the reader yet" in seen
+    assert "fix that and restart the client, don't rebind" in caveat("Server didn't start")
+    assert "`Proton Drive reader (proton plugin):`" in seen and "`USERPROFILE`" in seen
+    pre = caveat("Prerequisite, per machine")
+    assert "`uv`" in pre and "PATH" in pre and "`proton-drive auth login`" in pre
+    settings = caveat("Settings")
+    assert "`( ) ' & !`" in settings and "remove it by hand" in settings
+    assert "not in a cloud session" in TEXT.lower()
+    for old in ("loaded from a local clone", '--root "<root>"', '--to "<cache>" --base', "timeout of 10 minutes",
+                "commands are in its skill", "Allow the reader's command yourself"):
+        assert old not in TEXT, old

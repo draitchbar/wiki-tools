@@ -29,7 +29,7 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
    |---|---|
    | `raw` | Only what is committed: Markdown and text, `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay local. |
    | `gmail`, `google-drive`, `jira`, `ms-teams` | Through the claude.ai connector, bound locally: with cloud sessions on for the wiki, `{wiki} sources settings` gives each rule under each cloud name too (`mcp__Gmail__*`, `mcp__Microsoft_365__*` and `mcp__Microsoft-365__*`, `mcp__Atlassian_MCP__*` and `mcp__Atlassian-MCP__*`), and those lines are committed in the wiki's settings (`docs/adr.md`, 17, in wiki-tools); no binding in the cloud. Google Drive's cloud name isn't known yet, so a Drive instance can't run in a cloud session yet (Check says so and stops). Jira's find project and list remote links are unavailable there (their dispatcher is denied under its cloud name). Live checks pending (**Still to test**). Gmail is read-only, so an unsaved run writes nothing at Gmail and the next run repeats those threads. |
-   | `proton-files` | No: the reader needs a local sign-in. Routes researched: **Still to test**, Proton Drive. |
+   | `proton-files` | No: the reader needs a local sign-in; a rebound instance is listed, but `select` finds no tools there and the ingest skips it. Routes researched: **Still to test**, Proton Drive. |
    | `onenote` | Through the `onenote` reader plugin, in an environment of its own: **Reader plugins**. Its state is in the wiki's repo (`raw/state/<key>.tsv`), so a routine and a local run share it. |
    | `local-folder` | No: local folders. |
    | `codebase` | No: the clone would be a second repository, and `gh` has no login there. |
