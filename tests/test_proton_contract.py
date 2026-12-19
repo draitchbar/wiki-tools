@@ -201,20 +201,26 @@ def test_probe_paragraph():
     assert ("a **changed since** probe can't tell a missing sign-in from another error, so report the CLI's "
             "error and name `proton-drive auth login` (in a terminal, by the user) as one possible cause") in probe
     assert probe.index("never in this session. So is a result saying the CLI isn't found") < probe.index(
-        "Only **status** says")
+        "Only **status** points to the sign-in")
+    assert "show the reader's whole message (for the known reader the part after `CLI said:`" in probe
+    assert "a sign-in is the likely one" in probe
     assert "run **status** if it is bound" not in probe
 
 
 def test_changed_since_timeout():
     """The walk takes minutes: the user raises the client's timeout (named
-    only in Caveats), this session goes per root, then asks for a narrower
-    root; skipped names make the walk incomplete."""
+    only in Caveats) and restarts it; per-root calls may time out only for
+    queueing behind the old walk, so a root is too large only after the
+    restart; skipped names make the walk incomplete."""
     op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
     assert "ask the user to raise the client's tool timeout and restart the client" in op
-    assert "MCP_TOOL_TIMEOUT" not in op and "the next call waits for that walk to finish" in op
-    assert "in this session, call it once per root" in op
-    assert "call it once per root, each with that one root, and merge the lists by date" in op
-    assert "ask the user for a narrower root" in op and "the walk is incomplete" in op
+    assert "MCP_TOOL_TIMEOUT" not in op and "later calls queue behind that walk" in op
+    assert "a call per root can time out only because it waits" in op
+    assert "one call per root, each with that one root, merging the lists by date" in op
+    assert ("Conclude that a single root is too large, and ask the user for a narrower root, only when it still "
+            "times out after the client's restart") in op
+    assert "the walk is incomplete" in op and "If a single root still times out" not in op
+    assert "only after a restart does a timeout on one root mean the root is too large" in caveat("Reader seen working")
     assert "timeout of 10 minutes" not in TEXT
 
 
@@ -233,7 +239,13 @@ def test_caveats_text():
     assert ("wherever your call is written as JSON (always for an item of `root`, and for every input if your "
             "tool calls are written as JSON), that is `\\\\/`") in seen
     assert "in JSON write it" not in TEXT and "`proton: downloaded to <local path>`" in seen
-    assert "Not signed in: only `status` says so" in seen and "so run `status` to tell" in seen
+    assert "Can't reach the drive: only `status` points to the sign-in" in seen and "so run `status` to tell" in seen
+    assert "`sign in by hand in a terminal: proton-drive auth login. CLI said: <the CLI's first 200 characters>`" in seen
+    assert "treat a sign-in as the likely cause, not a certain one" in seen
+    assert "for `list`, `info`, `size` and `download` the CLI's warnings (its stderr)" in seen
+    assert "if the file isn't at the reported path, look in its folder below `<cache>`" in seen
+    assert "until the reader fixes it, use the file's folder as the root" in seen
+    assert "a missing local file after a download is not downloaded" in seen
     assert "(or any call)" not in TEXT
     assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
     assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
@@ -253,3 +265,16 @@ def test_caveats_text():
     for old in ("loaded from a local clone", '--root "<root>"', '--to "<cache>" --base', "timeout of 10 minutes",
                 "commands are in its skill", "Allow the reader's command yourself"):
         assert old not in TEXT, old
+
+
+def test_size_and_reader_bug_handling():
+    """size counts trashed files (the CLI's help), folders only, no
+    unsourced revision claim; Check reviews a file root whose name holds
+    `\\/`; Fetch skips `p` lines and treats a missing local file as not
+    downloaded; Resolve citation too."""
+    assert "**size** takes folders only and counts every file below the folder, trashed ones too" in TEXT
+    assert "all revisions" not in TEXT
+    assert "or is a file whose name holds `\\/` (**Caveats**: use its folder)" in section("Check")
+    fetch = section("Fetch")
+    assert fetch.startswith("Skip `p` lines (Proton Docs and Sheets") and "it wasn't downloaded" in fetch
+    assert "If the local file isn't there after the download, it wasn't downloaded" in section("Resolve citation")
