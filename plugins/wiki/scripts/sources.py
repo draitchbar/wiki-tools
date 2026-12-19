@@ -29,8 +29,10 @@ and `due` say so (catalog, contract and the settings reads still work). An
 instance with no reader in this session's surface (claude-local,
 claude-cloud or copilot; e.g. one whose reader items are all local
 commands, in a cloud session) is not available here (`list`, `show` and
-`due` say so). `select` picks the reader items this session calls, given
-the tool names it found in its tool list (readers.select). Writes nothing.
+`due` say so); so is an `access: filesystem` instance none of whose
+`roots:` exists on this machine (`show` and `select` refuse it, with the
+fix). `select` picks the reader items this session calls, given the tool
+names it found in its tool list (readers.select). Writes nothing.
 Exit 1: a refusal or a problem (as the bash version); exit 3: an internal
 error; exit 4: no reader in this session (select, on stdout).
 
@@ -101,6 +103,22 @@ def read_bytes(path: str) -> bytes:
         return fh.read()
 
 
+NO_ROOT = "no root is on this machine"
+
+
+def here(p: str) -> bool:
+    """Root p, as roots: holds it, exists on this machine, folder or file.
+    Expanded as wrapperlib.Root does; a Git Bash path on Windows, a drive
+    path elsewhere and `~/` without a home folder are not here."""
+    if p.replace("\\", "/").startswith("~/") and not contract._home():
+        return False
+    try:
+        n = sourcelib.native(contract.expand(p))
+    except sourcelib.GitBashPath:
+        return False
+    return os.path.isabs(n) and os.path.exists(n)
+
+
 class Wiki:
     def __init__(self, plugin: str) -> None:
         self.plugin = plugin                # native
@@ -135,7 +153,11 @@ class Wiki:
 
     def no_reader(self, c: str, f: str) -> str | None:
         """Why instance file f (contract c) has no reader in this session,
-        or None (readers.view)."""
+        or None: NO_ROOT (access: filesystem, roots: listed, none here),
+        else readers.view."""
+        roots = contract.values(f, "roots") if contract.field(c, "access") == "filesystem" else []
+        if roots and not any(map(here, roots)):
+            return NO_ROOT
         return readers.view(self.root, self.plugin, f, c, self.sess).out
 
     def print_contract(self, c: str) -> None:
@@ -274,8 +296,8 @@ def refuse_off(w: Wiki, k: str) -> None:
 
 
 def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
-    """Instance k's file, type and contract, refused unless it validates
-    and its type runs on this platform."""
+    """Instance k's file, type and contract, refused unless it validates,
+    its type runs on this platform and (access: filesystem) a root is here."""
     if not name_ok(k):
         raise Die("invalid key '%s'" % k)
     f = "%s/%s.md" % (w.idir, k)
@@ -290,6 +312,10 @@ def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
     if not w.platform_ok(c):
         raise Die("source '%s' (type %s) isn't available on %s; it supports: %s."
                   % (k, t, w.plat, " ".join(contract.list_(c, "platforms"))))
+    if w.no_reader(c, f) == NO_ROOT:
+        raise Die("source '%s' (type %s) isn't available here: %s.\nTo use it here, add this machine's path to "
+                  "its roots: (drafted, installed with {wiki} install-source-file, committed); see the type's "
+                  "contract." % (k, t, NO_ROOT))
     return f, t, c
 
 

@@ -16,7 +16,7 @@ import pytest
 
 import sourcelib
 import sources
-from conftest import PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, cloud_on, copytree, git, norm, posix, recorded, story_assert, write
+from conftest import IS_WIN, PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, cloud_on, copytree, git, msys, norm, posix, recorded, story_assert, write
 
 HOST = {"linux": "linux", "darwin": "macos"}.get(sys.platform, "windows")
 OTHER = "macos" if HOST == "linux" else "linux"
@@ -287,11 +287,15 @@ def story(tmp_path_factory, cli, pydata, request):
     write(sw / "raw/sync-log.md", "last_checked_gmail: 2026-10-01\nlast_checked_raw: never\nlast_checked_web: 2026-10-02\n")
     st = Story()
     inst = sw / ".claude/sources/instances"
+    # A home folder holding scans's second root, ~/Pictures/Receipts, so
+    # scans is available here (issue #248); code's root is nowhere. The
+    # recorded edge cases run without it: both are "available here: no".
+    (t / "home/Pictures/Receipts").mkdir(parents=True)
 
     def inproc(*args):
         """sources' Result, in-process: sources.main as wiki.py calls it."""
         return call_main(sources.main, ["--plugin", PLUGIN_BASH] + list(args), cwd=sw,
-                         env={"CLAUDE_PLUGIN_DATA": pydata})
+                         env={"CLAUDE_PLUGIN_DATA": pydata, "HOME": posix(t / "home"), "USERPROFILE": None})
 
     def srun(*args, memo=None):
         """sources' output; with memo (a dict, for steps on one unchanged
@@ -395,7 +399,8 @@ def story(tmp_path_factory, cli, pydata, request):
                 .replace("(only %s)" % OTHER, "(only @OTHER@)", 1))
 
     def se_case(args, d=sw):
-        r = cli("sources", *args, cwd=d, both=True, launcher="e2e")
+        r = cli("sources", *args, cwd=d, both=True, launcher="e2e",
+                env={"HOME": posix(t / "nohome"), "USERPROFILE": None})  # no root of scans's there
         block = "rc=%d\n-- out\n%s-- err\n%s-- merged\n%s" % (
             r.rc, r.out.decode("utf-8", "surrogateescape"), r.err.decode("utf-8", "surrogateescape"),
             r.merged.decode("utf-8", "surrogateescape"))
@@ -437,3 +442,111 @@ def test_sources(name, story):
 @pytest.mark.checks("sources/every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == sorted(NAMES)
+
+
+# Availability (issue #248): an access: filesystem instance is available here
+# only if one of its roots exists on this machine, folder or file; the
+# others are unchanged. guard-wiki's code (/home/u/src/components) and scans
+# (/home/u/Scans, ~/Pictures/Receipts) have no root here unless a test makes one.
+NO_ROOT = "available here: no (no root is on this machine)"
+REFUSED = ("sources: source '%s' (type %s) isn't available here: no root is on this machine.\nTo use it here, add "
+           "this machine's path to its roots: (drafted, installed with {wiki} install-source-file, committed); "
+           "see the type's contract.\n")
+
+
+@pytest.fixture
+def aw(tmp_path):
+    """A git copy of guard-wiki, cloud sessions on, and an empty home folder."""
+    w = copytree(TESTS / "guard-wiki", tmp_path / "aw")
+    git(w, "init", "-q")
+    cloud_on(w)
+    (tmp_path / "home").mkdir()
+    return w
+
+
+def src(cli, w, *args, remote=False):
+    env = {"HOME": posix(w.parent / "home"), "USERPROFILE": None}
+    if remote:
+        env["CLAUDE_CODE_REMOTE"] = "true"
+    r = cli("sources", *args, cwd=w, env=env)
+    return (r.rc, r.out.decode("utf-8", "surrogateescape").replace("\r", ""),
+            r.err.decode("utf-8", "surrogateescape").replace("\r", ""))
+
+
+def line(out, k):
+    return next(ln for ln in out.split("\n") if ln.startswith("- %s: " % k))
+
+
+def folder_instance(w, k, *roots):
+    write(w / (".claude/sources/instances/%s.md" % k), "---\nkey: %s\ntype: local-folder\nroots:\n%sstate:\n"
+          "  - last_checked\n---\n" % (k, "".join("  - %s\n" % r for r in roots)))
+
+
+@pytest.mark.checks("sources/available-no-root")
+def test_available_no_root(cli, aw):
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0
+    for k in ("code", "scans"):
+        assert NO_ROOT in line(o, k), o
+    assert "available here: yes" in line(o, "gmail"), o
+
+
+@pytest.mark.checks("sources/available-one-of-two")
+def test_available_one_of_two(cli, aw):
+    """scans's second root exists, its first doesn't: available, shown."""
+    (aw.parent / "home/Pictures/Receipts").mkdir(parents=True)
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0 and "valid, available here: yes" in line(o, "scans"), o
+    rc, o, e = src(cli, aw, "show", "scans")
+    assert rc == 0 and o.startswith("Source scans: valid"), (o, e)
+
+
+@pytest.mark.checks("sources/available-file-root")
+def test_available_file_root(cli, aw, tmp_path):
+    """A local-folder instance whose only root is a file stays available."""
+    write(tmp_path / "docs/bill.pdf", "%PDF-1.4\n")
+    folder_instance(aw, "bill", posix(tmp_path / "docs/bill.pdf"))
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0 and "valid, available here: yes" in line(o, "bill"), o
+    rc, o, e = src(cli, aw, "show", "bill")
+    assert rc == 0 and o.startswith("Source bill: valid"), (o, e)
+
+
+@pytest.mark.checks("sources/available-linux-path-on-windows")
+def test_available_other_platform_path(cli, aw, tmp_path):
+    """A path that names a folder only on another platform is not here: on
+    Windows a Git Bash path other than a drive's (/usr), on Linux a drive
+    path (C:/x, even with a folder C:/x below the working directory). On
+    Windows the Git Bash spelling of a drive path (/c/x) is that path."""
+    if IS_WIN:
+        folder_instance(aw, "other", "/usr")
+    else:
+        (aw / "C:/x").mkdir(parents=True)
+        folder_instance(aw, "other", "C:/x")
+    (tmp_path / "docs").mkdir()
+    folder_instance(aw, "here", msys(tmp_path / "docs"))
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0 and NO_ROOT in line(o, "other"), o
+    assert "valid, available here: yes" in line(o, "here"), o
+
+
+@pytest.mark.checks("sources/available-cloud-session")
+def test_available_cloud_session(cli, aw):
+    """A cloud session (CLAUDE_CODE_REMOTE) without the roots: unavailable,
+    show refuses, not a wrapper failure later."""
+    rc, o, _ = src(cli, aw, "list", remote=True)
+    assert rc == 0 and NO_ROOT in line(o, "scans") and NO_ROOT in line(o, "code"), o
+    assert src(cli, aw, "show", "scans", remote=True) == (1, "", REFUSED % ("scans", "local-folder"))
+
+
+@pytest.mark.checks("sources/available-tools-type-roots-unaffected")
+def test_available_tools_roots(cli, aw):
+    """proton's roots are remote paths (access: tools): no root check."""
+    rc, o, _ = src(cli, aw, "list")
+    assert rc == 0 and "valid, available here: yes" in line(o, "proton"), o
+
+
+@pytest.mark.checks("sources/show-refused-no-root")
+def test_show_refused_no_root(cli, aw):
+    assert src(cli, aw, "show", "code") == (1, "", REFUSED % ("code", "codebase"))
+    assert src(cli, aw, "show", "scans") == (1, "", REFUSED % ("scans", "local-folder"))

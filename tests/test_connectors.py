@@ -461,8 +461,12 @@ def test_show_cloud_names(tmp_path, cli):
     head = "Reader tools and their cloud names (the plugin's sources/connectors.md):"
     surface = "Reader surface (this session: %s): "
 
+    # scans (access: filesystem) is available only with a root here (issue #248): its ~/Pictures/Receipts.
+    (tmp_path / "home/Pictures/Receipts").mkdir(parents=True)
+    home = {"HOME": posix(tmp_path / "home"), "USERPROFILE": None}
+
     def show(k, remote):
-        r = cli("sources", "show", k, cwd=w, env={"CLAUDE_CODE_REMOTE": "true"} if remote else None)
+        r = cli("sources", "show", k, cwd=w, env=dict(home, CLAUDE_CODE_REMOTE="true") if remote else home)
         assert r.rc == 0, r
         return r.out.decode("utf-8", "surrogateescape")
     o = show("gmail", True)

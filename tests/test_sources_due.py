@@ -10,17 +10,24 @@ import sys
 
 import pytest
 
-from conftest import TESTS, copytree, git, write
+from conftest import TESTS, copytree, git, posix, write
 
 HOST = {"linux": "linux", "darwin": "macos"}.get(sys.platform, "windows")
 OTHER = "macos" if HOST == "linux" else "linux"
 TODAY = datetime.date.today().isoformat()
 
 
+def home(w):
+    """The home folder next to wiki w (HOME): scans's root ~/Pictures/Receipts
+    is there once the fixture makes it (code's root never is)."""
+    return {"HOME": posix(w.parent / "home"), "USERPROFILE": None}
+
+
 @pytest.fixture
 def wiki(tmp_path):
     w = copytree(TESTS / "guard-wiki", tmp_path / "dw")
     git(w, "init", "-q")
+    (tmp_path / "home/Pictures/Receipts").mkdir(parents=True)
     bk = w / ".claude/sources/types/bookish/SOURCE.md"
     text = re.sub(r"(?m)^  - (linux|macos|windows)\n", "", bk.read_text())
     write(bk, text.replace("platforms:\n", "platforms:\n  - %s\n" % OTHER, 1))
@@ -42,7 +49,7 @@ def wiki(tmp_path):
 
 
 def due(cli, w, *args):
-    r = cli("sources", "due", *args, cwd=w)
+    r = cli("sources", "due", *args, cwd=w, env=home(w))
     return r.rc, r.merged.decode("utf-8", "surrogateescape").replace("\r", "")
 
 
@@ -89,7 +96,7 @@ def test_due_raw_and_check_needed(cli, wiki):
 
 
 def show(cli, w, key):
-    r = cli("sources", "show", key, cwd=w)
+    r = cli("sources", "show", key, cwd=w, env=home(w))
     return r.merged.decode("utf-8", "surrogateescape").replace("\r", "")
 
 
@@ -155,6 +162,19 @@ def test_check_needed_same_day_ingest(cli, wiki):
     write(log, log.read_text() + "| 2026-10-03 | gmail (after the instance edit) | nothing new |\n")
     commit("2026-10-03T20:00:00", "Ingest gmail: nothing new")
     assert "Check needed" not in show(cli, wiki, "gmail")
+
+
+@pytest.mark.checks("sources/due-skips-no-root")
+def test_due_skips_no_root(cli, wiki):
+    """An access: filesystem instance none of whose roots is on this
+    machine (issue #248): skipped with the reason, as /wiki:ingest all does."""
+    (wiki.parent / "home/Pictures/Receipts").rmdir()
+    rc, out = due(cli, wiki)
+    assert rc == 0
+    assert out == expected(
+        ["- gmail: last checked 2026-10-02"],
+        ["- raw: nothing new in raw/ since 2026-10-05", "- tracker: checked today"],
+        SKIPPED[:4] + ["- scans: no root is on this machine"] + SKIPPED[4:])
 
 
 def test_due_nothing(cli, tmp_path):

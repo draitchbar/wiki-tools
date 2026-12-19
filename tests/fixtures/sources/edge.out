@@ -239,11 +239,11 @@ Sources of sw (platform: @HOST@):
 - raw: built in (raw/), last checked: no last_checked_raw line
 - bad: type gmail (standard), INVALID (run: {wiki} sources show bad), available here: yes, last checked: no last_checked_bad line
 - books: type bookish (local), valid, available here: no (only @OTHER@), last checked: no last_checked_books line
-- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: yes, last checked: no last_checked_code line
+- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: no (no root is on this machine), last checked: no last_checked_code line
 - gmail: type gmail (standard), valid, available here: yes, last checked: 2026-10-01
 - odd: type nosuchtype: UNKNOWN TYPE
 - proton: type proton-files (standard), valid, available here: yes, last checked: no last_checked_proton line
-- scans: type local-folder (standard), valid, available here: yes, last checked: no last_checked_scans line
+- scans: type local-folder (standard), valid, available here: no (no root is on this machine), last checked: no last_checked_scans line
 - teams: type ms-teams (standard), valid, available here: yes, last checked: no last_checked_teams line
 - tracker: type jira (standard), valid, available here: yes, last checked: no last_checked_tracker line
 - two: type ?: UNKNOWN TYPE
@@ -255,11 +255,11 @@ Sources of sw (platform: @HOST@):
 - raw: built in (raw/), last checked: no last_checked_raw line
 - bad: type gmail (standard), INVALID (run: {wiki} sources show bad), available here: yes, last checked: no last_checked_bad line
 - books: type bookish (local), valid, available here: no (only @OTHER@), last checked: no last_checked_books line
-- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: yes, last checked: no last_checked_code line
+- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: no (no root is on this machine), last checked: no last_checked_code line
 - gmail: type gmail (standard), valid, available here: yes, last checked: 2026-10-01
 - odd: type nosuchtype: UNKNOWN TYPE
 - proton: type proton-files (standard), valid, available here: yes, last checked: no last_checked_proton line
-- scans: type local-folder (standard), valid, available here: yes, last checked: no last_checked_scans line
+- scans: type local-folder (standard), valid, available here: no (no root is on this machine), last checked: no last_checked_scans line
 - teams: type ms-teams (standard), valid, available here: yes, last checked: no last_checked_teams line
 - tracker: type jira (standard), valid, available here: yes, last checked: no last_checked_tracker line
 - two: type ?: UNKNOWN TYPE
@@ -656,10 +656,10 @@ Sources of sw (platform: @HOST@):
 - raw: built in (raw/), last checked: no sync-log
 - bad: type gmail (standard), INVALID (run: {wiki} sources show bad), available here: yes, last checked: no sync-log
 - books: type bookish (local), valid, available here: no (only @OTHER@), last checked: no sync-log
-- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: yes, last checked: no sync-log
+- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: no (no root is on this machine), last checked: no sync-log
 - gmail: type gmail (standard), valid, available here: yes, last checked: no sync-log
 - proton: type proton-files (standard), valid, available here: yes, last checked: no sync-log
-- scans: type local-folder (standard), valid, available here: yes, last checked: no sync-log
+- scans: type local-folder (standard), valid, available here: no (no root is on this machine), last checked: no sync-log
 - teams: type ms-teams (standard), valid, available here: yes, last checked: no sync-log
 - tracker: type jira (standard), valid, available here: yes, last checked: no sync-log
 -- err
@@ -668,10 +668,10 @@ Sources of sw (platform: @HOST@):
 - raw: built in (raw/), last checked: no sync-log
 - bad: type gmail (standard), INVALID (run: {wiki} sources show bad), available here: yes, last checked: no sync-log
 - books: type bookish (local), valid, available here: no (only @OTHER@), last checked: no sync-log
-- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: yes, last checked: no sync-log
+- code: type codebase (standard), research (/wiki:research code "<question>"; not ingested), valid, available here: no (no root is on this machine), last checked: no sync-log
 - gmail: type gmail (standard), valid, available here: yes, last checked: no sync-log
 - proton: type proton-files (standard), valid, available here: yes, last checked: no sync-log
-- scans: type local-folder (standard), valid, available here: yes, last checked: no sync-log
+- scans: type local-folder (standard), valid, available here: no (no root is on this machine), last checked: no sync-log
 - teams: type ms-teams (standard), valid, available here: yes, last checked: no sync-log
 - tracker: type jira (standard), valid, available here: yes, last checked: no sync-log
 == show gmail
