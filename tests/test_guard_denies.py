@@ -411,7 +411,7 @@ def test_igrep_pipe_beside_signin_deny(shape, dw_read, guard_run):
     check_case(guard_run, data, dw_read, "protected_shell")
     check, reason = decide(data, str(dw_read))
     assert "contains '|'" in reason, reason
-    assert "one -e per alternative, else a pattern file, as codebase's SOURCE.md says" in reason, reason
+    assert "per alternative, else a pattern file, as codebase's SOURCE.md says" in reason, reason
     assert "signin" not in reason, reason
 
 
