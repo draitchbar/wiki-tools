@@ -1,6 +1,6 @@
 ---
 name: design-feature-ai
-description: "Design a feature of this repo for the owner's approval. Argument, a description, words naming a docs/roadmap.md item, or both. Grills the user on intent, sizes the work, researches (online and the ADRs), has one or more competing designs drafted in subagents, grades and distills them, has the result reviewed, preferably on a stronger model than the drafting one, until no blocker or major is left (at most 3 rounds), and hands back a TL;DR with a staged delivery plan, a spike first if one is needed. On approval, one pull request with docs/plans/<slug>.md and the roadmap item, followed until ready. Never merges, never builds. Only for a wiki-tools session, and only when the user runs /design-feature-ai."
+description: "Design a feature of this repo for the owner's approval. Argument, a description, words naming a docs/roadmap.md item, or both. Asks the user anything unclear about their intent, sizes the work, researches (online and the ADRs), has one or more competing designs drafted in subagents, grades and distills them, has the result reviewed on the strongest model the session offers, until no blocker or major is left (at most 3 rounds), and hands back a TL;DR with a staged delivery plan, a spike first if one is needed. On approval, one pull request with docs/plans/<slug>.md and the roadmap item, followed until ready. Never merges, never builds. Only for a wiki-tools session, and only when the user runs /design-feature-ai."
 argument-hint: "<description and/or roadmap item>"
 disable-model-invocation: true
 ---
@@ -21,7 +21,7 @@ Repo rules: `AGENTS.md` and `CONTRIBUTING.md`; they win over this skill. **Chall
 - Set up as in `docs/agent-pr-flow.md`, "Set up".
 - An earlier run: an open pull request on `<agent>/design-<slug>` (`gh pr list --state all --search <slug>`): go to step 7 and follow it. Anything else restarts from step 1 (the scratchpad is per session).
 
-## 1. Grill on intent
+## 1. Ask anything unclear about the intent
 Intent always, facts never. Read first: `docs/adr.md` (the decisions the goal touches), `docs/roadmap.md`, the docs and code of the area. What they answer is not a question.
 
 - Walk the intent tree **one question at a time**, each with your recommended answer as the first option and only the context needed to answer it: scope and what "done" means; requirements and constraints (which ADRs and repo rules bind; challenging one is allowed, its change is the user's to accept); platforms, clients and surfaces; who uses it and how; what may change for existing wikis and for Claude or Copilot users; what the prior work (a plan, a spike, a closed pull request) counts as.
@@ -29,7 +29,7 @@ Intent always, facts never. Read first: `docs/adr.md` (the decisions the goal to
 - Stop when the goal set is clear. Show it once as a short summary (the user's answers, marked as theirs) and go on; the user can correct it at any point.
 
 ## 2. Size the work
-Decide the depth and say why, with a rough cost (subagents and their models); the user may overrule:
+Decide the depth and say why, with a rough cost (subagents and their tiers, `docs/agent-pr-flow.md`, "Models"); the user may overrule:
 - **Small** (one area, one obvious approach, no ADR touched): one design, one review round.
 - **Large or contested** (a new mechanism or dependency, an ADR changed, the guard, a migration for existing wikis, several reasonable approaches): two or three competing designs, then grading, distilling and review rounds.
 
@@ -50,7 +50,7 @@ Decide the depth and say why, with a rough cost (subagents and their models); th
 - **Distill** one candidate: the winner as the backbone, plus what the others do better, where it doesn't add a second mechanism for one job. Mark every proposed change to an ADR, `AGENTS.md`, `CONTRIBUTING.md` or an agent file as **pending the user's acceptance**, with the alternative that keeps the rule, so a "no" doesn't leave the design without one. Write it in the scratchpad as the plan file will read: goal and requirements, the design in a few lines, the sections, delivery (step 3), risks, rejected alternatives with their grades, evidence. With one design (a small goal), it is that design, checked by you.
 
 ## 6. Review until it holds
-- A reviewer subagent, if possible on a stronger model than the one that drafted the designs, at least the same (`docs/agent-pr-flow.md`, "Models", the review row; **Copilot CLI:** rubber duck, as in `/implement-feature-ai` step 4), with fresh context: give it the brief, the distilled design and the candidate designs, not your conclusions. Ask for an adversarial review: does it pass the gate; are the key mechanisms correct (verified by running things where it can); is the complexity claim credible; can each phase ship alone; what is missing against the ADRs and `AGENTS.md`; its own grades. Findings as blocker, major or minor, each with evidence and a fix, written to the scratchpad.
+- A reviewer subagent on the strongest tier, never below the designers' (`docs/agent-pr-flow.md`, "Models", the review row; **Copilot CLI:** rubber duck, as in `/implement-feature-ai` step 4), with fresh context: give it the brief, the distilled design and the candidate designs, not your conclusions. Ask for an adversarial review: does it pass the gate; are the key mechanisms correct (verified by running things where it can); is the complexity claim credible; can each phase ship alone; what is missing against the ADRs and `AGENTS.md`; its own grades. Findings as blocker, major or minor, each with evidence and a fix, written to the scratchpad.
 - Check each finding; fold in what is real, and record each with its outcome (a "Review outcomes" section). Send the revision back to the same reviewer (Claude Code: SendMessage) to verify the fixes and look for new problems.
 - Stop when the reviewer reports no blocker or major and agrees the design is ready. After **3 rounds**, stop anyway and show the user what is still open.
 

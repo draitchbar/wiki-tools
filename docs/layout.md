@@ -11,7 +11,7 @@ AGENTS.md, CLAUDE.md              rules for coding agents; CLAUDE.md only import
 .claude/skills/new-source-type/   repo-local skill (Claude Code and Copilot CLI): add or promote a standard source type
 .claude/skills/fix-issues-ai/     repo-local skill (both agents): triage issues, fix each in its own pull request, follow it until ready to merge
 .claude/skills/implement-feature-ai/  repo-local skill (both agents): a goal or roadmap item, its open choices settled (the user asked only what is unsure and hard to revert), designed or planned, built by subagents in one pull request
-.claude/skills/design-feature-ai/  repo-local skill (both agents): a goal or roadmap item, the user grilled on intent, competing designs graded and distilled, reviewed until it holds, a design pull request with a staged delivery plan
+.claude/skills/design-feature-ai/  repo-local skill (both agents): a goal or roadmap item, the user asked anything unclear about their intent, competing designs graded and distilled, reviewed until it holds, a design pull request with a staged delivery plan
 plugins/wiki/
   schema/                         shared wiki schema, loaded at session start by wiki.py hook session-start
   templates/project-settings.json core of a wiki's .claude/settings.json (source rules come from the types)

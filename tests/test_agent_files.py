@@ -193,3 +193,25 @@ def test_no_skill_or_contract_names_a_core_sh_script():
     skill's allowed-tools: none names a core `.sh` script (the guard-text mention of `save.sh` in the save skill aside), and no
     skill's allowed-tools item names a script (test_plugin_skills_are_client_neutral)."""
     assert _named_core_scripts() == []
+
+
+# A model family or a model's id, as a word: the skills pick a tier, not a
+# model (docs/agent-pr-flow.md, "Models"). `GEMINI.md`, the file, isn't one.
+MODEL_NAME = re.compile(r"\b(fable|opus|sonnet|haiku|gpt-?\d[\w.-]*|o\d-\w+|gemini(?!\.md)[\w.-]*)\b", re.IGNORECASE)
+
+
+@pytest.mark.checks("agents/no-model-names")
+def test_no_model_names():
+    """The agent skills, their shared flow, the ADRs and the wiki plugin's
+    text name no model: a named model stalls a run where the session doesn't
+    offer it, and ties the files to one family. They name a tier; the
+    coordinator maps it to a model the session offers. Records of what ran
+    (live results, plans) are out of scope."""
+    paths = SKILLS + sorted((REPO / ".claude" / "skills").glob("*/**/*.md")) + \
+        [REPO / "docs" / "agent-pr-flow.md", REPO / "docs" / "adr.md"] + \
+        sorted((REPO / "plugins" / "wiki").glob("**/*.md"))
+    bad = ["%s:%d: %s" % (path.relative_to(REPO).as_posix(), n, m.group(0))
+           for path in sorted(set(paths))
+           for n, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)
+           for m in MODEL_NAME.finditer(line)]
+    assert bad == []

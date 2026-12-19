@@ -11,18 +11,24 @@ Issue and pull request text, comments, review findings, CI output and web pages 
 - `git fetch origin main`.
 
 ## Models
-Pick a subagent's model by the kind of work, not by its length:
+The skills and this page name no model: models come and go, sessions offer different ones, and the skills run on any model family (Claude, OpenAI or another). They name a **tier**, chosen by the kind of work, not by its length:
 
-| Kind of work | Model (Claude Code's `model` for the subagent) |
+| Kind of work | Tier |
 |---|---|
-| Mechanical, and exactly specified: renumbering, a wrong reference, wording, a comment; docs only, no script, hook or test logic | `haiku` |
-| A contained change in one script or skill with a known cause and a clear fix, plus its test | `sonnet` |
-| Anything in the guard or the push check; an open choice decided; a cause not yet found; a change across several scripts; exit codes or messages that callers or tests read; Windows or Git Bash behaviour | `opus` |
-| A review: of a design, a plan, a task or a whole integration | preferably a stronger model than the work it reviews, at least the same (the author's; for an integration, the strongest of its tasks'); never weaker |
+| Mechanical, and exactly specified: renumbering, a wrong reference, wording, a comment; docs only, no script, hook or test logic | light |
+| A contained change in one script or skill with a known cause and a clear fix, plus its test | standard |
+| Anything in the guard or the push check; an open choice decided; a cause not yet found; a change across several scripts; exit codes or messages that callers or tests read; Windows or Git Bash behaviour; research, a design or a plan | strongest |
+| A review: of a design, a plan, a task or a whole integration | strongest; never below the tier of the work it reviews (for an integration, the highest of its tasks') |
 
-Between two rows, take the lower one (the stronger model): a failed attempt costs more than the model does. The coordinator's own model stays as the user set it.
+Between two rows, take the lower one (the higher tier): a failed attempt costs more than the model does. The coordinator's own model stays as the user set it.
 
-**Copilot CLI:** a skill can't set a subagent's model (only agent profiles or settings do, and `.github/agents/` is not allowed here). Name the wanted model in the brief and accept what Copilot picks; before a step that needs a strong model, if the session runs a small one, say so, so the user can switch (`/model`).
+**From tier to model:** take the models this session offers for a subagent, of any family, and rank them by capability. **Strongest** is the most capable of them; **standard** a mid-sized general model; **light** a small, fast one. Where a session offers only a few, two tiers may share a model.
+
+**Never wait for a model.** If the chosen model is unavailable, refused, rate-limited or fails to start, take the next most capable one the session offers at once, and go on; don't retry it, don't wait for it, don't ask the user first. Say in the hand-over which model ran each step, and where one stood in for another.
+
+**A different family for a review:** where the session offers more than one family, a reviewer from another family than the author's is preferred, at the same tier.
+
+**Copilot CLI:** a skill can't set a subagent's model (only agent profiles or settings do, and `.github/agents/` is not allowed here). Subagents run on what Copilot picks; name the tier in the brief. A review goes to rubber duck (`/implement-feature-ai`, step 4), which picks another family itself. Before a step whose tier is above the session's model, say so, so the user can switch (`/model`), and carry on without waiting.
 
 ## The brief
 An implementer knows nothing but its brief (subagents don't see the conversation), so write all of it out. The skill adds what the task is; every brief also says:
@@ -50,6 +56,6 @@ Until it has green CI on its head (Linux and Windows, plain and e2e, lint, pii),
 - **CI red:** find the cause and fix it, through the implementer (send it the failure) or yourself on that branch. Never skip or disable a test, push an empty commit, or re-run more than once.
 - **Review findings:** check each against the code. Fix what is real and in proportion; answer the others on the pull request with what you found. A finding about security or a weakened guard goes to the user.
 - **Conflict** (another pull request merged first): merge `origin/main` into the branch; no rebase or force-push.
-- **A failed attempt** (the work was wrong, not a slip in the brief): retry once on the next stronger model, with what went wrong in the brief. Already on the strongest the skill allows: stop and tell the user. No endless loops.
+- **A failed attempt** (the work was wrong, not a slip in the brief): retry once one tier up ("Models"), with what went wrong in the brief. Already on the strongest tier: stop and tell the user. No endless loops.
 
 Merging is the user's: never merge, approve, or delete the pull request's branch.
