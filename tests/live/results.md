@@ -432,6 +432,24 @@ A work wiki after #247's merge (`a63d72d`), first with no `cloud` section, then 
 
 **Not yet run:** C3's revocation (postponed by the user).
 
+## Step P: Claude Code on Linux (2026-12-19, Claude Code 2.1.353)
+proton-files through the proton plugin's MCP server in a real personal wiki on Linux, after #254's merge, with the proton reader run from its clone at `301833b` (after #42 and #44 there); one instance, one root of 32 folders, 201 files and 7 Proton Docs or Sheets. Wiki, root, folder and file names left out.
+
+**Passed.**
+- **Regression ingest, old binding** (`drive.sh` items, before the rebind): read and committed as before; `changed` about 18 s.
+- **Reader tools:** `status` said signed in, the CLI's syntax as recorded.
+- **Bind:** `/wiki:bind-reader` drafted the six MCP items; `check-settings` clean; bind tests 1-6 passed; `info` on the root's parent refused by the reader ("… is outside the given roots.").
+- **Ingest through MCP:** `changed never` in about 20 s (about 27,000 characters, inline, no saved-result file); List new about 19 s; no timeouts; nothing new.
+- **Second ingest:** passed, but "Check needed" came back (found, below).
+- **Audit** (`/wiki:audit` on a page citing two Proton files): both citations resolved by their path below the root and downloaded fresh into the wiki's cache through `download`; one file name held a comma, spaces and a non-ASCII letter.
+
+**Found:**
+- `sources show` kept saying "Check needed" after the ingest: the session had written the history row's key cell as `proton (<note>)`, which the commit search didn't take as the key's row. Fixed: a note after the key counts, and the ingest skill says to keep the key alone in its cell.
+- `/wiki:bind-reader` took the whole argument, extra words included, as the instance key.
+- `sources settings proton-files --key <key>` printed the installed binding (the old `drive.sh` rule) before the rebind, not the drafted one.
+
+**Not exercised:** the wiki guard's refusal of the CLI through the shell (the proton plugin's own hook refused it first); a download in an ingest's Fetch; the refusal of a new Doc or Sheet; a timeout; names with `\/`; several roots; Copilot CLI on Linux (the combined Linux pass).
+
 ## Step P: Claude Code on Windows (2026-12-19, Claude Code 2.1.353)
 proton-files through the proton plugin's MCP server in a real personal wiki on Windows 11, with the wiki plugin at `e57395b`, the proton plugin loaded from its clone and CLI 0.9.0; one instance, one root of 32 folders, about 200 files. As reported by the wiki's session. A first pass ran on the reader at `1b32e47`, which lacks `f93580f` (the contract's minimum); the steps below were run again on `301833b` unless they say otherwise. Wiki, root, folder and file names left out.
 

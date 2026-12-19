@@ -145,6 +145,17 @@ def test_check_needed_same_day_ingest(cli, wiki):
     commit("2026-10-03T17:00:00", "Ingest gmail again")
     assert "Check needed" not in show(cli, wiki, "gmail")
 
+    # A note after the key in its cell is still this key's row; a key this
+    # one is the start of, with a note, is not.
+    write(gm, gm.read_bytes() + b"Yet more notes.\n")
+    commit("2026-10-03T18:00:00", "Edit the gmail instance a third time")
+    write(log, log.read_text() + "| 2026-10-03 | gmail-archive (moved) | 1 thread |\n")
+    commit("2026-10-03T19:00:00", "Ingest gmail-archive")
+    assert "Check needed: the instance file changed" in show(cli, wiki, "gmail")
+    write(log, log.read_text() + "| 2026-10-03 | gmail (after the instance edit) | nothing new |\n")
+    commit("2026-10-03T20:00:00", "Ingest gmail: nothing new")
+    assert "Check needed" not in show(cli, wiki, "gmail")
+
 
 def test_due_nothing(cli, tmp_path):
     w = copytree(TESTS / "guard-wiki", tmp_path / "dw")
