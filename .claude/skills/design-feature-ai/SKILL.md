@@ -1,6 +1,6 @@
 ---
 name: design-feature-ai
-description: "Design a feature of this repo for the owner's approval. Argument, a description, words naming a docs/roadmap.md item, or both. Grills the user on intent, sizes the work, researches (online and the ADRs), has one or more competing designs drafted in subagents, grades and distills them, has the result reviewed on the strongest model until no blocker or major is left (at most 3 rounds), and hands back a TL;DR with a staged delivery plan, a spike first if one is needed. On approval, one pull request with docs/plans/<slug>.md and the roadmap item, followed until ready. Never merges, never builds. Only for a wiki-tools session, and only when the user runs /design-feature-ai."
+description: "Design a feature of this repo for the owner's approval. Argument, a description, words naming a docs/roadmap.md item, or both. Grills the user on intent, sizes the work, researches (online and the ADRs), has one or more competing designs drafted in subagents, grades and distills them, has the result reviewed, on the drafting model or a stronger one, until no blocker or major is left (at most 3 rounds), and hands back a TL;DR with a staged delivery plan, a spike first if one is needed. On approval, one pull request with docs/plans/<slug>.md and the roadmap item, followed until ready. Never merges, never builds. Only for a wiki-tools session, and only when the user runs /design-feature-ai."
 argument-hint: "<description and/or roadmap item>"
 disable-model-invocation: true
 ---
