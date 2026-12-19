@@ -295,6 +295,14 @@ def test_a_plan_edit_in_an_older_run_folder_is_no_new_run(tmp_path):
     assert [(r.sid, rt.row(r)[1]) for r in runs] == [("abcdef12", "0.2")]  # 20 to 30 s, from the later folder
 
 
+@pytest.mark.parametrize(("day", "runs"), [("2026-11-30", 1), ("2026-11-28", 0)])
+def test_a_plan_folder_dated_the_day_before_still_starts_a_run(tmp_path, day, runs):
+    # the write is at 09:00 UTC on 2026-12-01: the local day is 11-30 or 12-01 in every zone, so a
+    # folder of 11-30 is within a day of it and one of 11-28 is not
+    entries = [human(0), use(1, "m1", ("w", *write(RUN_DIR.replace("2026-12-01", day) + "/plan.md"))), text(10, "m2")]
+    assert len(active_of(tmp_path, entries)) == runs
+
+
 def test_claims_and_citations_forms_and_edits(tmp_path):
     first = "C1: a\nC2. b\n- C3) c\nC4 - d\nC5 \u2013 e\n**C6**: f\nC7\n- C8 bare\nC9x no\nC10a no\nsee C11 no\n"
     cites = "p/q.java#L10 @abcdef1234\nr.java#L1-L2 @worktree\ns.java#L3-L4 @abcdef1234\nt.java#L5-L6\n"

@@ -20,7 +20,7 @@ import re
 import shlex
 import statistics
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 PLAN_RE = re.compile(r"runs[/\\](\d{4}-\d\d-\d\d-[^/\\\s\"']+)[/\\]plan\.md")
@@ -34,8 +34,7 @@ ANSWER_SHELL_RE = re.compile(r">\s*\S*answer\.md|tee\b.*answer\.md|sed\s+-i.*ans
 COPY_RE = re.compile(r"\b(?:cp|mv)\s+([^;&|<>\n]*)")
 # Not the user: background notices, hook and command output, `!` shell input and output. A typed slash command
 # (<command-name>, <command-message>) is the user's message.
-NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<command-stdout", "<bash-stdout",
-            "<bash-stderr", "<bash-input")
+NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<bash-stdout", "<bash-stderr", "<bash-input")
 # Flags of `grep` that take a value in the forms K3 adds (-A/-B/-C a line count, -x a
 # path to exclude; -e, a pattern, is handled apart). Every other flag is read as a
 # bare one (-l, -n, -w, -F, -i), so a value after it would count as a pathspec.
@@ -166,10 +165,11 @@ class Run:
 
 
 def plan_folder(block: dict, t: datetime) -> str | None:
-    """The run folder whose plan.md the call writes, if that folder is dated on the write's own day or later.
+    """The run folder whose plan.md the call writes, if that folder is dated no earlier than the day before the write.
 
     An older folder is an edit of an earlier run's plan, not a new run. The day is
-    the local one, as the folder's date is (the transcript's times are UTC)."""
+    the local one, as the folder's date is (the transcript's times are UTC); the
+    day's tolerance keeps a run going past midnight, or read in another time zone."""
     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
     name = block.get("name")
     m = None
@@ -183,7 +183,7 @@ def plan_folder(block: dict, t: datetime) -> str | None:
         dated = date.fromisoformat(m.group(1)[:10])
     except ValueError:
         return None
-    return m.group(1) if dated >= t.astimezone().date() else None
+    return m.group(1) if dated >= t.astimezone().date() - timedelta(days=1) else None
 
 
 def find_runs(sid: str, main: list[dict]) -> list[Run]:
