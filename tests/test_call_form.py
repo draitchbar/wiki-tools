@@ -32,11 +32,13 @@ import itertools
 import json
 import os
 import shutil
+import re
 import subprocess
 
 import pytest
 
 import guard
+from codebase_story import doc_regex_forms
 from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
 from test_guard import _link, _long_short, _place, gw  # noqa: F401
 
@@ -345,13 +347,21 @@ def test_main_op_not_plain(args, gw):  # noqa: F811
     assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
 
 
+_PATFILE = (" For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
+            "file, as codebase's SOURCE.md says.")
+
+
 @pytest.mark.parametrize("args,hint", [
     pytest.param("run codebase git.py code grep ref 'Foo|Bar'",
-                 " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
-                 "file, as codebase's SOURCE.md says.", id="call-form/text-form-pattern-file"),
+                 _PATFILE, id="call-form/text-form-pattern-file"),
     pytest.param("run codebase git.py code grep ref 'Foo\\'",
-                 " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
-                 "file, as codebase's SOURCE.md says.", id="call-form/text-form-trailing-backslash"),
+                 _PATFILE, id="call-form/text-form-trailing-backslash"),
+    pytest.param("run codebase git.py code grep ref -e '-x'", _PATFILE, id="call-form/text-form-leading-dash"),
+    pytest.param("run codebase git.py code grep ref 'http://x'", _PATFILE, id="call-form/text-form-url"),
+    pytest.param("run codebase git.py code grep ref '^/x'", _PATFILE, id="call-form/text-form-slash-rewrite"),
+    pytest.param("run local-folder read.py scans info '~x'",
+                 " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-value-contract"),
+    pytest.param("run codebase git.py code grep ref 'a/../b'", "'@<path>'.", id="call-form/text-form-dotdot"),
     pytest.param("run local-folder read.py scans info 'a(b'",
                  " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-contract"),
     pytest.param("run nosuch x.py k 'a|b'", "'@<path>'.", id="call-form/text-form-unknown-type"),
@@ -359,12 +369,48 @@ def test_main_op_not_plain(args, gw):  # noqa: F811
     pytest.param("run codebase git.py code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
 ])
 def test_text_form(args, hint, gw):  # noqa: F811
-    """A run call's '<text>' refused for a character names the form to use,
+    """A run call's argument refused for a character or a value rule (a
+    leading - @ ~ /, a :/ or =/, a / Git Bash rewrites) names the form to use,
     from the type's contract, in chained_message's words (form_hint): a
     pattern file only when the contract mentions pattern files. Other
     refusals keep their text."""
     d, why = _guard(gw, _cf_root(PLUGIN_P, args))
     assert d == "deny" and why.endswith(hint), why
+
+
+_REGEX_FORMS = doc_regex_forms()
+
+
+@pytest.mark.parametrize("span", [pytest.param(k, id="call-form/doc-regex %s" % k) for k in _REGEX_FORMS])
+def test_doc_regex_forms(span, gw):  # noqa: F811
+    """Every regex form codebase's SOURCE.md documents passes the guard as
+    an agent's call (git.py runs each in test_codebase_grep)."""
+    args = " ".join("'%s'" % a if a[:1] != "-" and not re.fullmatch(r"[A-Za-z0-9_.:+%-]+", a) else a
+                    for a in _REGEX_FORMS[span])
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code " + args), agent="a1")
+    assert d == "allow", (args, why)
+
+
+def test_doc_regex_forms_found():
+    """The paragraph still holds the forms (the parse found them)."""
+    assert len(_REGEX_FORMS) >= 7 and "-e '[-]{2}'" in _REGEX_FORMS, _REGEX_FORMS
+
+
+@pytest.mark.parametrize("arg,part", [
+    pytest.param("'-{2}'", "starts with '-'", id="call-form/regex-dash"),
+    pytest.param("'[/]x'", "holds a '/'", id="call-form/regex-bracket-slash"),
+    pytest.param("'^/x'", "holds a '/'", id="call-form/regex-anchor-slash"),
+    pytest.param("'~x'", "holds '~'", id="call-form/regex-tilde"),
+    pytest.param("'/x'", "starts with '/'", id="call-form/regex-slash"),
+    pytest.param("'http://x'", "holds ':/'", id="call-form/regex-url"),
+    pytest.param("'a=/b'", "holds '=/'", id="call-form/regex-eq-slash"),
+    pytest.param("'a\\'", "ends with '\\'", id="call-form/regex-backslash-end"),
+])
+def test_doc_regex_refused(arg, part, gw):  # noqa: F811
+    """What SOURCE.md says the call form refuses is refused, naming the
+    pattern file (text_form)."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref -e " + arg), agent="a1")
+    assert d == "deny" and part in why and why.endswith(_PATFILE), why
 
 
 @pytest.mark.checks("call-form/root-realpath-link")

@@ -8,7 +8,7 @@ has/chk/eq."""
 
 import pytest
 
-from codebase_story import build, names, rev
+from codebase_story import build, doc_regex_forms, names, rev
 from conftest import git, spellings, story_assert, write
 
 NAMES = names(__file__)
@@ -33,6 +33,11 @@ def story(tmp_path_factory, run):
     has("codebase/grep-patfile-or", o, "app/src/A.java#L7: L6")
     has("codebase/grep-patfile-head", o, "3 patterns from runs/r1/p.txt: FO+|zzz|^L6$|b1 in lib/* app/*\n")
     has("codebase/grep-patfile-sub", o, "lib/B2.java#L1: b1")
+    # Every regex form SOURCE.md documents runs (the guard's side:
+    # test_call_form's doc-regex cases).
+    write(cache / "runs/r1/p1.txt", "FO+\n")
+    runs = {k: cbn("code", *v) for k, v in doc_regex_forms().items()}
+    chk("codebase/grep-doc-forms", all(rc == 0 and "\n" in o for o, rc in runs.values()), runs)
     write(cache / "many.txt", "".join("p%d\n" % i for i in range(21)))
     write(cache / "empty.txt", "")
     # One call per refusal: the name check (a leading / or ..), dots inside,
@@ -84,11 +89,16 @@ def story(tmp_path_factory, run):
         and not any(s in o for s in spellings(cbhome)), o)
     # The cap: git grep is stopped after 200 lines.
     write(c.clone / "lib/many.txt", "".join("m%d\n" % i for i in range(250)))
-    git(c.clone, "add", "lib/many.txt")
+    write(c.clone / "lib/dash.txt", "a - b\na -- b\n")
+    git(c.clone, "add", "lib/many.txt", "lib/dash.txt")
     git(c.clone, "commit", "-qm", "many")
     o = out("code", "grep", rev(c.clone), "^m", "lib/many.txt")
     chk("codebase/grep-cap", o.count("\nlib/many.txt#L") == 200 and o.endswith(
         "lib/many.txt#L200: m199\n(more matches not shown; narrow the regex or the path)\n"), o[-300:])
+    # The documented regex for a "--" finds one, not a "-".
+    v = doc_regex_forms()["-e '[-]{2}'"]
+    o = out("code", v[0], rev(c.clone), *v[2:], "lib/dash.txt")
+    chk("codebase/grep-doc-dash", "lib/dash.txt#L2: a -- b" in o and "#L1" not in o, o)
     return c.st
 
 
