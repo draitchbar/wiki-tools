@@ -29,6 +29,8 @@ CLOUD = readers.Session("claude-cloud", False, lambda _: "/bin/x")
 COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
 ROOT = "/my-files/Projects/alpha/plan 2026"
 CACHE_RULE = "Edit(~/.cache/wiki-sources/*/*/**)"
+DOC_REFUSAL = ("`proton: '<path>' is a Proton Doc or Sheet, which the CLI can't download; export it by "
+               "hand.`")
 OPS = {"status": "status", "changed since": "changed", "list folder": "list", "info": "info", "size": "size",
        "download": "download"}
 
@@ -243,9 +245,10 @@ def test_caveats_text():
     assert "`sign in by hand in a terminal: proton-drive auth login. CLI said: <the CLI's first 200 characters>`" in seen
     assert "treat a sign-in as the likely cause, not a certain one" in seen
     assert "for `list`, `info`, `size` and `download` the CLI's warnings (its stderr)" in seen
-    assert "if the file isn't at the reported path, look in its folder below `<cache>`" in seen
-    assert "until the reader fixes it, use the file's folder as the root" in seen
-    assert "a missing local file after a download is not downloaded" in seen
+    assert "at `f93580f` or later" in seen and "84fe960" not in TEXT
+    assert ("`/my-files/a\\/b.pdf` with the base `/my-files` lands as `b.pdf` in a folder `a\\` on Linux "
+            "(on Windows `a`), and the reported path (`<cache>/a\\/b.pdf`) is where it is") in seen
+    assert DOC_REFUSAL in seen
     assert "(or any call)" not in TEXT
     assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
     assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
@@ -267,14 +270,41 @@ def test_caveats_text():
         assert old not in TEXT, old
 
 
-def test_size_and_reader_bug_handling():
+def test_size_and_reader_fixes():
     """size counts trashed files (the CLI's help), folders only, no
-    unsourced revision claim; Check reviews a file root whose name holds
-    `\\/`; Fetch skips `p` lines and treats a missing local file as not
-    downloaded; Resolve citation too."""
+    unsourced revision claim. The reader at f93580f fixed the `\\/` paths
+    and refuses a Proton Doc or Sheet on download, so the workarounds are
+    gone; Fetch still skips `p` lines, and a Doc refusal is no failed run
+    (Fetch lists it, Resolve citation marks it source-missing)."""
     assert "**size** takes folders only and counts every file below the folder, trashed ones too" in TEXT
     assert "all revisions" not in TEXT
-    assert "or is a file whose name holds `\\/` (**Caveats**: use its folder)" in section("Check")
+    for old in ("use its folder", "a reader bug", "until the reader fixes it", "look in its folder below",
+                "it wasn't downloaded", "is not downloaded", "doesn't check for a Proton Doc"):
+        assert old not in TEXT, old
     fetch = section("Fetch")
-    assert fetch.startswith("Skip `p` lines (Proton Docs and Sheets") and "it wasn't downloaded" in fetch
-    assert "If the local file isn't there after the download, it wasn't downloaded" in section("Resolve citation")
+    assert fetch.startswith("Skip `p` lines (Proton Docs and Sheets") and "list them for the user" in fetch
+    doc = "A download refused as a Proton Doc or Sheet"
+    assert doc + " is not a failed run: list the file for the user as not ingested" in fetch
+    resolve = section("Resolve citation")
+    assert doc in resolve and "is not a failed run: mark it `source-missing`" in resolve
+    assert "Glob the part after its last `/`, since locally every `/` separates" in resolve
+    refuses = next(ln for ln in section("Caveats").splitlines() if ln.startswith("- If the reader refuses"))
+    assert "stop and show the user the message. One exception: a download refused as a Proton Doc" in refuses
+    assert DOC_REFUSAL in refuses and "in Resolve citation, mark it `source-missing`" in refuses
+    assert "or `<cache>/<the file's name as printed>` for a file that is itself a root" in TEXT
+    assert "(for a file that is itself a root, its name), as printed" in section("Bind")
+
+
+def test_cancel_note():
+    """A client that sends notifications/cancelled stops the walk; one that
+    doesn't leaves it running; which clients send it isn't checked live."""
+    seen = caveat("Reader seen working")
+    assert ("A client that sends `notifications/cancelled` when it gives up stops the walk, and the next call "
+            "doesn't wait; one that doesn't leaves the walk running") in seen
+    assert "Whether Claude Code and Copilot CLI send it on a timeout isn't checked live yet" in seen
+    assert "doesn't stop a walk the client gave up on" not in TEXT
+    op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
+    assert "unless the client cancelled the call when it gave up (**Caveats**)" in op
+    assert "notifications/cancelled" not in op
+    moving = caveat("Moving an existing instance")
+    assert "update the plugin in each client to `f93580f` or later first" in moving
