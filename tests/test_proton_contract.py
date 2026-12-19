@@ -197,13 +197,18 @@ def test_probe_paragraph():
     assert "a failed Check" in probe and "in a terminal" in probe and "never in this session" in probe
     assert "counts as that step's" in probe
     assert "`never` when this run checks the source (Check's step 2), otherwise `\"<last_checked_<key>>\"`" in probe
+    assert "A run with neither Check nor List new (an audit, a clarify re-read) uses today's date instead" in probe
+    assert "run **status** if it is bound in this session and report its result, else report the error" in probe
 
 
 def test_changed_since_timeout():
-    """The walk takes minutes: the client's timeout first, then per root,
-    then ask for a narrower root; skipped names make the walk incomplete."""
+    """The walk takes minutes: the user raises the client's timeout (named
+    only in Caveats), this session goes per root, then asks for a narrower
+    root; skipped names make the walk incomplete."""
     op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
-    assert "`MCP_TOOL_TIMEOUT`" in op and "the next call waits for that walk to finish" in op
+    assert "ask the user to raise the client's tool timeout and restart the client" in op
+    assert "MCP_TOOL_TIMEOUT" not in op and "the next call waits for that walk to finish" in op
+    assert "in this session, call it once per root" in op
     assert "call it once per root, each with that one root, and merge the lists by date" in op
     assert "ask the user for a narrower root" in op and "the walk is incomplete" in op
     assert "timeout of 10 minutes" not in TEXT
@@ -211,15 +216,27 @@ def test_changed_since_timeout():
 
 def test_caveats_text():
     """Caveats: both tool-name forms, the plugin's server, `to` in the
-    cache and the root as `base`, the prerequisites, `\\\\/` in JSON, the
-    OCR path file, the old user rule; the clone and shell routes are gone."""
+    cache and the root as `base`, the prerequisites, `\\/` as printed, saved results, the
+    server start, the OCR path file, the old user rule; the clone and shell
+    routes are gone."""
     seen = caveat("Reader seen working")
     assert "`mcp__plugin_proton_proton__<tool>`" in seen and "`proton-<tool>`" in seen
     assert "`download: mcp:proton/download @copilot`" in seen and "key `proton`" in seen
     assert "never from a clone or a script path" in seen
     assert all("`%s%s`" % (LIT, t) in seen for t in OPS.values())
     assert '`"~/.cache/wiki-sources/<wiki>/<key>"`' in seen and "`base`: the file's root" in seen
-    assert "`\\\\/`" in seen and "`proton: downloaded to <local path>`" in seen
+    assert "the reader must receive `/my-files/a\\/b.pdf`, one backslash, exactly as printed" in seen
+    assert "only where you write the value as JSON text, such as an item of the `root` array, is that `\\\\/`" in seen
+    assert "in JSON write it" not in TEXT and "`proton: downloaded to <local path>`" in seen
+    assert "Not signed in: only `status` says so" in seen and "so run `status` to tell" in seen
+    assert "(or any call)" not in TEXT
+    assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
+    assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
+    assert "`expand-saved: wrote <path> (<n> lines, longest <m> characters)`" in seen
+    assert "past that (a `changed` with `never` on a large root), call it once per root" in seen
+    assert "the client's MCP tool timeout is the user's to raise" in seen and "`MCP_TOOL_TIMEOUT`" in seen
+    assert "Copilot CLI on Linux isn't claimed by the reader yet" in seen
+    assert "fix that and restart the client, don't rebind" in caveat("Server didn't start")
     assert "`Proton Drive reader (proton plugin):`" in seen and "`USERPROFILE`" in seen
     pre = caveat("Prerequisite, per machine")
     assert "`uv`" in pre and "PATH" in pre and "`proton-drive auth login`" in pre
