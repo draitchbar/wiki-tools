@@ -1,5 +1,5 @@
-"""codebase/git.sh's grep patterns: pattern files in the cache, -e patterns,
-several pathspecs and the refusals, end to end through bash.
+"""codebase/git.py's grep patterns: pattern files in the cache, -e patterns,
+several pathspecs and the refusals, in-process (`codebase_story`).
 
 The steps run in order on one repository and wiki (`codebase_story.Ctx`):
 later steps depend on the history and the cache the earlier ones leave.
@@ -17,7 +17,6 @@ NAMES = names(__file__)
 @pytest.fixture(scope="module")
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbg")
-    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     cache, cbhome = c.cache, c.cbhome
 
