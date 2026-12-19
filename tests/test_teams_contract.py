@@ -228,14 +228,16 @@ def test_chats_only_instance(tmp_path):
 
 def test_guard_workiq_items(tmp_path):
     """In Copilot the guard refuses a denied Work IQ write (the deny call,
-    no arguments), allows a bound `fetch`, and refuses an unbound tool."""
+    no arguments), allows a bound `fetch` and an unbound read tool
+    (guard.copilot_read), and refuses an unbound action tool."""
     w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     shutil.rmtree(w / INST)
     write(w / INST / "teams.md", both_client())
     assert deciding(copilot("workiq-create_entity", {}), w) == "source_denies"
     fetch = {"entityUrls": ["/teams/00000000-0000-4000-8000-00000000000a/channels?$select=id,displayName"]}
     assert deciding(copilot("workiq-fetch", fetch), w) == ""
-    assert deciding(copilot("workiq-search_paths", {"query": "x"}), w) != ""
+    assert deciding(copilot("workiq-search_paths", {"query": "x"}), w) == ""
+    assert deciding(copilot("workiq-call_function", {}), w) != ""
 
 
 def test_show_lines_per_client(tmp_path):
