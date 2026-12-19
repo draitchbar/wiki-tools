@@ -1450,9 +1450,9 @@ class Context:
 
     def text_form(self, rest: str, why: str) -> str:
         """form_hint for a run call (rest: the command after wiki.py,
-        normalised) whose '<text>' the grammar refused for a character."""
+        normalised) whose argument the grammar refused for a character or its value rules."""
         m = re.match(r"['\"]?[ \t]+run[ \t]+([a-z0-9-]+)", rest)
-        if not m or "which '<text>' may not" not in why:
+        if not m or not re.search(r"which '<text>' may not|' (starts with|holds) (a )?'", why):
             return ""
         try:
             return form_hint(C.contract(self.wiki_root, m.group(1), self.plugin), m.group(1))

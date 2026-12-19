@@ -21,6 +21,7 @@ arguments of has/chk/eq (`names`)."""
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,6 +44,23 @@ def _load(name):
 
 cb_git, cb_gh = _load("git"), _load("gh")
 import gitrepo  # noqa: E402  (git.py put its folder on sys.path)
+
+
+def doc_regex_forms():
+    """Every regex form codebase's SOURCE.md documents in its paragraph on
+    what the call form refuses, as {code span: git.py argv after the key}:
+    a span that is a whole grep call (<sha> -> ref, <run> -> r1), or an
+    argument (-e '<regex>' or '<regex>') given to `grep ref`. Pinned through
+    the guard (test_call_form) and through git.py (test_codebase_grep)."""
+    text = (CODEBASE / "SOURCE.md").read_text(encoding="utf-8")
+    para = next(p for p in text.split("\n\n") if p.startswith("**Alternatives and regexes"))
+    forms = {}
+    for span in re.findall(r"`([^`]+)`", para):
+        if re.match(r"i?grep ", span):
+            forms[span] = shlex.split(span.replace("<sha>", "ref").replace("<run>", "r1"))
+        elif re.match(r"(-e )?'[^'…]+'$", span):
+            forms[span] = ["grep", "ref"] + shlex.split(span)
+    return forms
 
 
 def names(module_file):
