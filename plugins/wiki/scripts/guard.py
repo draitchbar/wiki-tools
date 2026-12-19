@@ -1508,7 +1508,7 @@ class Context:
         ch = "a backtick" if m.group() == "`" else "'%s'" % m.group()
         t = c[: -len("/SOURCE.md")].rsplit("/", 1)[-1]
         if any("pattern file" in ln.lower() for ln in C._lines(c)):
-            how = " For an argument that needs one (e.g. a regex), see %s's SOURCE.md on pattern files." % t
+            how = " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern file, as %s's SOURCE.md says." % t
         else:
             how = " For an argument that needs one, see %s's SOURCE.md." % t
         return ("the call of %s contains %s. A script call must be plain: no ; & | < > $ or "
