@@ -42,8 +42,10 @@ CEILINGS = {
     "plugins/wiki/scripts/save.py": 1023,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
-    # what cloud_blocked blocks, before any reader call.
-    "plugins/wiki/scripts/sources.py": 741,
+    # what cloud_blocked blocks, before any reader call. Raised from 741 by issue #248
+    # (codebase step K): availability of an access: filesystem instance, a root here
+    # (here, no_reader), and show's and select's refusal with its fix line.
+    "plugins/wiki/scripts/sources.py": 767,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
     "plugins/wiki/scripts/wiki_check.py": 642,

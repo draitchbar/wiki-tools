@@ -387,3 +387,20 @@ def test_refusals(cli, wiki, args, msg):
     rc, o, e = run(cli, w, *args)
     assert (rc, o) == (1, ""), (o, e)
     assert e.startswith("sources: " + msg), e
+
+
+@pytest.mark.checks("sources/select-refused-no-root")
+def test_refused_no_root(cli, wiki, tmp_path):
+    """An access: filesystem instance none of whose roots is on this machine
+    (issue #248): refused as not available here, with the neutral fix line,
+    before the access refusal; with a root here, the access refusal."""
+    dirf = "---\nkey: dir\ntype: notes-dir\nroots:\n  - %s\nstate:\n  - last_checked\n---\n"
+    w = wiki({"dir": dirf % posix(tmp_path / "nowhere")})
+    rc, o, e = run(cli, w, "dir")
+    assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) isn't available here: no root is on this "
+                                 "machine.\nTo use it here, add this machine's path to its roots: (drafted, installed "
+                                 "with {wiki} install-source-file, committed); see {wiki} sources contract notes-dir.\n"), e
+    write(w / ".claude/sources/instances/dir.md", dirf % posix(tmp_path))
+    rc, o, e = run(cli, w, "dir")
+    assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) has no reader to select "
+                                 "(access: filesystem).\n"), e
