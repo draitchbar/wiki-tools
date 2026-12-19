@@ -122,7 +122,7 @@ Never edit the shared files in `{plugin}/schema/`; suggest changes to them for a
 Update the instance's state in `raw/sync-log.md`, one `<field>_<key>: <value>` line per field the instance file lists under `state:`, following the contract's rule for each field:
 - `last_checked_<key>`: today's date (from `never` or the previous date).
 - Any other field (e.g. a cursor): the new value, exactly as the contract says to record it.
-Add a history row (date, key, what was ingested, the starting point chosen at a first ingest). Keep the existing format of the file.
+Add a history row (date, key, what was ingested, the starting point chosen at a first ingest); the key alone in its cell, notes in the last one. Keep the existing format of the file.
 
 ## Commit
 Make **one commit per ingested source** (e.g. one per Gmail thread batch, one per drive batch):
