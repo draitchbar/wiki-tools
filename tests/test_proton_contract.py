@@ -198,7 +198,11 @@ def test_probe_paragraph():
     assert "counts as that step's" in probe
     assert "`never` when this run checks the source (Check's step 2), otherwise `\"<last_checked_<key>>\"`" in probe
     assert "A run with neither Check nor List new (an audit, a clarify re-read) uses today's date instead" in probe
-    assert "run **status** if it is bound in this session and report its result, else report the error" in probe
+    assert ("a **changed since** probe can't tell a missing sign-in from another error, so report the CLI's "
+            "error and name `proton-drive auth login` (in a terminal, by the user) as one possible cause") in probe
+    assert probe.index("never in this session. So is a result saying the CLI isn't found") < probe.index(
+        "Only **status** says")
+    assert "run **status** if it is bound" not in probe
 
 
 def test_changed_since_timeout():
@@ -225,14 +229,17 @@ def test_caveats_text():
     assert "never from a clone or a script path" in seen
     assert all("`%s%s`" % (LIT, t) in seen for t in OPS.values())
     assert '`"~/.cache/wiki-sources/<wiki>/<key>"`' in seen and "`base`: the file's root" in seen
-    assert "the reader must receive `/my-files/a\\/b.pdf`, one backslash, exactly as printed" in seen
-    assert "only where you write the value as JSON text, such as an item of the `root` array, is that `\\\\/`" in seen
+    assert "the reader must receive one backslash, exactly as printed (`/my-files/a\\/b.pdf`)" in seen
+    assert ("wherever your call is written as JSON (always for an item of `root`, and for every input if your "
+            "tool calls are written as JSON), that is `\\\\/`") in seen
     assert "in JSON write it" not in TEXT and "`proton: downloaded to <local path>`" in seen
     assert "Not signed in: only `status` says so" in seen and "so run `status` to tell" in seen
     assert "(or any call)" not in TEXT
     assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
     assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
     assert "`expand-saved: wrote <path> (<n> lines, longest <m> characters)`" in seen
+    assert "If `expand-saved` refuses it (`isn't JSON`), read the saved file by line ranges as it is" in seen
+    assert "Never parse a saved result with a shell command or a script" in seen and "parsed too" not in seen
     assert "past that (a `changed` with `never` on a large root), call it once per root" in seen
     assert "the client's MCP tool timeout is the user's to raise" in seen and "`MCP_TOOL_TIMEOUT`" in seen
     assert "Copilot CLI on Linux isn't claimed by the reader yet" in seen
