@@ -28,7 +28,7 @@ Read each issue with its comments, then the code it names: check that the proble
 
 **A stale proposal.** If the issue's fix no longer fits (a number now taken, a function since moved), keep its intent and adapt; say so in the pull request body.
 
-**The model for the fix.** For each issue to fix, pick the model its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: `haiku`, `sonnet` or `opus` (the `fable` row is for reviews, not fixes). An issue whose first attempt failed (step 5) is retried one row down; on `opus` already, there is no retry.
+**The model for the fix.** For each issue to fix, pick the model its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: the model must fit the fix's complexity (the review row is for reviews, not fixes). An issue whose first attempt failed (step 5) is retried one row down; already on the table's strongest row for fixes, there is no retry.
 
 Show the user one table before going on (issue, severity, cost of maintenance, verdict: fix, won't fix or roadmap, model, open choices decided), then carry on without waiting.
 
@@ -68,7 +68,7 @@ Issues for the roadmap, all in one pull request (branch `<agent>/roadmap-issues-
 One branch and one pull request per issue, never grouped. Branch `<agent>/issue-<n>-<slug>`, with `claude` or `copilot` and a slug of two to four words, no personal data.
 
 - **Claude Code:** one subagent per issue, all started in one message, each in its own worktree (`isolation: worktree`), in the background, on the model the triage chose (the subagent's `model`). You don't edit the files yourself.
-- **Copilot CLI, or no subagents:** fix the issues one after another yourself, each on its branch from `origin/main`. The session's model does all of them; if the triage put an issue on `opus` and the session runs a small model, say so before starting it, so the user can switch (`/model`).
+- **Copilot CLI, or no subagents:** fix the issues one after another yourself, each on its branch from `origin/main`. The session's model does all of them; if the triage put an issue on the table's strongest row for fixes and the session runs a weaker model, say so before starting it, so the user can switch (`/model`).
 
 Whoever fixes an issue gets the brief in `docs/agent-pr-flow.md`, "The brief", written out, and with it:
 - The issue number, its text, your triage notes, and the decision on any open choice.
@@ -80,7 +80,7 @@ Whoever fixes an issue gets the brief in `docs/agent-pr-flow.md`, "The brief", w
 Before you pass a report on, read the pull request's diff yourself (there, after the brief).
 
 ## 5. Follow each pull request
-As in `docs/agent-pr-flow.md`, "Following a pull request", each through the issue's subagent or yourself on its branch. The strongest model for a retry is `opus`.
+As in `docs/agent-pr-flow.md`, "Following a pull request", each through the issue's subagent or yourself on its branch. The strongest model for a retry is the table's strongest row for fixes.
 - A fix that grows past the issue, or two failed attempts: stop on that pull request and tell the user what blocks it. If the fix turned out to need a plan (the signs in the triage criteria), say so and propose putting the issue on the roadmap; don't close the pull request yourself.
 
 ## 6. Hand over

@@ -18,7 +18,7 @@ Pick a subagent's model by the kind of work, not by its length:
 | Mechanical, and exactly specified: renumbering, a wrong reference, wording, a comment; docs only, no script, hook or test logic | `haiku` |
 | A contained change in one script or skill with a known cause and a clear fix, plus its test | `sonnet` |
 | Anything in the guard or the push check; an open choice decided; a cause not yet found; a change across several scripts; exit codes or messages that callers or tests read; Windows or Git Bash behaviour | `opus` |
-| Where the strongest is warranted: reviewing a design, an `opus` task or a whole integration | `fable` |
+| A review: of a design, a plan, a task or a whole integration | preferably a stronger model than the work it reviews, at least the same (the author's; for an integration, the strongest of its tasks'); never weaker |
 
 Between two rows, take the lower one (the stronger model): a failed attempt costs more than the model does. The coordinator's own model stays as the user set it.
 
