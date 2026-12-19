@@ -431,3 +431,40 @@ A work wiki after #247's merge (`a63d72d`), first with no `cloud` section, then 
 **Not run:** a scheduled routine after the merge; a new cloud session on a wiki with cloud off.
 
 **Not yet run:** C3's revocation (postponed by the user).
+
+## Step P: Claude Code on Windows (2026-12-19, Claude Code 2.1.353)
+proton-files through the proton plugin's MCP server in a real personal wiki on Windows 11, with the wiki plugin at `e57395b`, the proton plugin loaded from its clone and CLI 0.9.0; one instance, one root of 32 folders, about 200 files. As reported by the wiki's session. A first pass ran on the reader at `1b32e47`, which lacks `f93580f` (the contract's minimum); the steps below were run again on `301833b` unless they say otherwise. Wiki, root, folder and file names left out.
+
+**Passed.**
+- **Binding:** made on Linux the same day and pulled, so nothing was drafted or installed here. `sources select` 6 of 6, `check-settings` clean, no `reader_deny`. `status`, `changed` (today's date), `info`, `list` (13 entries, inline), `size` and `download` worked; `info` on the root's parent was refused by the reader ("is outside the given roots.").
+- **A Proton Doc:** `download` refused it ("is a Proton Doc or Sheet, which the CLI can't download; export it by hand.").
+- **Ingest:** no "Check needed", continued from the saved date, nothing new.
+- **Ingest with a new file:** the full check ran, because the instance file had changed (`@copilot` items added beside the Claude ones; `sources select` still gave 6 of 6 and showed them as not usable here). One small text file added that day was listed by `changed` with the saved date, downloaded to the reported path and read. After the instance file was committed, `sources due` said "checked today", no "Check needed".
+- **Two ingests in a row, on `1b32e47` only:** the first ran the full check, the second continued from the saved date.
+- **Audit:** both cited files resolved by full path and downloaded; the 53 verdicts were carried over from the audit on `1b32e47` (page unchanged, files byte-identical).
+- **Refusals,** both by the wiki guard: the CLI through the shell (`forbidden_tools`), and `download` with `to` under `.claude/sources` (`reader_inputs`).
+- **`changed never`:** at most 31 s, inline, no timeout (27 s on `1b32e47`).
+
+**Found:**
+- The reader's version was checked only after the first pass: its clone was on a feature branch. Check the clone's commit before a run; `claude plugin list` showed a version that is no commit in the clone.
+- After a pull of the reader's clone, `/reload-plugins` left the old MCP server process running; reconnecting the server in `/mcp` started the new code.
+- "Check needed" stayed on after ingests whose history row named the source as `<key> (…)`, as on Linux the same day (#256).
+
+**Not exercised:** drafting and installing a Claude Code binding on Windows; an ingest right after the one that fetched the new file; a timeout and `notifications/cancelled`; names with `\/` (the drive has none).
+
+## Step P: Copilot CLI on Windows (2026-12-19, Copilot CLI 1.0.129)
+The same wiki, root and account in Copilot CLI on Windows 11, interactive, in default or `assisted` mode. Copilot's own installed copies: the wiki plugin's files equal to `e57395b`, the proton plugin's to `301833b` (compared file by file; the guard's marker says `unknown`). Wiki, root, folder, file and page names left out. Times are from Copilot's session record, start to result, any approval wait included.
+
+**Passed.**
+- **Bind:** `/wiki:bind-reader` added six `mcp:proton/<tool> @copilot` items beside the Claude literals, which were kept; no `reader_deny`; `check-settings` clean. The install refused the first draft's `reader_allow` rule (found, below). `status`, `changed` (today's date, 32 folders), `info`, `list`, `size` and `download` worked; `info` on the root's parent was refused by the reader.
+- **Ingest:** `status` as the probe, the full check, List new, and a download of the one new file (4 bytes), read from the cache. The wiki's history already had it from Claude Code's ingest, so no page changed.
+- **Second ingest right after:** the file was not ingested again; saved as a run with nothing new.
+- **Audit:** `status`, then five cited files downloaded fresh; 8 claims checked against four drawings, all supported. The fifth file, a PDF, was downloaded but not read (found, below); claims from Gmail and OneNote weren't checked, as neither reader was available in the session.
+- **`changed never`:** 28 s and 24 s, no timeout; about 26 KB, saved by Copilot to a file and read to its end, the note `proton: walked 32 folders` included.
+- **Refusals,** both by the wiki guard: the CLI through the shell (`forbidden_tools`), and `download` with `to` under `.claude/sources` (`reader_inputs`); nothing written.
+
+**Found:**
+- The bind narrowed the contract's cache rule by hand, to `Edit(~/.cache/wiki-sources/<wiki>/<key>/**)`, which the install refused; its second try, `…/*/*/<key>/**`, was accepted but is wrong: the two stars already stand for the wiki and the key, so it covers a `<key>/<key>/` folder nobody uses. No effect here (the wiki's settings had the right rule). The refusal and the skill should say to keep the stars.
+- The PDF couldn't be read: `pdftotext` is only in Git Bash on Windows, not on PowerShell's PATH; Copilot's `view` refused the file as too large (1.6 MB), and `{wiki} ocr` needs `ocrmypdf`, which Windows doesn't have. The PDF is a scan that has a text layer, so it needed no OCR. Not a Proton problem. In Claude Code the same PDF's pages can't be read as images either without Poppler's `pdftoppm`.
+
+**Not exercised:** a timeout and `notifications/cancelled`; names with `\/` (the drive has none); several roots; Linux (the combined Linux pass).
