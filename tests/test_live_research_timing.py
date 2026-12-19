@@ -225,10 +225,21 @@ def test_notices_and_local_command_output_do_not_hide_the_next_wait(tmp_path):
         human(20, "<local-command-caveat>x</local-command-caveat>"),
         human(30, "<task-notification>x</task-notification>"),
         human(40, "<local-command-stdout>x</local-command-stdout>"),
+        human(41, "<bash-input>ls</bash-input>"),
+        human(42, "<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>"),
         human(600, "next question"),
         text(610, "m3"),
     ])
     assert rt.row(run)[1:3] == ["10.2", "0.3"]  # the wait runs from the last turn end (10 s) to 600 s
+
+
+@pytest.mark.parametrize("shell", ["<bash-input>ls</bash-input>", "<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>",
+                                   "<bash-stderr>x</bash-stderr>"])
+def test_shell_input_and_output_are_not_user_messages(tmp_path, shell):
+    # the run starts at the question (0 s), not at the `!` shell entry before its plan write
+    (run,) = active_of(tmp_path, [human(0), human(50, shell), use(51, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+                                  text(60, "m2")])
+    assert rt.row(run)[1] == "1.0"
 
 
 def test_compact_summary_is_not_a_user_message(tmp_path):
@@ -249,8 +260,43 @@ def test_agent_wall_is_busy_time_not_first_to_last(tmp_path):
     assert rt.row(run)[3:5] == ["1", f"{(602 + 30) / 60:.1f}"]
 
 
+def test_agent_resumed_by_a_meta_entry_after_a_handback(tmp_path):
+    def side(e):
+        return {**e, "isSidechain": True, "agentId": "b"}
+    resume = side({**human(5000, f"resume {MARK}"), "isMeta": True, "origin": "x", "promptId": "p"})
+    agent = [side(human(100, "go")),
+             use(101, "b1", ("f", *bash(f"{G} fetch")), side="b"), result(701, "f", side="b"),
+             use(702, "b2", ("h", "SubagentHandback", {"message": MARK}), side="b"), result(703, "h", side="b"),
+             resume,
+             use(5010, "b3", ("h2", "SubagentHandback", {"message": MARK}), side="b"), result(5012, "h2", side="b"),
+             side({**human(9000, "again"), "isMeta": True}), text(9020, "b4", side="b")]
+    dump(tmp_path / SID / "subagents" / "agent-b.jsonl", agent)
+    (run,) = active_of(tmp_path, [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(9900, "m2")])
+    # spans 100 to 703 s (the fetch counts), 5000 to 5012 s, 9000 to 9020 s; the gaps are idle
+    assert rt.busy_seconds(agent) == 603 + 12 + 20
+    assert rt.row(run)[3:5] == ["1", f"{(603 + 12 + 20) / 60:.1f}"]
+
+
+def test_a_refused_handback_does_not_end_the_agent(tmp_path):
+    agent = [human(0, "go"), use(1, "b1", ("h", "SubagentHandback", {}), side="b"),
+             result(2, "h", "wiki guard: no", side="b"), use(400, "b2", ("x", *bash("ls")), side="b"),
+             result(401, "x", side="b"), text(402, "b3", side="b")]
+    assert rt.busy_seconds(agent) == 402
+
+
+def test_a_plan_edit_in_an_older_run_folder_is_no_new_run(tmp_path):
+    older = RUN_DIR.replace("2026-12-01", "2026-11-20")
+    later = RUN_DIR.replace("2026-12-01", "2026-12-03")
+    runs = active_of(tmp_path, [
+        human(0), use(1, "m1", ("e", "Edit", {"file_path": f"{older}/plan.md", "old_string": "a", "new_string": "b"})),
+        text(10, "m2"),
+        human(20), use(21, "m3", ("w", *write(f"{later}/plan.md"))), text(30, "m4"),
+    ])
+    assert [(r.sid, rt.row(r)[1]) for r in runs] == [("abcdef12", "0.2")]  # 20 to 30 s, from the later folder
+
+
 def test_claims_and_citations_forms_and_edits(tmp_path):
-    first = "C1: a\nC2. b\n- C3) c\nC4 - d\nC5 \u2013 e\n**C6**: f\nC7\n"
+    first = "C1: a\nC2. b\n- C3) c\nC4 - d\nC5 \u2013 e\n**C6**: f\nC7\n- C8 bare\nC9x no\nC10a no\nsee C11 no\n"
     cites = "p/q.java#L10 @abcdef1234\nr.java#L1-L2 @worktree\ns.java#L3-L4 @abcdef1234\nt.java#L5-L6\n"
     edit = {"old_string": "C7\n", "new_string": "C7: g\n"}
     (run,) = active_of(tmp_path, [
@@ -261,7 +307,27 @@ def test_claims_and_citations_forms_and_edits(tmp_path):
             {"old_string": "s.java#L3-L4", "new_string": "u.java#L3"}]})),
         text(10, "m5"),
     ])
-    assert rt.row(run)[-2:] == ["7", "3"]
+    assert rt.row(run)[-2:] == ["8", "3"]
+
+
+def answer_after(tmp_path, command):
+    (run,) = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))),
+        use(2, "m2", ("a", *write(f"{RUN_DIR}/answer.md", "C1: x\n"))),
+        use(3, "m3", ("b", *bash(command))),
+        text(10, "m4"),
+    ])
+    return rt.row(run)[-2:]
+
+
+@pytest.mark.parametrize(("command", "want"), [
+    (f"cp {RUN_DIR}/answer.md /x/backup.md", ["1", "0"]),
+    (f"mv {RUN_DIR}/answer.md {RUN_DIR}/old.md && ls", ["1", "0"]),
+    (f"cp /x/draft.md {RUN_DIR}/answer.md", ["-", "-"]),
+    (f"cd {RUN_DIR} && mv -f draft.md answer.md", ["-", "-"]),
+])
+def test_cp_and_mv_write_answer_only_as_the_destination(tmp_path, command, want):
+    assert answer_after(tmp_path, command) == want
 
 
 def test_answer_written_by_shell_is_unknown_not_zero(tmp_path):
@@ -319,7 +385,18 @@ def test_a_session_with_two_run_folders_is_two_runs(tmp_path):
     assert [r.sid for r in runs] == ["abcdef12", "abcdef12-2"]
     first, second = (dict(zip(rt.HEADER, rt.row(r), strict=True)) for r in runs)
     assert (first["total_min"], second["total_min"]) == ("1.0", "3.2")  # each ends at its last main entry
+    # waits are clipped to the same span: the first run's wait (60 to 120 s) lies after its end
+    assert (first["active_min"], second["active_min"]) == ("1.0", "2.2")
     assert (first["claims"], second["claims"]) == ("-", "1")
+
+
+def test_a_wait_after_a_runs_last_entry_is_not_taken_from_it(tmp_path):
+    # run 1: prompt 0 s, plan 1 s, done 60 s; run 2 starts an hour later
+    first, _ = active_of(tmp_path, [
+        human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), result(2, "w"), text(60, "m2"),
+        human(3600), use(3601, "m3", ("v", *write(RUN_DIR.replace("-slug", "-two") + "/plan.md"))), text(3660, "m4"),
+    ])
+    assert rt.row(first)[1:3] == ["1.0", "1.0"]
 
 
 def test_one_agent_has_one_key_in_both_shapes(tmp_path):

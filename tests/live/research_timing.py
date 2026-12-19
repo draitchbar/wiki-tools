@@ -20,18 +20,22 @@ import re
 import shlex
 import statistics
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 PLAN_RE = re.compile(r"runs[/\\](\d{4}-\d\d-\d\d-[^/\\\s\"']+)[/\\]plan\.md")
 WRAPPER_RE = re.compile(r"(?:\bgit\.sh|\brun\s+codebase\s+git\.py)\s+(\S+)\s+([a-z][a-z-]*)\b(.*)", re.S)
-CLAIM_RE = re.compile(r"^\W*C\d+\**\s*[:.)\u2013\u2014-]", re.M)
+# A claim line: `C<n>` at the start of a line, after an optional list marker, heading
+# marker or bold (`C1: x`, `- C2 x`, `**C3**: x`, `1. C4) x`).
+CLAIM_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|#+[ \t]+)?(?:\*\*|__)?C\d+\b", re.M)
 CITE_RE = re.compile(r"\S+#L\d+(?:-L\d+)? @(?:[0-9a-fA-F]{7,40}|worktree)")
 ANSWER_RE = re.compile(r"[/\\]answer\.md$")
-ANSWER_SHELL_RE = re.compile(r">\s*\S*answer\.md|tee\b.*answer\.md|sed\s+-i.*answer\.md|\b(?:cp|mv)\b.*answer\.md")
-# Not the user: background notices, hook and command output. A typed slash command
+ANSWER_SHELL_RE = re.compile(r">\s*\S*answer\.md|tee\b.*answer\.md|sed\s+-i.*answer\.md")
+COPY_RE = re.compile(r"\b(?:cp|mv)\s+([^;&|<>\n]*)")
+# Not the user: background notices, hook and command output, `!` shell input and output. A typed slash command
 # (<command-name>, <command-message>) is the user's message.
-NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<command-stdout")
+NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<command-stdout", "<bash-stdout",
+            "<bash-stderr", "<bash-input")
 # Flags of `grep` that take a value in the forms K3 adds (-A/-B/-C a line count, -x a
 # path to exclude; -e, a pattern, is handled apart). Every other flag is read as a
 # bare one (-l, -n, -w, -F, -i), so a value after it would count as a pathspec.
@@ -129,7 +133,7 @@ class Run:
         self.folder = folder
         self.start = start
         self.end: datetime | None = None  # the next run's start
-        self.last = start
+        self.last = start  # the run's last main entry
         self.waits: list[tuple[datetime, datetime]] = []
         self.agents = 0
         self.agent_wall = 0.0
@@ -146,11 +150,11 @@ class Run:
         return self.start <= t and (self.end is None or t < self.end)
 
     def wait(self) -> float:
-        """Seconds of user wait inside this run (a wait may begin in the run before)."""
+        """Seconds of user wait inside [start, last], the span `total` measures (a wait may begin in the run before)."""
         total = 0.0
         for begin, end in self.waits:
             lo = max(begin, self.start)
-            hi = min(end, self.end) if self.end else end
+            hi = min(end, self.last)
             total += max((hi - lo).total_seconds(), 0.0)
         return total
 
@@ -161,14 +165,25 @@ class Run:
         return max(self.total() - self.wait(), 0.0)
 
 
-def plan_folder(block: dict) -> str | None:
+def plan_folder(block: dict, t: datetime) -> str | None:
+    """The run folder whose plan.md the call writes, if that folder is dated on the write's own day or later.
+
+    An older folder is an edit of an earlier run's plan, not a new run. The day is
+    the local one, as the folder's date is (the transcript's times are UTC)."""
     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
     name = block.get("name")
-    if name in ("Write", "Edit") and (m := PLAN_RE.search(str(inp.get("file_path", "")))):
-        return m.group(1)
-    if name == "Bash" and (m := re.search(r">\s*\S*" + PLAN_RE.pattern, str(inp.get("command", "")))):
-        return m.group(1)
-    return None
+    m = None
+    if name in ("Write", "Edit"):
+        m = PLAN_RE.search(str(inp.get("file_path", "")))
+    elif name == "Bash":
+        m = re.search(r">\s*\S*" + PLAN_RE.pattern, str(inp.get("command", "")))
+    if not m:
+        return None
+    try:
+        dated = date.fromisoformat(m.group(1)[:10])
+    except ValueError:
+        return None
+    return m.group(1) if dated >= t.astimezone().date() else None
 
 
 def find_runs(sid: str, main: list[dict]) -> list[Run]:
@@ -182,7 +197,7 @@ def find_runs(sid: str, main: list[dict]) -> list[Run]:
         if is_prompt(entry):
             started = t
         for b in blocks(entry):
-            folder = plan_folder(b) if b.get("type") == "tool_use" else None
+            folder = plan_folder(b, t) if b.get("type") == "tool_use" else None
             if folder and folder not in seen:
                 seen.add(folder)
                 start = started if started and (not runs or started > runs[-1].start) else t
@@ -227,20 +242,37 @@ def note_wait(runs: list[Run], begin: datetime, end: datetime) -> None:
         r.waits.append((begin, end))
 
 
+def ends_agent(entry: dict, handbacks: set[str]) -> bool:
+    """Whether the agent returns here: a text-only assistant turn, or the result of its handback call.
+
+    Notes the ids of handback calls (a tool whose name ends in `Handback`) in `handbacks`."""
+    parts = blocks(entry)
+    if entry.get("type") == "assistant":
+        calls = [b for b in parts if b.get("type") == "tool_use"]
+        handbacks.update(str(b.get("id")) for b in calls if str(b.get("name")).endswith("Handback"))
+        return not calls and any(b.get("type") == "text" for b in parts)
+    return any(b.get("type") == "tool_result" and str(b.get("tool_use_id")) in handbacks for b in parts)
+
+
 def busy_seconds(entries: list[dict]) -> float:
-    """Summed busy spans: a new prompt (a resume) starts a span, so idle time between a return and a resume is left out."""
+    """Summed busy spans of an agent: a span ends where the agent returns and the next starts at the
+    next entry that is not the same turn going on (a resume, meta or not), so idle time between a
+    return and a resume is left out while a long tool call inside a span counts."""
     total = 0.0
     start = last = None
+    ended = False
+    handbacks: set[str] = set()
     for entry in entries:
         t = when(entry)
         assert t is not None
         if start is None or last is None:
             start = last = t
-        elif is_prompt(entry):
+        elif ended and entry.get("type") != "assistant":
             total += (last - start).total_seconds()
             start = last = t
         else:
             last = max(last, t)
+        ended = ends_agent(entry, handbacks)
     return total + ((last - start).total_seconds() if start and last else 0.0)
 
 
@@ -280,7 +312,7 @@ def note_call(run: Run, block: dict, t: datetime, in_agent: bool, pending: dict)
         run.agent_calls += 1
     elif name in ("Write", "Edit", "MultiEdit") and ANSWER_RE.search(str(inp.get("file_path", ""))):
         replay(run, name, inp)
-    elif ANSWER_SHELL_RE.search(cmd):
+    elif ANSWER_SHELL_RE.search(cmd) or copies_to_answer(cmd):
         run.answer_written, run.answer_known = True, False
     if m := WRAPPER_RE.search(cmd):
         run.wrapper += 1
@@ -290,6 +322,18 @@ def note_call(run: Run, block: dict, t: datetime, in_agent: bool, pending: dict)
             if specs is not None and (not specs or "." in specs):
                 kind = "grep"
         pending[str(block.get("id"))] = (t, kind, run)
+
+
+def copies_to_answer(cmd: str) -> bool:
+    """Whether a `cp` or `mv` in the command has answer.md as its destination (the last argument)."""
+    for m in COPY_RE.finditer(cmd):
+        try:
+            words = shlex.split(m.group(1))
+        except ValueError:
+            words = m.group(1).split()
+        if len(words) >= 2 and ANSWER_RE.search("/" + words[-1]):
+            return True
+    return False
 
 
 def replay(run: Run, name: str, inp: dict) -> None:
