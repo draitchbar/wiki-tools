@@ -288,6 +288,7 @@ def test_size_and_reader_fixes():
     resolve = section("Resolve citation")
     assert doc in resolve and "is not a failed run: mark it `source-missing`" in resolve
     assert "Glob the part after its last `/`, since locally every `/` separates" in resolve
+    assert "its `\\/` read as one folder separator (on Windows the folder is `a`, not `a\\`)" in resolve
     refuses = next(ln for ln in section("Caveats").splitlines() if ln.startswith("- If the reader refuses"))
     assert "stop and show the user the message. One exception: a download refused as a Proton Doc" in refuses
     assert DOC_REFUSAL in refuses and "in Resolve citation, mark it `source-missing`" in refuses
