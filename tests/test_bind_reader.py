@@ -141,6 +141,21 @@ def test_onenote_contract_names_no_reader_outside_caveats():
         assert "onenote.sh" not in sec and "section-export" not in sec, name
 
 
+@pytest.mark.checks("bind-reader/proton-contract-neutral")
+def test_proton_contract_names_no_reader_outside_caveats():
+    """proton-files (docs/plans/copilot-readers.md, step P): the reader
+    seen working is a note in Caveats and Bind; the procedure sections name
+    neither its script, its skill, its server nor its input names."""
+    text = (SOURCES / "proton-files" / "SOURCE.md").read_text(encoding="utf-8")
+    words = ("drive.sh", "drive.py", "proton:drive", "--root", "--to", "--base", "mcp__", "mcp:proton",
+             "`root`", "`base`", "`since`")
+    for name in ("Check", "List new", "Fetch", "Cite", "Resolve citation"):
+        sec = _section(text, name)
+        assert sec, name
+        for w in words:
+            assert w not in sec, (name, w)
+
+
 @pytest.mark.checks("bind-reader/bind-extras")
 def test_skill_carries_bind_extras():
     """A contract's `## Bind` may add denies, `## Reader` lines and settings
