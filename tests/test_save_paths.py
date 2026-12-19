@@ -298,7 +298,7 @@ def test_call_root_git_bash_anchored(plugin, want, windows):
 
 
 def _generated_paths():
-    alphabet = "aB1./_-=:@~#,+% *?[é"
+    alphabet = "aB1./_-=:@~#,+% *?[é^\\{"
     paths = ["".join(t) for n in (1, 2, 3) for t in itertools.product(alphabet, repeat=n)]
     paths += [chr(i) for i in range(0x80, 0x3100, 3)]
     paths += ["a%s/b" % chr(i) for i in range(0x80, 0x3100, 5)]

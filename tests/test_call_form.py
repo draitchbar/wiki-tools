@@ -84,8 +84,8 @@ ACCEPTED = [
     # grammar no longer judges a path written with \ (C:\x, \\srv\x, ..\x):
     # the cores do (test_call_form_cores.py).
     ("text-caret", "lint '^foo' 'a^b'", ["lint", "^foo", "a^b"]),
-    ("text-backslash", "lint 'a\\b' '\\bFoo' 'a b\\' '\\\\srv\\x' 'C:\\x' '..\\x'",
-     ["lint", "a\\b", "\\bFoo", "a b\\", "\\\\srv\\x", "C:\\x", "..\\x"]),
+    ("text-backslash", "lint 'a\\b' '\\bFoo' '\\\\srv\\x' 'C:\\x' '..\\x' 'a\\\\b'",
+     ["lint", "a\\b", "\\bFoo", "\\\\srv\\x", "C:\\x", "..\\x", "a\\\\b"]),
     ("text-braces", "lint '\\s{2}x' '{a}' 'a{1,3}'", ["lint", "\\s{2}x", "{a}", "a{1,3}"]),
     ("text-regex", "run codebase git.sh code grep ref '^\\s{2}\\bFoo\\b'",
      ["run", "codebase", "git.sh", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
@@ -173,6 +173,12 @@ REFUSED = [
     ("text-paren-open", cf("lint 'a(b'"), "'('"),
     ("text-paren-close", cf("lint 'a)b'"), "')'"),
     ("text-pipe", cf("lint 'a|b'"), "'|'"),
+    # A text ending in \ (a tightening of R1): PowerShell before 7.3 (and 7.3+
+    # with Legacy argument passing) joins the arguments after it.
+    ("text-trailing-backslash", cf("lint 'a\\'"), "ends with '\\'"),
+    ("text-trailing-backslash-space", cf("lint 'a b\\' c"), "ends with '\\'"),
+    ("text-only-backslash", cf("lint '\\'"), "ends with '\\'"),
+    ("text-at-trailing-backslash", cf("lint '@a\\'"), "ends with '\\'"),
     ("text-dollar", cf("lint 'a$b'"), "'$'"),
     ("text-tilde", cf("lint 'a~b'"), "'~'"),
     ("text-double-quote", cf("lint 'a\"b'"), "'\"'"),
@@ -328,18 +334,22 @@ def test_double_dash(args, main, sub, part, gw):  # noqa: F811
 
 @pytest.mark.parametrize("args,hint", [
     pytest.param("run codebase git.sh code grep ref 'Foo|Bar'",
-                 " In a run of codebase, give each alternative of a regex as its own -e, or the regex in a pattern "
-                 "file passed as '@runs/<run>/p1.txt' (see its SOURCE.md).", id="call-form/text-form-pattern-file"),
+                 " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
+                 "file, as codebase's SOURCE.md says.", id="call-form/text-form-pattern-file"),
+    pytest.param("run codebase git.sh code grep ref 'Foo\\'",
+                 " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
+                 "file, as codebase's SOURCE.md says.", id="call-form/text-form-trailing-backslash"),
     pytest.param("run local-folder read.py scans info 'a(b'",
-                 " For an argument that needs it, see local-folder's SOURCE.md.", id="call-form/text-form-contract"),
+                 " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-contract"),
     pytest.param("run nosuch x.py k 'a|b'", "'@<path>'.", id="call-form/text-form-unknown-type"),
     pytest.param("lint 'a|b'", "'@<path>'.", id="call-form/text-form-not-run"),
     pytest.param("run codebase git.sh code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
 ])
 def test_text_form(args, hint, gw):  # noqa: F811
     """A run call's '<text>' refused for a character names the form to use,
-    from the type's contract: -e and a pattern file only when the contract
-    mentions pattern files. Other refusals keep their text."""
+    from the type's contract, in chained_message's words (form_hint): a
+    pattern file only when the contract mentions pattern files. Other
+    refusals keep their text."""
     d, why = _guard(gw, _cf_root(PLUGIN_P, args))
     assert d == "deny" and why.endswith(hint), why
 

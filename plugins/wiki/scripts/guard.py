@@ -504,7 +504,7 @@ _SAVE_WORD = re.compile(r"(?<![a-z0-9_.-])save\.sh", re.ASCII)
 # A path the permission prompt shows, as save gets it: no character a
 # shell expands or a reader could misread (control, invisible and bidi
 # characters, Unicode spaces).
-_SAVE_PATH_BAD = "*?[]{}()~#\\=\"'!"
+_SAVE_PATH_BAD = "*?[]{}()~#\\=\"'!^"
 _SAVE_PATH_INVISIBLE = re.compile(
     r"[\x00-\x1f\x7f-\x9f\u00a0\u061c\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f"
     r"\u3000\ufeff]")
@@ -517,6 +517,14 @@ def bad_root_char(root: str) -> bool:
     character (Unicode category Cc)."""
     import unicodedata
     return any(c == "'" or c in _ROOT_QUOTES or unicodedata.category(c) == "Cc" for c in root)
+
+
+def form_hint(c: str, t: str) -> str:
+    """Where the form for an argument a call can't carry is, from type t's contract c (neutral)."""
+    if any("pattern file" in ln.lower() for ln in C._lines(c)):
+        return (" For an argument that needs one (e.g. a regex): one argument per alternative, else a "
+                "pattern file, as %s's SOURCE.md says." % t)
+    return " For an argument that needs one, see %s's SOURCE.md." % t
 
 
 def block(msg: str) -> NoReturn:
@@ -764,7 +772,7 @@ def _cf_slash_problem(v: str) -> str:
     return ""
 
 
-def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: PLR0911  # docs/adr.md, 22
+def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: C901, PLR0911  # docs/adr.md, 22
     """What keeps the argument a (quoted: written as '<a>') out of the
     call form, or ""."""
     if quoted:
@@ -774,6 +782,8 @@ def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: PLR0911  # docs/adr.m
             if not _cf_text_char(c):
                 return "'%s' holds %s, which '<text>' may not" % (
                     a, "U+%04X" % ord(c) if c < "!" or c > "~" else "'%s'" % c)
+        if a.endswith("\\"):
+            return "'%s' ends with '\\', which '<text>' may not (older PowerShell joins what follows)" % a
         if a.startswith("@"):
             p = a[1:]
             if not p or _CF_DRIVE.match(p):
@@ -1439,20 +1449,15 @@ class Context:
         return argv, None
 
     def text_form(self, rest: str, why: str) -> str:
-        """For a run call (rest: the command after wiki.py, normalised)
-        whose '<text>' the grammar refused for a character: the form to
-        use, from the type's contract, as chained_message; else ""."""
+        """form_hint for a run call (rest: the command after wiki.py,
+        normalised) whose '<text>' the grammar refused for a character."""
         m = re.match(r"['\"]?[ \t]+run[ \t]+([a-z0-9-]+)", rest)
         if not m or "which '<text>' may not" not in why:
             return ""
         try:
-            c = C.contract(self.wiki_root, m.group(1), self.plugin)
+            return form_hint(C.contract(self.wiki_root, m.group(1), self.plugin), m.group(1))
         except C.ContractError:
             return ""
-        if any("pattern file" in ln.lower() for ln in C._lines(c)):
-            return (" In a run of %s, give each alternative of a regex as its own -e, or the regex in "
-                    "a pattern file passed as '@runs/<run>/p1.txt' (see its SOURCE.md)." % m.group(1))
-        return " For an argument that needs it, see %s's SOURCE.md." % m.group(1)
 
     def run_problem(self, args: list[str]) -> str:
         """What keeps `wiki.py run <args>` from running a wrapper the
@@ -1524,10 +1529,7 @@ class Context:
         c, name = got
         ch = "a backtick" if m.group() == "`" else "'%s'" % m.group()
         t = c[: -len("/SOURCE.md")].rsplit("/", 1)[-1]
-        if any("pattern file" in ln.lower() for ln in C._lines(c)):
-            how = " For an argument that needs one (e.g. a regex), see %s's SOURCE.md on pattern files." % t
-        else:
-            how = " For an argument that needs one, see %s's SOURCE.md." % t
+        how = form_hint(c, t)
         return ("the call of %s contains %s. A script call must be plain: no ; & | < > $ or "
                 "backtick, one call per Bash call.%s" % (name, ch, how))
 
@@ -2542,7 +2544,7 @@ def save_form(call: HookCall, ctx: Context) -> str | None:  # noqa: PLR0911  # d
     problem = allow_problem(words)
     if problem:
         return ("{wiki} save's arguments are --check, --update, --unattended or --allow followed by "
-                "plain paths (no quotes, * ? [ ] { } ( ) ~ # \\ = !, no '..', at most %d paths); "
+                "plain paths (no quotes, * ? [ ] { } ( ) ~ # \\ = ! ^, no '..', at most %d paths); "
                 "here %s. Run the call exactly as save printed it." % (SAVE_MAX_PATHS, problem))
     return None
 
