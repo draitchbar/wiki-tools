@@ -28,12 +28,15 @@ CEILINGS = {
     # checked against protected paths and source roots (Sources.bound, with paired cloud names).
     # Raised from 2757 by Copilot's read tools of workiq, its connector and browser-use, passed unbound
     # as Claude's (copilot_read), from a live denial.
-    "plugins/wiki/scripts/guard.py": 2782,
+    # Raised from 2782 by W1 (google-mcp): that list moved to the data file sources/copilot-reads.md, read
+    # per row, fail closed (copilot_reads, Context.copilot_reads; the row pattern in contract.py), and reader_inputs checks its tools too.
+    "plugins/wiki/scripts/guard.py": 2816,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
     # Lowered to 1406 by the cloud setting's review: cloud_missing moved to readers.py.
-    "plugins/wiki/scripts/sourcelib.py": 1406,
+    # Raised from 1406 by W1 (google-mcp): copilot_reads, the data file's rows and problems for wiki-check.
+    "plugins/wiki/scripts/sourcelib.py": 1438,
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).
@@ -46,7 +49,8 @@ CEILINGS = {
     "plugins/wiki/scripts/sources.py": 741,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
-    "plugins/wiki/scripts/wiki_check.py": 642,
+    # Raised from 642 by W1 (google-mcp): check 6b, a broken row of sources/copilot-reads.md (WARN).
+    "plugins/wiki/scripts/wiki_check.py": 647,
 }
 
 

@@ -52,10 +52,10 @@ not, and a newer-form item's), any refusal refusing; the name's own
 denies (below) hold first. An unopened name of a newer-form item's tool
 gets the unread refusal. Exact names only: a literal item opens none,
 nor does a name whose possible server holds "github"; every other
-dashed name stays unknown and refused, except Copilot's read tools of
-workiq, Microsoft 365's connector (github-copilot-connector-<hex>-<tool>,
-as workiq's) and browser-use (copilot_read), each judged as Claude's
-mcp__<server>__<tool>.
+dashed name stays unknown and refused, except the read tools of the
+plugin's sources/copilot-reads.md (copilot_read; a row's connector
+prefix too, as its server's), each judged as Claude's
+mcp__<server>__<tool>; a row that doesn't parse opens nothing.
 A refusal names the tool as Copilot called it too.
 
 Source denies (source_denies), in both clients, besides the deny rules
@@ -874,7 +874,7 @@ class Context:
     __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
                  "_given_homes", "_above",
                  "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
-                 "_wiki_root", "_sources", "_scripts", "_cwd_top", "_wiki_check")
+                 "_wiki_root", "_sources", "_scripts", "_cwd_top", "_wiki_check", "_reads")
 
     call: HookCall
     plugin: str
@@ -909,6 +909,8 @@ class Context:
     # wiki_check's answer, once each.
     _cwd_top: str | None
     _wiki_check: tuple[list[str] | None, str | None] | None
+    # sources/copilot-reads.md's rows (copilot_reads), once.
+    _reads: list[tuple[str, frozenset[str], str]] | None
 
     def __init__(self, call: HookCall) -> None:
         self.call = call
@@ -954,6 +956,7 @@ class Context:
         self._scripts = {}
         self._cwd_top = None
         self._wiki_check = None
+        self._reads = None
 
     def tilde_forms(self, fs: list[str]) -> list[str]:
         """Each of fs under home written with ~/ instead."""
@@ -1113,6 +1116,16 @@ class Context:
         if self._cwd_top is None:
             self._cwd_top = git_top(self.call.cwd)
         return self._cwd_top
+
+    def copilot_reads(self) -> list[tuple[str, frozenset[str], str]]:
+        """The plugin's sources/copilot-reads.md rows (copilot_reads)."""
+        if self._reads is None:
+            self._reads = copilot_reads(self.plugin)
+        return self._reads
+
+    def read_tools(self) -> set[str]:
+        """Claude's names of every tool of copilot_reads (reader_inputs)."""
+        return {"mcp__%s__%s" % (server, t) for server, tools, _ in self.copilot_reads() for t in tools}
 
     @property
     def sources(self) -> Sources:
@@ -2396,10 +2409,12 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
 
 
 def reader_inputs(call: HookCall, ctx: Context) -> str | None:
-    """An MCP call to a bound reader tool (Sources.bound) with a top-level
-    string input naming a protected path or a filesystem instance's root,
-    as the shell checks find them; nested values aren't read."""
-    if call.kind != "mcp" or not ctx.wiki_root or call.tool not in ctx.sources.bound:
+    """An MCP call to a bound reader tool (Sources.bound) or a tool of
+    sources/copilot-reads.md (Context.read_tools) with a top-level string
+    input naming a protected path or a filesystem instance's root, as the
+    shell checks find them; nested values aren't read."""
+    if call.kind != "mcp" or not ctx.wiki_root or (call.tool not in ctx.sources.bound
+                                                   and call.tool not in ctx.read_tools()):
         return None
     for fld, v in call.inputs.items():
         t = norm(v)
@@ -2410,8 +2425,9 @@ def reader_inputs(call: HookCall, ctx: Context) -> str | None:
         else:
             hit = contains_any(t, ctx.protected_paths) or contains_any(t, ctx.sources.roots)
         if hit:
-            return ("%s's input '%s' names '%s'. A bound reader's text inputs may not name protected paths or "
-                    "source folders; its output folder goes under the cache (~/.cache/wiki-sources/...)."
+            return ("%s's input '%s' names '%s'. A reader tool's text inputs may not name protected paths or "
+                    "source folders; an output folder, if the tool takes one, goes under the cache "
+                    "(~/.cache/wiki-sources/...)."
                     % (call.tool, fld, as_given(v, hit)))
     return None
 
@@ -2695,25 +2711,43 @@ def copilot_unread(call: HookCall, ctx: Context) -> str | None:
     return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
 
 
-# Copilot MCP read tools the guard lets through unbound, as Claude's guard
-# lets an unbound MCP tool through: {server: tools}. Microsoft 365's
-# connector (github-copilot-connector-<hex>-<tool>) is Work IQ's tools.
-_COPILOT_READS = {"workiq": frozenset(("ask", "fetch", "fetch_blob", "get_schema", "list_agents", "retrieve",
-                                       "search_paths")),
-                  "browser-use": frozenset(("list_browser", "list_tabs"))}
-_CONNECTOR = re.compile(r"github-copilot-connector-[0-9a-f]+-([a-z_]+)", re.ASCII)
+# sources/copilot-reads.md: Copilot MCP read tools the guard lets through
+# unbound, as Claude's guard lets an unbound MCP tool through, one row per
+# server; a connector=<prefix><hex>- passes its tools under that prefix too.
+_HEX = re.compile(r"[0-9a-f]+", re.ASCII)
 
 
-def copilot_read(call: HookCall) -> list[str]:
+def copilot_reads(plugin: str) -> list[tuple[str, frozenset[str], str]]:
+    """The rows of plugin's sources/copilot-reads.md as (server, tools,
+    connector prefix or ""), fail closed per row: one that doesn't parse
+    or names a server again opens nothing; no list, no rows
+    (sourcelib.copilot_reads reads it the same way for wiki-check)."""
+    path = plugin + "/sources/copilot-reads.md"
+    rows: list[tuple[str, frozenset[str], str]] = []
+    seen: set[str] = set()
+    for it in C.list_(path, "servers") if C.has_fm(path) else []:
+        m = C.READS_ROW.fullmatch(it)
+        if m and m.group(1) not in seen:
+            rows.append((m.group(1), frozenset(m.group(2).split(",")), m.group(3) or ""))
+        if m:
+            seen.add(m.group(1))
+    return rows
+
+
+def copilot_read(call: HookCall, ctx: Context) -> list[str]:
     """[Claude's mcp__<server>__<tool>] of an unknown tool that is a
-    Copilot read tool of _COPILOT_READS (the connector's as workiq's), so
-    decide checks it as Claude's call; [] otherwise."""
+    Copilot read tool of copilot_reads (<server>-<tool>, or a row's
+    connector name), so decide checks it as Claude's call; [] otherwise."""
     if call.kind != "unknown":
         return []
-    m = _CONNECTOR.fullmatch(call.tool)
-    server, tool = ("workiq", m.group(1)) if m else next(
-        ((s, call.tool[len(s) + 1:]) for s in _COPILOT_READS if call.tool.startswith(s + "-")), ("", ""))
-    return ["mcp__%s__%s" % (server, tool)] if tool in _COPILOT_READS.get(server, ()) else []
+    names: list[str] = []
+    for server, tools, conn in ctx.copilot_reads():
+        tool = call.tool[len(server) + 1:] if call.tool.startswith(server + "-") else ""
+        if conn and call.tool.startswith(conn):
+            hexid, _, rest = call.tool[len(conn):].partition("-")
+            tool = rest if _HEX.fullmatch(hexid) else tool
+        names += ["mcp__%s__%s" % (server, tool)] if tool in tools else []
+    return names
 
 
 def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tuple[None, None]:
@@ -2725,7 +2759,7 @@ def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tu
     changed), a reason naming the call too."""
     if ctx is None:
         ctx = Context(call)
-    names = copilot_names(call, ctx) or copilot_read(call)
+    names = copilot_names(call, ctx) or copilot_read(call, ctx)
     called = call.tool
     for pre in (source_denies, copilot_unread) if call.kind == "unknown" else ():
         reason = pre(call, ctx)
