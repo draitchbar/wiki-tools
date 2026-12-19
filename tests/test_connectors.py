@@ -352,7 +352,7 @@ def _mixed_forms(case, tmp_path, cli):
     for args in (["settings"], ["settings", "jira", "--key", "b"], ["check-settings"]):
         r = cli("sources", *args, cwd=w, env=env)
         assert r.rc == 1 and r.err.decode() == "sources: %s\n" % msg, (args, r)
-    # The bridge's commands: a user error (exit 1), not an internal one.
+    # sourcelib's commands (its CLI, a test seam): a user error (exit 1), not an internal one.
     for args in (["needed-rules", posix(w)], ["missing-rules", posix(w), posix(w / ".claude/settings.json")]):
         r = cli("sourcelib", *args, cwd=w, env=env)
         assert r.rc == 1 and r.err.decode() == "sourcelib: %s\n" % msg, (args, r)
@@ -381,7 +381,7 @@ def test_install_mixed_forms(tmp_path, run):
 # --- a broken table --------------------------------------------------------------
 
 @pytest.fixture
-def broken(tmp_path, run, pydata):
+def broken(tmp_path, run):
     """A copy of the plugin whose connectors.md doesn't parse, and a runner
     for its commands (in-process with --plugin in both modes, or with
     launcher=True the copy's wiki.py in the call form, in both modes)."""
@@ -393,8 +393,7 @@ def broken(tmp_path, run, pydata):
         if launcher:
             return run([sys.executable, "-I", "-S", "-X", "utf8", posix(p / "scripts/wiki.py"), name] + list(args),
                        cwd=cwd, env=env)
-        return call_main(mods[name].main, ["--plugin", posix(p)] + list(args), cwd=cwd,
-                         env=dict(env or {}, CLAUDE_PLUGIN_DATA=pydata))
+        return call_main(mods[name].main, ["--plugin", posix(p)] + list(args), cwd=cwd, env=env)
     return p, _run
 
 

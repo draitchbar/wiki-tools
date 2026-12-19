@@ -1,15 +1,15 @@
 """contract.py: read source-type contracts and source instances.
 
-The Python side of the lib-source.sh functions the guard uses (speed plan,
-step 2b): has_fm, field, list_, values, contract, instances, expand,
-is_abs, has_dots. Same rules, same results, same messages; while
-lib-source.sh's parsers stay (the bash wrappers'), the tests check the
-two against each other ("contract-parity").
+What the guard and the commands read (speed plan, step 2b): has_fm,
+field, list_, values, contract, instances, expand, is_abs, has_dots. They
+began as the Python side of the bash source library's functions, with
+the same rules, results and messages; that library went in step K, and
+what its readers printed for the edge cases is kept in tests/fixtures/contract/.
 
 The frontmatter of SOURCE.md and instance files is flat `key: value` lines
 and `- item` lists, between a first line `---` and the next `---`. Files
 are read as UTF-8 with surrogateescape, so any byte survives a round trip,
-and one CR is stripped from each line end, as the awk in lib-source.sh does.
+and one CR is stripped from each line end, as the bash library's awk did.
 Whitespace around values and before list items is any Unicode whitespace:
 the hooks run in the user's locale, where sed (and gawk in Git Bash) match
 e.g. U+2003 with [[:space:]], so a root written "/home/u/Scans<U+2003>" is
@@ -28,8 +28,8 @@ Imported by the Python hooks. Also a small command line for the tests:
   contract.py [--plugin DIR] expand|is-abs|has-dots PATH
   contract.py [--plugin DIR] parity FILE KEY...   has-fm and values per key
 
-Output matches the bash function's byte for byte. --plugin stands in for
-lib-source.sh's SRC_PLUGIN (default: this script's plugin folder).
+Output matches what the bash functions printed, byte for byte. --plugin
+names the plugin folder (default: this script's).
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ _DRIVE = re.compile(r"[A-Za-z]:[/\\]")
 
 
 class ContractError(Exception):
-    """A type that can't be resolved; str(e) is lib-source.sh's message."""
+    """A type that can't be resolved; str(e) is the message (as the bash library's was)."""
 
 
 _cache: dict[str, list[str]] = {}

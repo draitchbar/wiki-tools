@@ -15,9 +15,8 @@ import subprocess
 
 import pytest
 
-import sourcelib
 from codebase_story import build, names, rev
-from conftest import BASH, IS_WIN, PLUGIN_P, call_main, git, posix, story_assert, write
+from conftest import BASH, IS_WIN, PLUGIN_P, git, posix, story_assert, write
 
 NAMES = names(__file__)
 
@@ -138,14 +137,7 @@ def story(ctx):
     eq("codebase/refuse-wrong-type", "1", cbx("mail", "status"))
     eq("codebase/refuse-no-instance", "1", cbx("nosuch", "status"))
     eq("codebase/refuse-outside-git", 1, c.cbn("code", "status", cwd=t)[1])
-    # lib-source's bridge (the fields git.sh asked for), until git.sh goes.
-    def lines(key):
-        r = call_main(sourcelib.main, ["instance-fields", posix(cbw), key, "type", "roots[]", "ref", "gh_user"])
-        return r.out.decode().split("\n")[:-1]
-    eq("codebase/instance-lines", "1|codebase|1|%s/app|origin/main|" % C, "|".join(lines("sub")))
-    eq("codebase/instance-lines-other", "1|gmail|0|||", "|".join(lines("mail")))
     write(inst / "ph.md", "---\nkey: ph\ntype: codebase\nroots:\n  - %s\nref: TBD\n---\n" % C)
-    eq("codebase/instance-lines-invalid", "0|codebase", "|".join(lines("ph")[:2]))
     has("codebase/refuse-invalid-instance", out("ph", "status"), "doesn't validate")
     (inst / "ph.md").unlink()
     has("codebase/refuse-newline-key", out("code\nx", "status"), "invalid instance key")
@@ -163,7 +155,7 @@ def story(ctx):
 
 def no_cache_folder(c):
     """Only fetch makes the cache folder: status, a pattern file and
-    drift-all look in it, as git.sh's [ -f ] did."""
+    drift-all look in it, as the old bash wrapper's [ -f ] did."""
     sub = c.cbhome / ".cache/wiki-sources/cbw/sub"
     o = c.out("sub", "status") + c.out("sub", "grep", "ref", "@p.txt") + c.out("sub", "drift-all", "@a.md")
     c.chk("codebase/no-cache-folder-made", not sub.exists() and "last fetch: none by git.py" in o

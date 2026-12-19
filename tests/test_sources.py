@@ -213,7 +213,7 @@ SCK = [  # name, exit, text, change to the settings `settings` prints
     ("dup", 1, "duplicates:", _lines(lambda ln: re.sub(r'^(      "mcp__claude_ai_Gmail__send_message")(,?)$',
                                                       r"\1,\n\1\2", ln))),
     ("conflict", 1, "in both allow and deny",
-     _lines(lambda ln: re.sub(r'^(      "Bash\(bash \*/sources/codebase/git\.sh \*\)")(,?)$',
+     _lines(lambda ln: re.sub(r'^(      "Bash\(bash \.claude/sources/types/bookish/fetch\.sh \*\)")(,?)$',
                               r'\1,\n      "mcp__claude_ai_Gmail__send_message"\2', ln))),
     ("broad-ok", 0, "note: these rules reach every wiki", _sub(CODE_EDIT, '"Edit(~/.cache/wiki-sources/**)"')),
     # A broader Read/Edit rule on a folder that holds the needed path covers it.
@@ -249,9 +249,9 @@ SCK = [  # name, exit, text, change to the settings `settings` prints
      _sub('"allow": [', '"allow": [ "Bash(bash */sources/local-folder/read.sh *)",')),
     # A rule on the call form of a source script: the guard's allow covers it.
     ("stale-call-form", 0, STALE + "\n  allow: Bash(python3 -I -S -X utf8 */scripts/wiki.py run local-folder "
-     "read.py *)\n  allow: PowerShell(py -3 -I -S -X utf8 '*/scripts/wiki.py' run codebase git.sh *)\n",
+     "read.py *)\n  allow: PowerShell(py -3 -I -S -X utf8 '*/scripts/wiki.py' run codebase git.py *)\n",
      _sub('"allow": [', '"allow": [ "Bash(python3 -I -S -X utf8 */scripts/wiki.py run local-folder read.py *)", '
-          '"PowerShell(py -3 -I -S -X utf8 \'*/scripts/wiki.py\' run codebase git.sh *)",')),
+          '"PowerShell(py -3 -I -S -X utf8 \'*/scripts/wiki.py\' run codebase git.py *)",')),
     ("stale-unrelated", 0, "\nstale: none\n",
      _seq(_sub('"allow": [', '"allow": [ "Bash(git status *)", "Bash(bash */scripts/save.sh *)", '
                '"WebFetch", "Skill(wiki:ingest)", "Read(~/.cache/wiki-sources/**)", "mcp__claude_ai_Gmail",'),
@@ -279,7 +279,7 @@ NAMES = (["sources/" + n for n, _, _ in LIST_ETC + NOTES + PROSE + SHADOW] + ["s
 
 
 @pytest.fixture(scope="module")
-def story(tmp_path_factory, cli, pydata, request):
+def story(tmp_path_factory, cli, request):
     t = tmp_path_factory.mktemp("src")
     sw = copytree(TESTS / "guard-wiki", t / "sw")
     git(sw, "init", "-q")
@@ -295,7 +295,7 @@ def story(tmp_path_factory, cli, pydata, request):
     def inproc(*args):
         """sources' Result, in-process: sources.main as wiki.py calls it."""
         return call_main(sources.main, ["--plugin", PLUGIN_BASH] + list(args), cwd=sw,
-                         env={"CLAUDE_PLUGIN_DATA": pydata, "HOME": posix(t / "home"), "USERPROFILE": None})
+                         env={"HOME": posix(t / "home"), "USERPROFILE": None})
 
     def srun(*args, memo=None):
         """sources' output; with memo (a dict, for steps on one unchanged

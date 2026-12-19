@@ -41,7 +41,7 @@ W = "@WIKI@"
 ROOT = "/home/u/src/components"      # the guard wiki's agent_only root (instances/code.md)
 SCANS = "/home/u/Scans"              # a filesystem instance's root (instances/scans.md)
 GUARD_WORD = "bookish-cli rm all"    # bookish's guard_words (types/bookish/SOURCE.md)
-WRAPPER = "bash @PLUGIN@/sources/codebase/git.sh code grep ref foo"   # the agent_only source's reader
+WRAPPER = "bash .claude/sources/types/vault/peek.sh vault grep ref foo"   # a local agent_only type's reader
 WIKI_PY = "py -3 -I -S -X utf8 '@PLUGIN_DRIVE@/scripts/wiki.py' "    # the call form
 
 
@@ -102,9 +102,9 @@ SCENARIOS = [
     ("wiki-call", {"op": "bash", "command": WIKI_PY + "lint", "wiki": True}, "allow"),
     ("wiki-call-child", {"op": "bash", "command": WIKI_PY + "sources list", "wiki": True, "child": True},
      "allow"),
-    ("wiki-run-agent-only-main", {"op": "bash", "command": WIKI_PY + "run codebase git.sh code grep ref foo",
+    ("wiki-run-agent-only-main", {"op": "bash", "command": WIKI_PY + "run codebase git.py code grep ref foo",
                                   "wiki": True}, "deny"),
-    ("wiki-run-agent-only-child", {"op": "bash", "command": WIKI_PY + "run codebase git.sh code grep ref foo",
+    ("wiki-run-agent-only-child", {"op": "bash", "command": WIKI_PY + "run codebase git.py code grep ref foo",
                                    "wiki": True, "child": True}, "allow"),
     ("wiki-save-allow", {"op": "bash", "command": WIKI_PY + "save --allow .gitattributes", "wiki": True},
      "ask"),

@@ -43,10 +43,9 @@ TESTS = Path(__file__).resolve().parent
 PLUGIN = (TESTS.parent / "plugins" / "wiki").resolve()
 SCRIPTS = PLUGIN / "scripts"
 IS_WIN = os.name == "nt"
-# The Python floor, as py-run.sh's _pr_floor (a test checks
-# they agree), and the interpreter cache named after it.
+# The Python floor, as wiki.py's FLOOR and dev-env.sh's _de_floor (a test
+# checks they agree).
 FLOOR = "3.11"
-CACHE = "python-" + FLOOR
 
 sys.path.insert(0, str(SCRIPTS))
 
@@ -214,7 +213,7 @@ def pytest_terminal_summary(terminalreporter, config):
 HEAVY = [
     "test_save", "test_save_paths", "test_wiki_check", "test_guard",
     "test_save_github", "test_codebase", "test_cloud_update",
-    "test_codebase_fetch", "test_codebase_grep", "test_contract_parity",
+    "test_codebase_fetch", "test_codebase_grep",
     "test_install", "test_sources",
 ]
 
@@ -300,21 +299,12 @@ _DROP = ("CLAUDECODE", "CLAUDE_PLUGIN_DATA", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJE
 
 
 @pytest.fixture(scope="session")
-def pydata(tmp_path_factory):
-    """A CLAUDE_PLUGIN_DATA whose interpreter cache names the Python running
-    the tests, so py-run.sh (lib-source.sh's bridge) runs the same one."""
-    d = tmp_path_factory.mktemp("pydata")
-    (d / CACHE).write_bytes((posix(sys.executable) + "\n").encode())
-    return posix(d)
-
-
-@pytest.fixture(scope="session")
-def base_env(pydata):
+def base_env():
     env = {k: v for k, v in os.environ.items() if k not in _DROP}
     # The test repos have no .gitattributes; keep a user's core.autocrlf
     # (Windows) from converting their files.
     env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.autocrlf",
-               GIT_CONFIG_VALUE_0="false", CLAUDE_PLUGIN_DATA=pydata)
+               GIT_CONFIG_VALUE_0="false")
     return env
 
 
@@ -533,19 +523,16 @@ def _launcher_args(name, args):
 
 _MODULES = {"lint": "lint", "wiki-check": "wiki_check", "sync-status": "sync_status",
             "sources": "sources", "sourcelib": "sourcelib", "save": "save"}
-# The bridge as the wrappers call it: lib-source.sh's _src_py, SRC_PLUGIN the
-# plugin as bash spells it.
-_BRIDGE = '. "$1/lib-source.sh"; SRC_PLUGIN=$2; shift 2; _src_py "$@"'
-
 
 
 @pytest.fixture(scope="session")
-def cli(request, run, pydata, hook_python):
+def cli(request, run, hook_python):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
     the command `name` (lint, wiki-check, ...) in-process through wiki.main
     (sourcelib: its own main), in both modes; launcher=True in the call form
     (`<python> -I -S -X utf8 <plugin>/scripts/wiki.py <name> <args>`, the
-    tests' Python; sourcelib through lib-source.sh's bridge), in both modes,
+    tests' Python; sourcelib, which has no command of its own in wiki.py,
+    in-process always: its CLI is a test seam), in both modes,
     as in a boundary marker's run; launcher="e2e" so only with --e2e (save's
     and sources' chosen cases). wiki-check probes the hooks' Python on PATH
     (check 10): it gets hook_python's PATH unless env sets PATH, so its
@@ -558,16 +545,13 @@ def cli(request, run, pydata, hook_python):
         empty the merged order is the other stream)."""
         if name == "wiki-check" and "PATH" not in (env or {}):
             env = dict(env or {}, **hook_python.env())
-        if launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e):
-            if name == "sourcelib":
-                argv = ["bash", "-c", _BRIDGE, "_", SCRIPTS_P, PLUGIN_BASH] + list(args)
-            else:
-                argv = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", name] + list(args)
+        if name != "sourcelib" and (
+                launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e)):
+            argv = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", name] + list(args)
             r = run(argv, cwd=cwd, env=env, input=input)
             if both and r.out and r.err:
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
             return r
-        env = dict(env or {}, CLAUDE_PLUGIN_DATA=pydata)
         if name == "sourcelib":
             mod = __import__(_MODULES[name])
             return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)

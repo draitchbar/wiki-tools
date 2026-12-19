@@ -38,6 +38,10 @@ from conftest import (IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, bou
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"
 
+# A main-session call of a main_op of codebase's wrapper, in the call form,
+# %s the plugin root.
+CF_RUN = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase git.py code status"
+
 
 def subst(text, wiki):
     return (text.replace("@PLUGIN_DRIVE@", PLUGIN_P).replace("@PLUGIN@", PLUGIN_BASH)
@@ -503,7 +507,7 @@ def _clone_cases():
                                      "new_string": "b"}, "deny"),
         ("read-git-head", True, "Read", {"file_path": top + "/.git/HEAD"}, "allow"),
         ("ordinary", True, "Bash", {"command": "git status"}, "allow"),
-        ("wrapper", True, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % plug}, "allow"),
+        ("wrapper", True, "Bash", {"command": CF_RUN % plug}, "allow"),
         ("no-git", False, "Bash", {"command": "git -C %s checkout x" % top}, "allow"),
     ]
 
@@ -515,8 +519,10 @@ def test_plugin_clone(git_clone, tool, ti, want, run, gw_read, tmp_path, hook_py
     """The guard of a plugin at <top>/plugins/wiki, <top> a git clone (it
     has .git): <top> is protected as the plugin folder is, so a session
     can't check out another commit or edit .git/ to change its own guard.
-    Run through hooks.json's command from a copy of the plugin."""
-    gw = gw_read()
+    Run through hooks.json's command from a copy of the plugin. The wiki is
+    a git repository: the wrapper case is a call-form call, which runs only
+    in the wiki."""
+    gw = gw_read(True)
     top = tmp_path / "clone"
     plug = copytree(PLUGIN, top / "plugins" / "wiki")
     if git_clone:
@@ -1190,21 +1196,28 @@ def test_broken_message(gb, guard_run):
 
 
 # How the plugin folder is written in a command: with ~ when it is under
-# HOME, and with Windows backslashes (JSON-escaped).
-@pytest.mark.checks("guard/pass-wrapper-tilde-form")
+# HOME, and with Windows backslashes (JSON-escaped): either is the plugin's
+# folder, so a shell command naming a file in it is refused. (Until step K
+# a plain call of a standard .sh wrapper in these forms was allowed; no
+# standard type has one now.)
+@pytest.mark.checks("guard/plugin-tilde-form")
 def test_tilde_form(guard_run, gw_read):
     gw = gw_read()
     cmd = json.dumps({"tool_name": "Bash", "tool_input": {
-        "command": "bash ~/%s/sources/codebase/git.sh code status" % PLUGIN.name}})
-    assert guard_verdict(guard_run(cmd, str(gw), home=posix(PLUGIN.parent)))[0] == "allow"
+        "command": "cp x ~/%s/sources/codebase/git.py" % PLUGIN.name}})
+    r = guard_run(cmd, str(gw), home=posix(PLUGIN.parent))
+    assert guard_verdict(r)[0] == "deny", r
+    assert "protected '~/%s/sources'" % PLUGIN.name in _message(r, str(gw)), r
 
 
-@pytest.mark.checks("guard/pass-wrapper-backslash-form")
+@pytest.mark.checks("guard/plugin-backslash-form")
 def test_backslash_form(guard_run, gw_read):
     gw = gw_read()
     cmd = json.dumps({"tool_name": "Bash", "tool_input": {
-        "command": "bash %s\\sources\\codebase\\git.sh code status" % PLUGIN_P.replace("/", "\\")}})
-    assert guard_verdict(guard_run(cmd, str(gw)))[0] == "allow"
+        "command": "cp x %s\\sources\\codebase\\git.py" % PLUGIN_P.replace("/", "\\")}})
+    r = guard_run(cmd, str(gw))
+    assert guard_verdict(r)[0] == "deny", r
+    assert "protected '@PLUGIN@/sources'" in _message(r, str(gw)), r
 
 
 WIN_WRITE = _bash_input("Write", {"file_path": "C:\\Users\\u\\Pictures\\Receipts\\a.txt", "content": "x"},
@@ -1306,7 +1319,7 @@ CASES = [
     ("unicode-space-agent-only", "deny", _cb_type,
      _bash_input("Read", {"file_path": "/home/u/cbsrc/A.java"}), None),
     # Unicode whitespace in a command: the guard takes ASCII whitespace only.
-    ("unicode-space-command", "deny", None, gbash("bash" + EM + PLUGIN_BASH + "/sources/codebase/git.sh code status"),
+    ("unicode-space-command", "deny", None, gbash("bash" + EM + ".claude/sources/types/bookish/fetch.sh books list"),
      None),
     # Lowercasing is ASCII only: messages keep non-ASCII letters, and the
     # Kelvin sign is not a k.
@@ -1322,9 +1335,11 @@ CASES = [
     # Instance file names that aren't keys.
     ("instance-key-space", "deny", _copy_inst("gmail.md", "gmail scans.md"), gbash("ls"), None),
     ("instance-key-copy", "deny", _copy_inst("scans.md", "scans - Copy.md"), gbash("ls"), None),
-    # A main-session wrapper call whose key or operation isn't a plain word.
-    ("main-op-quoted", "deny", None, gbash('bash %s/sources/codebase/git.sh code" "status grep x' % PLUGIN_BASH), None),
-    ("main-op-backslash", "deny", None, gbash("bash %s/sources/codebase/git.sh code\\ status grep x" % PLUGIN_BASH), None),
+    # A main-session wrapper call whose key or operation isn't a plain word
+    # (the guard wiki's local agent_only type; the call form's twins:
+    # test_call_form.py, call-form/main-key-not-plain, main-op-not-plain).
+    ("main-op-quoted", "deny", None, gbash('bash .claude/sources/types/vault/peek.sh vault" "status grep x'), None),
+    ("main-op-backslash", "deny", None, gbash("bash .claude/sources/types/vault/peek.sh vault\\ status grep x"), None),
 ]
 
 
@@ -1526,15 +1541,16 @@ def _link_cases():
         _link(top / "plugins" / "wiki", t / "wiki-link")
         return posix(t / "wiki-link"), "Write", {"file_path": posix(top) + "/README.md", "content": "x"}, ""
 
-    # Allowed scripts match the plugin folder as given, never its realpath
-    # forms (that would loosen lookalike_script): today's verdicts.
-    def script_real(t, gw):
-        real, link = _real_plugin(t)
-        return link, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % real}, ""
-
-    def script_given(t, gw):
-        real, link = _real_plugin(t)
-        return link, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % link}, ""
+    # A wrapper of the plugin, in the call form (the plain .sh form of a
+    # standard wrapper went in step K): wiki.py as given or through its
+    # realpath is this plugin's (own_wiki_py); a sibling folder is not.
+    def call_form(root):
+        def setup(t, gw):
+            real, link = _real_plugin(t)
+            git(gw, "init", "-q")
+            r = {"real": real, "given": link, "other": posix(t / "pl-other")}[root]
+            return link, "Bash", {"command": CF_RUN % r}, ""
+        return setup
 
     return [
         ("wiki-link-git-hooks", git_hooks, "deny", "protected ('.git/hooks')"),
@@ -1545,8 +1561,9 @@ def _link_cases():
         ("plugin-link-write", plugin_write, "deny", "protected"),
         ("plugin-link-bash", plugin_bash, "deny", "protected"),
         ("clone-link", clone, "deny", "protected"),
-        ("script-realpath-form", script_real, "deny", "is not this plugin's copy"),
-        ("script-given-form", script_given, "allow", None),
+        ("call-form-realpath-form", call_form("real"), "allow", None),
+        ("call-form-given-form", call_form("given"), "allow", None),
+        ("call-form-other-folder", call_form("other"), "deny", "is not this plugin's wiki.py"),
     ]
 
 
@@ -1613,13 +1630,14 @@ def _short_cases():
         (xl, xs), (pl, _) = cache(t)
         return pl, "Write", {"file_path": xl + sib, "content": "x"}, {"CLAUDE_CONFIG_DIR": xs}
 
-    def script_long(t):
-        lp, sp = plugin(t)
-        return sp, "Bash", {"command": 'bash "%s/sources/codebase/git.sh" code status' % lp}, {}
-
-    def script_short(t):
-        lp, sp = plugin(t)
-        return sp, "Bash", {"command": "bash %s/sources/codebase/git.sh code status" % sp}, {}
+    # A wrapper in the call form (the plain .sh form of a standard wrapper
+    # went in step K): the 8.3 plugin and its realpath, the long form, are
+    # one; run as the long form, the 8.3 one is not (a link the session made).
+    def call_form(plug_short, root_short):
+        def setup(t):
+            lp, sp = plugin(t)
+            return (sp if plug_short else lp), "Bash", {"command": CF_RUN % (sp if root_short else lp)}, {}
+        return setup
 
     return [
         ("plugin-short-write-long", plugin_short_write_long, "deny", "protected"),
@@ -1627,8 +1645,9 @@ def _short_cases():
         ("plugin-long-write-short", plugin_long_write_short, "deny", "protected"),
         ("config-long-plugin-short", config_long_plugin_short, "deny", "protected"),
         ("config-short-plugin-long", config_short_plugin_long, "deny", "protected"),
-        ("script-long-form", script_long, "deny", "is not this plugin's copy"),
-        ("script-short-form", script_short, "allow", None),
+        ("call-form-long-form", call_form(True, False), "allow", None),
+        ("call-form-short-form", call_form(True, True), "allow", None),
+        ("call-form-short-of-long", call_form(False, True), "deny", "is not this plugin's wiki.py"),
     ]
 
 
@@ -1639,7 +1658,7 @@ def test_realpath_short_names(setup, want, part, tmp_path, gw_read, monkeypatch)
     """An 8.3 CLAUDE_PLUGIN_ROOT and the long path are one folder, and so
     are CLAUDE_CONFIG_DIR's plugins folder and the plugin in it, whichever
     is short."""
-    gw = gw_read()
+    gw = gw_read(True)
     plug, tool, ti, env = setup(tmp_path)
     r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env)
     decision, reason = guard_verdict(r)

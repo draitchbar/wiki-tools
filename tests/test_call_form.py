@@ -58,8 +58,8 @@ ACCEPTED = [
     ("text-space", "ocr 'raw/scan 1.pdf'", ["ocr", "raw/scan 1.pdf"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
-    ("pattern-file", "run codebase git.sh code grep ref '@run/p.txt'",
-     ["run", "codebase", "git.sh", "code", "grep", "ref", "@run/p.txt"]),
+    ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",
+     ["run", "codebase", "git.py", "code", "grep", "ref", "@run/p.txt"]),
     ("pattern-file-dot", "lint '@./p.txt'", ["lint", "@./p.txt"]),
     ("drive", "ocr 'C:/scans/a.pdf'", ["ocr", "C:/scans/a.pdf"]),
     ("numbers", "lint 1kb 0x10 1e5 1d 07 1.50 .5 +5 1..3", ["lint", "1kb", "0x10", "1e5", "1d", "07", "1.50",
@@ -87,8 +87,8 @@ ACCEPTED = [
     ("text-backslash", "lint 'a\\b' '\\bFoo' '\\\\srv\\x' 'C:\\x' '..\\x' 'a\\\\b'",
      ["lint", "a\\b", "\\bFoo", "\\\\srv\\x", "C:\\x", "..\\x", "a\\\\b"]),
     ("text-braces", "lint '\\s{2}x' '{a}' 'a{1,3}'", ["lint", "\\s{2}x", "{a}", "a{1,3}"]),
-    ("text-regex", "run codebase git.sh code grep ref '^\\s{2}\\bFoo\\b'",
-     ["run", "codebase", "git.sh", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
+    ("text-regex", "run codebase git.py code grep ref '^\\s{2}\\bFoo\\b'",
+     ["run", "codebase", "git.py", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
     ("double-dash", "lint -- x --", ["lint", "--", "x", "--"]),
 ]
 
@@ -300,7 +300,7 @@ def test_root_posix(path, want, monkeypatch):
 @pytest.mark.parametrize("args", [
     pytest.param("lint --plugin plug", id="call-form/plugin-option"),
     pytest.param("sources --plugin=x list", id="call-form/plugin-option-value"),
-    pytest.param("run codebase git.sh code status --plugin", id="call-form/plugin-option-run"),
+    pytest.param("run codebase git.py code status --plugin", id="call-form/plugin-option-run"),
 ])
 def test_plugin_option(args, gw):  # noqa: F811
     """--plugin, in any spelling, for any command: wiki.py's plugin is the
@@ -315,12 +315,12 @@ def test_plugin_option(args, gw):  # noqa: F811
 # guard reads the fixed positions and fails closed on a -- there. code is
 # the guard wiki's agent_only codebase instance (status is a main_op).
 @pytest.mark.parametrize("args,main,sub,part", [
-    pytest.param("run -- codebase git.sh code grep ref 'x'", "deny", "deny", "invalid source type name '--'", id="call-form/double-dash-type"),
-    pytest.param("run codebase -- git.sh code status", "deny", "deny", "'--' is not a script", id="call-form/double-dash-wrapper"),
-    pytest.param("run codebase git.sh -- code grep ref 'x'", "deny", "allow", "'?' of git.sh", id="call-form/double-dash-key"),
-    pytest.param("run codebase git.sh code -- status", "deny", "allow", "'?' of git.sh", id="call-form/double-dash-op"),
-    pytest.param("run codebase git.sh code status --", "allow", "allow", None, id="call-form/double-dash-last"),
-    pytest.param("run codebase git.sh code grep ref -- 'x'", "deny", "allow", "'grep' of git.sh", id="call-form/double-dash-arg"),
+    pytest.param("run -- codebase git.py code grep ref 'x'", "deny", "deny", "invalid source type name '--'", id="call-form/double-dash-type"),
+    pytest.param("run codebase -- git.py code status", "deny", "deny", "'--' is not a script", id="call-form/double-dash-wrapper"),
+    pytest.param("run codebase git.py -- code grep ref 'x'", "deny", "allow", "'?' of git.py", id="call-form/double-dash-key"),
+    pytest.param("run codebase git.py code -- status", "deny", "allow", "'?' of git.py", id="call-form/double-dash-op"),
+    pytest.param("run codebase git.py code status --", "allow", "allow", None, id="call-form/double-dash-last"),
+    pytest.param("run codebase git.py code grep ref -- 'x'", "deny", "allow", "'grep' of git.py", id="call-form/double-dash-arg"),
     pytest.param("save -- --check", "deny", "deny", "'--' is not --allow", id="call-form/double-dash-save"),
 ])
 def test_double_dash(args, main, sub, part, gw):  # noqa: F811
@@ -332,18 +332,31 @@ def test_double_dash(args, main, sub, part, gw):  # noqa: F811
     assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == sub
 
 
+# The call-form twins of test_guard's main-op-quoted and main-op-backslash
+# (the plain .sh path, on the guard wiki's local agent_only type): a key or
+# operation that isn't a plain word fails closed in the main session.
+@pytest.mark.parametrize("args", [
+    pytest.param("run codebase git.py 'code status' grep x", id="call-form/main-key-not-plain"),
+    pytest.param("run codebase git.py code 'status grep' x", id="call-form/main-op-not-plain"),
+])
+def test_main_op_not_plain(args, gw):  # noqa: F811
+    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    assert d == "deny" and "'?' of git.py" in why, why
+    assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
+
+
 @pytest.mark.parametrize("args,hint", [
-    pytest.param("run codebase git.sh code grep ref 'Foo|Bar'",
+    pytest.param("run codebase git.py code grep ref 'Foo|Bar'",
                  " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
                  "file, as codebase's SOURCE.md says.", id="call-form/text-form-pattern-file"),
-    pytest.param("run codebase git.sh code grep ref 'Foo\\'",
+    pytest.param("run codebase git.py code grep ref 'Foo\\'",
                  " For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
                  "file, as codebase's SOURCE.md says.", id="call-form/text-form-trailing-backslash"),
     pytest.param("run local-folder read.py scans info 'a(b'",
                  " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-contract"),
     pytest.param("run nosuch x.py k 'a|b'", "'@<path>'.", id="call-form/text-form-unknown-type"),
     pytest.param("lint 'a|b'", "'@<path>'.", id="call-form/text-form-not-run"),
-    pytest.param("run codebase git.sh code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
+    pytest.param("run codebase git.py code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
 ])
 def test_text_form(args, hint, gw):  # noqa: F811
     """A run call's '<text>' refused for a character names the form to use,
@@ -430,16 +443,17 @@ def test_run_py_wrapper(gw):  # noqa: F811
 @pytest.mark.checks("call-form/run-local-shadows-standard")
 def test_run_local_shadows(gw):  # noqa: F811
     write(gw / ".claude/sources/types/codebase/SOURCE.md",
-          "---\ntype: codebase\naccess: script\nscripts:\n  - git.sh\n---\n")
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.sh code status"))
+          "---\ntype: codebase\naccess: script\nscripts:\n  - git.py\n---\n")
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code status"))
     assert d == "deny" and "shadows the standard type" in why
 
 
 @pytest.mark.checks("call-form/no-allow-for-plain-call", "call-form/old-form-refused")
 def test_no_allow_for_plain_call(gw):  # noqa: F811
-    """A plain wrapper call passes silently: no JSON allow for it. The old
-    .sh form of a core script is refused, naming the call form."""
-    assert _guard(gw, "bash %s/sources/codebase/git.sh code status" % PLUGIN_P) == ("allow", None)
+    """A plain wrapper call (a local type's .sh) passes silently: no JSON
+    allow for it. The old .sh form of a core script is refused, naming the
+    call form."""
+    assert _guard(gw, "bash .claude/sources/types/bookish/fetch.sh books list") == ("allow", None)
     d, why = _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P)
     assert d == "deny" and "{wiki} lint <arguments>" in why, why
 

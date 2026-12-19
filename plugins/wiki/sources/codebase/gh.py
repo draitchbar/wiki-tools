@@ -187,7 +187,7 @@ def shown(op: str, o: bytes) -> list[str]:
 
 def _repo(key: str, op: str, arg: str) -> tuple[list[str], str, str]:
     """(gh accounts, owner/repo, the commit for pr-of) of the instance; the
-    checks keep gh.sh's order."""
+    checks keep the old bash wrapper's order."""
     inst = wrapperlib.instance(key, "codebase")
     users = inst.values("gh_user")
     if not users:

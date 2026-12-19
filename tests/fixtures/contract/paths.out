@@ -1,0 +1,68 @@
+== ~/two/
+expand: /home/u/two rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== ~\two
+expand: /home/u/two rc=0
+is_abs:  rc=1
+has_dots:  rc=1
+== C:\Users\x\
+expand: C:/Users/x rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== //a//b//
+expand: /a/b rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== /
+expand: / rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== rel/x/
+expand: rel/x rc=0
+is_abs:  rc=1
+has_dots:  rc=1
+== ~
+expand: ~ rc=0
+is_abs:  rc=1
+has_dots:  rc=1
+== ~/
+expand: /home/u rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== a/./b
+expand: a/./b rc=0
+is_abs:  rc=1
+has_dots:  rc=0
+== /a/../b
+expand: /a/../b rc=0
+is_abs:  rc=0
+has_dots:  rc=0
+== /a/.b/c
+expand: /a/.b/c rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== c:/x
+expand: c:/x rc=0
+is_abs:  rc=0
+has_dots:  rc=1
+== C:x
+expand: C:x rc=0
+is_abs:  rc=1
+has_dots:  rc=1
+== ..
+expand: .. rc=0
+is_abs:  rc=1
+has_dots:  rc=0
+== .
+expand: . rc=0
+is_abs:  rc=1
+has_dots:  rc=0
+== 
+expand:  rc=0
+is_abs:  rc=1
+has_dots:  rc=1
+== x/..
+expand: x/.. rc=0
+is_abs:  rc=1
+has_dots:  rc=0

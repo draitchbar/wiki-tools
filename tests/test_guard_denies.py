@@ -20,7 +20,7 @@ import guard
 import hookjson
 import pytest
 
-from conftest import TESTS, call_main, copytree, guard_verdict, write
+from conftest import TESTS, call_main, copytree, git, guard_verdict, posix, write
 
 GUARD_WIKI = TESTS / "guard-wiki"
 DENIES = TESTS / "fixtures" / "guard-denies"
@@ -508,11 +508,20 @@ def test_no_instance_no_deny(data, no_code, guard_run):
     check_case(guard_run, data, no_code, "allow")
 
 
-def test_gh_wrapper_text_without_instance(no_code):
-    """The codebase wrapper call naming gh api as text: not refused by
-    no_gh_write or source_denies without a codebase instance."""
-    data = bash('bash %s/sources/codebase/gh.sh code pr-search "is:open (gh api call)"' % guard.C.PLUGIN)
-    assert decide(data, str(no_code))[0] not in ("no_gh_write", "source_denies")
+@pytest.mark.parametrize("call_form", [pytest.param(False, id="gh-wrapper-text-plain"),
+                                       pytest.param(True, id="gh-wrapper-text-call-form")])
+def test_gh_wrapper_text_without_instance(call_form, no_code):
+    """A wrapper call (a subagent's) naming gh api as text: not refused by
+    no_gh_write or source_denies without a codebase instance; codebase's
+    gh.py in the call form, and the plain .sh path on the guard wiki's
+    local agent_only type."""
+    if call_form:
+        git(no_code, "init", "-q")
+        c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase gh.py code pr-search 'gh api'" % guard.C.PLUGIN
+        data = bash(c, cwd=posix(no_code), agent="a1")
+    else:
+        data = bash('bash .claude/sources/types/vault/peek.sh vault search "is:open (gh api call)"', agent="a1")
+    assert decide(data, str(no_code))[0] == ""
 
 
 # --- git's configuration ----------------------------------------------------

@@ -353,8 +353,7 @@ def test_broad_cache_rules(mk, cli):
     _code_rules(w)
     dn = _rules(text(cli("sources", "settings", "codebase", cwd=w)), "deny")
     s = (w / SETTINGS).read_text()
-    s = s.replace('"allow": [', '"allow": ["Read(~/.cache/wiki-sources/**)", "Edit(~/.cache/wiki-sources/f21/**)", '
-                  '"Bash(bash */sources/codebase/git.sh *)", "Bash(bash */sources/codebase/gh.sh *)",', 1)
+    s = s.replace('"allow": [', '"allow": ["Read(~/.cache/wiki-sources/**)", "Edit(~/.cache/wiki-sources/f21/**)",', 1)
     s = s.replace('"deny": [', '"deny": [' + ",".join(dn) + ",", 1)
     write(w / SETTINGS, s)
     git(w, "add", "-A")
