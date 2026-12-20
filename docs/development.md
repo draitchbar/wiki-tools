@@ -79,6 +79,7 @@ What both support, and so what agent files may use (Copilot CLI 1.0.112, tested 
 | `argument-hint` | shown | not shown: say the arguments in `description` too |
 | `disable-model-invocation: true` | enforced | enforced at the `skill` tool in 1.0.112, for plugin and project skills, in every approval mode (retested 2026-11-18; the earlier test found it ignored). In autopilot with allow-all the model once read the skill file and followed it by hand; the guard line (`AGENTS.md`, "Agents") covers that case |
 | Hooks and permissions in `.claude/settings.json` | yes | hooks read in a trusted folder; a deny's reason reaches the model only with Claude's JSON reply (below); permissions not read |
+| A plugin agent's `tools:` (comma list) | its tool names; a name it has no tool for is skipped while another resolves | Claude's names for read, search, write and agent; `Bash` means only the `bash` tool, absent on Windows (#277): name `execute` too, the alias for both shells. Not `powershell`: Claude Code would grant its PowerShell tool (1.0.129's alias table and GitHub's custom-agent docs; a live run is open) |
 
 Copilot CLI's hooks, tested with a `PreToolUse` hook in `.claude/settings.json` (1.0.112 on Windows, a throwaway repo, one shell command per run):
 

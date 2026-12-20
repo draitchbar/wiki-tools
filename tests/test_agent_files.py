@@ -97,6 +97,21 @@ def test_frontmatter_plain_scalars():
     assert bad == []
 
 
+@pytest.mark.checks("agents/plugin-agent-shell")
+def test_plugin_agents_name_both_shells():
+    """A plugin agent that names `Bash` (Claude Code's shell) also names
+    `execute`, Copilot CLI's alias for its shell tools: `Bash` there means
+    only the `bash` tool, which Windows lacks (its shell is `powershell`),
+    #277. Claude Code ignores `execute`, a name it has no tool for; never
+    `powershell`, which would give Claude's agents its PowerShell tool."""
+    paths = sorted(REPO.glob("plugins/*/agents/*.md"))
+    assert paths
+    tools = {path.name: [t.strip() for t in frontmatter(path)[0].get("tools", "").split(",")] for path in paths}
+    assert {name: t for name, t in tools.items() if "Bash" in t and "execute" not in t} == {}
+    assert {name: t for name, t in tools.items() if {"powershell", "PowerShell", "shell"} & set(t)} == {}
+    assert "Bash" in tools["source-researcher.md"] and "Bash" in tools["critic.md"]
+
+
 PLUGIN_MD = sorted(REPO.glob("plugins/*/skills/**/*.md")) + sorted(REPO.glob("plugins/*/agents/*.md"))
 # The core scripts a skill or contract may no longer name by path: the call
 # form (`{wiki} <command>`) replaced them all (the plan's C3). Wrappers under
