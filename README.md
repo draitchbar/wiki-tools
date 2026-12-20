@@ -48,15 +48,17 @@ claude plugin marketplace add draitchbar/wiki-tools
 
 ```bash
 copilot plugin marketplace add draitchbar/wiki-tools
+copilot plugin install wiki@wiki-tools
+copilot plugin disable wiki@wiki-tools
 ```
 
 </td></tr>
 </table>
 
-Install no plugin yet, in either agent. Each wiki turns it on for itself in the next step, so the plugin and its guards are never active outside a wiki.
+The plugin is never active outside a wiki. Each wiki turns it on for itself in the next step.
 
-- **Never** install or enable it for your user: not `claude plugin install` at user scope, not `copilot plugin install`.
-- Installed it for your user before? Remove it: `copilot plugin uninstall wiki@wiki-tools` (Claude Code: `claude plugin uninstall wiki@wiki-tools --scope user`).
+- **Claude Code:** install no plugin yet. Never install it at user scope.
+- **Copilot CLI:** install it, then disable it for your user. `copilot plugin list` should show `wiki@wiki-tools [disabled]`. Never enable it for your user.
 
 ## 2. Create a wiki
 
@@ -83,7 +85,7 @@ mkdir .claude
 copilot
 ```
 
-The settings file turns the plugin on for this folder only; Copilot installs it on first start. When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard.
+The settings file turns the plugin on for this folder only. When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard.
 
 </td></tr>
 </table>

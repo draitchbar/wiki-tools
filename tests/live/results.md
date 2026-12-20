@@ -525,3 +525,11 @@ The plugin with #270 merged (`31ed2aa` or later). A personal wiki whose `gmail` 
 **Passed:** an ingest of 16 threads from the connector's last date. The 11 that the connector's history row names had the same IDs: six were left out as read, five of the last day were read again with nothing new. Five were new: three ingested, two out of scope. The history row names the reader and the 10 threads read; the pages repeat nothing.
 
 **Not seen:** an attachment, an HTML-only mail, the connector under the changed contract, Windows.
+
+## Copilot plugin per wiki (2026-12-20, Copilot CLI on Linux)
+The owner ran it interactively; the Copilot CLI version was not recorded. `wiki@wiki-tools` was installed for the user and disabled, in a wiki whose `.claude/settings.json` enables it (`templates/project-settings.json`), with no `.github/copilot/settings.json`.
+
+- **In the wiki:** the plugin loaded from `~/.copilot/installed-plugins/wiki-tools/wiki/`; `guard-canary` was refused with the guard's fixed message (the pass).
+- **Outside a wiki:** `copilot plugin list` showed `wiki@wiki-tools [disabled]`.
+
+So a repository's `enabledPlugins` turns on a plugin disabled for the user, and it stays off elsewhere. Not checked: a fresh `COPILOT_HOME` without the install (L8 failed there on 1.0.121), and whether `/wiki:` skills are listed outside a wiki.
