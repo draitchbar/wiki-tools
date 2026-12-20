@@ -26,7 +26,7 @@ from collections import Counter
 from typing import IO
 
 import wrapperlib
-from gitrepo import NO_COMMIT, Repo, err, lines, rng, text
+from gitrepo import NO_COMMIT, Repo, err, lines, rng, said, text
 from wrapperlib import Refused, out
 
 CITE_MAX = 300
@@ -69,8 +69,8 @@ def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
     is dropped (as rev-parse --quiet said nothing). A name is one input
     line: no LF in it, no CR at its end (_Asked.ask). When git fails or
     stops before its last answer is whole (an object it can't read),
-    Refused with its first fatal: line, else its first error: line: half
-    an answer is never judged."""
+    Refused with its first fatal: or error: line (gitrepo.said): half an
+    answer is never judged."""
     argv = [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", "cat-file", "--batch"]
     got = dict[str, tuple[str, str, int]]()
     with tempfile.TemporaryFile() as ask, tempfile.TemporaryFile() as errs:  # files: a full pipe would block git
@@ -84,10 +84,7 @@ def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
             whole = p.stdout is not None and _answers(p.stdout, names, got)
         if not whole or p.returncode != 0:
             errs.seek(0)
-            said = lines(errs.read().replace(b"\r", b""))
-            why = next((ln for pre in ("fatal:", "error:") for ln in said if ln.startswith(pre)),
-                       said[0] if said else "")
-            raise Refused("git cat-file failed: %s" % (why or "exit code %d" % p.returncode))
+            raise Refused("git cat-file failed: %s" % (said(errs.read()) or "exit code %d" % p.returncode))
     return got
 
 
@@ -297,6 +294,6 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
         "%d %s" % (kinds[k], k) for k in sorted(kinds, key=wrapperlib.sort_key)),
         "; %d wide (over %d lines)" % (wide, WIDE) if wide else ""))
     if op == "drift":
-        out("compared with %s as of the last fetch; fetch first (an agent) if that is old." % r.iref)
+        out("compared with %s as of the last fetch; fetch first if that is old." % r.iref)
         r.fetch_note()
     return 1 if bad else 0

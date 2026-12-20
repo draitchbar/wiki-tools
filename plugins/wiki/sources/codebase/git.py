@@ -11,9 +11,10 @@
   grep and igrep take the flags -i (as igrep) -l -n (a no-op) -w -F,
   -A/-B/-C <n> (context, n up to 10), -x '<path>' (an exclusion, up to
   10) and --bulk; files takes -i. A flag may stand anywhere after the
-  operation; any other is refused. A regex that starts with - goes after
-  -e, or starts with a bracket. files searches path names, with Python's
-  regexes; see gitgrep.py)
+  operation; any other is refused. A regex that starts with - starts
+  with a bracket instead ('[-]x'): outside -e it would be a flag, and the
+  call form's quoted text can't start with -. files searches path names,
+  with Python's regexes, and takes no pattern file; see gitgrep.py)
   {wiki} run codebase git.py <key> show     <rev> '<path>' [Lx-Ly]
   (the range also as two numbers, `show <rev> '<path>' 160 200`, or on the
   path as a citation has it, `show <rev> '<path>#L160-L200'`; no flags)
@@ -123,7 +124,7 @@ NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 1
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
 # The normalising pass (_flags): per operation, its flags (each with what
 # its value is, "" for none), how a refusal names them, and what it adds.
-_DASH = " (a regex that starts with - goes after -e, or starts with a bracket: '[-]x')"
+_DASH = " (a regex that starts with - starts with a bracket instead: '[-]x')"
 FLAGS = {"grep": (*gitgrep.GREP, _DASH), "igrep": (*gitgrep.GREP, _DASH), "files": (*gitgrep.FILES, _DASH),
          "log": ({"-n": "a number of commits"}, "-n <k> (the newest k commits, k from 1 to 50) and no other flag",
                  ""),
