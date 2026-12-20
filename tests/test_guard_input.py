@@ -225,13 +225,17 @@ def test_patch_child():
     ("store_memory", "harmless"),
     # Its session tools, from a live denial: the owner's call.
     ("list_sessions", "harmless"), ("send_session_message", "harmless"),
+    # Its agent tools: write_agent from a live denial, its siblings the owner's call.
+    ("write_agent", "harmless"), ("read_agent", "harmless"), ("list_agents", "harmless"),
     # Its Agent is Claude's; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
     ("Agent", "harmless"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),
     # Not yet recorded, or able to run commands, write or keep state: refused.
-    ("write_bash", "unknown"), ("write_agent", "unknown"), ("sql", "unknown"), ("vote_memory", "unknown"),
+    ("write_bash", "unknown"), ("sql", "unknown"), ("vote_memory", "unknown"),
     ("list_bash", "unknown"), ("ask_user", "unknown"),
-    ("read_agent", "unknown"), ("web_fetch", "unknown"), ("web_search", "unknown"),
+    ("web_fetch", "unknown"), ("web_search", "unknown"),
+    # An agent tool not on the list (a made-up sibling name): still refused.
+    ("stop_agent", "unknown"),
     # Copilot's MCP names (<server>-<tool>) are unknown to hookjson; the
     # guard knows those a binding names (guard.decide, J2).
     ("spikemcp-probe", "unknown"),
