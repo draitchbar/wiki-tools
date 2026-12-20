@@ -26,6 +26,7 @@ _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", re.ASCII)
 _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
+NO_COMMIT = "'%s' is not a commit in this clone (fetch first?)."
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
 # What the old bash wrapper unset: nothing from the environment that runs programs or pages.
 _UNSET = ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "PAGER", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
@@ -252,16 +253,21 @@ class Repo:
         except Refused:
             return ""
 
-    def rev(self, arg: str) -> str:
-        """The full commit SHA of a checked revision."""
+    def rev_name(self, arg: str) -> str:
+        """A checked revision as git takes it: `ref` is the instance's ref,
+        anything else a SHA or a plain ref name."""
         r = self.iref if arg == "ref" else arg
         if not _REF.fullmatch(r):
             raise Refused("'%s' is not a SHA or a plain ref name." % arg)
         if "/../" in "/%s/" % r or "/./" in "/%s/" % r or ".." in r:
             raise Refused("'%s' is not a plain ref name." % arg)
-        sha = self.out1("rev-parse", "--verify", "--quiet", r + "^{commit}")
+        return r
+
+    def rev(self, arg: str) -> str:
+        """The full commit SHA of a checked revision."""
+        sha = self.out1("rev-parse", "--verify", "--quiet", self.rev_name(arg) + "^{commit}")
         if not sha:
-            raise Refused("'%s' is not a commit in this clone (fetch first?)." % arg)
+            raise Refused(NO_COMMIT % arg)
         return sha
 
     def path_ok(self, p: str, glob: bool = False) -> str:

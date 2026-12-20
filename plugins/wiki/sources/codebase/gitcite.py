@@ -3,11 +3,17 @@
 a file. A sibling module of the type's folder (docs/adr.md, 4): never run,
 never in the contract's `scripts:`; git.py imports it.
 
-verify: `ok: <path>#L<x>-L<y> @<sha12>`, or `broken: ...` (exit 1) when the
-file is missing at the SHA or shorter than the range. drift compares the
-range with the instance's ref: `unchanged`, `changed-elsewhere`, `moved
+verify: `ok: <path>#L<x>-L<y> @<sha12>`, with ` (wide: <n> lines)` after it
+when the range is over WIDE lines, or `broken: ...` (exit 1) when the file
+is missing at the SHA or shorter than the range. drift compares the range
+with the instance's ref: `unchanged`, `changed-elsewhere`, `moved
 L<x'>-L<y'>`, `changed-overlap`, `renamed <path>` or `deleted`, each
 followed by `(<ref> @<sha12>)`.
+
+Git processes: the commits and files of a call are read by one `git
+cat-file --batch` per clone (`batch`), whatever the number of citations;
+drift adds one rev-parse of the ref per clone and a diff per changed file
+and SHA.
 """
 
 from __future__ import annotations
@@ -17,24 +23,39 @@ import re
 from collections import Counter
 
 import wrapperlib
-from gitrepo import Repo, err, lines, rng
+from gitrepo import NO_COMMIT, Repo, err, lines, rng, text
 from wrapperlib import Refused, out
 
 CITE_MAX = 300
+WIDE = 60  # lines; a longer cited range is noted as wide
 _CITE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*#L[0-9]{1,7}(?:-L[0-9]{1,7})? @[0-9a-f]{7,40}", re.ASCII)
 _FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/ -]*", re.ASCII)
-_BATCH_LINE = re.compile(r"([0-9a-f]+) blob [0-9]+", re.ASCII)
+_HEAD = re.compile(rb"([0-9a-f]+) ([a-z]+) ([0-9]+)")
+_NONE = ("", "", 0)
 
 
-def file_oid(r: Repo, sha: str, p: str) -> str | None:
-    """The blob's object id if <sha>:<path> is a file (one git call).
-    batch-check reads lines: a path with an LF or ending in CR names no
-    file here, as for rev-parse."""
-    if p.endswith("\r") or "\n" in p:
-        return None
-    o = r.g("cat-file", "--batch-check", data=("%s:%s\n" % (sha, p)).encode("utf-8", "surrogateescape"))[1]
-    m = _BATCH_LINE.fullmatch(o.decode("utf-8", "surrogateescape").rstrip("\n"))
-    return m.group(1) if m else None
+def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
+    """(object id, type, lines) of each name git knows, by one `git cat-file
+    --batch`. It answers in input order: `<oid> <type> <size>` and size
+    bytes of body, a folder (tree) or a tag as well as a blob or a commit,
+    so every answer is read by its size; `<name> missing` or `<name>
+    ambiguous` gives no entry. A name is one input line: no LF in it, no
+    CR at its end (_Asked.ask)."""
+    rc, o, e = r.g("cat-file", "--batch", data="".join(n + "\n" for n in names).encode("utf-8", "surrogateescape"))
+    err(e)
+    got, at = dict[str, tuple[str, str, int]](), 0
+    for n in names:
+        end = o.find(b"\n", at)
+        if end < 0:  # git stopped early: the rest is unknown
+            break
+        m = _HEAD.fullmatch(o, at, end)
+        at = end + 1
+        if m:
+            size = int(m.group(3))
+            last = size > 0 and o[at + size - 1:at + size] != b"\n"  # a last line without a newline counts
+            got[n] = text(m.group(1)), text(m.group(2)), o.count(b"\n", at, at + size) + last
+            at += size + 1
+    return got
 
 
 def drift_of(x: int, y: int, hunks: list[str]) -> str:
@@ -62,35 +83,98 @@ def drift_of(x: int, y: int, hunks: list[str]) -> str:
     return "changed-elsewhere"
 
 
+_Cite = tuple[str, str, str, int, int, str]  # rev as given and as git takes it, path, x, y, a refusal
+
+
+class _Asked:
+    """One clone's part of a call: the citations' names, asked in one
+    batch (each name once), and the answers judged as verify or drift."""
+
+    def __init__(self, r: Repo, op: str) -> None:
+        self.r, self.op = r, op
+        self.names = dict[str, None]()
+        self.got = dict[str, tuple[str, str, int]]()
+        self.diffs = dict[tuple[str, ...], list[str]]()
+        # For drift, the SHA of the instance's ref here, or the refusal
+        # for a citation that gets as far as comparing with it.
+        self.ref: str | Refused | None = None
+        if op == "drift":
+            try:
+                self.ref = r.rev("ref")
+            except Refused as e:
+                self.ref = e
+
+    def ask(self, rev: str, path: str, span: str) -> _Cite:
+        """A citation's arguments, checked as verify and drift check them,
+        and its names noted for the batch: its commit, its file there and,
+        for drift, its file at the ref. Refused for the revision; the
+        path's or range's refusal is kept, since it comes after the answer
+        on the commit (judge). A path with an LF or ending in CR names no
+        file here (the batch reads lines)."""
+        name = self.r.rev_name(rev)
+        self.names[name + "^{commit}"] = None
+        try:
+            p = self.r.path_ok(path)
+            x, y = rng(span)
+        except Refused as e:
+            return rev, name, "", 0, 0, str(e)
+        if not p.endswith("\r") and "\n" not in p:
+            self.names["%s:%s" % (name, p)] = None
+            if isinstance(self.ref, str):
+                self.names["%s:%s" % (self.ref, p)] = None
+        return rev, name, p, x, y, ""
+
+    def read(self) -> None:
+        self.got = batch(self.r, list(self.names))
+
+    def diff(self, *args: str) -> list[str]:
+        """git diff's output lines, once per arguments."""
+        if args not in self.diffs:
+            rc, o, e = self.r.g("diff", "--no-ext-diff", "--no-textconv", *args)
+            err(e)
+            self.diffs[args] = lines(o)
+        return self.diffs[args]
+
+    def judge(self, c: _Cite) -> tuple[str, bool]:
+        """(result line, ok) of verify or drift from the batch's answers;
+        Refused as the op refuses. Anything but a blob (missing, a folder)
+        is a file that does not exist."""
+        rev, name, p, x, y, bad = c
+        sha, kind, _ = self.got.get(name + "^{commit}", _NONE)
+        if kind != "commit":
+            raise Refused(NO_COMMIT % rev)
+        if bad:
+            raise Refused(bad)
+        oid, kind, total = self.got.get("%s:%s" % (name, p), _NONE)
+        if kind != "blob":
+            return "broken: %s does not exist at %s" % (p, sha[:12]), False
+        if y > total:
+            return "broken: %s has %d lines at %s, the citation ends at L%d" % (p, total, sha[:12], y), False
+        if self.op == "verify":
+            wide = " (wide: %d lines)" % (y - x + 1) if y - x + 1 > WIDE else ""
+            return "ok: %s#L%d-L%d @%s%s" % (p, x, y, sha[:12], wide), True
+        ref = self.ref
+        if not isinstance(ref, str):
+            raise Refused(str(ref))
+        at = "(%s @%s)" % (self.r.iref, ref[:12])
+        new = self.got.get("%s:%s" % (ref, p), _NONE)[0]
+        if new == oid:
+            return "unchanged " + at, True
+        if not new:
+            names = self.diff("-M", "--name-status", sha, ref, "--", self.r.here)
+            to = next((f[2] for f in (ln.split("\t") for ln in names)
+                       if len(f) > 2 and f[0].startswith("R") and f[1] == p), "")
+            return ("renamed %s %s" % (to, at) if to else "deleted " + at), True
+        hunks = [h for h in self.diff("-U0", sha, ref, "--", p) if h.startswith("@@")]
+        return "%s %s" % (drift_of(x, y, hunks), at), True
+
+
 def check(r: Repo, op: str, rev: str, path: str, span: str) -> tuple[str, bool]:
     """(result line, ok) of verify or drift; Refused as the op refuses."""
-    sha = r.rev(rev)
-    p = r.path_ok(path)
-    x, y = rng(span)
-    oid = file_oid(r, sha, p)
-    if oid is None:
-        return "broken: %s does not exist at %s" % (p, sha[:12]), False
-    rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
-    err(e)
-    total = len(lines(o))
-    if y > total:
-        return "broken: %s has %d lines at %s, the citation ends at L%d" % (p, total, sha[:12], y), False
-    if op == "verify":
-        return "ok: %s#L%d-L%d @%s" % (p, x, y, sha[:12]), True
-    rsha = r.rev("ref")
-    at = "(%s @%s)" % (r.iref, rsha[:12])
-    new = r.out1("rev-parse", "--verify", "--quiet", "%s:%s" % (rsha, p)) or ""
-    if new == oid:
-        return "unchanged " + at, True
-    if not new:
-        rc, o, e = r.g("diff", "--no-ext-diff", "--no-textconv", "-M", "--name-status", sha, rsha, "--", r.here)
-        err(e)
-        to = next((f[2] for f in (ln.split("\t") for ln in lines(o))
-                   if len(f) > 2 and f[0].startswith("R") and f[1] == p), "")
-        return ("renamed %s %s" % (to, at) if to else "deleted " + at), True
-    rc, o, e = r.g("diff", "--no-ext-diff", "--no-textconv", "-U0", sha, rsha, "--", p)
-    err(e)
-    return "%s %s" % (drift_of(x, y, [h for h in lines(o) if h.startswith("@@")]), at), True
+    a = _Asked(r, op)
+    c = a.ask(rev, path, span)
+    a.read()
+    return a.judge(c)
 
 
 def one(r: Repo, op: str, args: list[str]) -> int:
@@ -109,10 +193,9 @@ def _clone(r: Repo, sha: str, clones: dict[str, Repo]) -> Repo:
     return clones[sha]
 
 
-def all_(r: Repo, op: str, args: list[str]) -> int:
-    """Every citation <path>#L<x>[-L<y>] @<sha> in a file, checked one by
-    one, each in a clone that has its SHA (_clone)."""
-    f = args[0]
+def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
+    """(the file as named in messages, its distinct citations in order) of
+    @<path below the cache> or a path relative to the wiki."""
     pf = f[1:] if f.startswith("@") else f
     if not _FILE.fullmatch(pf):
         raise Refused("'%s': give @<path below %s/> or a path relative to the wiki." % (f, r.cshow))
@@ -123,27 +206,48 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
         raise Refused("'%s' not found." % (path or r.cshow + "/" + pf))
     with open(path, "rb") as fh:
         body = fh.read().replace(b"\r", b"").decode("utf-8", "surrogateescape")
-    cites = list(dict.fromkeys(_CITE.findall(body)))
+    return pf, list(dict.fromkeys(_CITE.findall(body)))
+
+
+def all_(r: Repo, op: str, args: list[str]) -> int:
+    """Every citation <path>#L<x>[-L<y>] @<sha> in a file, each checked as
+    verify or drift checks it, in a clone that has its SHA (_clone), from
+    one batch per clone."""
+    pf, cites = _cites(r, args[0])
     if not cites:
         out("no citations found in %s" % pf)
         return 0
     if len(cites) > CITE_MAX:
         raise Refused("%d citations in %s; at most %d per call." % (len(cites), pf, CITE_MAX))
-    bad, kinds, clones = 0, Counter[str](), dict[str, Repo]()
+    # Asked first, per clone, each name once; then judged in the file's order.
+    clones, asked = dict[str, Repo](), dict[str, _Asked]()
+    jobs: list[tuple[str, _Asked, _Cite]] = []
     for c in cites:
         p, span, sha = c.split("#", 1)[0], c.split(" @", 1)[0].split("#", 1)[1], c.rsplit("@", 1)[1]
+        cr = _clone(r, sha, clones)
+        if cr.top not in asked:
+            asked[cr.top] = _Asked(cr, op)
+        a = asked[cr.top]
+        jobs.append((c, a, a.ask(sha, p, span)))
+    for a in asked.values():
+        a.read()
+    bad, wide, kinds = 0, 0, Counter[str]()
+    for c, a, pc in jobs:
         try:
-            res, ok = check(_clone(r, sha, clones), op, sha, p, span)
+            res, ok = a.judge(pc)
         except Refused as e:
             res, ok = str(e), False
         bad += not ok
         kind = re.split("[ :]", res, maxsplit=1)[0]
         kinds[kind] += 1
+        over = kind == "ok" and res.endswith(" lines)")  # verify's wide note; the kind stays ok
+        wide += over
         # Only what needs attention, unless --all.
-        if kind not in ("ok", "unchanged") or len(args) == 2:
+        if kind not in ("ok", "unchanged") or over or len(args) == 2:
             out("%s -> %s" % (c, res))
-    out("%d citations: %s" % (len(cites), ", ".join(
-        "%d %s" % (kinds[k], k) for k in sorted(kinds, key=wrapperlib.sort_key))))
+    out("%d citations: %s%s" % (len(cites), ", ".join(
+        "%d %s" % (kinds[k], k) for k in sorted(kinds, key=wrapperlib.sort_key)),
+        "; %d wide (over %d lines)" % (wide, WIDE) if wide else ""))
     if op == "drift":
         out("compared with %s as of the last fetch; fetch first (an agent) if that is old." % r.iref)
         r.fetch_note()
