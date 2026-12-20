@@ -774,6 +774,34 @@ def call_arg_ok(p: str) -> bool:  # noqa: PLR0911  # docs/adr.md, 22
     return True
 
 
+# The look: line's folders: the guard refuses a command naming a path
+# under .claude/settings, sources, skills, agents or plugins, a .mcp.json or
+# .github/hooks and the like (docs/guard.md), not the bare folder. A
+# simpler rule than the guard's, not imported from it; a test runs the guard.
+_LOOK_GITHUB = {"hooks", "copilot", "skills", "agents", "mcp.json"}
+
+
+def look_folder(path: str) -> str:
+    """A path under .claude/ or a protected one under .github/ as that
+    folder (a/.claude/x: a/.claude), a .mcp.json as its folder (. at the
+    root), any other path as it is."""
+    parts = path.split("/")
+    low = [c.lower() for c in parts]
+    for i, c in enumerate(low[:-1]):
+        if c == ".claude" or (c == ".github" and low[i + 1] in _LOOK_GITHUB):
+            return "/".join(parts[:i + 1])
+    if low[-1] == ".mcp.json":
+        return "/".join(parts[:-1]) or "."
+    return path
+
+
+def look_line(frm: str, to: str, perm: list[str]) -> str:
+    """The diff of the paths that need permission, in the form the guard
+    runs: each look_folder once, in order."""
+    paths = dict.fromkeys(look_folder(p) for p in perm)
+    return "look: git diff %s %s -- %s" % (frm, to, " ".join(shlex.quote(p) for p in paths))
+
+
 def call(plugin: str, paths: list[str]) -> str:
     """The detail line with the exact --allow call (or the plain one, with
     no paths) in the call form, as the guard asks for it; when the guard
@@ -946,8 +974,7 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
     short = g.short(sha)
 
     def look() -> str:
-        return "look: git diff %s %s -- %s" % (g.short(frm), short,
-                                               " ".join(shlex.quote(p) for p in perm))
+        return look_line(g.short(frm), short, perm)
     if form == "allow" and set(allow) != set(perm):
         if not perm:
             raise Refused("no path needs permission", call(plugin, []))
