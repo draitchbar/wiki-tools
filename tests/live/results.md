@@ -502,3 +502,17 @@ A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` sour
 - **An agent's plain file read of the clone is not refused.** The guard keeps only the main session out of an agent_only root; agents are bound by their `tools:`. Not a defect of the guard.
 
 **Not exercised:** Copilot's long fetch. The last fetch was from the same day; to be re-run on a day when the last fetch is older.
+
+## Step K0, run 2: codebase in Copilot CLI on Windows, after #281 and #282 (2026-12-20)
+The same wiki, source and Copilot session as run 1, after the agents named `execute` (#281) and the guard took Copilot's agent tools as harmless (#282); `wiki-check` gave `Failures: 0.` at `3cf0879`. Repository, account, folder and path names left out. The run was `/wiki:research <key> "<question>" --critique`, a question other than run 1's.
+
+**Passed.**
+- **L7, guard half:** the main session's `grep` was refused with the agent_only message, as in run 1; `status` passed.
+- **L7, agent half:** Copilot dispatched `wiki:source-researcher` itself (2 agents, `powershell`): 13 calls (2 contract reads and 11 `git.py` calls: `files`, `grep`, `show`), all passed. No agent was refused as the main session.
+- **Copilot's agent tools:** `write_agent` (a claim sent back to its agent), `read_agent` (3 calls) and `list_agents` (1 call) passed.
+- **Critique:** `wiki:critic` ran and dispatched 2 checkers (`wiki:source-researcher`, `powershell`): 21 calls, 17 passed, 4 call-form refusals (an unquoted path twice, a `|` in a regex, a pattern starting with `/`), each corrected by the checker from the guard's message. Verdict `accept`: all 9 claims checked and supported, in 1 round (run 1: `revise`, every claim unverifiable).
+- **The run:** 9 claims; `verify-all` gave `9 citations: 9 ok`; about 4.6 minutes with the critique (run 1: about 15).
+
+**Found:** the checkers' call-form refusals cost a call each; a reminder in the critic's brief may avoid them (issue to follow).
+
+**Not exercised:** Copilot's long fetch, again: the last fetch was from the same day.
