@@ -393,6 +393,24 @@ def test_skill_reader_plugin():
     assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)
 
 
+@pytest.mark.checks("bind-reader/search-before-no-reader")
+def test_skill_searches_before_no_reader():
+    """Clients load MCP tools on demand: a reader whose tools aren't listed
+    is looked up by tool search, in each client's way, before the candidates
+    are judged, and once more before the bind stops with no reader."""
+    text = SKILL.read_text(encoding="utf-8")
+    pick = text[text.index("## 2. Pick the reader"):text.index("## 3. Map the operations")]
+    para = next(ln for ln in pick.splitlines() if ln.startswith("**Search before you rule a reader out.**"))
+    assert pick.index(para) < pick.index("Candidates for this session, in this order:")
+    assert "`## Bind` or its Caveats name for this client" in para
+    assert "ToolSearch" in para and "`tool_search_tool`" in para
+    assert "counts as in this session's tool list" in para and "Call none of them yet" in para
+    stop = next(ln for ln in pick.splitlines() if "If none can do the contract's **required** operations" in ln)
+    assert "repeat the search once" in stop and "with the names you searched for" in stop
+    assert "load none yet" not in pick
+    assert not _SOURCE_WORDS.search(para + stop), _SOURCE_WORDS.search(para + stop)
+
+
 @pytest.mark.checks("bind-reader/unheaded-notes")
 def test_skill_unheaded_reader_notes():
     """Merging a second reader moves the first reader's unheaded notes under
