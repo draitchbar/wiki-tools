@@ -26,6 +26,7 @@ _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", re.ASCII)
 _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
+NO_COMMIT = "'%s' is not a commit in this clone (fetch first?)."
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
 # What the old bash wrapper unset: nothing from the environment that runs programs or pages.
 _UNSET = ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "PAGER", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
@@ -131,6 +132,33 @@ def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
     return None
 
 
+def account_note(users: list[str]) -> str:
+    """status's line on the gh account the wrappers would use here, for an
+    instance with gh_user: the name only, never the token. A word that
+    is no login is said first: gh.py refuses every call until it is gone
+    (fetch only leaves it out)."""
+    bad = [u for u in users if not LOGIN.fullmatch(u)]
+    if bad:
+        return ("gh account: none (gh_user '%s' is not a GitHub login: PR and issue operations are off until the "
+                "instance file is corrected)" % bad[0])
+    gh = tool("gh")
+    if not gh:
+        return "gh account: none (gh not found on PATH)"
+    picked = pick_account(gh, users)
+    if picked:
+        return ("gh account: %s (the first of gh_user with a token here; for PR and issue operations, and for "
+                "fetch with an https GitHub remote)" % picked[0])
+    return ("gh account: none (gh has no token for %s; PR and issue operations are off and fetch uses the user's "
+            "git credentials; the user runs gh auth login)" % ", ".join(users))
+
+
+def said(errs: bytes) -> str:
+    """What git said went wrong: the first fatal: or error: line of its
+    stderr, else its first line, "" if it said nothing."""
+    got = lines(errs.replace(b"\r", b""))
+    return next((ln for ln in got if ln.startswith(("fatal:", "error:"))), got[0] if got else "")
+
+
 def _not_here(p: str) -> bool:
     """A root written for another platform: a /home/... (Git Bash or Linux)
     path on Windows, which native() couldn't convert; a C:/... on Linux."""
@@ -214,9 +242,7 @@ class Repo:
                     got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
             if p.returncode not in ok:
                 errs.seek(0)
-                said = lines(errs.read().replace(b"\r", b""))
-                why = next((ln for ln in said if ln.startswith(("fatal:", "error:"))), said[0] if said else "")
-                raise Refused("git %s failed: %s" % (args[0], why or "exit code %d" % p.returncode))
+                raise Refused("git %s failed: %s" % (args[0], said(errs.read()) or "exit code %d" % p.returncode))
         return got, False
 
     def out1(self, *args: str) -> str | None:
@@ -252,16 +278,21 @@ class Repo:
         except Refused:
             return ""
 
-    def rev(self, arg: str) -> str:
-        """The full commit SHA of a checked revision."""
+    def rev_name(self, arg: str) -> str:
+        """A checked revision as git takes it: `ref` is the instance's ref,
+        anything else a SHA or a plain ref name."""
         r = self.iref if arg == "ref" else arg
         if not _REF.fullmatch(r):
             raise Refused("'%s' is not a SHA or a plain ref name." % arg)
         if "/../" in "/%s/" % r or "/./" in "/%s/" % r or ".." in r:
             raise Refused("'%s' is not a plain ref name." % arg)
-        sha = self.out1("rev-parse", "--verify", "--quiet", r + "^{commit}")
+        return r
+
+    def rev(self, arg: str) -> str:
+        """The full commit SHA of a checked revision."""
+        sha = self.out1("rev-parse", "--verify", "--quiet", self.rev_name(arg) + "^{commit}")
         if not sha:
-            raise Refused("'%s' is not a commit in this clone (fetch first?)." % arg)
+            raise Refused(NO_COMMIT % arg)
         return sha
 
     def path_ok(self, p: str, glob: bool = False) -> str:
@@ -312,7 +343,9 @@ class Repo:
     def fetch_note(self) -> None:
         """When the remote refs were last fetched (status, drift-all).
         FETCH_HEAD only says when something fetched: the user's own git
-        fetch touches it too, so it never stands for a fetch by this wrapper."""
+        fetch touches it too, so it never stands for a fetch by this wrapper;
+        it is reported as a fetch from outside only when it is newer than
+        this wrapper's last fetch and its last failed one."""
         fh, stamp, failed = self.git_path("FETCH_HEAD"), self.cached("last-fetch"), self.cached("fetch-failed")
         st, pid, when = self.fetch_state()
         if os.path.isfile(stamp):
@@ -321,7 +354,8 @@ class Repo:
             out("last fetch: none by git.py")
         else:
             out("last fetch: never")
-        if st == 1 and os.path.isfile(fh) and newer(fh, stamp):
+        # A fetch by git.py that failed touched FETCH_HEAD too: not "outside".
+        if st == 1 and os.path.isfile(fh) and newer(fh, stamp) and newer(fh, failed):
             out("remote refs: fetched %s outside git.py (e.g. by the user); the ref above is as of then"
                 % time.strftime("%Y-%m-%d %H:%M", time.localtime(os.stat(fh).st_mtime)))
         if st == 0:
@@ -334,8 +368,8 @@ class Repo:
 
 
 def firstline(f: str) -> str:
-    with open(f, "rb") as fh:
-        return text(fh.readline().rstrip(b"\n"))
+    with open(f, "rb") as fh:  # a marker written on Windows ends in CR LF
+        return text(fh.readline().rstrip(b"\r\n"))
 
 
 def newer(a: str, b: str) -> bool:
