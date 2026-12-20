@@ -1,1 +1,1 @@
-wiki guard: '@PLUGIN@/sources/codebase/git.sh' is not this plugin's copy or not a script its contract lists. Run the wiki's scripts from the plugin folder the skills name.
+wiki guard: the plugin's source wrappers run only in the call form: {wiki} run codebase git.py <arguments>, as the type's contract lists them ({wiki} sources contract codebase); a plain call of git.sh is refused.

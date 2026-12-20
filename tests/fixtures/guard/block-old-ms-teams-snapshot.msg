@@ -1,1 +1,1 @@
-wiki guard: '@PLUGIN@/sources/ms-teams/snapshot.sh' is not this plugin's copy or not a script its contract lists. Run the wiki's scripts from the plugin folder the skills name.
+wiki guard: the plugin's source wrappers run only in the call form: {wiki} run ms-teams <wrapper> <arguments>, as the type's contract lists them ({wiki} sources contract ms-teams); a plain call of snapshot.sh is refused.
