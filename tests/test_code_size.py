@@ -32,7 +32,10 @@ CEILINGS = {
     # A text ending in a backslash is refused. save's paths may hold ^.
     # A run call's refused argument names the form to use (text_form). The hint comes from the
     # type's contract (form_hint, shared with chained_message).
-    "plugins/wiki/scripts/guard.py": 2801,
+    # Raised from 2801 by K2's review: a text holding a backslash may hold no colon but a leading
+    # drive's or one written [:]. Git Bash reads the backslash as a slash and turns such a colon
+    # into a semicolon (a path list). Three lines of rule, two in the grammar's comment.
+    "plugins/wiki/scripts/guard.py": 2806,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

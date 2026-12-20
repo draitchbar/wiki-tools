@@ -694,7 +694,9 @@ def first_line(path: str) -> str:
 #   : but a leading drive's, every = followed by a letter, digit or "."
 #   (Git Bash drops a leading run of _ + % # , = @ and rewrites the path
 #   behind it: '#/x' arrives as #X:/; also k=_/etc and path lists such as
-#   a/b:.md). One exception: '@<path>', a file argument (the value is
+#   a/b:.md); when it holds a \ and no /: no : but a leading drive's
+#   (X:\) or one written [:] (Git Bash reads a \ as a /: '\w:.x' arrives
+#   as \w;.x). One exception: '@<path>', a file argument (the value is
 #   its first line), with a relative path that meets the rules.
 # Tokens are separated by ASCII spaces, nothing else; the command as
 # hookjson hands it (a newline is ";" by then, refused).
@@ -754,6 +756,9 @@ def _cf_value_problem(a: str, v: str) -> str:
         why = _cf_slash_problem(v)
         if why:
             return "'%s' holds a '/' and %s (Git Bash rewrites that as a path)" % (a, why)
+    elif "\\" in v and ":" in (v[2:] if re.match(r"[A-Za-z]:\\", v) else v).replace("[:]", ""):
+        return ("'%s' holds a '\\' and a ':' other than a leading drive's or one written '[:]' "
+                "(Git Bash rewrites that as a path list)" % a)
     return ""
 
 
