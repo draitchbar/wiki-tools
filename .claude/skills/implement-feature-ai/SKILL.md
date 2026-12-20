@@ -48,15 +48,15 @@ Self-contained; don't start `/grilling`.
 ## 3. Plan (no design session)
 A planner subagent (strong or strongest tier, by the task: `docs/agent-pr-flow.md`, "Models") writes the plan into the scratchpad, never the repo; a reviewer subagent with fresh context, one tier above the planner's, at most strongest, reviews it, and the planner folds the findings in. The plan, on both paths:
 - **Tasks** that can be built alone, each with its dependencies, the files it owns, its "done when", its tests (automated, or live where only a real wiki will do), its docs updates, and its tier (`docs/agent-pr-flow.md`, "Models"; a task on strongest says why). Tasks that share a file are sequenced, never parallel.
-- **Automate first:** every check that can be is a test (fixtures, fakes, e2e in `tests/`); only what needs a real wiki stays a live step.
+- **Automate first:** every check that can be is a test (fixtures, fakes, e2e in `tests/`); only what needs a real wiki session stays a live step. A **live step** is a test the pull request must pass before it is ready, that only a real wiki session can run. A demo, or a check of how a client behaves that the user does after the build, is not one: it goes in the pull request (Demo / live test plan, marked as the user's), and the run never asks for it.
 - **Migration** per task: "none", or the steps for existing wikis (they go in the pull request description only, no upgrade doc).
 - **Demo:** the user's steps, end to end, once the goal is built (TL;DR).
 
-Show a TL;DR table (task, depends on, files owned, tier) and carry on without waiting. If live steps remain, ask the user now to open the wiki sessions they need, so those are ready when the pull request is.
+Show a TL;DR table (task, depends on, files owned, tier) and carry on without waiting. Never stop or ask the user to open sessions during the run. If live steps remain, say once, as information, which wiki sessions the live test plan will need (no question, no waiting); the steps go in the pull request.
 
 ## 4. Implement
 - Create `<agent>/<slug>` from `origin/main` (after a merged design, that has the plan), unless it exists (step 0): then continue it. It is the only branch pushed locally and the only pull request.
-- After a merged design, if the plan has live steps, ask the user now to open the wiki sessions they need (as in step 3).
+- After a merged design, if the plan has live steps, say which sessions they need once, as information (as in step 3); don't ask.
 - One implementer subagent per task, on its own branch `<agent>/<slug>-<task>`, from the integration branch or, for a dependent task, from its upstream task's branch (or the integration branch once the upstream is merged in). Don't wait for approval between tasks.
   - **Claude Code:** each in its own worktree (`isolation: worktree`), in the background, on a model of the plan's tier. Independent tasks in parallel: start around 3; at most 4 at a time locally, 10 in a cloud session; the rest queue (parallel runs cost many times the tokens).
   - **Copilot CLI:** subagents (`task`) share one working tree: run implementers one after another, each on its branch.
@@ -84,7 +84,7 @@ Plus the evidence: the test commands and their results.
 
 Follow it (`docs/agent-pr-flow.md`, "Following a pull request"), fixing through the task's implementer or yourself on the integration branch, and update the description after every fix.
 
-**Live tests:** send the steps to the wiki sessions the user opened. In Claude Code you may send them to an open local session yourself (SendMessage); in Copilot CLI give the user the steps to paste. A skill the model can't start (`disable-model-invocation`: init, add-source, ingest, clarify, lint, audit, commit-themes) is the user's step. Failures the user reports are fixed on the same branch.
+**Live tests:** if the user has opened wiki sessions, send the steps to them; don't ask for any. In Claude Code you may send them to an open local session yourself (SendMessage); in Copilot CLI give the user the steps to paste. A skill the model can't start (`disable-model-invocation`: init, add-source, ingest, clarify, lint, audit, commit-themes) is the user's step. Failures the user reports are fixed on the same branch.
 
 ## 7. Hand over
 When the pull request is ready or blocked, stop following it and tell the user: the slug; "ready", "ready, live test pending", or what blocks it; a table of task, implementer model, reviewer model, each checked against the tier map, with any step that ran below its tier flagged; what to look at before merging (decisions made along the way, behaviour that changes); what wasn't checked. Delete the local task branches and worktrees. Merging is the user's: don't merge, approve, or delete the integration branch.
