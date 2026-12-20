@@ -14,7 +14,7 @@ import pytest
 import contract
 import readers
 import sourcelib
-from conftest import cloud_on, git, posix, write
+from conftest import PLUGIN, cloud_on, git, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
 OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
@@ -404,3 +404,18 @@ def test_refused_no_root(cli, wiki, tmp_path):
     rc, o, e = run(cli, w, "dir")
     assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) has no reader to select "
                                  "(access: filesystem).\n"), e
+
+
+@pytest.mark.checks("sources/probe-direct-call")
+def test_text_probe_is_a_direct_call():
+    """reader-selection.md: `select` runs once per list of names and calls no
+    tool; the probe is the next step, a direct tool call; a probe counts as
+    failed only with what the call returned."""
+    text = (PLUGIN / "skills" / "ingest" / "reader-selection.md").read_text(encoding="utf-8")
+    select = next(ln for ln in text.splitlines() if ln.startswith("2. **Select.**"))
+    probe = next(ln for ln in text.splitlines() if ln.startswith("3. **Probe.**"))
+    assert "run it again only with a changed list of names" in select and "it calls none" in select
+    assert "a tool you call directly, by the name printed" in probe
+    assert "not through the shell, and not by running `select` again" in probe
+    assert "After `select` exits 0, this call is your next step" in probe
+    assert "only with the error or denial the call returned" in probe
