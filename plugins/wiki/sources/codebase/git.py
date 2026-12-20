@@ -335,7 +335,7 @@ def _log_n(opts: list[gitgrep.Opt]) -> str:
 
 def op_log(r: Repo, args: list[str], opts: list[gitgrep.Opt]) -> int:
     sha = r.rev(args[0])
-    fmt = "--format=%h %cs %an: %s"
+    fmt = "--format=%h %cs %an: %s"  # %h at --abbrev=12, as the other operations print a SHA
     k = _log_n(opts)
     if len(args) == 3:
         p = r.path_ok(args[1])
@@ -343,14 +343,14 @@ def op_log(r: Repo, args: list[str], opts: list[gitgrep.Opt]) -> int:
         if not r.is_blob(sha, p):
             raise Refused("'%s' is not a file at %s." % (p, sha[:12]))
         out("@%s log of %s#L%d-L%d" % (sha[:12], p, x, y))
-        o = r.g("log", "--no-color", "-s", "-n", k, fmt, "-L", "%d,%d:%s" % (x, y, p), sha)[1]
+        o = r.g("log", "--no-color", "--abbrev=12", "-s", "-n", k, fmt, "-L", "%d,%d:%s" % (x, y, p), sha)[1]
         for ln in lines(o):
             if ln:
                 out(ln)
     else:
         p = r.path_ok(args[1]) if len(args) == 2 else r.here
         out("@%s log of %s" % (sha[:12], p))
-        rc, o, e = r.g("log", "--no-color", "-n", k, fmt, sha, "--", p)
+        rc, o, e = r.g("log", "--no-color", "--abbrev=12", "-n", k, fmt, sha, "--", p)
         sys.stdout.buffer.write(o)
         err(e)
     if r.out1("rev-parse", "--is-shallow-repository") == "true":

@@ -95,6 +95,9 @@ def story(ctx):
     o, rc = cbn("code", "log", "-n", "1", "ref")
     eq("codebase/log-n", "@%s log of .|['six: change last line']|0" % rs,
        "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
+    eq("codebase/log-hash-12", rev(clone, "origin/main")[:12], o.splitlines()[1].split(" ", 1)[0])
+    o2, _ = cbn("code", "log", "ref", "app/src/A.java", "L3-L3")
+    eq("codebase/log-range-hash-12", 12, len(o2.splitlines()[1].split(" ", 1)[0]))
     o, rc = cbn("code", "log", "ref", "app/src/A.java", "-n", "2")
     eq("codebase/log-n-with-path", "@%s log of app/src/A.java|['six: change last line', 'three: change foo']|0" % rs,
        "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
