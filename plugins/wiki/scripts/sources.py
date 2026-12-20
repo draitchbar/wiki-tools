@@ -165,9 +165,14 @@ class Wiki:
 
     def print_contract(self, c: str, names: list[str] | None = None) -> None:
         """The contract, or its parts named (contract.sections), with
-        ${CLAUDE_PLUGIN_ROOT} filled in, CRs dropped."""
-        b = read_bytes(c) if names is None else b"".join(
-            contract._bytes_key(ln) + b"\n" for n, lines in contract.sections(c) if n in names for ln in lines)
+        ${CLAUDE_PLUGIN_ROOT} filled in, CRs dropped; no final newline the file lacks."""
+        b = whole = read_bytes(c)
+        if names is not None:
+            parts = contract.sections(c)
+            b = b"".join(ln.encode("utf-8", errors="surrogateescape") + b"\n"
+                         for n, lines in parts if n in names for ln in lines)
+            if parts[-1][0] in names and not whole.endswith(b"\n"):
+                b = b[:-1]
         b = b.replace(b"\r", b"")
         raw(b.replace(b"${CLAUDE_PLUGIN_ROOT}",
                       self.plugin_shown.encode("utf-8", errors="surrogateescape")))

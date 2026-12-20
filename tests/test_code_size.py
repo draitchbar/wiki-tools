@@ -60,8 +60,9 @@ CEILINGS = {
     # what cloud_blocked blocks, before any reader call. Raised from 741 by issue #248
     # (codebase step K): availability of an access: filesystem instance, a root here
     # (here, no_reader), and show's and select's refusal with its fix line.
-    # Raised from 767 by compact-sources-show: `sources contract --section` and `show`'s contract index (#228).
-    "plugins/wiki/scripts/sources.py": 783,
+    # Raised from 767 by compact-sources-show: `sources contract --section` (keeping a file's missing
+    # final newline) and `show`'s contract index (#228).
+    "plugins/wiki/scripts/sources.py": 788,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
     # Raised from 642 by W1 (google-mcp): check 6b, a broken row of sources/copilot-reads.md (WARN).

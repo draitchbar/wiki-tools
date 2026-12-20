@@ -168,7 +168,7 @@ CONTRACT_USAGE = "sources: usage: {wiki} sources contract <type> [--section <nam
 SECTION_USAGE = {"no-name": ["gmail", "--section"], "option-first": ["--section", "Check", "gmail"],
                  "equals": ["gmail", "--section=Check"], "bare-word": ["gmail", "Check"]}
 SECTIONS = (["section-order", "section-once", "section-root-filled", "section-fenced-heading", "section-unknown",
-             "section-crlf", "section-unknown-invalid"] + ["section-all-%s" % t for t in CONTRACTS]
+             "section-crlf", "section-unknown-invalid", "section-no-final-newline"] + ["section-all-%s" % t for t in CONTRACTS]
             + ["section-usage-" + n for n in SECTION_USAGE] + ["shadow-section", "shadow-section-unknown"])
 
 
@@ -489,15 +489,24 @@ def sections_story(st, inproc, sw):
         and "'Check'" not in e, r)
     # A local type with CRLF lines and a stray CR, which doesn't validate.
     crlf = sw / ".claude/sources/types/crlf/SOURCE.md"
-    write(crlf, b"---\r\ntype: crlf\r\n---\r\n\r\n# T\r\n\r\n## Check\r\n\r\nA\rB\r\n## Fetch\r\nx\r\n")
+    write(crlf, b"---\r\ntype: crlf\r\n---\r\n\r\n# T\r\n\r\n## Check\r\n\r\nA\rB\xff\r\n## Fetch\r\nx\r\n")
     r, o, _ = run("crlf", "--section", "Check", "--section", "top")
-    st.check("sources/section-crlf", r.rc == 0 and b"\r" not in r.out and "\n---\n\n# T\n\n## Check\n\nAB\n" in o
-             and "## Fetch" not in o, r)
+    st.check("sources/section-crlf", r.rc == 0 and b"\r" not in r.out
+             and b"\n---\n\n# T\n\n## Check\n\nAB\xff\n" in r.out and "## Fetch" not in o, r)
     whole, (r, o, e) = run("crlf")[1], run("crlf", "--section", "Nosuch")
     st.check("sources/section-unknown-invalid", r.rc == 1 and not o and "no section 'Nosuch'" in e
              and whole.startswith("WARNING: contract does not validate:"), (whole, r))
     crlf.unlink()
     crlf.parent.rmdir()
+    # A last line without a newline: the parts print no newline the file lacks.
+    nonl = sw / ".claude/sources/types/nonl/SOURCE.md"
+    write(nonl, b"---\ntype: nonl\n---\n# T\n## Check\nc\n## Fetch\nlast")
+    whole = run("nonl")[0].out
+    r = run("nonl", "--section", "Fetch", "--section", "Check", "--section", "top")[0]
+    st.check("sources/section-no-final-newline", r.rc == 0 and r.out == whole and whole.endswith(b"\n## Fetch\nlast"),
+             (whole, r))
+    nonl.unlink()
+    nonl.parent.rmdir()
     for t in CONTRACTS:
         whole = run(t)[1]
         names = contract.section_names(posix(PLUGIN / "sources" / t / "SOURCE.md"))

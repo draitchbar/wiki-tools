@@ -52,7 +52,7 @@ _KEY_LINE = re.compile(r"[A-Za-z_]+:", re.ASCII)
 _ITEM = re.compile(r"\s+-\s*")
 _FIELD_KEY = re.compile(r"[a-z_]+", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:[/\\]")
-_SECTION = re.compile(r"## +(.*?)\s*")
+_SECTION = re.compile(r"## +(\S.*?)\s*")
 _CODE_FENCE = re.compile(r" {0,3}(```|~~~)")  # as readers._FENCE
 
 
