@@ -1,5 +1,13 @@
 # wiki-tools
 
+## What is an LLM wiki?
+
+An LLM wiki is a knowledge base that an AI agent writes and keeps up to date for you. You don't ask the agent to search your documents afresh for every question. It reads your sources once, as new material arrives, and turns what it learns into a set of linked Markdown pages: one page per person, project or topic, each claim citing where it came from. The wiki grows with each source it reads, and you can read, search and correct it like any other notes.
+
+The main inspiration is Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) gist, which describes the pattern. wiki-tools is one implementation of it.
+
+## What wiki-tools is
+
 An agent plugin for LLM-managed wikis. Your coding agent, **Claude Code** or **GitHub Copilot CLI**, builds and maintains a wiki of Markdown pages from your own sources, with every claim cited.
 
 - **Agents:** Claude Code and GitHub Copilot CLI, the same plugin and the same wiki in both
