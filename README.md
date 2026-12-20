@@ -80,12 +80,13 @@ mkdir ~/wikis/<name>
 cd ~/wikis/<name>
 git init
 mkdir .claude
-# save the plugin's templates/project-settings.json
-# as .claude/settings.json
+curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json
 copilot
 ```
 
-The settings file turns the plugin on for this folder only. When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard.
+**This settings file enables the plugin for this wiki.** Its `enabledPlugins` entry turns on `wiki@wiki-tools` in this folder only, though it stays disabled for your user. Don't run `copilot plugin enable`: that enables it everywhere.
+
+When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard. Check that the session context starts with `Wiki guard: active`.
 
 </td></tr>
 </table>
