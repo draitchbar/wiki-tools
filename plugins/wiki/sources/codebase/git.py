@@ -5,9 +5,15 @@
   {wiki} run codebase git.py <key> fetch
   {wiki} run codebase git.py <key> grep     <rev> '<regex>' ['<pathspec>' ...]
   {wiki} run codebase git.py <key> igrep    <rev> '<regex>' ['<pathspec>' ...]
-  (grep and igrep also take -e '<regex>' -e '<regex>' ... for <regex>: a
-  line matches if any does; at most 20. Up to 10 pathspecs; no other
-  flags: igrep is the case-insensitive grep)
+  {wiki} run codebase git.py <key> files    <rev> '<regex>' ['<pathspec>' ...]
+  (all three also take -e '<regex>' -e '<regex>' ... for <regex>: a match
+  if any does; at most 20. Up to 10 pathspecs, `.` for the whole root.
+  grep and igrep take the flags -i (as igrep) -l -n (a no-op) -w -F,
+  -A/-B/-C <n> (context, n up to 10), -x '<path>' (an exclusion, up to
+  10) and --bulk; files takes -i. A flag may stand anywhere after the
+  operation; any other is refused. A regex that starts with - goes after
+  -e, or starts with a bracket. files searches path names, with Python's
+  regexes; see gitgrep.py)
   {wiki} run codebase git.py <key> show     <rev> '<path>' [Lx-Ly]
   {wiki} run codebase git.py <key> ls       <rev> ['<path>']
   {wiki} run codebase git.py <key> log      <rev> ['<path>' [Lx-Ly]]
@@ -21,9 +27,15 @@
 
 Run only by `wiki.py run`, as `<py> -I -S -X utf8 git.py ...`; it imports
 wrapperlib from the folder `wiki.py run` names in WIKI_PLUGIN_SCRIPTS, and
-gitcite.py (verify, drift and their -all forms) from its own folder. A
-bare `--` argument is ignored anywhere, but right after a -e: there it is
-that -e's regex, as any argument is.
+gitcite.py (verify, drift and their -all forms) and gitgrep.py (grep,
+igrep, files, the bulk list) from its own folder. A bare `--` argument is
+ignored anywhere, but right after a flag that takes a value (-e, -x, -A,
+-B, -C): there it is that flag's value, as any argument is.
+
+A grep leaves bulk out unless it has --bulk: the files over 1 MiB and the
+files of the same extension beside them (gitgrep.py), and says so in a
+line after its header. The list is made once per SHA and kept in the
+instance's cache folder as bulk-<sha12>.txt.
 
 verify-all and drift-all run verify or drift on every citation
 `<path>#L<x>-L<y> @<sha>` in <file>: @<path below the cache folder> (a run's
@@ -60,7 +72,8 @@ Rules:
   drift-all: for each citation's SHA). Nothing from the
   caller reaches git except checked values; git runs without pager,
   external diff or textconv, one process per call, no shell.
-- The only write is `fetch` (remote-tracking refs and objects in .git).
+- The only write to the clone is `fetch` (remote-tracking refs and objects
+  in .git).
   No checkout, reset, worktree, clone or anything else that changes the
   clone or its files.
 - Listings are capped.
@@ -83,6 +96,7 @@ import wrapperlib  # noqa: E402
 # -I leaves this folder off sys.path: its sibling modules (docs/adr.md, 4).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gitcite  # noqa: E402
+import gitgrep  # noqa: E402
 import gitrepo  # noqa: E402
 
 import re  # noqa: E402
@@ -93,12 +107,15 @@ from collections.abc import Callable  # noqa: E402
 from gitrepo import LOGIN, Repo, err, git_env, github_repo, lines, pick_account, tool  # noqa: E402
 from wrapperlib import Refused, out  # noqa: E402
 
-OPS = ("status resolve fetch grep igrep show ls log blame branches contains drift verify "
+OPS = ("status resolve fetch grep igrep files show ls log blame branches contains drift verify "
        "drift-all verify-all").split()
 NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 1),
          "show": (2, 3), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
-GREP_CAP = 200
+# The normalising pass (_flags): per operation, its flags (each with what
+# its value is, "" for none) and how a refusal names them.
+FLAGS = {"grep": gitgrep.GREP, "igrep": gitgrep.GREP, "files": gitgrep.FILES}
+_VALUED = ("-e", "-x", "-A", "-B", "-C")
 SHOW_DEFAULT = 400
 SHOW_MAX = 600
 LIST_CAP = 500
@@ -106,7 +123,6 @@ LOG_CAP = 50
 USAGE = "usage: git.py <key> <%s> [args]; see the comment at the top of git.py" % "|".join(OPS)
 
 _SHA = re.compile(r"[0-9a-f]{7,40}", re.ASCII)
-_PATFILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", re.ASCII)
 _FILTER = re.compile(r"[A-Za-z0-9._/-]{1,100}", re.ASCII)
 
 
@@ -230,84 +246,6 @@ def op_fetch(r: Repo, args: list[str]) -> int:
         gone(cache + "/fetch-running")
 
 
-def _patterns(r: Repo, args: list[str]) -> tuple[list[str], str, list[str]]:
-    """(patterns, how they are shown, pathspecs) of a grep."""
-    pats: list[str] = []
-    shown = ""
-    if args[0] == "-e":  # -e A -e B ... [<pathspec>]: or-ed
-        while args and args[0] == "-e":
-            if len(args) < 2:
-                raise Refused("-e needs a regex after it.")
-            pats.append(args[1])
-            args = args[2:]
-    elif args[0].startswith("@"):
-        pats, shown = _patfile(r, args[0])
-        args = args[1:]
-    else:
-        pats, args = [args[0]], args[1:]
-    if len(pats) > 20:
-        raise Refused("at most 20 -e patterns.")
-    if any(not p or len(p) > 500 for p in pats):
-        raise Refused("the regex must be 1 to 500 characters.")
-    return pats, shown, args
-
-
-def _patfile(r: Repo, arg: str) -> tuple[list[str], str]:
-    pf = arg[1:]
-    if not _PATFILE.fullmatch(pf):
-        raise Refused("'%s': a pattern file is @<path below %s/> (letters, digits, . _ - /); for a regex "
-                      "starting with @, use -e." % (arg, r.cshow))
-    if wrapperlib.has_dots(pf):
-        raise Refused("'.' and '..' are not allowed in a pattern file path.")
-    f = r.cached(pf)
-    if not os.path.isfile(f):
-        raise Refused("pattern file '%s/%s' not found (a leading @ names a pattern file; for a regex "
-                      "starting with @, use -e)." % (r.cshow, pf))
-    pats: list[str] = []
-    with open(f, "rb") as fh:
-        for ln in lines(fh.read()):
-            ln = ln[:-1] if ln.endswith("\r") else ln
-            if not ln:
-                continue
-            if len(ln) > 500:
-                raise Refused("pattern file line %d is longer than 500 characters." % (len(pats) + 1))
-            if len(pats) >= 20:
-                raise Refused("a pattern file holds at most 20 patterns.")
-            pats.append(ln)
-    if not pats:
-        raise Refused("pattern file '%s/%s' has no patterns." % (r.cshow, pf))
-    return pats, "%d patterns from %s: " % (len(pats), pf)
-
-
-def op_grep(r: Repo, args: list[str], op: str) -> int:
-    sha = r.rev(args[0])
-    pats, shown, rest = _patterns(r, args[1:])
-    # Pathspecs: up to 10, searched together; none means the root.
-    if len(rest) > 10:
-        raise Refused("at most 10 pathspecs.")
-    specs = []
-    for a in rest:
-        if a.startswith("-"):
-            raise Refused("'%s': '%s' takes no flags but -e, and -e goes before the pathspecs." % (a, op))
-        specs.append(r.path_ok(a, glob=True))
-    specs = specs or [r.here]
-    flags = ["-n", "-I", "--no-color", "-E"] + (["-i"] if op == "igrep" else [])
-    shown += "|".join(p.replace("\r", "") for p in pats if p.replace("\r", ""))
-    out("@%s grep %s in %s" % (sha[:12], shown, " ".join(specs)))
-    found, more = r.head(GREP_CAP, "grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs,
-                         ok=(0, 1))  # 1: no match; above it git's error (a regex it can't compile)
-    for ln in found:
-        rest_ = ln.split(":", 1)[-1]  # drop "<sha>:"
-        p, _, rest_ = rest_.partition(":")
-        n, _, t = rest_.partition(":")
-        out("%s#L%s: %s" % (p, n, gitrepo.cut(t)))
-    if not found:
-        out("no matches")
-    elif more:  # git is stopped there, so the rest is not counted
-        out("(more matches not shown; narrow the regex or the path)")
-    return 0
-
-
 def op_show(r: Repo, args: list[str]) -> int:
     sha = r.rev(args[0])
     p = r.path_ok(args[1])
@@ -420,9 +358,11 @@ def op_contains(r: Repo, args: list[str]) -> int:
     return 0
 
 
-def _ops() -> dict[str, Callable[[Repo, list[str]], int]]:
+def _ops(opts: list[gitgrep.Opt]) -> dict[str, Callable[[Repo, list[str]], int]]:
     return {"status": op_status, "resolve": op_resolve, "fetch": op_fetch,
-            "grep": lambda r, a: op_grep(r, a, "grep"), "igrep": lambda r, a: op_grep(r, a, "igrep"),
+            "grep": lambda r, a: gitgrep.op_grep(r, a, opts, "grep"),
+            "igrep": lambda r, a: gitgrep.op_grep(r, a, opts, "igrep"),
+            "files": lambda r, a: gitgrep.op_files(r, a, opts),
             "show": op_show, "ls": op_ls, "log": op_log, "blame": op_blame, "branches": op_branches,
             "contains": op_contains,
             "verify": lambda r, a: gitcite.one(r, "verify", a), "drift": lambda r, a: gitcite.one(r, "drift", a),
@@ -430,47 +370,73 @@ def _ops() -> dict[str, Callable[[Repo, list[str]], int]]:
             "drift-all": lambda r, a: gitcite.all_(r, "drift", a)}
 
 
-def _counts(op: str, args: list[str]) -> None:
-    """Operation allowlist and argument counts, before anything touches git."""
+def _counts(op: str, args: list[str], given: list[str]) -> None:
+    """Operation allowlist and argument counts, before anything touches
+    git. args: the arguments without the operation's flags; given: all."""
     n = len(args)
-    if op in ("grep", "igrep"):
-        if any(a in ("-i", "--ignore-case") for a in args):
-            raise Refused("'%s' takes no -i; use igrep for a case-insensitive search." % op)
-        lo, hi = (3, 99) if args[1:2] == ["-e"] else (2, 12)
-    elif op in NARGS:
-        lo, hi = NARGS[op]
-    else:
+    if op not in OPS:
         raise Refused("operation '%s' is not allowed; read-only ops are: %s" % (op, " ".join(OPS)))
-    if not lo <= n <= hi:
-        raise Refused("'%s' takes %d to %d arguments, got %d. %s" % (op, lo, hi, n, USAGE))
+    if op not in NARGS:  # grep, igrep, files: gitgrep.py counts what follows <rev>
+        if not n:
+            raise Refused("'%s' takes a <rev> first, got none. %s" % (op, USAGE))
+    elif not NARGS[op][0] <= n <= NARGS[op][1]:
+        raise Refused("'%s' takes %d to %d arguments, got %d. %s" % (op, *NARGS[op], n, USAGE))
     if op.endswith("-all") and n == 2 and args[1] != "--all":
         raise Refused("'%s' takes <file> [--all], got '%s'." % (op, args[1]))
-    if any("\n" in a for a in args):
+    if any("\n" in a for a in given):
         raise Refused("arguments may not contain a newline.")
 
 
 def _no_bare(argv: list[str]) -> list[str]:
-    """argv without its free-standing `--` arguments. An option's value is
-    taken first: the argument after a -e is its regex, a `--` or a -e too."""
+    """argv without its free-standing `--` arguments. A flag's value is
+    taken first: the argument after a -e is its regex, a `--` or a -e too
+    (and so after -x, -A, -B and -C)."""
     kept: list[str] = []
     value = False
     for a in argv:
         if value or a != "--":
             kept.append(a)
-        value = not value and a == "-e"
+        value = not value and a in _VALUED
     return kept
+
+
+def _flags(op: str, args: list[str]) -> tuple[list[str], list[gitgrep.Opt]]:
+    """The normalising pass: (args without the operation's flags, the flags
+    as (flag, its value or "", how many other arguments stood before it)).
+    A flag may stand anywhere after the operation, before <rev> too, so
+    args[0] is <rev> again for the count and for the choice of the clone.
+    A flag's value is taken as it is, a -e or a -x too."""
+    if op not in FLAGS:
+        return args, []
+    table, named = FLAGS[op]
+    rest: list[str] = []
+    opts: list[gitgrep.Opt] = []
+    words = iter(args)
+    for a in words:
+        if a in table:
+            v = next(words, None) if table[a] else ""
+            if v is None:
+                raise Refused("%s needs %s after it." % (a, table[a]))
+            opts.append((a, v, len(rest)))
+        elif a.startswith("-"):
+            raise Refused("'%s': %s takes %s (a regex that starts with - goes after -e, or starts with a bracket: "
+                          "'[-]x'); for anything else see the contract." % (a, op, named))
+        else:
+            rest.append(a)
+    return rest, opts
 
 
 def _main(argv: list[str]) -> int:
     argv = _no_bare(argv)
     if len(argv) < 2:
         raise Refused(USAGE)
-    key, op, args = argv[0], argv[1], argv[2:]
-    _counts(op, args)
+    key, op = argv[0], argv[1]
+    args, opts = _flags(op, argv[2:])
+    _counts(op, args, argv[2:])
     inst = wrapperlib.instance(key, "codebase")
     pinned = op not in ("status", "fetch", "branches") and not op.endswith("-all") and _SHA.fullmatch(args[0])
     r = Repo(inst, args[0] if pinned else None)
-    return _ops()[op](r, args)
+    return _ops(opts)[op](r, args)
 
 
 def main(argv: list[str]) -> int:

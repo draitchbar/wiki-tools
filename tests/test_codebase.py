@@ -44,10 +44,14 @@ def story(ctx):
     has("codebase/grep", out("code", "grep", c1, "fo+"), "app/src/A.java#L2: foo")
     has("codebase/igrep", out("code", "igrep", "ref", "foo"), "app/src/A.java#L3: FOO")
     has("codebase/grep-pathspec", out("code", "grep", "ref", "b", "lib/*.java"), "lib/B2.java#L1: b1")
-    # A regex that starts with - is a regex, not a flag; no line has "-x".
-    o = out("code", "grep", "ref", "-x")
+    # A regex that starts with - goes after -e (K3: outside it, -x is the
+    # exclusion flag and any other such word an unknown flag); no line has "-x".
+    o = out("code", "grep", "ref", "-e", "-x")
     has("codebase/grep-dash-regex", o, "no matches")
     has("codebase/grep-none", o, "no matches")
+    o, rc = cbn("code", "grep", "ref", "-q")
+    chk("codebase/grep-dash-positional-refused", rc == 1 and o.startswith("codebase: '-q': grep takes -i -l ")
+        and "a regex that starts with - goes after -e" in o, o)
     o = out("code", "show", c1, "app/src/A.java", "L2-L3")
     has("codebase/show-header", o, "app/src/A.java#L2-L3 @%s (6 lines in the file)" % s1)
     has("codebase/show-lines", o, "     3  l3")
@@ -154,9 +158,11 @@ def story(ctx):
 
 
 def no_cache_folder(c):
-    """Only fetch makes the cache folder: status, a pattern file and
-    drift-all look in it, as the old bash wrapper's [ -f ] did."""
+    """Only fetch, and a grep's bulk list, make the cache folder: status, a
+    pattern file (the grep is refused before its bulk list) and drift-all
+    look in it, as the old bash wrapper's [ -f ] did."""
     sub = c.cbhome / ".cache/wiki-sources/cbw/sub"
+    shutil.rmtree(sub, ignore_errors=True)  # sub-grep-scoped's bulk list
     o = c.out("sub", "status") + c.out("sub", "grep", "ref", "@p.txt") + c.out("sub", "drift-all", "@a.md")
     c.chk("codebase/no-cache-folder-made", not sub.exists() and "last fetch: none by git.py" in o
           and "pattern file '~/.cache/wiki-sources/cbw/sub/p.txt' not found" in o
@@ -209,6 +215,10 @@ def roots(c):
     o, rc = cbn("alt", "verify-all", "wiki/alt2.md")
     eq("codebase/roots-verify-all-sha-in-none", "lib/B.java#L1 @deadbeefdead -> 'deadbeefdead' is not a commit in "
        "this clone (fetch first?).\n2 citations: 1 'deadbeefdead', 1 ok\n|1", "%s|%d" % (o, rc))
+    # A flag before <rev> (K3): the clone is still chosen by the SHA.
+    o, rc = cbn("alt", "grep", "-i", local[:12], "foo", "app/*")
+    eq("codebase/grep-flag-before-rev-second-root", "@%s grep foo in app/*\napp/src/A.java#L3: FOO\n|0" % local[:12],
+       "%s|%d" % (o, rc))
     o, rc = cbn("alt", "resolve", "deadbeefdead")
     eq("codebase/roots-sha-in-none", "codebase: 'deadbeefdead' is not a commit in this clone (fetch first?).\n|1",
        "%s|%d" % (o, rc))
@@ -252,6 +262,10 @@ def bare_double_dash(c):
     o, rc = c.cbn("code", "igrep", sha, "-e", "-e", "--", "-e", "--", "lib/dd.txt")
     c.eq("codebase/double-dash-after-e-value",
          "@%s grep -e|-- in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L3: -e\n|0" % sha[:12], "%s|%d" % (o, rc))
+    # The same after K3's other flags with a value: the -- is the value.
+    o, rc = c.cbn("code", "grep", sha, "foo", "-C", "--", "--", "-x", "--")
+    c.eq("codebase/double-dash-after-flag-value", "codebase: '--': -C takes a number of lines from 0 to 10 (at most "
+         "10 lines of context; for more, show the range).\n|1", "%s|%d" % (o, rc))
     o, rc = c.cbn("code", "grep", sha, "-e", "--")
     c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
 
