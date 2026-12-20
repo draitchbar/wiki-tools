@@ -1,7 +1,7 @@
 ---
 name: source-researcher
 description: Read-only research agent for /wiki:research. Answers one narrow question about a research source (e.g. a codebase) using only the operations its brief names, writes full notes to the run folder it is given, and returns a short, structured, cited summary. Dispatched by /wiki:research and by the wiki critic; not for general use.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, execute
 effort: medium
 ---
 
