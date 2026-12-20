@@ -22,7 +22,7 @@ Constraints: `AGENTS.md`, `CONTRIBUTING.md`, the ADRs; unattended Copilot runs s
 5. **No client switch in the guard;** the scripts read one session marker to say which reader items this session can use.
 6. **Every ingest, research and audit starts by selecting its readers against the live tool list** (`sources select`: the first candidate present per operation, in binding order) **and making the probe call** (the first entry of the contract's `probe:` list that the instance binds and the session has), before any state changes; no usable reader is "no reader in this session", skipped with nothing changed.
 7. *(Withdrawn 2026-12-10, [onenote-source.md](onenote-source.md): a reader plugin is bound through its MCP server; `sources reader` is not built.)* **Reader plugins are started by `wiki.py`** (`{wiki} sources reader <key> <command>`), a `.py` entry directly, a `.sh` one through `run-wrapper.sh`; no shell between the model and the reader. The reader runtime lives in a new module, `readers.py`.
-8. **Order:** Jira, Teams (both MCP; Work IQ is already connected in the owner's Copilot), OneNote, Proton, codebase, then Google Drive and Gmail (through Google's remote MCP servers, [google-mcp.md](google-mcp.md), gated by its spike).
+8. **Order:** Jira, Teams (both MCP; Work IQ is already connected in the owner's Copilot), OneNote, Proton, codebase, then Google Drive and Gmail (through Google's remote MCP servers, `docs/adr.md`, 26).
 
 ## 1. Clean-up
 
@@ -227,11 +227,11 @@ Redesigned 2026-12-19 (three competing designs, graded in [Step K design](#step-
 - **K0 run (2026-12-20, Copilot CLI on Windows):** the guard half of L7 holds; the agent half fails until the agents get Copilot's shell tool (#277) and the guard knows Copilot's agent tools (#278); Copilot's long fetch still to be checked; results in `tests/live/results.md`, "Step K0".
 
 ### Steps D and G: `google-drive`, then `gmail`
-- **Design:** [google-mcp.md](google-mcp.md) (2026-12-19; it replaced the design on a `gws` reader plugin, never built): Google's remote MCP servers bound directly, no reader plugin, no outside prerequisite. Its spike passed in both clients on Linux (2026-12-19 and 20).
+- **Design:** `docs/adr.md`, 26 (2026-12-19; it replaced the design on a `gws` reader plugin, never built): Google's remote MCP servers bound directly, no reader plugin, no outside prerequisite. Its spike passed in both clients on Linux (2026-12-19 and 20).
 - **Routes:** C local: Google's server or the claude.ai connector per source, chosen at `/wiki:bind-reader` by the items' order (defaults: Drive on Google's server, Gmail on the connector, which can download attachments); C cloud: Gmail through its connector, Drive unpaired (ADR 17); Cp L and W: Google's servers (`mcp:google_drive/<tool>`, `mcp:google_gmail/<tool>`).
-- **Core:** none for the contracts. `decode-download` and `expand-saved` find Copilot's saved result in its session folder too, and ad hoc reads are W1 ([google-mcp.md](google-mcp.md), section 5).
+- **Core:** none for the contracts. `decode-download` and `expand-saved` find Copilot's saved result in its session folder too, and ad hoc reads are W1 (`docs/adr.md`, 2).
 - **D, built:** the `google-drive` contract (Google's items, `probe: get item`, the denies, downloads only from a saved result, Google's 10 MB limit), `docs/setup.md` ("Google's MCP servers", all four), `tests/test_google_contracts.py`. Connector-bound instances stay valid as they are. **Seen** in Claude Code on Linux (2026-12-20): bind, probe, Check, an ingest with nothing new, and a 286 KB download, which Claude Code saves as raw bytes (`--raw`), unlike Copilot's JSON. **Seen** in Copilot on Linux (2026-12-20), with the same binding: an ingest with nothing new, and three downloads of about 370 KB, decoded and read. **Left:** the rest of D's done run (Windows in both clients; in Claude Code on Linux, a new file fetched in an ingest and **read file**; in Copilot on Linux, the same two); it includes, in Claude Code, one download under 37 KB through Google's server (inline, or saved and how: if saved, the contract's trade-off goes).
-- **G, built:** the `gmail` contract (Google's items, `probe: list labels`, the denies, paging by token, labels compared in every ingest, another reader's history rows), its tests in the same module. The connector stays first in Claude Code: only it downloads attachments; in Copilot the user saves them to `raw/`. **Left:** G's done run: in Copilot an ingest that continues a Claude-written history row (thread IDs equal to the connector's? if not, each thread of the window is read again once, with no second citation), an HTML-only mail's text, a thread large enough to be saved to a file; in Claude Code an ingest through the connector, one of a source switched to Google's server, and a regression ingest of an instance not rebound.
+- **G, built:** the `gmail` contract (Google's items, `probe: list labels`, the denies, paging by token, labels compared in every ingest, another reader's history rows), its tests in the same module. The connector stays first in Claude Code: only it downloads attachments; in Copilot the user saves them to `raw/`. **Seen** (2026-12-20, `tests/live/results.md`, "Step G"): in Copilot on Windows, bind and an ingest with nothing new; in Claude Code on Linux, an ingest through Google's server that continued the connector's history row (the same thread IDs, five new threads, nothing taken in twice). **Left:** in Copilot, an ingest that fetches new mail, and Linux in the combined pass; an HTML-only mail's text; a thread large enough to be saved to a file; in Claude Code, an ingest through the connector under the changed contract (with an attachment), and Windows.
 
 ## 4. The spike (about a day, no product code)
 
@@ -271,7 +271,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 - **OneNote third:** the approved plan already waits for it (a live incident, value in Claude too); it builds the plugin half that P, D and G reuse; its reader is Python already.
 - **Proton fourth:** almost free after O.
 - **Codebase fifth:** in-repo only, independent of readers; it comes before Drive and Gmail, so nothing in-repo waits on them.
-- **Drive, Gmail last:** each ships after [google-mcp.md](google-mcp.md)'s spike.
+- **Drive, Gmail last:** each shipped after their spike (passed 2026-12-20).
 
 ## 6. Protection, both clients
 - **Nothing weakened unsaid.** Tightenings: C4 (old forms; the tombstone keeps old cloud guard lines closed), K (standard `.sh` wrappers), refused `github` servers, refused unbound Copilot tools. Openings, each named in its commit: J2 (bound Copilot MCP tools pass, as Claude's do); O2 (`sources reader` runs a bound command from another plugin's folder, as approved); `@file` inputs (read as data by the core, never a shell, re-checked at run time); `fetch` bound unlimited if decision 4 is accepted.
@@ -293,7 +293,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 | O onenote | [onenote-source.md](onenote-source.md) | that plan's done runs |
 | P proton-files | one (contract and tests) | the prerequisite check on Windows (the Proton hook, the CLI, the server in both clients; passed 2026-12-17); done run (Windows, both clients, and Claude Code on Linux, 2026-12-19): done; Linux Copilot: in the combined Linux pass |
 | K codebase | K1 speed (text), K2 port and per machine, K3 speed operations, K4 guard and migration | L7 and Copilot's long call (K0); replays (before K1, after K1, after K3); second-machine check; done run |
-| D, G | one each, after [google-mcp.md](google-mcp.md)'s spike (W1 for ad hoc reads); both built | the spike (sign-in in both clients; passed 2026-12-20); done runs |
+| D, G | one each, after their spike (W1 for ad hoc reads); both built | the spike (sign-in in both clients; passed 2026-12-20); done runs |
 
 Every pull request ships alone with green `bash tests/run-tests.sh` (and `--e2e` where a launcher, `hooks.json` or the call form changes); none changes a format a later one needs (the format is fixed in J1, after the spike and the owner's decisions).
 
@@ -328,7 +328,7 @@ The gain is fewer languages and paths (no shims, launchers or bash wrappers in t
 ## 10. Risks and open checks
 1. **S1, Copilot's name form,** decided that `mcp:` is neutral (passed, 2026-12-03).
 2. **Teams in Copilot** rests on Work IQ (a preview) covering the message operations as one group; S8 showed channel posts, chats and folders (replies seen on one page only; no search operations), and that the model drops channels when asked for many at once: the contract enforces complete walks, one channel at a time. A large result lives in a temp file deleted at session end, so the download must be decoded in the same session. File reading is capped at 4 MB; parity needs the owner's yes.
-3. **Outside readers** gate steps O, P, D, G: `onenote`'s server (done, W1) and `proton`'s (merged 2026-12-16; its Windows live check, step P's prerequisite, passed 2026-12-17); D and G need none since 2026-12-19 (Google's own servers, [google-mcp.md](google-mcp.md)).
+3. **Outside readers** gate steps O, P, D, G: `onenote`'s server (done, W1) and `proton`'s (merged 2026-12-16; its Windows live check, step P's prerequisite, passed 2026-12-17); D and G need none since 2026-12-19 (Google's own servers, `docs/adr.md`, 26).
 4. **A form fixed early** could prove wrong at a later source; mitigation: the spike covers the plugin layouts (S9 to S11) and Work IQ (S8), the approved plugin validation is taken as it is, and forward tolerance makes an unforeseen `reader` form read as "needs a newer wiki plugin" on J1 copies, not as broken; a future `reader_deny` form still breaks a J1 copy, by design.
 5. **The C4 date** moves if `hooks.json` changes first; a cloud environment not rebuilt in a week fails closed through the tombstone until rebuilt. Gmail, Drive and Proton wikis must be rebound before C4 (C3).
 6. **`@file` arguments** are read at hook time and re-checked at run time; what remains is a guardrail, ADR 3.

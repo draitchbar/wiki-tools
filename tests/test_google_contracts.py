@@ -1,6 +1,5 @@
 """The contracts that read Google through its own remote MCP servers
-(docs/plans/google-mcp.md, sections 4 and 9; docs/setup.md, "Google's MCP
-servers"), beside the claude.ai connectors: one Service per contract, so a
+(docs/adr.md, 26; docs/setup.md, "Google's MCP servers"), beside the claude.ai connectors: one Service per contract, so a
 further contract is one more entry in SERVICES. The bound tools and the
 denies are read from the contract's own `## Bind`, and checked against the
 servers' public tools/list (tests/fixtures/google-mcp/tools.json: names and
@@ -425,7 +424,7 @@ def test_gmail_already_held_text():
     assert "same subject, sender and day is not enough" in held and "When in doubt, it is new" in held
     rows = next(ln for ln in lines if ln.startswith("- **Another reader's rows:**"))
     assert "only where any row of this key that names threads came through another reader, or doesn't say which" in rows
-    assert "read again, once" in rows and "one thread checked" in rows and "Never skip reading it" in rows
+    assert "read again, once" in rows and "12 threads checked" in rows and "Never skip reading it" in rows
     assert "read it, and all of it is new, but for the two cases below" in new
     assert "rows that read threads but name no thread IDs and the citation is older than its first row with them" in new
     assert "1 skipped (reader: claude.ai connector); thread IDs: 18f0a1b2c3d4e5f6" in head

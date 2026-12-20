@@ -158,7 +158,7 @@ Dispatcher limits (`<field>=<value>`, ADR 11) apply to any item. Validation: eve
 | Teams | Microsoft 365 connector | an MCP server (L1 passed) or the `teams-reader` plugin's CLI | same | nothing on the MCP path |
 | OneNote | `onenote` plugin | `onenote` plugin | `onenote` plugin with a PowerShell-callable entry | that entry, in its plugin |
 | Proton files | `proton` plugin | `proton` plugin | `proton` plugin with a PowerShell-callable entry | that entry, in its plugin |
-| Gmail, Drive | claude.ai connectors, or Google's MCP servers | Google's MCP servers | Google's MCP servers | nothing ([google-mcp.md](google-mcp.md)) |
+| Gmail, Drive | claude.ai connectors, or Google's MCP servers | Google's MCP servers | Google's MCP servers | nothing (`docs/adr.md`, 26) |
 
 Full parity is reached when each cell is filled; the core work ends at phase 4. The cells marked "outside this repo" are named dependencies with their own roadmap items, not footnotes.
 

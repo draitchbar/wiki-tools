@@ -516,3 +516,10 @@ A personal wiki whose `gmail` instance was bound to the claude.ai connector, wit
 **Found:** the instance's `## Reader` notes from the connector show unheaded beside Google's server's (#285); bind-reader's step 7 doesn't name the contract's "not exposed" pass (#286); `sources show` is about 42 KB (#228); `check-settings` exits 1 for other instances' gaps (#287); save's `look:` line names a path the guard refuses (#288); `git add` warns about CRLF, as an older wiki lacks the LF line in `.gitattributes` (#289).
 
 **Not seen:** an HTML-only mail; a second ingest from the date; `/wiki:audit` on a cited page; Claude Code on Windows and Linux (G's done run).
+
+### Claude Code on Linux (2026-12-20)
+The plugin with #270 merged (`31ed2aa` or later). A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server added as second reader; the session lacked the connector, so Google's server was used.
+
+**Passed:** an ingest of 16 threads from the connector's last date. The 11 that the connector's history row names had the same IDs: six were left out as read, five of the last day were read again with nothing new. Five were new: three ingested, two out of scope. The history row names the reader and the 10 threads read; the pages repeat nothing.
+
+**Not seen:** an attachment, an HTML-only mail, the connector under the changed contract, Windows.
