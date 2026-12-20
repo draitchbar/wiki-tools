@@ -95,6 +95,21 @@ def story(tmp_path_factory, run):
     o = out("code", "grep", rev(c.clone), "^m", "lib/many.txt")
     chk("codebase/grep-cap", o.count("\nlib/many.txt#L") == 200 and o.endswith(
         "lib/many.txt#L200: m199\n(more matches not shown; narrow the regex or the path)\n"), o[-300:])
+    # A regex git can't compile is an error with git's message, not "no
+    # matches" (git grep: exit 1 is no match, above it an error). An
+    # unclosed bracket: every regex library refuses it.
+    def bad_regex(op):
+        o, rc = cbn("code", op, "ref", "b[")
+        ln = o.split("\n")
+        return rc == 1 and "no matches" not in o and len(ln) == 3 and ln[1].startswith(
+            "codebase: git grep failed: fatal: ") and "b[" in ln[1], o
+    chk("codebase/grep-bad-regex", *bad_regex("grep"))
+    chk("codebase/igrep-bad-regex", *bad_regex("igrep"))
+    write(cache / "bad.txt", "foo\nb[\n")
+    o, rc = cbn("code", "grep", "ref", "@bad.txt")
+    chk("codebase/grep-bad-regex-patfile", rc == 1 and "\ncodebase: git grep failed: fatal: " in o, o)
+    eq("codebase/grep-none-exit", "@%s grep zzzz in .\nno matches\n|0" % rev(c.clone)[:12],
+       "%s|%d" % cbn("code", "grep", rev(c.clone), "zzzz"))
     # The documented regex for a "--" finds one, not a "-".
     v = doc_regex_forms()["-e '[-]{2}'"]
     o = out("code", v[0], rev(c.clone), *v[2:], "lib/dash.txt")

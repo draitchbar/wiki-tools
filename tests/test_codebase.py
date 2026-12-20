@@ -191,6 +191,24 @@ def roots(c):
     local = rev(clone, "local-work")
     o, rc = cbn("alt", "resolve", local[:12])
     eq("codebase/roots-sha-in-later-clone", "%s %s|0" % (local[:12], local), "%s|%d" % (o.split(" (")[0], rc))
+    # verify-all and drift-all pick the clone per citation, as verify and
+    # drift do: c1 is in both clones, local only in the later one.
+    cited = "app/src/A.java#L1-L2 @%s" % local[:12]
+    write(c.cbw / "wiki/alt.md", "%s and lib/B.java#L1 @%s.\n" % (cited, c.c1[:12]))
+    o, rc = cbn("alt", "verify", local[:12], "app/src/A.java", "L1-L2")
+    eq("codebase/roots-verify-sha-in-later-clone", "ok: %s\n|0" % cited, "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "verify-all", "wiki/alt.md", "--all")
+    eq("codebase/roots-verify-all-sha-in-later-clone",
+       "%s -> ok: %s\nlib/B.java#L1 @%s -> ok: lib/B.java#L1-L1 @%s\n2 citations: 2 ok\n|0"
+       % (cited, cited, c.c1[:12], c.c1[:12]), "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "drift-all", "wiki/alt.md", "--all")
+    c.chk("codebase/roots-drift-all-sha-in-later-clone", rc == 0 and "not a commit" not in o
+          and o.split("\n")[0] == "%s -> %s" % (cited, c.out("alt", "drift", local[:12], "app/src/A.java",
+                                                               "L1-L2").rstrip("\n")), o)
+    write(c.cbw / "wiki/alt2.md", "%s, lib/B.java#L1 @deadbeefdead\n" % cited)
+    o, rc = cbn("alt", "verify-all", "wiki/alt2.md")
+    eq("codebase/roots-verify-all-sha-in-none", "lib/B.java#L1 @deadbeefdead -> 'deadbeefdead' is not a commit in "
+       "this clone (fetch first?).\n2 citations: 1 'deadbeefdead', 1 ok\n|1", "%s|%d" % (o, rc))
     o, rc = cbn("alt", "resolve", "deadbeefdead")
     eq("codebase/roots-sha-in-none", "codebase: 'deadbeefdead' is not a commit in this clone (fetch first?).\n|1",
        "%s|%d" % (o, rc))
@@ -215,10 +233,27 @@ def roots(c):
 
 
 def bare_double_dash(c):
-    """R1: a bare `--` is ignored anywhere."""
+    """R1: a bare `--` is ignored anywhere, but right after a -e, where it
+    is that -e's regex (an option's value is taken first)."""
     s1 = c.c1[:12]
     c.eq("codebase/bare-double-dash", c.out("code", "resolve", s1),
          c.out("--", "code", "--", "resolve", "--", s1, "--"))
+    write(c.clone / "lib/dd.txt", "a -- b\nfoo\n-e\n")
+    git(c.clone, "add", "lib/dd.txt")
+    git(c.clone, "commit", "-qm", "dd")
+    sha = rev(c.clone)
+    o, rc = c.cbn("code", "grep", sha, "-e", "--", "-e", "foo", "lib/dd.txt")
+    c.eq("codebase/double-dash-after-e-is-its-regex",
+         "@%s grep --|foo in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L2: foo\n|0" % sha[:12], "%s|%d" % (o, rc))
+    o, rc = c.cbn("code", "--", "grep", sha, "--", "-e", "--", "--", "-e", "foo", "--", "lib/dd.txt", "--")
+    c.eq("codebase/double-dash-free-standing-ignored",
+         "@%s grep --|foo in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L2: foo\n|0" % sha[:12], "%s|%d" % (o, rc))
+    # A -e that is a -e's regex takes no value of its own.
+    o, rc = c.cbn("code", "igrep", sha, "-e", "-e", "--", "-e", "--", "lib/dd.txt")
+    c.eq("codebase/double-dash-after-e-value",
+         "@%s grep -e|-- in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L3: -e\n|0" % sha[:12], "%s|%d" % (o, rc))
+    o, rc = c.cbn("code", "grep", sha, "-e", "--")
+    c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
 
 
 def call_form_core(c):
