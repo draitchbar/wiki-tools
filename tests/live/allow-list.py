@@ -1,6 +1,6 @@
 """The allow-list behind capture.sh's mode `allow-list`: which reads of a
-real connector a live run may make (docs/plans/copilot-readers.md,
-section 4, S8: every call denied except reads named in advance).
+real connector a live run may make (results.md,
+"Copilot readers spike", S8: every call denied except reads named in advance).
 setup.sh copies it beside the capture hook as spike-allow-list.py.
 
     python allow-list.py <list file>      (the hook input on stdin)

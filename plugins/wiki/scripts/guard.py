@@ -677,7 +677,7 @@ def first_line(path: str) -> str:
     return 'its first line is "%s"' % line.decode("utf-8", errors="surrogateescape")
 
 
-# The wiki.py call form (docs/plans/copilot-wiki-support.md, section 2),
+# The wiki.py call form (docs/guard.md, the call form's grammar),
 # an allow-list under which bash, Git Bash and PowerShell 7 give wiki.py
 # the same argv:
 #   <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]

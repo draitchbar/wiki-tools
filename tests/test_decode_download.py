@@ -343,7 +343,7 @@ def test_decode_saved_output_session(dd, tmpd):
     assert dd.out.read_text() == WANT
 
 
-# Google's Drive server (docs/plans/google-mcp.md, "Spike results", S3): one
+# Google's Drive server (seen live, 2026-12-19): one
 # JSON object, the base64 under "content", the title able to hold anything.
 GOOGLE_SAVED = json.dumps({"id": "1AbCdEf", "title": 'plan "content": v2.drawio', "mimeType": "application/xml",
                            "content": B64})

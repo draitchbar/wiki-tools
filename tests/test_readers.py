@@ -131,8 +131,7 @@ PAIRS = {"ex_local": ("ex_cloud",)}
     pytest.param("search: mcp:my/github-list", C, C, N, id="mcp-github-other-split"),
     pytest.param("search: Bash(ex-reader list *)", A, N, A, id="shell"),
     pytest.param("search: PowerShell(ex-reader list *)", A, N, A, id="powershell"),
-    # A reader plugin through its MCP server (docs/plans/onenote-source.md,
-    # 1.2): the Claude literal and the @copilot item, each in its own surface.
+    # A reader plugin through its MCP server (docs/adr.md, 2): the Claude literal and the @copilot item, each in its own surface.
     pytest.param("search: mcp__plugin_rdr_rdr__page", C, C, N, id="plugin-mcp-literal"),
     pytest.param("search: mcp:rdr/page @copilot", N, N, C, id="plugin-mcp-copilot"),
     # The withdrawn plugin: form reads as any unknown <word>: form.

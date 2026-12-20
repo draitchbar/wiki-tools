@@ -1,5 +1,5 @@
-"""The proton-files contract's reader parts (docs/plans/copilot-readers.md,
-step P; plugins/wiki/sources/proton-files/SOURCE.md): the `proton`
+"""The proton-files contract's reader parts (docs/adr.md, 10;
+plugins/wiki/sources/proton-files/SOURCE.md): the `proton`
 plugin's MCP server bound with a Claude literal and an `@copilot` item per
 operation, no denies, and the probe. The binding is read from the
 contract's own text, so the text and the tests can't drift: the binding

@@ -1,6 +1,6 @@
 """A harmless fake MCP server for the live checks (tests/live/README.md):
-L1 of docs/plans/copilot-wiki-support.md, section 9, and the Copilot-readers
-spike (docs/plans/copilot-readers.md, section 4: S1, S2, S6). setup.sh
+L1 of the first Copilot plan and S1, S2 and S6 of the Copilot readers spike
+(results.md). setup.sh
 copies it into $SPIKE and registers it in the test wiki's .mcp.json as
 `spikemcp`.
 
