@@ -70,8 +70,9 @@ How to fill this contract
     `{wiki} run <type> <script>.sh <args>` with no rule; if its contract names
     that form it can drop its
     `Bash(bash .claude/sources/types/<type>/<script>.sh *)` rule (`wiki-check`
-    says so); one that keeps the rule is still run plainly (new wrappers are Python). Bookkeeping is the only write allowed and must be
-    narrow (e.g. a label that marks an item as ingested).
+    says so); one that keeps the rule is still run plainly (new wrappers are
+    Python). Bookkeeping is the only write allowed and must be narrow
+    (e.g. a label that marks an item as ingested).
   - forbidden_tools: permission rules to deny: every write, send, delete or
     share the connector or CLI offers.
   - guard_words: words the guard blocks in Bash and in non-Markdown files
