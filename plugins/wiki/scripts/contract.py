@@ -17,6 +17,11 @@ still /home/u/Scans. Python's set is a little larger than glibc's (it has
 U+00A0), which only makes the guard stricter. The `---` fences take ASCII
 whitespace only, as mawk does.
 
+sections splits a contract into `top` (the frontmatter and the body before
+the first `## ` heading) and its `## <name>` sections, headings inside
+fenced code not counted, for `sources contract --section` (issue #228);
+the guard never calls it.
+
 Imported by the Python hooks. Also a small command line for the tests:
 
   contract.py [--plugin DIR] field FILE KEY
@@ -47,6 +52,8 @@ _KEY_LINE = re.compile(r"[A-Za-z_]+:", re.ASCII)
 _ITEM = re.compile(r"\s+-\s*")
 _FIELD_KEY = re.compile(r"[a-z_]+", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:[/\\]")
+_SECTION = re.compile(r"## +(\S.*?)\s*")
+_CODE_FENCE = re.compile(r" {0,3}(```|~~~)")  # as readers._FENCE
 
 
 class ContractError(Exception):
@@ -93,6 +100,31 @@ def has_fm(path: str) -> bool:
     if not lines or not _FENCE.fullmatch(lines[0]):
         return False
     return any(_FENCE.fullmatch(ln) for ln in lines[1:])
+
+
+def sections(path: str) -> list[tuple[str, list[str]]]:
+    """The file's parts as (name, lines): first ("top", the frontmatter with
+    its fences and the body before the first section heading), then one per
+    `## <name>` heading outside fenced code, from it to the next. Joined
+    with newlines, the parts' lines are the file's lines again."""
+    lines = _lines(path)
+    start = len(fm(path)) + 2 if has_fm(path) else 0
+    parts: list[tuple[str, list[str]]] = [("top", lines[:start])]
+    fence = False
+    for ln in lines[start:]:
+        m = None if fence else _SECTION.fullmatch(ln)
+        if _CODE_FENCE.match(ln):
+            fence = not fence
+        if m:
+            parts.append((m.group(1), [ln]))
+        else:
+            parts[-1][1].append(ln)
+    return parts
+
+
+def section_names(path: str) -> list[str]:
+    """The distinct part names of sections(path), in order, `top` first."""
+    return list(dict.fromkeys(n for n, _ in sections(path)))
 
 
 def field(path: str, key: str, default: str = "") -> str:
