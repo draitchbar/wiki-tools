@@ -143,7 +143,7 @@ def test_onenote_contract_names_no_reader_outside_caveats():
 
 @pytest.mark.checks("bind-reader/proton-contract-neutral")
 def test_proton_contract_names_no_reader_outside_caveats():
-    """proton-files (docs/plans/copilot-readers.md, step P): the reader
+    """proton-files (docs/adr.md, 10): the reader
     seen working is a note in Caveats and Bind; the procedure sections name
     neither its script, its skill, its server nor its input names."""
     text = (SOURCES / "proton-files" / "SOURCE.md").read_text(encoding="utf-8")
@@ -346,7 +346,7 @@ def test_bind_servers_paired():
 @pytest.mark.checks("bind-reader/reader-plugin")
 def test_skill_reader_plugin():
     """A reader plugin binds through the MCP tools it ships, found in the
-    session's tool list (docs/plans/onenote-source.md, 1.3): the Claude
+    session's tool list (docs/adr.md, 2 and 11): the Claude
     literal and the `@copilot` item per operation, the contract's shell
     denies; never a clone or a script path; a plugin with no MCP server
     can't be bound from its install. No source, server or tool named."""

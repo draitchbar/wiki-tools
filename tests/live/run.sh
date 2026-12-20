@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one prompt-mode session for the Copilot compatibility spike and keep
-# its record (docs/plans/copilot-wiki-support.md, "Evidence"). In the
+# its record (results.md). In the
 # container, or on Windows from Git Bash (tests/live/README.md).
 #
 #   bash run.sh <copilot|claude> <case> "<prompt>" [client flags...]

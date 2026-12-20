@@ -1,6 +1,5 @@
 """The wiki.py call form (guard.parse_call_form, guard.Context.wiki_check;
-docs/plans/copilot-wiki-support.md, section 2, "The call form the guard
-recognises").
+docs/guard.md).
 
 In-process: the grammar's units, accepted and refused; whose wiki.py a
 root names (as given, its realpath, an 8.3 name; never Git Bash's /c/...

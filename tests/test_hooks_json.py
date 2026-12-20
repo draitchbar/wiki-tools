@@ -1,5 +1,4 @@
-"""hooks.json's shape (docs/plans/copilot-wiki-support.md, section 2,
-"hooks.json"): every hook has two one-line fields, `command` (bash or sh:
+"""hooks.json's shape (docs/adr.md, 23): every hook has two one-line fields, `command` (bash or sh:
 Claude everywhere, Copilot on Linux) and `powershell` (Copilot on Windows),
 both starting wiki.py with the same arguments, each with the tail of its
 kind. The guard's tails turn any failure into exit 2 (a block) with a fixed
