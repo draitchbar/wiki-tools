@@ -379,3 +379,20 @@ def test_skill_reader_plugin():
     assert "one item per operation in each client" in form and "keeps the other client's items" in form
     assert "shell rules the `## Bind` section names" in form
     assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)
+
+
+@pytest.mark.checks("bind-reader/unheaded-notes")
+def test_skill_unheaded_reader_notes():
+    """Merging a second reader moves the first reader's unheaded notes under
+    its heading, and lists notes that contradict the contract for the user to
+    drop; no source, server or tool named."""
+    text = SKILL.read_text(encoding="utf-8")
+    draft = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    assert "**Unheaded notes.**" in draft
+    para = draft[draft.index("**Unheaded notes.**"):].split("\n")[0]
+    assert "no per-reader heading" in para and "move those notes under the heading" in para
+    assert "in the draft the user reviews" in para and "ask the user" in para
+    assert "contradicts it in the hand-over" in para and "Never drop or reword one yourself" in para
+    hand = text[text.index("## 8. Hand over"):]
+    assert "contradicts the contract, for the user to drop" in hand
+    assert not _SOURCE_WORDS.search(para), _SOURCE_WORDS.search(para)
