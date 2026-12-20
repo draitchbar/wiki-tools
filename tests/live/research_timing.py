@@ -302,7 +302,8 @@ def busy_seconds(entries: list[dict]) -> float:
 def fold_agents(runs: list[Run], groups: dict[str, list[dict]]) -> None:
     for entries in groups.values():
         entries.sort(key=lambda e: when(e) or datetime.min.replace(tzinfo=UTC))
-        t = when(entries[0])
+        # An agent starts with its first message: a file may open with a meta attachment dated earlier.
+        t = when(next((e for e in entries if e.get("type") in ("user", "assistant")), entries[0]))
         assert t is not None
         if r := run_at(runs, t):
             r.agents += 1

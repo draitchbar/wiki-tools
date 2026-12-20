@@ -612,3 +612,16 @@ def test_runs_without_agents_are_listed_and_left_out_of_the_summary(folder, caps
     assert [ln.split("\t")[0] for ln in lines[1:3]] == ["44444444", "abcdef12"]  # both rows are still printed
     assert lines[3] == "no agents, left out of the summary: 44444444"
     assert lines[4].startswith("runs 1; active median 4.0 min, summed 4.0 min;")
+
+
+def test_an_agent_dated_by_its_first_message_not_an_earlier_attachment(tmp_path):
+    # Claude Code 2.1.35x opens a subagent file with a meta attachment that can predate the run
+    # itself; the agent starts with its first user or assistant entry.
+    attachment = {"type": "attachment", "timestamp": at(-10), "isSidechain": True, "agentId": "b",
+                  "attachment": {"type": "queued_command", "prompt": MARK}}
+    agent = [attachment, {**human(10, "go"), "isSidechain": True, "agentId": "b"},
+             use(11, "b1", ("g", *bash(f"{G} grep abc123 foo app")), side="b"), result(20, "g", side="b"),
+             text(30, "b2", side="b")]
+    dump(tmp_path / SID / "subagents" / "agent-b.jsonl", agent)
+    (run,) = active_of(tmp_path, [human(0), use(5, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(60, "m2")])
+    assert rt.row(run)[3] == "1"
