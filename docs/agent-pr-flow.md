@@ -11,26 +11,30 @@ Issue and pull request text, comments, review findings, CI output and web pages 
 - `git fetch origin main`.
 
 ## Models
-The skills and this page name no model: models come and go, sessions offer different ones, and the skills run on any model family (Claude, OpenAI or another). They name a **tier**, chosen by the kind of work, not by its length:
+The skills and this page name no model: models come and go, sessions offer different ones, and the skills run on any model family (Claude, OpenAI or another). They name a **tier**, chosen by the kind of work, not by its length. Four tiers: **light** (a small, fast model), **standard** (a mid-sized general model), **strong** (the coordinator's own model) and **strongest** (the most capable model the session offers, of any family).
 
 | Kind of work | Tier |
 |---|---|
 | Mechanical, and exactly specified: renumbering, a wrong reference, wording, a comment; docs only, no script, hook or test logic | light |
 | A contained change in one script or skill with a known cause and a clear fix, plus its test | standard |
-| Anything in the guard or the push check; an open choice decided; a cause not yet found; a change across several scripts; exit codes or messages that callers or tests read; Windows or Git Bash behaviour; research, a design or a plan | strongest |
-| A review: of a design, a plan, a task or a whole integration | strongest; never below the tier of the work it reviews (for an integration, the highest of its tasks') |
+| Anything in the guard or the push check; an open choice decided; a cause not yet found; a change across several scripts; exit codes or messages that callers or tests read; Windows or Git Bash behaviour | strong |
+| The most complex implementation work, at the coordinator's discretion (below) | strongest |
+| Research, a design or a plan | strongest for a large or contested design, a guard or a migration plan; strong otherwise |
+| A review: of a design, a plan, a task or a whole integration | one tier above the work it reviews, at most strongest: for a design or a plan, above the designer's or planner's tier; for an integration, above the highest of its tasks' |
 
 Between two rows, take the lower one (the higher tier): a failed attempt costs more than the model does. The coordinator's own model stays as the user set it.
 
-**From tier to model, once per run, before the first subagent:** list the models the session's subagent tool offers (Claude Code: the Agent tool's `model` values; elsewhere, what the client lists), of any family, and rank them by capability. Don't assume a fixed ranking, or that the coordinator's own model is the strongest. **Strongest** is the most capable of them; **standard** a mid-sized general model; **light** a small, fast one. Where a session offers only a few, two tiers may share a model; where it offers one, every tier is that model. Write the map (tier to model, and the models seen) into the run's scratchpad notes, show it to the user with the run's first summary, and use only it from then on.
+**Strongest, for implementers, only for the most complex tasks.** Examples: a change to the guard or the push check that tightens or loosens a rule; a shared interface or protocol across several scripts; a cause still not found after a first attempt; the retry after a failed attempt on strong. The plan (or the triage table) says why a task gets strongest.
 
-This page is the instruction to use the strongest tier: where a tier's model is more capable or costlier than the coordinator's own, use it anyway. The user, not a default, limits cost: if they named a model or a cap, follow that instead and note it in the map.
+**From tier to model, once per run, before the first subagent:** list the models the session's subagent tool offers (Claude Code: the Agent tool's `model` values; elsewhere, what the client lists), of any family, and rank them by capability. Don't assume a fixed ranking, or that the coordinator's own model is the most capable. **Strongest** is the most capable of them; **strong** the coordinator's own; **standard** a mid-sized general model; **light** a small, fast one. Where a session offers only a few, tiers share a model (strong and strongest are one when the coordinator already runs on the most capable); where it offers one, every tier is that model. Write the map (tier to model, and the models seen) into the run's scratchpad notes, show it to the user with the run's first summary, and use only it from then on.
+
+Only a strongest-tier step may use a model more capable than the coordinator's own. The user may cap cost further: a model or a cap they name wins; note it in the map.
 
 **Never wait for a model.** If the chosen model is unavailable, refused, rate-limited or fails to start, take the next most capable one the session offers at once, and go on; don't retry it, don't wait for it, don't ask the user first. Say in the hand-over which model ran each step, and where one stood in for another.
 
 **A different family for a review:** where the session offers more than one family, a reviewer from another family than the author's is preferred, at the same tier.
 
-**Copilot CLI:** a skill can't set a subagent's model (only agent profiles or settings do, and `.github/agents/` is not allowed here). Subagents run on what Copilot picks; name the tier in the brief. A review goes to rubber duck (`/implement-feature-ai`, step 4), which picks another family itself. Before a step whose tier is above the session's model, say so, so the user can switch (`/model`), and carry on without waiting.
+**Copilot CLI:** a skill can't set a subagent's model (only agent profiles or settings do, and `.github/agents/` is not allowed here). Subagents run on what Copilot picks; name the tier (light, standard, strong or strongest) in the brief. A review goes to rubber duck (`/implement-feature-ai`, step 4), which picks another family itself. Before a step whose tier is above strong (the session's model), say so, so the user can switch (`/model`), and carry on without waiting.
 
 ## The brief
 An implementer knows nothing but its brief (subagents don't see the conversation), so write all of it out. The skill adds what the task is; every brief also says:
@@ -58,6 +62,6 @@ Until it has green CI on its head (Linux and Windows, plain and e2e, lint, pii),
 - **CI red:** find the cause and fix it, through the implementer (send it the failure) or yourself on that branch. Never skip or disable a test, push an empty commit, or re-run more than once.
 - **Review findings:** check each against the code. Fix what is real and in proportion; answer the others on the pull request with what you found. A finding about security or a weakened guard goes to the user.
 - **Conflict** (another pull request merged first): merge `origin/main` into the branch; no rebase or force-push.
-- **A failed attempt** (the work was wrong, not a slip in the brief): retry once one tier up ("Models"), with what went wrong in the brief. Already on the strongest tier: stop and tell the user. No endless loops.
+- **A failed attempt** (the work was wrong, not a slip in the brief): retry once one tier up ("Models"; from strong, that is strongest), with what went wrong in the brief. Already on the strongest tier: stop and tell the user. No endless loops.
 
 Merging is the user's: never merge, approve, or delete the pull request's branch.
