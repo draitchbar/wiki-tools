@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+import tempfile
 from collections import Counter
+from typing import IO
 
 import wrapperlib
 from gitrepo import NO_COMMIT, Repo, err, lines, rng, text
@@ -34,27 +37,57 @@ _HEAD = re.compile(rb"([0-9a-f]+) ([a-z]+) ([0-9]+)")
 _NONE = ("", "", 0)
 
 
+def _answers(src: IO[bytes], names: list[str], got: dict[str, tuple[str, str, int]]) -> bool:
+    """cat-file --batch's answers to names, read into got as they come
+    (no body is kept); False when the output ends before the last answer
+    is whole."""
+    for n in names:
+        head = src.readline()
+        if not head.endswith(b"\n"):
+            return False
+        m = _HEAD.fullmatch(head[:-1])
+        if not m:  # `<name> missing` or `<name> ambiguous`
+            continue
+        left, nl, last = int(m.group(3)), 0, b"\n"
+        while left:
+            chunk = src.read(min(left, 1 << 16))
+            if not chunk:
+                return False
+            left, nl, last = left - len(chunk), nl + chunk.count(b"\n"), chunk[-1:]
+        if src.read(1) != b"\n":
+            return False
+        got[n] = text(m.group(1)), text(m.group(2)), nl + (last != b"\n")  # a last line without a newline counts
+    return True
+
+
 def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
     """(object id, type, lines) of each name git knows, by one `git cat-file
     --batch`. It answers in input order: `<oid> <type> <size>` and size
     bytes of body, a folder (tree) or a tag as well as a blob or a commit,
     so every answer is read by its size; `<name> missing` or `<name>
-    ambiguous` gives no entry. A name is one input line: no LF in it, no
-    CR at its end (_Asked.ask)."""
-    rc, o, e = r.g("cat-file", "--batch", data="".join(n + "\n" for n in names).encode("utf-8", "surrogateescape"))
-    err(e)
-    got, at = dict[str, tuple[str, str, int]](), 0
-    for n in names:
-        end = o.find(b"\n", at)
-        if end < 0:  # git stopped early: the rest is unknown
-            break
-        m = _HEAD.fullmatch(o, at, end)
-        at = end + 1
-        if m:
-            size = int(m.group(3))
-            last = size > 0 and o[at + size - 1:at + size] != b"\n"  # a last line without a newline counts
-            got[n] = text(m.group(1)), text(m.group(2)), o.count(b"\n", at, at + size) + last
-            at += size + 1
+    ambiguous` gives no entry, and what git says of such a name on stderr
+    is dropped (as rev-parse --quiet said nothing). A name is one input
+    line: no LF in it, no CR at its end (_Asked.ask). When git fails or
+    stops before its last answer is whole (an object it can't read),
+    Refused with its first fatal: line, else its first error: line: half
+    an answer is never judged."""
+    argv = [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", "cat-file", "--batch"]
+    got = dict[str, tuple[str, str, int]]()
+    with tempfile.TemporaryFile() as ask, tempfile.TemporaryFile() as errs:  # files: a full pipe would block git
+        ask.write("".join(n + "\n" for n in names).encode("utf-8", "surrogateescape"))
+        ask.seek(0)
+        try:
+            p = subprocess.Popen(argv, env=r.env, stdin=ask, stdout=subprocess.PIPE, stderr=errs)
+        except OSError as e:
+            raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
+        with p:
+            whole = p.stdout is not None and _answers(p.stdout, names, got)
+        if not whole or p.returncode != 0:
+            errs.seek(0)
+            said = lines(errs.read().replace(b"\r", b""))
+            why = next((ln for pre in ("fatal:", "error:") for ln in said if ln.startswith(pre)),
+                       said[0] if said else "")
+            raise Refused("git cat-file failed: %s" % (why or "exit code %d" % p.returncode))
     return got
 
 
@@ -119,7 +152,8 @@ class _Asked:
         except Refused as e:
             return rev, name, "", 0, 0, str(e)
         if not p.endswith("\r") and "\n" not in p:
-            self.names["%s:%s" % (name, p)] = None
+            # ^{commit}: a short SHA that is also a tree's is still the commit.
+            self.names["%s^{commit}:%s" % (name, p)] = None
             if isinstance(self.ref, str):
                 self.names["%s:%s" % (self.ref, p)] = None
         return rev, name, p, x, y, ""
@@ -135,9 +169,9 @@ class _Asked:
             self.diffs[args] = lines(o)
         return self.diffs[args]
 
-    def judge(self, c: _Cite) -> tuple[str, bool]:
-        """(result line, ok) of verify or drift from the batch's answers;
-        Refused as the op refuses. Anything but a blob (missing, a folder)
+    def judge(self, c: _Cite) -> tuple[str, bool, bool]:
+        """(result line, ok, wide) of verify or drift from the batch's
+        answers; Refused as the op refuses. Anything but a blob (missing, a folder)
         is a file that does not exist."""
         rev, name, p, x, y, bad = c
         sha, kind, _ = self.got.get(name + "^{commit}", _NONE)
@@ -145,28 +179,31 @@ class _Asked:
             raise Refused(NO_COMMIT % rev)
         if bad:
             raise Refused(bad)
-        oid, kind, total = self.got.get("%s:%s" % (name, p), _NONE)
+        oid, kind, total = self.got.get("%s^{commit}:%s" % (name, p), _NONE)
         if kind != "blob":
-            return "broken: %s does not exist at %s" % (p, sha[:12]), False
+            return "broken: %s does not exist at %s" % (p, sha[:12]), False, False
         if y > total:
-            return "broken: %s has %d lines at %s, the citation ends at L%d" % (p, total, sha[:12], y), False
+            return "broken: %s has %d lines at %s, the citation ends at L%d" % (p, total, sha[:12], y), False, False
         if self.op == "verify":
-            wide = " (wide: %d lines)" % (y - x + 1) if y - x + 1 > WIDE else ""
-            return "ok: %s#L%d-L%d @%s%s" % (p, x, y, sha[:12], wide), True
+            n = y - x + 1
+            wide = " (wide: %d lines)" % n if n > WIDE else ""
+            return "ok: %s#L%d-L%d @%s%s" % (p, x, y, sha[:12], wide), True, n > WIDE
         ref = self.ref
         if not isinstance(ref, str):
             raise Refused(str(ref))
         at = "(%s @%s)" % (self.r.iref, ref[:12])
         new = self.got.get("%s:%s" % (ref, p), _NONE)[0]
         if new == oid:
-            return "unchanged " + at, True
-        if not new:
-            names = self.diff("-M", "--name-status", sha, ref, "--", self.r.here)
-            to = next((f[2] for f in (ln.split("\t") for ln in names)
-                       if len(f) > 2 and f[0].startswith("R") and f[1] == p), "")
-            return ("renamed %s %s" % (to, at) if to else "deleted " + at), True
+            return "unchanged " + at, True, False
+        names = [] if new else self.diff("-M", "--name-status", sha, ref, "--", self.r.here)
+        status = [ln.split("\t") for ln in names]
+        # No object at the ref, but a type change (T): a submodule entry,
+        # whose commit this clone doesn't have; compared as a changed file.
+        if not new and ["T", p] not in status:
+            to = next((f[2] for f in status if len(f) > 2 and f[0].startswith("R") and f[1] == p), "")
+            return ("renamed %s %s" % (to, at) if to else "deleted " + at), True, False
         hunks = [h for h in self.diff("-U0", sha, ref, "--", p) if h.startswith("@@")]
-        return "%s %s" % (drift_of(x, y, hunks), at), True
+        return "%s %s" % (drift_of(x, y, hunks), at), True, False
 
 
 def check(r: Repo, op: str, rev: str, path: str, span: str) -> tuple[str, bool]:
@@ -174,7 +211,7 @@ def check(r: Repo, op: str, rev: str, path: str, span: str) -> tuple[str, bool]:
     a = _Asked(r, op)
     c = a.ask(rev, path, span)
     a.read()
-    return a.judge(c)
+    return a.judge(c)[:2]
 
 
 def one(r: Repo, op: str, args: list[str]) -> int:
@@ -209,6 +246,27 @@ def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
     return pf, list(dict.fromkeys(_CITE.findall(body)))
 
 
+def _ask(r: Repo, op: str, cites: list[str]) -> list[tuple[str, _Asked | None, _Cite | str]]:
+    """Per citation, in the file's order: its clone's batch and its checked
+    arguments, or (None, the refusal) when its clone can't be used. Every
+    clone is asked first, each name once; the answers are read before this
+    returns."""
+    clones, asked = dict[str, Repo](), dict[str, _Asked]()
+    jobs: list[tuple[str, _Asked | None, _Cite | str]] = []
+    for c in cites:
+        p, span, sha = c.split("#", 1)[0], c.split(" @", 1)[0].split("#", 1)[1], c.rsplit("@", 1)[1]
+        try:
+            cr = _clone(r, sha, clones)
+            if cr.top not in asked:
+                asked[cr.top] = _Asked(cr, op)
+            jobs.append((c, asked[cr.top], asked[cr.top].ask(sha, p, span)))
+        except Refused as e:
+            jobs.append((c, None, str(e)))
+    for a in asked.values():
+        a.read()
+    return jobs
+
+
 def all_(r: Repo, op: str, args: list[str]) -> int:
     """Every citation <path>#L<x>[-L<y>] @<sha> in a file, each checked as
     verify or drift checks it, in a clone that has its SHA (_clone), from
@@ -219,29 +277,19 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
         return 0
     if len(cites) > CITE_MAX:
         raise Refused("%d citations in %s; at most %d per call." % (len(cites), pf, CITE_MAX))
-    # Asked first, per clone, each name once; then judged in the file's order.
-    clones, asked = dict[str, Repo](), dict[str, _Asked]()
-    jobs: list[tuple[str, _Asked, _Cite]] = []
-    for c in cites:
-        p, span, sha = c.split("#", 1)[0], c.split(" @", 1)[0].split("#", 1)[1], c.rsplit("@", 1)[1]
-        cr = _clone(r, sha, clones)
-        if cr.top not in asked:
-            asked[cr.top] = _Asked(cr, op)
-        a = asked[cr.top]
-        jobs.append((c, a, a.ask(sha, p, span)))
-    for a in asked.values():
-        a.read()
+    jobs = _ask(r, op, cites)
     bad, wide, kinds = 0, 0, Counter[str]()
-    for c, a, pc in jobs:
+    for c, asked, pc in jobs:
         try:
-            res, ok = a.judge(pc)
+            if asked is None or isinstance(pc, str):
+                raise Refused(str(pc))
+            res, ok, over = asked.judge(pc)
         except Refused as e:
-            res, ok = str(e), False
+            res, ok, over = str(e), False, False
         bad += not ok
         kind = re.split("[ :]", res, maxsplit=1)[0]
         kinds[kind] += 1
-        over = kind == "ok" and res.endswith(" lines)")  # verify's wide note; the kind stays ok
-        wide += over
+        wide += over  # verify's wide note; the kind stays ok
         # Only what needs attention, unless --all.
         if kind not in ("ok", "unchanged") or over or len(args) == 2:
             out("%s -> %s" % (c, res))
