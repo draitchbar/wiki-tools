@@ -60,12 +60,59 @@ def story(ctx):
     # A last line without a newline counts (and is cited below, verify-all).
     o, rc = cbn("code", "show", "ref", "lib/N.txt", "L3")
     chk("codebase/show-past-end", rc == 1 and o == "codebase: 'lib/N.txt' has only 2 lines.\n", o)
+    # K3: the range as two numbers, or on the path as a citation has it.
+    want = out("code", "show", c1, "app/src/A.java", "L2-L3")
+    eq("codebase/show-two-numbers", want, out("code", "show", c1, "app/src/A.java", "2", "3"))
+    o, rc = cbn("code", "show", c1, "app/src/A.java", "2", "L3")
+    eq("codebase/show-two-numbers-bad", "codebase: '2 L3': 'show' takes the range as Lx-Ly or as two line numbers "
+       "(show <rev> '<path>' 160 200).\n|1", "%s|%d" % (o, rc))
+    eq("codebase/show-hash-range", want, out("code", "show", c1, "app/src/A.java#L2-L3"))
+    eq("codebase/show-hash-one-line", "app/src/A.java#L2-L2 @%s (6 lines in the file)\n     2  foo\n"
+       "(more: show %s app/src/A.java L3-L6)\n" % (s1, c1), out("code", "show", c1, "app/src/A.java#L2"))
+    o, rc = cbn("code", "show", c1, "app/src/A.java#L3-L1")
+    eq("codebase/show-hash-range-bad", "codebase: 'L3-L1': the range must start at 1 or later and not end before it "
+       "starts.\n|1", "%s|%d" % (o, rc))
+    # A range on the path and one after it: the path is taken as it is.
+    o, rc = cbn("code", "show", c1, "app/src/A.java#L2-L3", "L1-L2")
+    eq("codebase/show-hash-and-range", "codebase: 'app/src/A.java#L2-L3' is not a file at %s (a folder? use ls).\n|1"
+       % s1, "%s|%d" % (o, rc))
+    o, rc = cbn("code", "show", "ref", "-n", "app/src/A.java")
+    eq("codebase/refuse-show-flag", "codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or "
+       "as two numbers, or on it as '<path>#Lx-Ly'; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
     has("codebase/ls", out("code", "ls", "ref", "lib"), "f 6 lib/B2.java")
     o, rc_file = cbn("code", "log", "ref", "app/src/A.java")
     has("codebase/log", o, "three: change foo")
     o, rc_range = cbn("code", "log", "ref", "app/src/A.java", "L3-L3")
     has("codebase/log-range", o, "three: change foo")
     eq("codebase/log-exit", "0 0 0", " ".join([cbx("code", "log", "ref"), str(rc_file), str(rc_range)]))
+    # K3: -n <k>, anywhere after the operation: the newest k commits.
+    rs = rev(clone, "origin/main")[:12]
+
+    def subjects(text):
+        return [ln.split(": ", 1)[1] for ln in text.splitlines()[1:]]
+    o, rc = cbn("code", "log", "-n", "1", "ref")
+    eq("codebase/log-n", "@%s log of .|['six: change last line']|0" % rs,
+       "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
+    o, rc = cbn("code", "log", "ref", "app/src/A.java", "-n", "2")
+    eq("codebase/log-n-with-path", "@%s log of app/src/A.java|['six: change last line', 'three: change foo']|0" % rs,
+       "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
+    o, rc = cbn("code", "log", "ref", "-n", "1", "app/src/A.java", "L3-L3")
+    eq("codebase/log-n-with-range", "@%s log of app/src/A.java#L3-L3|['three: change foo']|0" % rs,
+       "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
+    eq("codebase/log-n-50-is-the-default", out("code", "log", "ref"), out("code", "log", "ref", "-n", "50"))
+    want = ("codebase: '%s': log -n takes a number of commits from 1 to 50 (at most 50 commits per call; narrow the "
+            "path or the range for older ones).\n|1")
+    o, rc = cbn("code", "log", "ref", "-n", "51")
+    eq("codebase/log-n-over-50-refused", want % "51", "%s|%d" % (o, rc))
+    eq("codebase/log-n-not-a-number-refused", " ".join([want % "0", want % "x"]),
+       " ".join("%s|%d" % cbn("code", "log", "ref", "-n", k) for k in ("0", "x")))
+    o, rc = cbn("code", "log", "ref", "-n")
+    eq("codebase/log-n-needs-number", "codebase: -n needs a number of commits after it.\n|1", "%s|%d" % (o, rc))
+    # A `--` right after -n is its value, as after grep's flags that take one.
+    eq("codebase/log-n-double-dash-is-its-value", want % "--", "%s|%d" % cbn("code", "log", "ref", "-n", "--", "5"))
+    o, rc = cbn("code", "log", "ref", "--oneline")
+    eq("codebase/refuse-log-flag", "codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) "
+       "and no other flag; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
     has("codebase/blame", out("code", "blame", "ref", "app/src/A.java", "L3-L3"), "FOO")
     eq("codebase/branches", "main",
        " ".join(ln.split(" ")[0].replace("origin/", "", 1) for ln in out("code", "branches").splitlines()))
@@ -266,6 +313,9 @@ def bare_double_dash(c):
     o, rc = c.cbn("code", "grep", sha, "foo", "-C", "--", "--", "-x", "--")
     c.eq("codebase/double-dash-after-flag-value", "codebase: '--': -C takes a number of lines from 0 to 10 (at most "
          "10 lines of context; for more, show the range).\n|1", "%s|%d" % (o, rc))
+    # grep's -n takes no value: a `--` after it is free-standing.
+    c.eq("codebase/double-dash-after-grep-n-ignored", c.out("code", "grep", sha, "foo", "lib/dd.txt"),
+         c.out("code", "grep", sha, "-n", "--", "foo", "lib/dd.txt"))
     o, rc = c.cbn("code", "grep", sha, "-e", "--")
     c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
 
@@ -335,10 +385,16 @@ def _shell(name):
 ])
 def test_e2e_call_form(shell, ctx, tmp_path):
     """The contract's lines as a session runs them: status, a grep whose
-    quoted regex has a backslash and braces, a refusal."""
+    quoted regex has a backslash and braces, a refusal, and K3's forms (grep
+    flags and `.`, a citation's range on show's path, files, log -n)."""
     head = "%s -I -S -X utf8 '%s/scripts/wiki.py' run codebase git.py code " % (PY, PLUGIN_P)
     want = (("status", 0, "instance: code\n"), ("grep ref '^\\s{2}x'", 0, " grep ^\\s{2}x in .\n"),
-            ("show ref '../x'", 1, "codebase: '.' and '..' are not allowed in paths.\n"))
+            ("show ref '../x'", 1, "codebase: '.' and '..' are not allowed in paths.\n"),
+            # K3's forms, as the contract writes them.
+            ("grep ref -i -C 1 'foo' .", 0, "app/src/A.java#L3: FOO\napp/src/A.java#L4- l3\n"),
+            ("show ref 'app/src/A.java#L1-L2'", 0, "app/src/A.java#L1-L2 @"),
+            ("files ref 'A[.]java'", 0, "\napp/src/A.java @"),
+            ("log ref -n 1 'app/src/A.java'", 0, "six: change last line\n"))
     for i, (args, rc, sub) in enumerate(want):
         f = write(tmp_path / ("call%d.%s" % (i, "ps1" if shell == "pwsh" else "sh")),
                   head + args + ("\nexit $LASTEXITCODE\n" if shell == "pwsh" else "\n"))
