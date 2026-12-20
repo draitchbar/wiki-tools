@@ -561,6 +561,18 @@ def test_save_no_union(mk, cli):
     assert "- INFO `.gitattributes` lacks `wiki/log.md merge=union`" in text(r)
 
 
+@pytest.mark.checks("wiki-check/gitattributes-lf-line")
+def test_gitattributes_lf_line(mk, cli):
+    w = mk("lf1")
+    r = wc(cli, w)
+    assert r.rc == 0
+    assert "- INFO `.gitattributes` lacks `* text=auto eol=lf`" in text(r)
+    write(w / ".gitattributes", "*  text=auto   eol=lf\n")
+    r = wc(cli, w)
+    assert r.rc == 0
+    assert "text=auto eol=lf" not in text(r)
+
+
 @pytest.mark.parametrize("cfg,want", [
     # Each field's refusals are save.validate's, tested in test_save.py
     # (save/refuse-*): here, that they reach the check, with its fix.

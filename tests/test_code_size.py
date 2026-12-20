@@ -66,7 +66,8 @@ CEILINGS = {
     # Then by 13 for K4 (copilot-readers step K): INFO for a filesystem source with no root
     # on this machine (sources.here, as `sources` says it; not where cloud sessions are off) and
     # for a local .sh type's call form (only its own Bash rule, anchored).
-    "plugins/wiki/scripts/wiki_check.py": 664,
+    # Then by 11 for issue #289: INFO when .gitattributes lacks `* text=auto eol=lf`.
+    "plugins/wiki/scripts/wiki_check.py": 675,
 }
 
 
