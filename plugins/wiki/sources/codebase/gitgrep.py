@@ -26,20 +26,25 @@ pair. That hides the small files of the extension beside the large ones
 too, which the header counts: `(bulk not searched: <n> large and <s> small
 files in <m> folders; --bulk searches them)`. A folder's `[ * ?` are
 written as bracket classes (a backslash escape fails on Windows); a large
-file with no extension, with a glob character in it, or in a folder
-holding `\\`, is left out by itself (`:(exclude,literal)<path>`); one whose
+file with no extension, with a glob character in it, or (not on Windows,
+where git reads it as a separator) in a folder holding `\\`, is left out
+by itself (`:(exclude,literal)<path>`); one whose
 name can't be stored (a control character, bytes that are not UTF-8) or
 whose folder git.py's path check refuses for another reason stays searched. Pairs are
 taken by their large bytes, largest first, while the whole command line
 stays under CMD_MAX characters and the exclusions under EXCL_MAX (Windows
 fails at 32,767): the rest stay searched, never widened to a folder. A
 pair is not left out when one of the call's own pathspecs lies inside its
-folder. The list is cached as <cache>/bulk-<sha12>.txt: line 1
-`<sha> <sha256 of the rest>`, then one pair per line as data
+folder: its part before the first glob character names the folder or a
+path below it; for the root's own pair, something in the root itself
+(`dump.sql`, `du*`; `*.json` and `app/*` name nothing there). The list is cached
+as <cache>/bulk-<sha12>.txt: line 1
+`<sha> <sha256 of the rest> <the root's folder>`, then one pair per line
+as data
 (`<large bytes> <large files> <small files> <glob|literal> <folder>
 <extension or path>`, tab-separated), never ready-made pathspecs; a file
-that is missing, of another SHA, or with a wrong hash or a line that
-doesn't check is rebuilt (agents can write the cache).
+that is missing, of another SHA or root, or with a wrong hash or a line
+that doesn't check is rebuilt (agents can write the cache).
 """
 
 from __future__ import annotations
@@ -77,6 +82,7 @@ _PATFILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", re.ASCII)
 _HIT = re.compile(r"([0-9]+)([:-])(.*)", re.ASCII | re.DOTALL)
 _GLOB = re.compile(r"[*?[]")
 _EXT = re.compile(r"[^/\\*?[]+")
+_BACKSLASH = os.name != "nt"  # a `\\` in a name is a character, not a separator
 
 
 # --- the arguments -------------------------------------------------------------
@@ -174,6 +180,8 @@ def op_grep(r: Repo, args: list[str], opts: list[Opt], op: str) -> int:
     specs = _specs(r, rest)
     context, xs = _context(opts), _excluded(r, opts)
     names = "-l" in has
+    if names and context:
+        raise Refused("-l takes no %s: it prints file names only; leave one of them out." % context[0])
     flags = ["-I", "--no-color", "-F" if "-F" in has else "-E"]
     flags += [f for f, on in (("-i", op == "igrep" or "-i" in has), ("-w", "-w" in has)) if on]
     flags += ["-l"] if names else ["-n", "--heading"] + context
@@ -291,8 +299,8 @@ def _folder_ok(r: Repo, folder: str) -> bool:
 
 def _literal_ok(r: Repo, folder: str) -> bool:
     """A folder whose large files are named one by one: one a glob could
-    name but for a backslash in it."""
-    return "\\" in folder and not _odd(folder) or _folder_ok(r, folder)
+    name, or, where git takes a backslash as a character, one with it."""
+    return _BACKSLASH and "\\" in folder and not _odd(folder) or _folder_ok(r, folder)
 
 
 def _build(r: Repo, sha: str) -> list[Pair]:
@@ -352,13 +360,18 @@ def _pair(r: Repo, ln: str) -> Pair | None:
     return Pair(int(w[0]), int(w[1]), int(w[2]), kind, folder, name) if ok else None
 
 
+def _first(r: Repo, sha: str, rest: bytes) -> bytes:
+    """The cache file's first line: what the list was made for, and its hash."""
+    return ("%s %s %s" % (sha, hashlib.sha256(rest).hexdigest(), r.here)).encode("utf-8", "surrogateescape")
+
+
 def _read(r: Repo, sha: str, f: str) -> list[Pair] | None:
     try:
         with open(f, "rb") as fh:
             first, _, rest = fh.read().partition(b"\n")
     except OSError:
         return None
-    if first != ("%s %s" % (sha, hashlib.sha256(rest).hexdigest())).encode() or (rest and not rest.endswith(b"\n")):
+    if first != _first(r, sha, rest) or (rest and not rest.endswith(b"\n")):
         return None
     pairs = [_pair(r, ln) for ln in text(rest).split("\n")[:-1]]
     return _sorted([p for p in pairs if p]) if all(pairs) else None
@@ -373,7 +386,7 @@ def _write(r: Repo, sha: str, pairs: list[Pair]) -> None:
         f = "%s/bulk-%s.txt" % (r.cache(), sha[:12])
         tmp = "%s.%d.tmp" % (f, os.getpid())
         with open(tmp, "wb") as fh:
-            fh.write(("%s %s\n" % (sha, hashlib.sha256(rest).hexdigest())).encode() + rest)
+            fh.write(_first(r, sha, rest) + b"\n" + rest)
         os.replace(tmp, f)
     except (OSError, Refused):
         try:
@@ -400,19 +413,30 @@ def exclusion(r: Repo, p: Pair) -> str:
     return ":(exclude,glob)%s/**/*.%s" % (_GLOB.sub(r"[\g<0>]", p.folder), p.name)
 
 
+def _sent(a: str) -> int:
+    """An argument's characters on a command line, at most: quoted, a
+    space after it, and (Windows) a backslash before each `"` and `\\`."""
+    return len(a) + 3 + a.count('"') + a.count("\\")
+
+
 def _bulk(r: Repo, sha: str, specs: list[str], argv: list[str]) -> tuple[list[str], str]:
     """(the exclusions a grep with these pathspecs and git arguments gets, its header line or "")."""
-    # A pathspec's literal part, up to its first glob character.
-    own = [_GLOB.split(s, maxsplit=1)[0].rstrip("/") for s in specs if s != r.here]
-    size = sum(len(a) + 3 for a in [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", *argv])
+    # A pathspec's literal part, up to its first glob character. It lies in
+    # the root's own pair when it names something in the root itself (no
+    # folder: `dump.sql`, `du*`), in another pair when it is the pair's
+    # folder or below it; `*.json` and `app/*.json` name nothing in the root.
+    lit = [_GLOB.split(s, maxsplit=1)[0] for s in specs if s != r.here]
+    at_root = any(o and "/" not in o for o in (x[len(r.pre) + 1 if r.pre else 0:] for x in lit))
+    own = [o.rstrip("/") for o in lit]
+    size = sum(_sent(a) for a in [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", *argv])
     taken: list[Pair] = []
     excl: list[str] = []
     used = 0
     for p in bulk_list(r, sha):
-        if bool(own) if p.folder == r.here else any(_below(o, p.folder) for o in own):
+        if at_root if p.folder == r.here else any(_below(o, p.folder) for o in own):
             continue  # the call asks for this folder itself
         x = exclusion(r, p)
-        used += len(x) + 3
+        used += _sent(x)
         if used >= EXCL_MAX or size + used >= CMD_MAX:
             break  # the rest, smaller, stay searched
         taken.append(p)

@@ -144,7 +144,7 @@ def test_pairs_and_cache_file(calls):
     assert rows == PAIRS
     assert sizes == sorted(sizes, reverse=True)
     rest = calls.file.read_bytes().partition(b"\n")[2]
-    assert first == "%s %s" % (calls.c.sha, hashlib.sha256(rest).hexdigest())
+    assert first == "%s %s ." % (calls.c.sha, hashlib.sha256(rest).hexdigest())
     assert not [f.name for f in calls.file.parent.iterdir() if f.name.endswith(".tmp")]
 
 
@@ -188,7 +188,7 @@ def test_own_pathspec_inside(calls):
     one that only reaches into it doesn't."""
     json, xml = ":(exclude,glob)data/a/b/c/d/**/*.json", ":(exclude,glob)app/**/*.xml"
     o, found, excl, _ = calls.grep("data/a/b/c/d/e/*", "app/*")
-    assert excl == [x for x in EXCLUSIONS if x not in (json, xml, ":(exclude,glob)*.sql")]
+    assert excl == [x for x in EXCLUSIONS if x not in (json, xml)]
     assert sorted(found) == ["app/l1/s.csv", "app/rootbig.xml", "app/src/s.xml", "data/a/b/c/d/e/f/big.json",
                              "data/a/b/c/d/e/small.json"]  # big.csv: app/* is not inside app/l1/l2/l3/l4
     assert "large and" in o
@@ -197,16 +197,21 @@ def test_own_pathspec_inside(calls):
     # data/* reaches into data/a/b/c/d from above: the pair stays out.
     _, found, excl, _ = calls.grep("data/*")
     assert json in excl and found == ["data/a/b/c/d/keep.txt", "data/a/small2.json"]
-    # *.sql lies in no folder but the root: the root's own glob is dropped, nothing else.
+    # *.sql names nothing in the root, nor does app/*: the root's own glob stays, the bulk SQL out.
     _, found, excl, _ = calls.grep("*.sql")
-    assert excl == [x for x in EXCLUSIONS if x != ":(exclude,glob)*.sql"]
-    assert found == ["dump.sql", "other/other.sql", "top.sql"]
+    assert (excl, found) == (EXCLUSIONS, ["other/other.sql"])
+    assert calls.grep("app/*", "*.sql")[2] == [x for x in EXCLUSIONS if x != xml]
+    # Something in the root itself, by name: the root's own glob is dropped, nothing else.
+    for spec in ("dump.sql", "du*"):
+        _, found, excl, _ = calls.grep(spec)
+        assert (excl, found) == ([x for x in EXCLUSIONS if x != ":(exclude,glob)*.sql"], ["dump.sql"]), spec
     # `.` is the whole root: nothing is asked for by name.
     assert calls.grep(".")[2] == EXCLUSIONS
 
 
 def _line(argv):
-    return sum(len(a) + 3 for a in argv)
+    """The command line's length as gitgrep counts it."""
+    return sum(gitgrep._sent(a) for a in argv)
 
 
 @pytest.mark.checks("codebase/bulk-cap-smallest-left-searched")
@@ -251,15 +256,17 @@ def test_cache_tampered_rebuilt(calls):
     first, _, rest = good.partition(b"\n")
 
     def signed(body, sha=calls.c.sha):
-        return ("%s %s\n" % (sha, hashlib.sha256(body).hexdigest())).encode() + body
+        return ("%s %s %s\n" % (sha, hashlib.sha256(body).hexdigest(), root)).encode() + body
 
+    root = "."
     assert signed(rest) == good
     forged = [b"9\t1\t0\tglob\t../x\tjson\n", b"9\t1\t0\tglob\t/etc\tjson\n", b"9\t1\t0\tglob\tgen\tjs/../../x\n",
               b"9\t1\t0\tglob\tgen\t*\n", b"9\t1\t0\texclude\tgen\tjs\n", b"9\t1\t0\tliteral\tgen\t../x\n",
               b"9\t1\t0\tliteral\tapp\tgen/x.js\n", b":(exclude)app\n", b"9\t1\t0\tglob\tgen\n",
               b"x\t1\t0\tglob\tgen\tjs\n", b"9\t1\t0\tglob\tgen\tjs"]
     bad = [first + b"\n" + rest.replace(b"\tgen\t", b"\tapp\t"), first[:-1] + (b"1" if first.endswith(b"0") else b"0") + b"\n" + rest, signed(rest, "0" * 40),
-           b"", first] + [signed(rest + ln) for ln in forged]
+           b"", first, good.replace(b" .\n", b"\n", 1), good.replace(b" .\n", b" app\n", 1)]
+    bad += [signed(rest + ln) for ln in forged]
     for data in bad:
         calls.file.write_bytes(data)
         _, _, excl, ls = calls.grep()
@@ -290,7 +297,7 @@ def test_no_bulk(calls):
     o, ran = calls.git("grep", "foo", sha=c1)
     assert o == "@%s grep foo in .\napp/src/A.java#L2: foo\n" % c1[:12]
     assert [a for a in ran["grep"][0] if a.startswith(":(")] == [] and len(ran["ls-tree"]) == 1
-    assert f.read_bytes() == ("%s %s\n" % (c1, hashlib.sha256(b"").hexdigest())).encode()
+    assert f.read_bytes() == ("%s %s .\n" % (c1, hashlib.sha256(b"").hexdigest())).encode()
     assert calls.git("grep", "foo", sha=c1)[1]["ls-tree"] == []
 
 
@@ -304,6 +311,46 @@ def test_sub_root(c, monkeypatch):
     assert excl == [":(exclude,glob)app/l1/l2/l3/l4/l5/**/*.csv", ":(exclude,glob)app/*.xml"]
     assert stored(calls.file)[1] == [(1, 0, "glob", "app/l1/l2/l3/l4/l5", "csv"), (1, 0, "glob", "app", "xml")]
     assert found == ["app/l1/s.csv", "app/src/s.xml"]
+
+
+@pytest.mark.checks("codebase/bulk-cache-other-root-rebuilt")
+def test_cache_of_another_root(c, monkeypatch):
+    """The first line names the root the list was made for: the list of
+    the sub-folder instance, every pair of which checks in the whole
+    repository too, is rebuilt there."""
+    sub = Calls(c, monkeypatch, "sub").fresh()
+    sub.grep()
+    code = Calls(c, monkeypatch).fresh()
+    assert sub.file.read_bytes().partition(b"\n")[0].endswith(b" app")
+    write(code.file, sub.file.read_bytes())
+    assert code.grep()[2:] == (EXCLUSIONS, 1)
+
+
+@pytest.mark.checks("codebase/bulk-command-line-quotes")
+def test_command_line_counts_quotes(calls, monkeypatch):
+    """A `"` in a pattern (from a pattern file) is sent as two characters on Windows: counted so."""
+    whole = _line(calls.git("grep", "needle")[1]["grep"][0])
+    monkeypatch.setattr(gitgrep, "CMD_MAX", whole + 200)
+    n = [len([a for a in calls.git("grep", "-e", "needle", "-e", ch * 150)[1]["grep"][0] if a.startswith(":(exclude")])
+         for ch in ("x", '"', "\\")]
+    assert n[0] == len(EXCLUSIONS) and 0 < n[1] < n[0] and n[2] == n[1]
+
+
+@pytest.mark.checks("codebase/bulk-backslash-folder-literal-not-windows")
+def test_backslash_folder(monkeypatch):
+    """A folder with a backslash: its large files are named one by one
+    where git takes the backslash as a character, and stay searched (and
+    uncounted) on Windows, where git reads it as a separator."""
+    import types
+
+    def refuse(p, glob=False):
+        raise gitgrep.Refused("no backslashes")
+    r = types.SimpleNamespace(here=".", path_ok=refuse)
+    assert gitgrep._BACKSLASH == (not IS_WIN)
+    monkeypatch.setattr(gitgrep, "_BACKSLASH", True)
+    assert gitgrep._literal_ok(r, "back\\slash") and not gitgrep._literal_ok(r, "-dash")
+    monkeypatch.setattr(gitgrep, "_BACKSLASH", False)
+    assert not gitgrep._literal_ok(r, "back\\slash")
 
 
 @pytest.mark.checks("codebase/bulk-real-threshold")

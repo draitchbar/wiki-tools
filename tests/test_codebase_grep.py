@@ -151,6 +151,9 @@ def flags(c):
     chk("codebase/grep-context-over-10-refused", all(rc == 1 for _, rc in over) and over[0][0] ==
         "codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
         "range).\n", over)
+    o, rc = cbn("code", "grep", "ref", "-l", "foo", "-C", "2")
+    eq("codebase/grep-l-with-context-refused", "codebase: -l takes no -C: it prints file names only; leave one of "
+       "them out.\n|1", "%s|%d" % (o, rc))
     eq("codebase/grep-x-excludes", "@%s grep b1|FOO in . (not lib/*)\n%s#L3: FOO\n" % (s, A),
        out("code", "grep", "ref", "-e", "b1", "-e", "FOO", "-x", "lib/*"))
     eq("codebase/grep-x-folder", "@%s grep b1|FOO in . (not app)\nlib/B2.java#L1: b1\n" % s,
