@@ -184,6 +184,14 @@ def test_skill_carries_bind_extras():
     assert not re.search(r"teams|outlook|Microsoft", body, re.I)
 
 
+def test_skill_reader_allow_as_written():
+    """A contract's recommended rule goes in reader_allow exactly as written
+    (issue #260): `sources settings` narrows it, never the item."""
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    assert "copied exactly as the contract writes it, stars included" in text
+    assert "never narrow it by hand; `{wiki} sources settings <type> --key <key>` narrows it" in text
+
+
 def test_step4_does_not_run_settings_key_before_install():
     """`sources settings <type> --key` reads the installed instance file, so
     before the install it prints the previous binding's rules (#258): step 4

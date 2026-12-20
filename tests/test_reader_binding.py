@@ -497,6 +497,29 @@ def test_reader_allow_errors(allow, want, tmp_path):
     assert len(got) == len(want) and all(w in g for w, g in zip(want, got, strict=True)), got
 
 
+# A contract's recommended cache rule goes in reader_allow as written, stars
+# included (issue #260): `sources settings` narrows it, never the item.
+GMAIL_REC = "Edit(~/.cache/wiki-sources/*/*/**)"  # gmail's recommended_tools rule
+
+
+@pytest.mark.parametrize("item,want", [
+    pytest.param(GMAIL_REC, None, id="contract-rule"),
+    pytest.param("Edit(~/.cache/wiki-sources/**)", None, id="broad"),
+    pytest.param("Edit(~/.cache/wiki-sources/*/*/x/**)", "isn't one of the contract's recommended_tools rules",
+                 id="narrowed-below-stars"),
+    pytest.param("Edit(~/.cache/wiki-sources/w/x/**)", SHAPE, id="narrowed-stars"),
+])
+def test_reader_allow_recommended_as_written(item, want, tmp_path):
+    reader = ["%s: %s%s" % (o, GMAIL_T, t) for o, t in GMAIL_OPS.items()]
+    deny = ["%s%s" % (GMAIL_T, t) for t in GMAIL_DENY]
+    got = sourcelib.reader_errors(_inst(tmp_path, "gmail", reader, deny, (item,)), GMAIL)
+    if want is None:
+        assert got == [], got
+    else:
+        assert len(got) == 1 and want in got[0] and "(%s)" % GMAIL_REC in got[0], got
+        assert "`{wiki} sources settings gmail --key x` narrows it" in got[0], got
+
+
 def test_reader_allow_denied(tmp_path):
     f = _inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M], ("'%s'" % SNAP,), (SNAP,))
     got = sourcelib.reader_errors(f, TEAMS)
