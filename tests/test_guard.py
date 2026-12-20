@@ -154,6 +154,9 @@ BOUNDARY = [
     ("path-rule", "guard/block-write-into-root"),
     # An MCP tool, refused, with its message.
     ("mcp", "push/block-mcp-github-push-files"),
+    # A standard wrapper's plain .sh call (K4): the plugin's contracts read
+    # from the hook's own plugin folder, the call form in the reply.
+    ("standard-sh", "guard/block-standard-sh-powershell"),
 ]
 
 
@@ -610,7 +613,7 @@ def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw_read, monkeypatch
 # the call wrote it: a plugin in a folder with capitals (a clone or
 # worktree under such a folder, issue #164) gets the fixtures' exact
 # messages, @PLUGIN@ in its own case, on any system and clone path.
-@pytest.mark.parametrize("case", ["block-old-ms-teams-snapshot", "block-sources-sh-piped"])
+@pytest.mark.parametrize("case", ["block-unknown-type-script", "block-sources-sh-piped"])
 def test_message_case_plugin(case, tmp_path, gw_read, monkeypatch):
     gw = gw_read()
     plug = _place(tmp_path / "Wiki-Tools" / "plugins" / "wiki")
@@ -622,6 +625,56 @@ def test_message_case_plugin(case, tmp_path, gw_read, monkeypatch):
                   env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)})
     want = fixture.with_suffix(".msg").read_text(encoding="utf-8").rstrip("\n").replace("@PLUGIN@", shown)
     assert guard_verdict(r) == ("deny", want)
+
+
+STD_SH = ("the plugin's source wrappers run only in the call form: {wiki} run %s %s <arguments>, as the "
+          "type's contract lists them ({wiki} sources contract %s); a plain call of %s is refused.")
+
+
+@pytest.mark.checks("guard/standard-sh-listed-still-refused")
+@pytest.mark.parametrize("tool,path", [("Bash", "@TOP_BASH@"), ("Bash", "@TOP@"), ("Monitor", "@TOP_BASH@"),
+                                       ("PowerShell", "@TOP_WIN@"), ("Bash", "~/other/plugins/wiki")])
+def test_standard_sh_listed(tool, path, tmp_path, gw_read, monkeypatch):
+    """A standard type whose contract lists a .sh wrapper, the file there (no
+    type of the plugin has one; a copy of the plugin made so): its plain
+    call was allowed and is refused, by a subagent too, from every shell
+    tool, in the plugin and in another folder, naming the call form with
+    that wrapper."""
+    plug = _place(tmp_path / "plugins" / "wiki")
+    c = plug / "sources" / "codebase" / "SOURCE.md"
+    write(c, c.read_text(encoding="utf-8").replace("\nscripts:\n", "\nscripts:\n  - x.sh\n", 1))
+    write(plug / "sources" / "codebase" / "x.sh", "echo x\n")
+    sep = "\\" if "WIN" in path else "/"
+    ti = _tokens({"command": "bash %s code status" % sep.join([path, "sources", "codebase", "x.sh"])}, plug)
+    monkeypatch.setattr(contract, "PLUGIN", posix(plug))
+    for extra in (None, {"agent_id": "a1", "agent_type": "wiki:source-researcher"}):
+        data = _bash_input(tool, ti, cwd=posix(gw_read()), extra=extra)
+        r = call_main(guard.main, None, input=data.encode("utf-8"),
+                      env={"HOME": posix(tmp_path), "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw_read())})
+        assert guard_verdict(r) == ("deny", "wiki guard: " + STD_SH % ("codebase", "x.sh", "codebase", "x.sh")), r
+
+
+LOCAL_SH = [
+    # A wiki's local type: the plain call of a wrapper its contract lists
+    # stays allowed, in the main session and for a subagent.
+    ("guard/local-sh-plain-still-allowed", "bookish/fetch.sh books list", None, "allow"),
+    ("guard/local-sh-plain-still-allowed", "bookish/fetch.sh books list", "wiki:source-researcher", "allow"),
+    # A local agent_only type: its main_ops in the main session, every
+    # operation for a subagent, as before.
+    ("guard/local-sh-agent-only-main-op", "vault/peek.sh vault status", None, "allow"),
+    ("guard/local-sh-agent-only-main-op", "vault/peek.sh vault grep ref foo", None, "deny"),
+    ("guard/local-sh-agent-only-main-op", "vault/peek.sh vault grep ref foo", "wiki:source-researcher", "allow"),
+]
+
+
+@pytest.mark.parametrize("call,agent,want", [pytest.param(*c[1:], marks=pytest.mark.checks(c[0])) for c in LOCAL_SH])
+def test_local_sh(call, agent, want, gw_read, guard_run):
+    extra = {"agent_id": "a1", "agent_type": agent} if agent else None
+    data = _bash_input("Bash", {"command": "bash .claude/sources/types/" + call}, extra=extra)
+    r = guard_run(data, str(gw_read()))
+    assert guard_verdict(r)[0] == want, r
+    if want == "deny":
+        assert "only subagents may" in _message(r, str(gw_read())), r
 
 
 # A plugin installed in a plugins folder that CLAUDE_CONFIG_DIR or

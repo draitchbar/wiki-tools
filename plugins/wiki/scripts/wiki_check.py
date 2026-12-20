@@ -498,6 +498,7 @@ class Check:
         if not instances:
             self.info("no sources besides `raw/` (no files in `.claude/sources/instances/`)")
         plat = sources.platform()
+        off = wiki_settings.off_here(root)  # no source runs here: said by 5c, so no advice per source
         for k in instances:
             f = ".claude/sources/instances/%s.md" % k
             t = contract.field("%s/%s" % (root, f), "type")
@@ -509,6 +510,12 @@ class Check:
                 if plat not in plats:
                     self.info("source `%s` (type %s) isn't available on %s; it supports %s"
                               % (k, t, plat, " ".join(plats)))
+                elif (not off and contract.field(c, "access") == "filesystem"  # as sources.Wiki.no_reader
+                      and (roots := contract.values("%s/%s" % (root, f), "roots"))
+                      and not any(map(sources.here, roots))):
+                    self.info("source `%s` (type %s) isn't available here: %s; to use it here, add this machine's "
+                              "path to its roots: (drafted, installed with {wiki} install-source-file, committed), "
+                              "see {wiki} sources contract %s" % (k, t, sources.NO_ROOT, t))
                 why = readers.view(root, self.plugin, "%s/%s" % (root, f), c, readers.session()).out
                 if why:
                     self.info("source `%s` (type %s) isn't available in this session: %s" % (k, t, why))
@@ -558,6 +565,12 @@ class Check:
                 elif tf in self.dirty:
                     self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
                               "%s && git commit` (you, not Claude)" % tf)
+                if s.endswith(".sh") and any(re.fullmatch(  # the shape of sourcelib._SOURCE_SCRIPT
+                        r"Bash\(bash (\S*/)?sources/types/%s/%s( \*)?\)" % (re.escape(t), re.escape(s)), r)
+                        for r in contract.list_(c, "read_tools")):
+                    self.info("local source type `%s`: `%s` also runs as `{wiki} run %s %s <arguments>`, from any "
+                              "shell and with no permission rule; its contract can name that form and drop the "
+                              "Bash rule" % (t, s, t, s))
                 if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract._lines(root + "/" + tf)):
                     self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
                               "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")

@@ -66,10 +66,13 @@ How to fill this contract
   - read_tools / bookkeeping_tools: permission rules to allow in the wiki's
     .claude/settings.json. A Python wrapper (`.py`, run as
     `{wiki} run <type> <wrapper>.py <args>`) needs no rule: the guard allows
-    the call. A wiki's local bash wrapper keeps
-    `Bash(bash .claude/sources/types/<type>/<script>.sh *)` (existing bash
-    wrappers and their rules stay; new wrappers are Python). Bookkeeping is the only write allowed and must be
-    narrow (e.g. a label that marks an item as ingested).
+    the call. A wiki's local bash wrapper also runs as
+    `{wiki} run <type> <script>.sh <args>` with no rule; if its contract names
+    that form it can drop its
+    `Bash(bash .claude/sources/types/<type>/<script>.sh *)` rule (`wiki-check`
+    says so); one that keeps the rule is still run plainly (new wrappers are
+    Python). Bookkeeping is the only write allowed and must be narrow
+    (e.g. a label that marks an item as ingested).
   - forbidden_tools: permission rules to deny: every write, send, delete or
     share the connector or CLI offers.
   - guard_words: words the guard blocks in Bash and in non-Markdown files
@@ -77,8 +80,9 @@ How to fill this contract
   - scripts: file names of wrapper scripts next to this file that the guard
     lets through: `{wiki} run <type> <script> <args>` (a `.py` runs with the
     plugin's Python; `plugins/wiki/sources/local-folder/read.py` is the worked
-    example), or for a `.sh` also a plain `bash <path>/<script> <args>` call
-    (existing bash wrappers stay accepted in their plain form: `codebase`'s until its step in the Copilot readers plan, a wiki's local ones beyond it; new wrappers are Python).
+    example), or, for a wiki's local `.sh`, also a plain
+    `bash .claude/sources/types/<type>/<script> <args>` call (new wrappers
+    are Python).
   - mode (optional): `ingest` (default) or `research`. A research type is
     not ingested: `/wiki:research <key> "<question>"` researches it on
     demand and needs a `## Research` section; List new, Fetch and Mark

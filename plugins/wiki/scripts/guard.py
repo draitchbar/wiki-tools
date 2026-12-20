@@ -136,13 +136,13 @@ Shell tools (Bash, PowerShell, Monitor's command):
   agents and mcp.json, and its plugins, settings, hooks and MCP
   configuration under ~/.copilot and $COPILOT_HOME), a guard word or a
   filesystem root. Exception (Bash and Monitor, since the scripts run
-  in Git Bash): a plain call of a script a contract lists (the plugin's
-  sources/<type>/*.sh, a wiki's .claude/sources/types/<type>/*.sh), with
-  no ; & | < > ` $ and no "..". Wrappers outside the plugin don't count:
-  the wikis' settings allow them by wildcard. The plugin's own scripts
-  run only in the call form below: a plain call of one of its former .sh
-  scripts (scripts/<command>.sh, anywhere) is refused, naming the call
-  form (old_script).
+  in Git Bash): a plain call of a script a local type's contract lists
+  (a wiki's .claude/sources/types/<type>/*.sh), with no ; & | < > ` $
+  and no "..". The plugin's own scripts and wrappers run only in the call
+  form below: a plain call of one of its former .sh scripts
+  (scripts/<command>.sh, anywhere; old_script) or of a standard type's
+  wrapper as */sources/<type>/*.sh is refused, in every shell tool,
+  naming the call form (lookalike_script).
 - save (wiki.py save, below): with no arguments but --check, --update and
   --unattended it is allowed like any command. Any other argument is the
   permission case (--allow <paths>, saving paths that need the user's
@@ -1329,38 +1329,29 @@ class Context:
             self._scripts[cmd] = self._allowed_script(cmd)
         return self._scripts[cmd]
 
-    def _allowed_script(self, cmd: str) -> tuple[str, str] | None:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md, 22
+    def _allowed_script(self, cmd: str) -> tuple[str, str] | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
         if ps_active(cmd):
             return None
         s = self.script_path(cmd)
         if s is None:
             return None
-        rel = ""
-        for f in self.plugin_forms:
-            if f and s.startswith(f + "/"):
-                rel = s[len(f) + 1:]
+        # Never under the plugin: a standard type's wrapper runs only in the call form (lookalike_script).
+        if not self.wiki_root or any(f and s.startswith(f + "/") for f in self.plugin_forms):
+            return None
+        w = norm(self.wiki_root)
+        rel = s
+        for pre in (w, drive_form(w), slash_form(w), "."):
+            if pre is None:
+                continue
+            if s.startswith(pre + "/"):
+                rel = s[len(pre) + 1:]
                 break
-        if rel:
-            if not (rel.startswith("sources/") and rel.endswith(".sh") and "/" in rel[len("sources/"):]):
-                return None
-            c = "%s/sources/%s/SOURCE.md" % (self.plugin, rel.split("/")[1])
-        else:
-            if not self.wiki_root:
-                return None
-            w = norm(self.wiki_root)
-            rel = s
-            for pre in (w, drive_form(w), slash_form(w), "."):
-                if pre is None:
-                    continue
-                if s.startswith(pre + "/"):
-                    rel = s[len(pre) + 1:]
-                    break
-            pre = ".claude/sources/types/"
-            if not (rel.startswith(pre) and rel.endswith(".sh") and "/" in rel[len(pre):]):
-                return None
-            c = "%s/.claude/sources/types/%s/SOURCE.md" % (self.wiki_root, rel.split("/")[3])
+        pre = ".claude/sources/types/"
+        if not (rel.startswith(pre) and rel.endswith(".sh") and "/" in rel[len(pre):]):
+            return None
+        c = "%s/.claude/sources/types/%s/SOURCE.md" % (self.wiki_root, rel.split("/")[3])
         name = rel.rsplit("/", 1)[-1]
-        if rel.count("/") != (2 if rel.startswith("sources/") else 4):
+        if rel.count("/") != 4:
             return None
         if not _SCRIPT_NAME.fullmatch(name):
             return None
@@ -1554,7 +1545,7 @@ class Context:
     def chained_part_message(self, cmd: str, ch: str) -> str | None:
         """For a command one part of which, between ; & | < > $ or
         backticks, is an allowed script call (`git commit ... && bash
-        <plugin>/sources/<type>/<wrapper>.sh ...`): a message saying the
+        .claude/sources/types/<type>/<wrapper>.sh ...`): a message saying the
         script needs a call of its own, else None. ch is the command's
         first such character. Only words the message, as chained_message."""
         for part in _CHAIN_CHAR.split(cmd):
@@ -2469,10 +2460,11 @@ def old_script(s: str | None) -> str:
 
 
 def lookalike_script(call: HookCall, ctx: Context) -> str | None:
-    """A plain call of one of the plugin's former .sh scripts (any shell
-    tool; old_script): refused, naming the call form. A */sources/*/*.sh
-    outside the plugin (Bash): the wikis' settings allow wrappers by
-    wildcard, so a lookalike must not run."""
+    """A plain call of one of the plugin's former .sh scripts (old_script)
+    or of a */sources/<type>/<x>.sh, anywhere, of a standard type (any
+    shell tool): refused, naming the call form. Another */sources/*/*.sh
+    outside the wiki's local types (Bash): the wikis' settings allow
+    wrappers by wildcard, so a lookalike must not run."""
     cmd = norm(call.command) if call.kind == "shell" else ""
     if not cmd or ctx.shell_exempt(cmd):
         return None
@@ -2481,8 +2473,14 @@ def lookalike_script(call: HookCall, ctx: Context) -> str | None:
     if old:
         return ("the plugin's scripts run only in the call form: {wiki} %s <arguments>, {wiki} as "
                 "the session context names it; %s.sh is no longer one of them." % (old, old))
-    if call.shell != "bash":
-        return None
+    p = ("//" + (s or "")).rsplit("/", 3)[-3:]
+    c = "%s/sources/%s/SOURCE.md" % (ctx.plugin, p[1])
+    if p[0] == "sources" and _SCRIPT_NAME.fullmatch(p[2]) and os.path.isfile(c):
+        w = next((n for n in (p[2], p[2][:-2] + "py") if n in C.list_(c, "scripts")), "<wrapper>")
+        return ("the plugin's source wrappers run only in the call form: {wiki} run %s %s <arguments>, "
+                "as the type's contract lists them ({wiki} sources contract %s); a plain call of %s "
+                "is refused." % (p[1], w, p[1], p[2]))
+    s = s if call.shell == "bash" else None  # the rest: Bash and Monitor only
     if s is not None and ps_active(cmd) and ctx.allowed_script(_PS_ACTIVE_RE.sub("", cmd)):
         return ("the call of %s holds ( ) { } or a Unicode line break outside quotes, which "
                 "PowerShell runs as a command. Put such an argument in quotes; a script call must "

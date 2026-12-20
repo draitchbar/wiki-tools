@@ -794,6 +794,139 @@ def test_stale_read_sh(mk, cli, tmp_path):
             "nothing else needs\n") in out, out
 
 
+def _with_code(w, cli, allow=()):
+    """A codebase instance (root /x/code, not on this machine) with its
+    settings rules, plus the allow rules given; committed."""
+    _code_rules(w)
+    _append("raw/sync-log.md", "last_checked_code: never\n")(w)
+    rules = text(cli("sources", "settings", "codebase", "--key", "code", cwd=w))
+    s = (w / SETTINGS).read_text()
+    s = s.replace('"allow": [', '"allow": [' + ",".join(['"%s"' % a for a in allow] + _rules(rules, "allow")) + ",", 1)
+    s = s.replace('"deny": [', '"deny": [' + ",".join(_rules(rules, "deny")) + ",", 1)
+    write(w / SETTINGS, s)
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "code")
+
+
+NO_ROOT_INFO = ("- INFO source `%s` (type %s) isn't available here: no root is on this machine; to use it here, add "
+                "this machine's path to its roots: (drafted, installed with {wiki} install-source-file, committed), "
+                "see {wiki} sources contract %s\n")
+
+
+@pytest.mark.checks("wiki-check/no-root-here-info", "wiki-check/no-root-one-of-two")
+def test_no_root_here(mk, cli, tmp_path):
+    """An access: filesystem instance none of whose roots is on this machine
+    (whatever its type) gets an INFO line with the setup step, and the wiki
+    still passes; with one root here nothing is said."""
+    w = mk("nr")
+    _with_code(w, cli)
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0 and "Failures: 0" in out, out
+    for k, t in (("code", "codebase"), ("scans", "local-folder")):
+        assert "- PASS source `%s` (type %s) is valid\n" % (k, t) + NO_ROOT_INFO % (k, t, t) in out, out
+    here = tmp_path / "clone"
+    here.mkdir()
+    for k in ("code", "scans"):
+        f = w / (".claude/sources/instances/%s.md" % k)
+        write(f, f.read_text().replace("roots:\n", "roots:\n  - /x/elsewhere\n  - %s\n" % posix(here), 1))
+    git(w, "commit", "-qam", "this machine's roots")
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0 and "- PASS source `code` (type codebase) is valid\n" in out, out
+    assert "isn't available here" not in out, out
+
+
+@pytest.mark.checks("wiki-check/no-root-platform-first")
+def test_no_root_unsupported_platform(mk, monkeypatch):
+    """On a platform the type doesn't support, only the platform line: the
+    setup step wouldn't help (the order of `sources`)."""
+    monkeypatch.setattr(wiki_check.sources, "platform", lambda: "macos")
+    monkeypatch.chdir(mk("np"))
+    c = wiki_check.Check(posix(PLUGIN))
+    c.run()
+    out = "".join(ln + "\n" for ln in c.out)
+    assert ("- PASS source `scans` (type local-folder) is valid\n- INFO source `scans` (type local-folder) isn't "
+            "available on macos; it supports linux windows\n") in out, out
+    assert "isn't available here" not in out, out
+
+
+@pytest.mark.checks("wiki-check/no-root-cloud-off", "wiki-check/no-root-cloud-on")
+def test_no_root_cloud(mk, cli):
+    """In a cloud session with cloud sessions off no source runs (5c says
+    so): no line per source; with them on, the line as locally."""
+    line = NO_ROOT_INFO % ("scans", "local-folder", "local-folder")
+    w = mk("nc0")
+    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
+    assert "- INFO no source runs in this session: cloud sessions are off for this wiki\n" in out, out
+    assert "- PASS source `scans` (type local-folder) is valid\n" in out and line not in out, out
+    cloud_on(w)
+    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
+    assert CLOUD_PASS in out and line in out, out
+
+
+@pytest.mark.checks("wiki-check/no-root-tools-type-unaffected")
+def test_no_root_tools_type(mk, cli):
+    """An access: tools instance's roots are remote paths: no such line."""
+    w = mk("nt")
+    shell = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
+    write(w / ".claude/sources/instances/drive.md",
+          "---\nkey: drive\ntype: proton-files\nroots:\n  - /my-files/Projects/alpha\nstate:\n  - last_checked\n"
+          "reader:\n%s---\n" % "".join("  - %s: %s\n" % (o, shell) for o in
+                                       ("changed since", "list folder", "info", "size", "download")))
+    out = text(wc(cli, w))
+    assert "- PASS source `drive` (type proton-files) is valid\n" in out, out
+    assert "`drive` (type proton-files) isn't available" not in out, out
+    assert NO_ROOT_INFO % ("scans", "local-folder", "local-folder") in out, out
+
+
+@pytest.mark.checks("wiki-check/stale-codebase-sh-rules")
+def test_stale_codebase_sh(mk, cli, tmp_path):
+    """The allow rules of codebase's retired bash wrappers (its contract
+    lists none since step K2) are reported as no longer needed, as INFO."""
+    w = mk("sc")
+    old = ["Bash(bash */sources/codebase/git.sh *)", "Bash(bash */sources/codebase/gh.sh *)"]
+    _with_code(w, cli, old)
+    r = wc(cli, w, _empty_home(tmp_path))
+    out = text(r)
+    assert r.rc == 0, out
+    assert ("- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run "
+            "as `{wiki} ...` needs no rule):%s; remove any that nothing else needs\n"
+            % "".join(' "%s"' % o for o in old)) in out, out
+
+
+@pytest.mark.checks("wiki-check/local-sh-run-hint")
+def test_local_sh_run_hint(mk, cli):
+    """A local type's .sh wrapper whose contract still has the plain Bash
+    rule gets an INFO line naming the call form; without the rule, none."""
+    w = mk("rh")
+    t = w / ".claude/sources/types/bookish"
+    src = (TESTS / "guard-wiki/.claude/sources/types/bookish/SOURCE.md").read_text()
+    rule = "  - Bash(bash .claude/sources/types/bookish/fetch.sh *)\n"
+    assert rule in src
+    write(t / "SOURCE.md", src)
+    write(t / "fetch.sh", "#!/usr/bin/env bash\necho x\n")
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "bookish")
+    line = ("- INFO local source type `bookish`: `fetch.sh` also runs as `{wiki} run bookish fetch.sh <arguments>`, "
+            "from any shell and with no permission rule; its contract can name that form and drop the Bash rule\n")
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0 and "- PASS local source type `bookish` is valid\n" + line in out, out
+    write(t / "SOURCE.md", src.replace(rule, "", 1))
+    git(w, "commit", "-qam", "call form")
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0 and "- PASS local source type `bookish` is valid\n" in out, out
+    assert "also runs as" not in out, out
+    # Another script's rule with the same folder and file name, or the path as an argument: not this wrapper's.
+    write(t / "SOURCE.md", src.replace(rule, "  - Bash(bash ~/.claude/skills/bookish/fetch.sh *)\n"
+                                       "  - Bash(bash ~/tools/run.sh .claude/sources/types/bookish/fetch.sh *)\n", 1))
+    git(w, "commit", "-qam", "other rules")
+    out = text(wc(cli, w))
+    assert "- PASS local source type `bookish` is valid\n" in out and "also runs as" not in out, out
+
+
 GUARD_SECTION = ("## Wiki guard\n\nIf your context lacks the line `Wiki guard: active`, the wiki plugin didn't load: "
                  "do no wiki work, say so, and stop.\n\n")
 
