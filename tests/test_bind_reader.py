@@ -172,6 +172,22 @@ def test_skill_carries_bind_extras():
     assert not re.search(r"teams|outlook|Microsoft", body, re.I)
 
 
+def test_step4_does_not_run_settings_key_before_install():
+    """`sources settings <type> --key` reads the installed instance file, so
+    before the install it prints the previous binding's rules (#258): step 4
+    drafts the `reader_allow` lines from the draft and says not to run it;
+    step 5, after the install, is where it confirms them."""
+    text = SKILL.read_text(encoding="utf-8")
+    step4 = text[text.index("## 4. Draft and install, denies included"):text.index("## 5. Verify the install")]
+    cmd = "`{wiki} sources settings <type> --key $ARGUMENTS`"
+    assert cmd in step4
+    assert "Don't run " + cmd in step4
+    assert "reads the installed instance file" in step4
+    assert "run it after the install (step 5)" in step4
+    assert "$ARGUMENTS` prints it" not in step4
+    assert "Edit(~/.cache/wiki-sources/<wiki>/$ARGUMENTS/<path>)" in step4
+
+
 # Names of sources, servers and tools the skill must not carry: they belong
 # in each contract's `## Bind` (docs/adr.md, 2).
 _SOURCE_WORDS = re.compile(r"jira|atlassian|rovo|confluence|gmail|google|drive|onenote|proton|teams|outlook|"
