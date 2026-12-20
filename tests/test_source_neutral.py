@@ -1,5 +1,7 @@
 """The core is source- and reader-neutral (docs/adr.md, 2): its code holds
-no standard type's name and no claude.ai connector's server name. Skills
+no standard type's name, no claude.ai connector's server name and no
+reader server's (Copilot's ad hoc read tools live in the data file
+sources/copilot-reads.md). Skills
 and the schema are prose, where an "e.g." example is fine; the review
 checks those. The allowlist names each known deviation and why."""
 
@@ -12,7 +14,7 @@ from conftest import TESTS
 REPO = TESTS.parent
 PLUGIN = REPO / "plugins" / "wiki"
 TYPES = sorted(p.name for p in (PLUGIN / "sources").iterdir() if (p / "SOURCE.md").is_file())
-SERVERS = ["claude_ai_", "Atlassian", "Microsoft_365"]
+SERVERS = ["claude_ai_", "Atlassian", "Microsoft_365", "workiq", "google_", "browser-use"]
 CORE = sorted([*(PLUGIN / "scripts").glob("*.py"), *(PLUGIN / "scripts").glob("*.sh"),
                *(PLUGIN / "hooks").iterdir(), PLUGIN / "templates" / "project-settings.json"])
 

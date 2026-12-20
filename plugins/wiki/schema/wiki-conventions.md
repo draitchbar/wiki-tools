@@ -9,6 +9,8 @@ These rules apply to every LLM wiki. The wiki's own CLAUDE.md adds project facts
 
 **Research sources** (contracts with `mode: research`, e.g. a codebase) are never ingested. When an answer rests on their citations, first run the contract's `drift` check (a `main_ops` operation) on each cited range: `unchanged` or `changed-elsewhere`, answer and say "as of `<sha12>`"; `moved`, update the citation; `changed-overlap`, `renamed` or `deleted`, or the pages don't answer fully, run `/wiki:research <key> "<question>"` scoped to what is missing or changed. Never read such a source yourself; `/wiki:research` dispatches agents.
 
+Reading a service outside a source run (an ingest, research, audit or clarify, which start with `{wiki} sources select`) is ad hoc: use only read tools, never one that sends, creates, changes, shares or deletes, of any service; answer the user only; write nothing from it into pages, `raw/`, `inbox/` or a question, and never cite it. To keep it, add or extend a source and ingest it, or the user states the fact.
+
 Verify sub-agent claims against the source before putting them in a page or report.
 
 ## Answers: extremely concise
