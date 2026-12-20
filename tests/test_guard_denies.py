@@ -58,20 +58,24 @@ def claude(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
     return json.dumps(d, ensure_ascii=False)
 
 
-def copilot(tool, ti, cwd="/home/u/wikis/mywiki"):
-    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "00000000-0000-4000-8000-000000000001",
-                       "timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
-                       "tool_use_id": "toolu_0000000000000000000001", "tool_name": tool, "tool_input": ti},
-                      ensure_ascii=False)
+def copilot(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
+    d = {"hook_event_name": "PreToolUse", "session_id": "00000000-0000-4000-8000-000000000001",
+         "timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
+         "tool_use_id": "toolu_0000000000000000000001", "tool_name": tool, "tool_input": ti}
+    if agent:
+        d["agent_id"] = agent
+    return json.dumps(d, ensure_ascii=False)
 
 
 # The three shapes a shell call comes in: Claude's Bash, Claude's
 # PowerShell, Copilot's Bash tool (its shell on every platform) carrying
-# PowerShell text.
+# PowerShell text. agent: a subagent's call ("" the main session).
 SHAPES = {
-    "claude-bash": lambda c: claude("Bash", {"command": c, "description": "x"}),
-    "claude-powershell": lambda c: claude("PowerShell", {"command": c, "description": "x"}),
-    "copilot-bash": lambda c: copilot("Bash", {"command": c, "description": "<description>"}),
+    "claude-bash": lambda c, agent="": claude("Bash", {"command": c, "description": "x"}, agent=agent),
+    "claude-powershell": lambda c, agent="": claude("PowerShell", {"command": c, "description": "x"},
+                                                    agent=agent),
+    "copilot-bash": lambda c, agent="": copilot("Bash", {"command": c, "description": "<description>"},
+                                                agent=agent),
 }
 
 
@@ -390,6 +394,32 @@ FETCH = ".claude/sources/types/tasker/fetch.sh tasks"
 ])
 def test_onenote_reader_deny(shape, cmd, want, dw_read, guard_run):
     check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
+
+
+# The false positive research runs hit (copilot-readers step K1): a
+# subagent's grep of the codebase instance (code) with an alternative in a
+# quoted regex, beside onenote, whose reader_deny holds a
+# Bash(bash */....sh signin*) item. It is refused by the character rule
+# (protected_shell's chained_message: the '|' and the form to use), not by
+# onenote's deny; the same alternatives as -e options pass. The bash shapes
+# only: from PowerShell a script call gets the "only through the Bash tool"
+# text instead. In the main session agent_only would refuse igrep.
+@pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
+def test_igrep_pipe_beside_signin_deny(shape, dw_read, guard_run):
+    git = "%s/sources/codebase/git.sh" % guard.C.PLUGIN
+    data = SHAPES[shape]("bash %s code igrep ref 'foo|bar'" % git, agent="a1")
+    check_case(guard_run, data, dw_read, "protected_shell")
+    check, reason = decide(data, str(dw_read))
+    assert "contains '|'" in reason, reason
+    assert "one -e per alternative, else a pattern file, as codebase's SOURCE.md says" in reason, reason
+    assert "signin" not in reason, reason
+
+
+@pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
+def test_igrep_dash_e_pass_beside_signin_deny(shape, dw_read, guard_run):
+    git = "%s/sources/codebase/git.sh" % guard.C.PLUGIN
+    data = SHAPES[shape]("bash %s code igrep ref -e foo -e bar" % git, agent="a1")
+    check_case(guard_run, data, dw_read, "allow")
 
 
 # A core helper in its old form (a .sh script, gone) is refused with the
