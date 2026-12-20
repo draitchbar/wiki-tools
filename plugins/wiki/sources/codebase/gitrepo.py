@@ -134,9 +134,13 @@ def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
 
 def account_note(users: list[str]) -> str:
     """status's line on the gh account the wrappers would use here, for an
-    instance with gh_user: the name only, never the token. Logins that
-    are none are left out, as fetch leaves them out."""
-    users = [u for u in users if LOGIN.fullmatch(u)]
+    instance with gh_user: the name only, never the token. A word that
+    is no login is said first: gh.py refuses every call until it is gone
+    (fetch only leaves it out)."""
+    bad = [u for u in users if not LOGIN.fullmatch(u)]
+    if bad:
+        return ("gh account: none (gh_user '%s' is not a GitHub login: PR and issue operations are off until the "
+                "instance file is corrected)" % bad[0])
     gh = tool("gh")
     if not gh:
         return "gh account: none (gh not found on PATH)"
@@ -145,7 +149,7 @@ def account_note(users: list[str]) -> str:
         return ("gh account: %s (the first of gh_user with a token here; for PR and issue operations, and for "
                 "fetch with an https GitHub remote)" % picked[0])
     return ("gh account: none (gh has no token for %s; PR and issue operations are off and fetch uses the user's "
-            "git credentials; the user runs gh auth login)" % (", ".join(users) or "a login in gh_user"))
+            "git credentials; the user runs gh auth login)" % ", ".join(users))
 
 
 def said(errs: bytes) -> str:

@@ -46,6 +46,8 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 # form of a ref, range, path, regex or filter, a cap. Any other error (a path or commit that
 # is not there, a failed fetch, a non-zero verify, a missing instance) is not a refusal.
 WRAPPER_ERROR_RE = re.compile(r"\A\s*(?:Exit code \d+\s+)?codebase(?:-gh)?: ([^\n]*)")
+# Errors that quote git's own words, which may hold a refusal wording: never a refusal.
+QUOTES_GIT_RE = re.compile(r"fetch from |git [a-z-]+ failed:")
 REFUSAL_FORMS = ("usage:", " takes ", " not allowed", " after it.", " is not a line range", "the range must ",
                  " must be a path relative ", " must be relative ", "wildcards are only allowed", " plain ref name",
                  "may not contain a newline", "at most ", " must be 1 to ", "the filter is a plain text",
@@ -374,7 +376,7 @@ def replay(run: Run, name: str, inp: dict) -> None:
 def wrapper_refusal(text: str) -> bool:
     """Whether an error result is the wrapper refusing the call's form (see REFUSAL_FORMS)."""
     m = WRAPPER_ERROR_RE.match(text)
-    return bool(m) and any(form in m.group(1) for form in REFUSAL_FORMS)
+    return bool(m) and not QUOTES_GIT_RE.match(m.group(1)) and any(form in m.group(1) for form in REFUSAL_FORMS)
 
 
 def note_result(block: dict, t: datetime, pending: dict) -> None:

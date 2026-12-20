@@ -102,6 +102,12 @@ def story(ctx):
         and o.startswith(why) and "set gh_user" not in o and "tok-reader" not in o, o)
     has("codebase/status-fetch-failed-git-reason", out("hub", "status"),
         "\nfetch: the last attempt failed: %s: %s\n" % (t0, said))
+    # git's line with a byte that is no UTF-8: recorded as it came, no crash.
+    with patch.object(gitrepo, "said", lambda errs: "fatal: bad \udcff byte"):
+        o, rc = cbn("hub", "fetch")
+    chk("codebase/fetch-fails-non-utf8-recorded", rc == 1 and "fatal: bad \udcff byte. See git's message above." in o
+        and b"fatal: bad \xff byte. See" in (cb / "home/.cache/wiki-sources/cbw/hub/fetch-failed").read_bytes()
+        and "fatal: bad \udcff byte. See" in out("hub", "status"), o)
     # Fix 3: git.py's failed fetch touched FETCH_HEAD, which is no fetch from
     # outside. The times are set here, so nothing rests on what git touches:
     # last-fetch, then FETCH_HEAD, then fetch-failed.
@@ -123,6 +129,12 @@ def story(ctx):
     chk("codebase/status-fetch-failed-cleared", "last attempt failed" not in o, o)
     has("codebase/status-fetched", o, "last fetch: completed ")
     chk("codebase/status-fetched-quiet", o.count("fetch:") < 2 and "outside git.py" not in o, o)
+    # A marker written on Windows ends in CR LF: the CR is not printed.
+    stamp = (cache / "last-fetch").read_bytes()
+    (cache / "last-fetch").write_bytes(b"2026-11-12 10:00, origin/main @ abc\r\n")
+    has("codebase/status-marker-crlf", out("code", "status"),
+        "\nlast fetch: completed 2026-11-12 10:00, origin/main @ abc\n")
+    (cache / "last-fetch").write_bytes(stamp)
     has("codebase/fetch-gh-user", out("hub", "fetch"), "using gh account reader")
     chk("codebase/fetch-gh-user-clears-failure", "last attempt failed" not in out("hub", "status"))
     # Fix 1: status names the gh account that would be used (never its token).
@@ -138,13 +150,23 @@ def story(ctx):
     has("codebase/fetch-no-token", out("hub", "fetch"), "using the user's git credentials")
     has("codebase/status-gh-account-none", out("hub", "status"), "\ngh account: none (gh has no token for nobody; PR "
         "and issue operations are off and fetch uses the user's git credentials; the user runs gh auth login)\n")
-    # Alternatives: the first with a token; a word that is no login is left out.
+    # Alternatives: the first with a token.
     write(hub, hub.read_text().replace("gh_user: nobody", "gh_user:\n  - nobody\n  - other\n  - reader"))
     has("codebase/status-gh-account-second", out("hub", "status"), "\ngh account: other (the first of gh_user with ")
     write(hub, hub.read_text().replace("gh_user:\n  - nobody\n  - other\n  - reader", "gh_user:\n  - nobody\n  - -x"))
     o = out("hub", "status")
-    has("codebase/status-gh-account-invalid-login-dropped", o, "\ngh account: none (gh has no token for nobody; ")
-    write(hub, hub.read_text().replace("gh_user:\n  - nobody\n  - -x", "gh_user: reader"))
+    # A word that is no login: gh.py refuses every call, so status says so,
+    # whatever the other alternatives are (one valid beside it, or none).
+    want = ("\ngh account: none (gh_user '-x' is not a GitHub login: PR and issue operations are off until the "
+            "instance file is corrected)\n")
+    has("codebase/status-gh-account-invalid-login", o, want)
+    eq("codebase/status-gh-account-invalid-agrees-with-gh", "codebase-gh: gh_user '-x' is not a GitHub login.\n|1",
+       "%s|%d" % ghn("hub", "pr", "12"))
+    write(hub, hub.read_text().replace("gh_user:\n  - nobody\n  - -x", "gh_user:\n  - -x\n  - reader"))
+    has("codebase/status-gh-account-invalid-before-valid", out("hub", "status"), want)
+    write(hub, hub.read_text().replace("gh_user:\n  - -x\n  - reader", "gh_user: -x"))
+    has("codebase/status-gh-account-all-invalid", out("hub", "status"), want)
+    write(hub, hub.read_text().replace("gh_user: -x", "gh_user: reader"))
     o = ghn("hub", "pr-of", c1[:7])[0]
     me = "FAKE gh api -X GET repos/acme/widgets/commits/%s/pulls token=tok-reader" % c1
     has("gh/pr-of", o, "#3 %s (closed; merged 2026-01-02T03:04:05Z; https://github.com/acme/widgets/pull/3)\n" % me)

@@ -493,8 +493,8 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     usage = "usage: git.sh <key> <status|show> [args]; see the comment at the top of git.sh"
     cells = calls_run(
         tmp_path,
-        (bash(f"{G} show abc x.java L1-L5 a b"), f"Exit code 1\ncodebase: 'show' takes 2 to 4 arguments, got 5. {usage}", True),
-        (bash(f"{G} grep abc foo --stat x"), "Exit code 1\ncodebase: '--stat': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True),
+        (bash(f"{G} show abc x.java L1-L5 extra"), f"Exit code 1\ncodebase: 'show' takes 2 to 3 arguments, got 4. {usage}", True),
+        (bash(f"{G} grep abc foo -- x"), "Exit code 1\ncodebase: '--': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
         (bash("bash /p/sources/codebase/gh.sh code pr x7"), "Exit code 1\ncodebase-gh: pr takes a number.", True),
         (bash(f"{G} show abc 'x|y'"), "wiki guard: the call of git.sh contains '|'.", True),
         # errors that refuse nothing about the call's form
@@ -509,6 +509,9 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
 
 @pytest.mark.parametrize(("message", "refusal"), [
     ("codebase: operation 'push' is not allowed; read-only ops are: status", True),
+    ("codebase: 'grep' takes no -i; use igrep for a case-insensitive search.", True),
+    ("codebase: '-A': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
+    ("codebase: 'show' takes 2 to 3 arguments, got 4. usage: git.sh <key> <status|show> [args]", True),
     ("codebase: -e needs a regex after it.", True),
     # K3's wordings (timing/k3-refusals-counted): one made-up result each
     ("codebase: -x needs a path after it.", True),
@@ -554,6 +557,11 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
      "See git's message above.", False),
     ("codebase: git cat-file failed: fatal: bad object", False),
     ("codebase: git grep failed: fatal: command line, '[': Unmatched [", False),
+    # git's own words may hold a refusal wording: still no refusal by the wrapper
+    ("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: transport "
+     "'file' not allowed. See git's message above.", False),
+    ("codebase: git grep failed: fatal: option -e takes a pattern, at most one", False),
+    ("codebase: git cat-file failed: fatal: --batch takes no arguments", False),
     ("codebase: no instance 'code' (sources/code.md) in this wiki.", False),
     ("fatal: 'grep' takes no such thing", False),
 ])
@@ -566,7 +574,7 @@ def test_a_refused_or_failed_grep_is_no_whole_tree_grep(tmp_path):
     cells = calls_run(
         tmp_path,
         (bash(f"{G} igrep abc 'foo|bar'"), "wiki guard: the call of git.sh contains '|'.", True),
-        (bash(f"{G} grep abc foo -A 30"), "Exit code 1\ncodebase: '30': -A takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the range).", True),
+        (bash(f"{G} grep abc foo -A 3"), "Exit code 1\ncodebase: '-A': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
         (bash(f"{G} grep nosuchref foo"), "Exit code 1\ncodebase: 'nosuchref' is not a commit in this clone (fetch first?).", True),
         (bash(f"{G} grep abc foo"), "@abc123456789 grep foo in .\nno matches", False),
     )
@@ -586,7 +594,7 @@ def test_a_timed_out_grep_searched_and_guard_text_in_output_is_no_refusal(tmp_pa
 def test_calls_from_the_powershell_tool_are_read(tmp_path):
     call = "py -3 C:/p/scripts/wiki.py run codebase git.py code grep abc -e foo"
     cells = calls_run(tmp_path, (("PowerShell", {"command": call}), "@abc123456789 grep foo in .\nno matches", False),
-                      (("PowerShell", {"command": call + " -q"}), "codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True))
+                      (("PowerShell", {"command": call + " -q"}), "codebase: '-q': 'grep' takes no flags but -e.", True))
     assert (cells["wrapper"], cells["whole_greps"], cells["wrapper_refused"]) == ("2", "1", "1")
     plan = ("p", "PowerShell", {"command": f"Set-Content x; echo plan > {RUN_DIR}/plan.md"})
     assert len(active_of(tmp_path, [human(0), use(1, "m1", plan), text(10, "m2")], sid="55555555-0000")) == 1

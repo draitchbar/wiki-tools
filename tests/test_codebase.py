@@ -108,6 +108,8 @@ def story(ctx):
        " ".join("%s|%d" % cbn("code", "log", "ref", "-n", k) for k in ("0", "x")))
     o, rc = cbn("code", "log", "ref", "-n")
     eq("codebase/log-n-needs-number", "codebase: -n needs a number of commits after it.\n|1", "%s|%d" % (o, rc))
+    # A `--` right after -n is its value, as after grep's flags that take one.
+    eq("codebase/log-n-double-dash-is-its-value", want % "--", "%s|%d" % cbn("code", "log", "ref", "-n", "--", "5"))
     o, rc = cbn("code", "log", "ref", "--oneline")
     eq("codebase/refuse-log-flag", "codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) "
        "and no other flag; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
@@ -311,6 +313,9 @@ def bare_double_dash(c):
     o, rc = c.cbn("code", "grep", sha, "foo", "-C", "--", "--", "-x", "--")
     c.eq("codebase/double-dash-after-flag-value", "codebase: '--': -C takes a number of lines from 0 to 10 (at most "
          "10 lines of context; for more, show the range).\n|1", "%s|%d" % (o, rc))
+    # grep's -n takes no value: a `--` after it is free-standing.
+    c.eq("codebase/double-dash-after-grep-n-ignored", c.out("code", "grep", sha, "foo", "lib/dd.txt"),
+         c.out("code", "grep", sha, "-n", "--", "foo", "lib/dd.txt"))
     o, rc = c.cbn("code", "grep", sha, "-e", "--")
     c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
 

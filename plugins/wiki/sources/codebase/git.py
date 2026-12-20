@@ -33,8 +33,9 @@ Run only by `wiki.py run`, as `<py> -I -S -X utf8 git.py ...`; it imports
 wrapperlib from the folder `wiki.py run` names in WIKI_PLUGIN_SCRIPTS, and
 gitcite.py (verify, drift and their -all forms) and gitgrep.py (grep,
 igrep, files, the bulk list) from its own folder. A bare `--` argument is
-ignored anywhere, but right after a flag that takes a value (-e, -x, -A,
--B, -C): there it is that flag's value, as any argument is.
+ignored anywhere, but right after a flag that takes a value (grep's -e,
+-x, -A, -B and -C, files' -e, log's -n): there it is that flag's value, as
+any argument is.
 
 A grep leaves bulk out unless it has --bulk: the files over 1 MiB and the
 files of the same extension beside them (gitgrep.py), and says so in a
@@ -254,7 +255,8 @@ def op_fetch(r: Repo, args: list[str]) -> int:
             elif rc:
                 msg = ("fetch from '%s' failed (using %s; started %s). git never prompts here: with an https "
                        "GitHub remote, set gh_user in the instance, or fix the git credentials." % (remote, via, t0))
-            with open(cache + "/fetch-failed", "w", encoding="utf-8") as f:
+            # git's line may hold bytes that are no UTF-8 (a path): written as they came.
+            with open(cache + "/fetch-failed", "w", encoding="utf-8", errors="surrogateescape") as f:
                 f.write("%s: %s\n" % (t0, msg))
             raise Refused(msg)
         with open(cache + "/last-fetch", "w", encoding="utf-8") as f:
@@ -432,13 +434,16 @@ def _counts(op: str, args: list[str], given: list[str]) -> None:
 def _no_bare(argv: list[str]) -> list[str]:
     """argv without its free-standing `--` arguments. A flag's value is
     taken first: the argument after a -e is its regex, a `--` or a -e too
-    (and so after -x, -A, -B and -C)."""
+    (and so after the operation's other flags that take a value: grep's
+    -x, -A, -B and -C, log's -n)."""
     kept: list[str] = []
     value = False
     for a in argv:
         if value or a != "--":
             kept.append(a)
-        value = not value and a in _VALUED
+        op = kept[1] if len(kept) > 1 else ""
+        valued = [f for f, what in FLAGS[op][0].items() if what] if op in FLAGS else _VALUED
+        value = not value and a in valued
     return kept
 
 
