@@ -48,7 +48,8 @@ WRAPPER_ERROR_RE = re.compile(r"\A\s*(?:Exit code \d+\s+)?codebase(?:-gh)?: ([^\
 REFUSAL_FORMS = ("usage:", " takes ", " not allowed", "-e needs a regex", " is not a line range", "the range must ",
                  " must be a path relative ", " must be relative ", "wildcards are only allowed", " plain ref name",
                  "may not contain a newline", "at most ", " must be 1 to ", "the filter is a plain text",
-                 "a pattern file is @", " is outside the root of ")
+                 "a pattern file is @", " is outside the root of ", "a folder? use ls", "invalid instance key",
+                 " is longer than 500 characters", ": give @<path below ")
 
 
 def when(entry: dict) -> datetime | None:
@@ -367,18 +368,18 @@ def wrapper_refusal(text: str) -> bool:
 
 def note_result(block: dict, t: datetime, pending: dict) -> None:
     """Counts a wrapper call's result: refused by the guard, refused by the wrapper, or a whole-tree
-    grep that ran (a refused or failed grep searched nothing, so it is no whole-tree grep)."""
+    grep that ran (a refused grep, or one the wrapper failed, searched nothing; a timed-out one did)."""
     started = pending.pop(str(block.get("tool_use_id")), None)
     if not started:
         return
     begun, kind, run = started
     text = result_text(block)
     failed = block.get("is_error") is True
-    if "wiki guard:" in text:
+    if failed and "wiki guard:" in text:
         run.guard_refused += 1
     elif failed and wrapper_refusal(text):
         run.wrapper_refused += 1
-    elif kind == "grep" and not failed:
+    elif kind == "grep" and not (failed and WRAPPER_ERROR_RE.match(text)):
         run.greps.append((t - begun).total_seconds())
 
 

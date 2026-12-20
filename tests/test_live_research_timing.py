@@ -75,7 +75,7 @@ def folder(tmp_path):
         text(360, "m4"),
         # an inline (isSidechain) agent, 60 s to 120 s
         use(60, "a1", ("g1", *bash(f'{G} grep abc123 "foo"')), ("s1", *bash(f'{G} show abc123 "a/b.java"')), side="a"),
-        result(62, "s1", "wiki guard: refused", side="a"),
+        result(62, "s1", "wiki guard: refused", side="a", error=True),
         result(90, "g1", side="a"),
         text(120, "a2", side="a"),
     ]
@@ -481,6 +481,10 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     ("codebase: 'a b' is not a SHA or a plain ref name.", True),
     ("codebase: at most 600 lines per call.", True),
     ("codebase-gh: usage: gh.sh <key> <pr-of|pr> <arg>", True),
+    ("codebase: 'src' is not a file at abc123456789 (a folder? use ls).", True),
+    ("codebase: invalid instance key 'a b'", True),
+    ("codebase: pattern file line 3 is longer than 500 characters.", True),
+    ("codebase: 'x.txt': give @<path below runs/> or a path relative to the wiki.", True),
     ("codebase: 'x/y' does not exist at abc123456789.", False),
     ("codebase: 'abc' is not a commit in this clone (fetch first?).", False),
     ("codebase: fetch from 'origin' failed (using the user's git credentials; started 2026-12-01 09:00).", False),
@@ -502,6 +506,15 @@ def test_a_refused_or_failed_grep_is_no_whole_tree_grep(tmp_path):
     )
     assert (cells["whole_greps"], cells["grep_s"]) == ("1", "5")
     assert (cells["guard_refused"], cells["wrapper_refused"]) == ("1", "1")
+
+
+def test_a_timed_out_grep_searched_and_guard_text_in_output_is_no_refusal(tmp_path):
+    cells = calls_run(
+        tmp_path,
+        (bash(f"{G} grep abc foo"), "Command timed out after 2m 0s", True),
+        (bash(f"{G} grep abc 'wiki guard:'"), "@abc123456789 grep wiki guard: in .\ndocs/x.md:3: wiki guard: refused", False),
+    )
+    assert (cells["whole_greps"], cells["guard_refused"], cells["wrapper_refused"]) == ("2", "0", "0")
 
 
 def test_calls_from_the_powershell_tool_are_read(tmp_path):
