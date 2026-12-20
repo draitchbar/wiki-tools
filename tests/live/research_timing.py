@@ -37,7 +37,8 @@ COPY_RE = re.compile(r"\b(?:cp|mv)\s+([^;&|<>\n]*)")
 NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<bash-stdout", "<bash-stderr", "<bash-input")
 # Flags of `grep` that take a value in the forms K3 adds (-A/-B/-C a line count, -x a
 # path to exclude; -e, a pattern, is handled apart). Every other flag is read as a
-# bare one (-l, -n, -w, -F, -i), so a value after it would count as a pathspec.
+# bare one (-l, -n, -w, -F, -i, --bulk), so a value after it would count as a pathspec.
+# A flag may stand anywhere after the operation, before the rev too.
 GREP_VALUE_FLAGS = {"-A", "-B", "-C", "-x"}
 SHELL_TOOLS = ("Bash", "PowerShell")
 # The first line of a wrapper's own error (after the client's `Exit code <n>` line), and the
@@ -45,7 +46,9 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 # form of a ref, range, path, regex or filter, a cap. Any other error (a path or commit that
 # is not there, a failed fetch, a non-zero verify, a missing instance) is not a refusal.
 WRAPPER_ERROR_RE = re.compile(r"\A\s*(?:Exit code \d+\s+)?codebase(?:-gh)?: ([^\n]*)")
-REFUSAL_FORMS = ("usage:", " takes ", " not allowed", "-e needs a regex", " is not a line range", "the range must ",
+# Errors that quote git's own words, which may hold a refusal wording: never a refusal.
+QUOTES_GIT_RE = re.compile(r"fetch from |git [a-z-]+ failed:")
+REFUSAL_FORMS = ("usage:", " takes ", " not allowed", " after it.", " is not a line range", "the range must ",
                  " must be a path relative ", " must be relative ", "wildcards are only allowed", " plain ref name",
                  "may not contain a newline", "at most ", " must be 1 to ", "the filter is a plain text",
                  "a pattern file is @", " is outside the root of ", "a folder? use ls", "invalid instance key",
@@ -112,29 +115,36 @@ def is_prompt(entry: dict) -> bool:
     return bool(texts) and bool(texts[0].strip()) and not texts[0].lstrip().startswith(NOT_USER)
 
 
-def grep_pathspecs(rest: str) -> list[str] | None:
-    """The pathspecs of a grep/igrep call (after `<key> <op>`), None if unparsable."""
+def grep_call(rest: str) -> tuple[list[str], bool] | None:
+    """(the pathspecs, whether --bulk was given) of a grep/igrep call (after `<key> <op>`), None if
+    unparsable. Read as git.py reads it: the flags and their values are taken out wherever they stand
+    (a -x path is an exclusion, no pathspec), a bare `--` is skipped, the first word left is the rev,
+    and the next the regex unless a -e gave one. A pathspec `.` is kept: the caller reads it as the
+    whole tree."""
     try:
         words = shlex.split(rest)
     except ValueError:
         return None
-    words = words[1:]  # the rev
     positional: list[str] = []
-    by_e = skip = after_dashes = False
+    by_e = skip = bulk = False
     for w in words:
         if skip:
             skip = False
-        elif after_dashes:
-            positional.append(w)
-        elif w == "--":
-            after_dashes = True
         elif w == "-e":
             by_e = skip = True
         elif w in GREP_VALUE_FLAGS:
             skip = True
+        elif w == "--bulk":
+            bulk = True
         elif not w.startswith("-"):
             positional.append(w)
-    return positional if by_e else positional[1:]
+    return positional[1:] if by_e else positional[2:], bulk
+
+
+def grep_pathspecs(rest: str) -> list[str] | None:
+    """The pathspecs of a grep/igrep call (after `<key> <op>`), None if unparsable."""
+    call = grep_call(rest)
+    return call[0] if call else None
 
 
 class Run:
@@ -153,6 +163,7 @@ class Run:
         self.guard_refused = 0
         self.wrapper_refused = 0
         self.greps: list[float] = []
+        self.bulk_greps = 0
         self.answer = ""
         self.answer_written = False
         self.answer_known = True
@@ -299,7 +310,7 @@ def fold_agents(runs: list[Run], groups: dict[str, list[dict]]) -> None:
 
 
 def fold_calls(runs: list[Run], stream: list[tuple[dict, bool]]) -> None:
-    pending: dict[str, tuple[datetime, str, Run]] = {}
+    pending: dict[str, tuple[datetime, str, Run, bool]] = {}
     for n, (entry, in_agent) in enumerate(stream):
         t = when(entry)
         assert t is not None
@@ -328,12 +339,14 @@ def note_call(run: Run, block: dict, t: datetime, in_agent: bool, pending: dict)
         run.answer_written, run.answer_known = True, False
     if m := WRAPPER_RE.search(cmd):
         run.wrapper += 1
-        kind = "wrapper"
-        if m.group(2) in ("grep", "igrep"):
-            specs = grep_pathspecs(m.group(3))
-            if specs is not None and (not specs or "." in specs):
-                kind = "grep"
-        pending[str(block.get("id"))] = (t, kind, run)
+        kind, bulk = "wrapper", False
+        if m.group(2) in ("grep", "igrep"):  # `files` reads no file: never a grep here
+            call = grep_call(m.group(3))
+            if call is not None:
+                bulk = call[1]
+                if not call[0] or "." in call[0]:
+                    kind = "grep"
+        pending[str(block.get("id"))] = (t, kind, run, bulk)
 
 
 def copies_to_answer(cmd: str) -> bool:
@@ -363,24 +376,27 @@ def replay(run: Run, name: str, inp: dict) -> None:
 def wrapper_refusal(text: str) -> bool:
     """Whether an error result is the wrapper refusing the call's form (see REFUSAL_FORMS)."""
     m = WRAPPER_ERROR_RE.match(text)
-    return bool(m) and any(form in m.group(1) for form in REFUSAL_FORMS)
+    return bool(m) and not QUOTES_GIT_RE.match(m.group(1)) and any(form in m.group(1) for form in REFUSAL_FORMS)
 
 
 def note_result(block: dict, t: datetime, pending: dict) -> None:
     """Counts a wrapper call's result: refused by the guard, refused by the wrapper, or a whole-tree
-    grep that ran (a refused grep, or one the wrapper failed, searched nothing; a timed-out one did)."""
+    grep that ran (a refused grep, or one the wrapper failed, searched nothing; a timed-out one did).
+    A grep with --bulk that ran is counted too, scoped or not: it also reads the large files."""
     started = pending.pop(str(block.get("tool_use_id")), None)
     if not started:
         return
-    begun, kind, run = started
+    begun, kind, run, bulk = started
     text = result_text(block)
     failed = block.get("is_error") is True
     if failed and "wiki guard:" in text:
         run.guard_refused += 1
     elif failed and wrapper_refusal(text):
         run.wrapper_refused += 1
-    elif kind == "grep" and not (failed and WRAPPER_ERROR_RE.match(text)):
-        run.greps.append((t - begun).total_seconds())
+    elif not (failed and WRAPPER_ERROR_RE.match(text)):
+        run.bulk_greps += bulk
+        if kind == "grep":
+            run.greps.append((t - begun).total_seconds())
 
 
 def session_id(stem: str) -> str:
@@ -453,6 +469,7 @@ def row(run: Run) -> list[str]:
     refused = run.guard_refused + run.wrapper_refused
     return [run.sid, minutes(run.total()), minutes(run.active()), str(run.agents), minutes(wall),
             str(run.wrapper), str(len(run.greps)), f"{grep:.0f}", f"{100 * grep / wall:.0f}%" if wall else "-",
+            str(run.bulk_greps),
             str(run.guard_refused), str(run.wrapper_refused), f"{100 * refused / run.wrapper:.1f}%" if run.wrapper else "-",
             f"{run.agent_calls / turns:.1f}" if turns else "-",
             str(len(CLAIM_RE.findall(run.answer))) if known else "-",
@@ -460,7 +477,7 @@ def row(run: Run) -> list[str]:
 
 
 HEADER = ["run", "total_min", "active_min", "agents", "agent_min", "wrapper", "whole_greps", "grep_s",
-          "grep_share", "guard_refused", "wrapper_refused", "refused_share", "calls_per_turn", "claims", "cites"]
+          "grep_share", "bulk_greps", "guard_refused", "wrapper_refused", "refused_share", "calls_per_turn", "claims", "cites"]
 
 
 def main(argv: list[str]) -> int:
