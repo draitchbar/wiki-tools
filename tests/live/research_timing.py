@@ -39,6 +39,17 @@ NOT_USER = ("<task-notification", "<system-reminder", "<local-command-", "<bash-
 # path to exclude; -e, a pattern, is handled apart). Every other flag is read as a
 # bare one (-l, -n, -w, -F, -i), so a value after it would count as a pathspec.
 GREP_VALUE_FLAGS = {"-A", "-B", "-C", "-x"}
+SHELL_TOOLS = ("Bash", "PowerShell")
+# The first line of a wrapper's own error (after the client's `Exit code <n>` line), and the
+# wordings that refuse the call's form: usage, an argument count, a flag, an operation, the
+# form of a ref, range, path, regex or filter, a cap. Any other error (a path or commit that
+# is not there, a failed fetch, a non-zero verify, a missing instance) is not a refusal.
+WRAPPER_ERROR_RE = re.compile(r"\A\s*(?:Exit code \d+\s+)?codebase(?:-gh)?: ([^\n]*)")
+REFUSAL_FORMS = ("usage:", " takes ", " not allowed", "-e needs a regex", " is not a line range", "the range must ",
+                 " must be a path relative ", " must be relative ", "wildcards are only allowed", " plain ref name",
+                 "may not contain a newline", "at most ", " must be 1 to ", "the filter is a plain text",
+                 "a pattern file is @", " is outside the root of ", "a folder? use ls", "invalid instance key",
+                 " is longer than 500 characters", ": give @<path below ")
 
 
 def when(entry: dict) -> datetime | None:
@@ -139,7 +150,8 @@ class Run:
         self.agent_calls = 0
         self.turns: set[str] = set()
         self.wrapper = 0
-        self.refused = 0
+        self.guard_refused = 0
+        self.wrapper_refused = 0
         self.greps: list[float] = []
         self.answer = ""
         self.answer_written = False
@@ -175,7 +187,7 @@ def plan_folder(block: dict, t: datetime) -> str | None:
     m = None
     if name in ("Write", "Edit"):
         m = PLAN_RE.search(str(inp.get("file_path", "")))
-    elif name == "Bash":
+    elif name in SHELL_TOOLS:
         m = re.search(r">\s*\S*" + PLAN_RE.pattern, str(inp.get("command", "")))
     if not m:
         return None
@@ -307,7 +319,7 @@ def fold_calls(runs: list[Run], stream: list[tuple[dict, bool]]) -> None:
 def note_call(run: Run, block: dict, t: datetime, in_agent: bool, pending: dict) -> None:
     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
     name = str(block.get("name"))
-    cmd = str(inp.get("command", "")) if name == "Bash" else ""
+    cmd = str(inp.get("command", "")) if name in SHELL_TOOLS else ""
     if in_agent:
         run.agent_calls += 1
     elif name in ("Write", "Edit", "MultiEdit") and ANSWER_RE.search(str(inp.get("file_path", ""))):
@@ -348,15 +360,27 @@ def replay(run: Run, name: str, inp: dict) -> None:
             run.answer = run.answer.replace(str(e.get("old_string", "")), str(e.get("new_string", "")), count)
 
 
+def wrapper_refusal(text: str) -> bool:
+    """Whether an error result is the wrapper refusing the call's form (see REFUSAL_FORMS)."""
+    m = WRAPPER_ERROR_RE.match(text)
+    return bool(m) and any(form in m.group(1) for form in REFUSAL_FORMS)
+
+
 def note_result(block: dict, t: datetime, pending: dict) -> None:
+    """Counts a wrapper call's result: refused by the guard, refused by the wrapper, or a whole-tree
+    grep that ran (a refused grep, or one the wrapper failed, searched nothing; a timed-out one did)."""
     started = pending.pop(str(block.get("tool_use_id")), None)
     if not started:
         return
     begun, kind, run = started
-    if kind == "grep":
+    text = result_text(block)
+    failed = block.get("is_error") is True
+    if failed and "wiki guard:" in text:
+        run.guard_refused += 1
+    elif failed and wrapper_refusal(text):
+        run.wrapper_refused += 1
+    elif kind == "grep" and not (failed and WRAPPER_ERROR_RE.match(text)):
         run.greps.append((t - begun).total_seconds())
-    if "wiki guard:" in result_text(block):
-        run.refused += 1
 
 
 def session_id(stem: str) -> str:
@@ -426,16 +450,17 @@ def row(run: Run) -> list[str]:
     grep = sum(run.greps)
     turns = len(run.turns)
     known = run.answer_written and run.answer_known
+    refused = run.guard_refused + run.wrapper_refused
     return [run.sid, minutes(run.total()), minutes(run.active()), str(run.agents), minutes(wall),
             str(run.wrapper), str(len(run.greps)), f"{grep:.0f}", f"{100 * grep / wall:.0f}%" if wall else "-",
-            str(run.refused), f"{100 * run.refused / run.wrapper:.0f}%" if run.wrapper else "-",
+            str(run.guard_refused), str(run.wrapper_refused), f"{100 * refused / run.wrapper:.1f}%" if run.wrapper else "-",
             f"{run.agent_calls / turns:.1f}" if turns else "-",
             str(len(CLAIM_RE.findall(run.answer))) if known else "-",
             str(len(CITE_RE.findall(run.answer))) if known else "-"]
 
 
 HEADER = ["run", "total_min", "active_min", "agents", "agent_min", "wrapper", "whole_greps", "grep_s",
-          "grep_share", "refused", "refused_share", "calls_per_turn", "claims", "cites"]
+          "grep_share", "guard_refused", "wrapper_refused", "refused_share", "calls_per_turn", "claims", "cites"]
 
 
 def main(argv: list[str]) -> int:
@@ -451,9 +476,12 @@ def main(argv: list[str]) -> int:
         unreadable += u
     for line in [HEADER, *[row(r) for r in runs]]:
         sys.stdout.write("\t".join(line) + "\n")
-    active = [r.active() for r in runs]
+    # A run with no agents (a stray plan write, a run given up at setup) is not a research run to compare.
+    active = [r.active() for r in runs if r.agents]
     median = statistics.median(active) if active else 0.0
-    sys.stdout.write(f"runs {len(runs)}; active median {minutes(median)} min, summed {minutes(sum(active))} min; "
+    if bare := [r.sid for r in runs if not r.agents]:
+        sys.stdout.write(f"no agents, left out of the summary: {' '.join(bare)}\n")
+    sys.stdout.write(f"runs {len(active)}; active median {minutes(median)} min, summed {minutes(sum(active))} min; "
                      f"malformed lines skipped {bad}; transcripts skipped {unreadable}\n")
     return 0
 

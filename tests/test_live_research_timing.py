@@ -42,9 +42,9 @@ def text(sec, mid, side=None):
     return {**e, "isSidechain": True, "agentId": side} if side else e
 
 
-def result(sec, call_id, body="ok", side=None):
-    e = {"type": "user", "timestamp": at(sec), "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": call_id, "content": body}]}}
+def result(sec, call_id, body="ok", side=None, error=False):
+    block = {"type": "tool_result", "tool_use_id": call_id, "content": body, **({"is_error": True} if error else {})}
+    e = {"type": "user", "timestamp": at(sec), "message": {"role": "user", "content": [block]}}
     return {**e, "isSidechain": True, "agentId": side} if side else e
 
 
@@ -75,7 +75,7 @@ def folder(tmp_path):
         text(360, "m4"),
         # an inline (isSidechain) agent, 60 s to 120 s
         use(60, "a1", ("g1", *bash(f'{G} grep abc123 "foo"')), ("s1", *bash(f'{G} show abc123 "a/b.java"')), side="a"),
-        result(62, "s1", "wiki guard: refused", side="a"),
+        result(62, "s1", "wiki guard: refused", side="a", error=True),
         result(90, "g1", side="a"),
         text(120, "a2", side="a"),
     ]
@@ -105,8 +105,9 @@ def test_metrics_of_a_constructed_run(folder):
     assert cells["whole_greps"] == "2"  # no pathspec, and "."
     assert cells["grep_s"] == "50"  # 30 s + 20 s
     assert cells["grep_share"] == "28%"
-    assert cells["refused"] == "1"
-    assert cells["refused_share"] == "25%"
+    assert cells["guard_refused"] == "1"
+    assert cells["wrapper_refused"] == "0"
+    assert cells["refused_share"] == "25.0%"
     assert cells["calls_per_turn"] == "0.8"  # 4 agent calls over 5 agent turns (distinct assistant messages)
     assert cells["claims"] == "2"
     assert cells["cites"] == "2"
@@ -440,3 +441,98 @@ def test_grep_value_flags_are_not_pathspecs():
     assert rt.grep_pathspecs(" abc -A 3 foo") == []
     assert rt.grep_pathspecs(" abc -x 'test/*' foo 'app/*'") == ["app/*"]
     assert rt.grep_pathspecs(" abc foo -l -n") == []
+
+
+def calls_run(tmp_path, *calls):
+    """A run with one agent making the given wrapper calls: (command, result body, is_error) each, 10 s apart."""
+    agent = []
+    for n, (command, body, error) in enumerate(calls):
+        agent += [use(100 + 10 * n, f"b{n}", (f"c{n}", *command), side="b"),
+                  result(105 + 10 * n, f"c{n}", body, side="b", error=error)]
+    dump(tmp_path / SID / "subagents" / "agent-b.jsonl", [*agent, text(900, "end", side="b")])
+    (run,) = active_of(tmp_path, [human(0), use(1, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(1000, "m2")])
+    return dict(zip(rt.HEADER, rt.row(run), strict=True))
+
+
+def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
+    usage = "usage: git.sh <key> <status|show> [args]; see the comment at the top of git.sh"
+    cells = calls_run(
+        tmp_path,
+        (bash(f"{G} show abc x.java L1-L5 extra"), f"Exit code 1\ncodebase: 'show' takes 2 to 3 arguments, got 4. {usage}", True),
+        (bash(f"{G} grep abc foo -- x"), "Exit code 1\ncodebase: '--': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
+        (bash("bash /p/sources/codebase/gh.sh code pr x7"), "Exit code 1\ncodebase-gh: pr takes a number.", True),
+        (bash(f"{G} show abc 'x|y'"), "wiki guard: the call of git.sh contains '|'.", True),
+        # errors that refuse nothing about the call's form
+        (bash(f"{G} show abc gone.java"), f"Exit code 1\ncodebase: 'gone.java' is not a file at abc123456789 {MARK}", True),
+        (bash(f"{G} verify abc x.java L1-L2"), "Exit code 3\n@abc123456789 x.java#L1-L2: changed", True),
+        (bash(f"{G} show abc notes.txt"), "@abc123456789 notes.txt\ncodebase: 'x' takes 2 to 3 arguments", False),
+        (bash(f"{G} status"), "ok", False),
+    )
+    assert (cells["wrapper"], cells["guard_refused"], cells["wrapper_refused"]) == ("8", "1", "3")
+    assert cells["refused_share"] == "50.0%"  # (1 + 3) of 8: the sum is the share the plan's target is about
+
+
+@pytest.mark.parametrize(("message", "refusal"), [
+    ("codebase: operation 'push' is not allowed; read-only ops are: status", True),
+    ("codebase: 'grep' takes no -i; use igrep for a case-insensitive search.", True),
+    ("codebase: -e needs a regex after it.", True),
+    ("codebase: 'L5' is not a line range Lx-Ly.", True),
+    ("codebase: '/etc/x' must be a path relative to the repository's top folder (no leading -, :, / or ~, no backslashes).", True),
+    ("codebase: 'a b' is not a SHA or a plain ref name.", True),
+    ("codebase: at most 600 lines per call.", True),
+    ("codebase-gh: usage: gh.sh <key> <pr-of|pr> <arg>", True),
+    ("codebase: 'src' is not a file at abc123456789 (a folder? use ls).", True),
+    ("codebase: invalid instance key 'a b'", True),
+    ("codebase: pattern file line 3 is longer than 500 characters.", True),
+    ("codebase: 'x.txt': give @<path below runs/> or a path relative to the wiki.", True),
+    ("codebase: 'x/y' does not exist at abc123456789.", False),
+    ("codebase: 'abc' is not a commit in this clone (fetch first?).", False),
+    ("codebase: fetch from 'origin' failed (using the user's git credentials; started 2026-12-01 09:00).", False),
+    ("codebase: no instance 'code' (sources/code.md) in this wiki.", False),
+    ("fatal: 'grep' takes no such thing", False),
+])
+def test_wrapper_refusal_wordings(message, refusal):
+    assert rt.wrapper_refusal(f"Exit code 1\n{message}") is refusal
+    assert rt.wrapper_refusal(message) is refusal
+
+
+def test_a_refused_or_failed_grep_is_no_whole_tree_grep(tmp_path):
+    cells = calls_run(
+        tmp_path,
+        (bash(f"{G} igrep abc 'foo|bar'"), "wiki guard: the call of git.sh contains '|'.", True),
+        (bash(f"{G} grep abc foo -A 3"), "Exit code 1\ncodebase: '-A': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
+        (bash(f"{G} grep nosuchref foo"), "Exit code 1\ncodebase: 'nosuchref' is not a commit in this clone (fetch first?).", True),
+        (bash(f"{G} grep abc foo"), "@abc123456789 grep foo in .\nno matches", False),
+    )
+    assert (cells["whole_greps"], cells["grep_s"]) == ("1", "5")
+    assert (cells["guard_refused"], cells["wrapper_refused"]) == ("1", "1")
+
+
+def test_a_timed_out_grep_searched_and_guard_text_in_output_is_no_refusal(tmp_path):
+    cells = calls_run(
+        tmp_path,
+        (bash(f"{G} grep abc foo"), "Command timed out after 2m 0s", True),
+        (bash(f"{G} grep abc 'wiki guard:'"), "@abc123456789 grep wiki guard: in .\ndocs/x.md:3: wiki guard: refused", False),
+    )
+    assert (cells["whole_greps"], cells["guard_refused"], cells["wrapper_refused"]) == ("2", "0", "0")
+
+
+def test_calls_from_the_powershell_tool_are_read(tmp_path):
+    call = "py -3 C:/p/scripts/wiki.py run codebase git.py code grep abc -e foo"
+    cells = calls_run(tmp_path, (("PowerShell", {"command": call}), "@abc123456789 grep foo in .\nno matches", False),
+                      (("PowerShell", {"command": call + " -q"}), "codebase: '-q': 'grep' takes no flags but -e.", True))
+    assert (cells["wrapper"], cells["whole_greps"], cells["wrapper_refused"]) == ("2", "1", "1")
+    plan = ("p", "PowerShell", {"command": f"Set-Content x; echo plan > {RUN_DIR}/plan.md"})
+    assert len(active_of(tmp_path, [human(0), use(1, "m1", plan), text(10, "m2")], sid="55555555-0000")) == 1
+
+
+def test_runs_without_agents_are_listed_and_left_out_of_the_summary(folder, capsys):
+    # a stray plan write: 30 s, no agents; it would halve the median of the one real run (4.0 min)
+    stray = RUN_DIR.replace("-slug", "-stray")
+    dump(folder / "44444444-0000-0000-0000-000000000000.jsonl",
+         [human(0), use(1, "m1", ("w", *write(f"{stray}/plan.md"))), text(30, "m2")])
+    assert rt.main([str(folder)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [ln.split("\t")[0] for ln in lines[1:3]] == ["44444444", "abcdef12"]  # both rows are still printed
+    assert lines[3] == "no agents, left out of the summary: 44444444"
+    assert lines[4].startswith("runs 1; active median 4.0 min, summed 4.0 min;")
