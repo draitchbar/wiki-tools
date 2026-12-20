@@ -54,8 +54,8 @@ copilot plugin install wiki@wiki-tools
 </td></tr>
 </table>
 
-- **Claude Code:** don't install or enable the plugin at user scope. Each wiki enables it for itself (next step), so the guards apply only in wiki sessions.
-- **Copilot CLI:** it doesn't load the plugin from a wiki's settings, so you install it here.
+- **Claude Code:** install no plugin yet. Each wiki turns it on for itself in the next step, so the guards run only in wiki sessions. Never install it at user scope.
+- **Copilot CLI:** Copilot doesn't load plugins from a wiki's settings, so the plugin is installed for your user. Its guards then run in every Copilot session, not only in wikis: `git push` and GitHub MCP tools are refused everywhere.
 
 ## 2. Create a wiki
 
