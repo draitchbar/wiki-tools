@@ -667,15 +667,8 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
                 ", except their cloud names (the plugin's sources/connectors.md), which count only here"
                 if cloud else "")))
     missing, blocked = sourcelib.rules_check(need, reader, have, user)
-    us = set(user)
-
-    def why(m: tuple[str, str]) -> str:
-        if m not in cloud:
-            return ""
-        if "%s\t%s" % m in us:
-            return " (cloud name; only in ~/.claude/settings.json, which a cloud session doesn't read)"
-        return " (cloud name)"
-    miss = ["  %s: %s%s" % (m[0], m[1], why(m)) for m in missing]
+    why = readers.cloud_why(w.root, w.plugin, cloud, set(user))
+    miss = ["  %s: %s%s" % (m[0], m[1], why.get(m, "")) for m in missing]
     if miss:
         bad = 1
         out("missing (rules your sources need):\n" + "\n".join(miss))

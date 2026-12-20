@@ -29,6 +29,9 @@ OFF_LINE = ("cloud sessions: off for this wiki, so its bindings get no cloud-nam
 # are denied whatever the setting (the guard's limits hold only under the
 # bound name).
 LIMITED = ["mcp__Atlassian_MCP__executeRead", "mcp__Atlassian-MCP__executeRead"]
+# check-settings' reason for such a deny, off (on: "(cloud name)" alone).
+LIMITED_WHY = (" (cloud name of a tool bound with a limit, which holds only under the bound name; "
+               "needed with cloud sessions off too)")
 GONE = ("no longer needed (cloud sessions are off for this wiki; remove them, or keep them for when you turn cloud "
         "sessions on):\n")
 OTHER = "mcp__Microsoft_365__teams_send_chat_message"  # a cloud name no source of the wiki uses
@@ -95,7 +98,7 @@ def test_check_settings(ow, cli):
     but a limited tool's cloud-name denies, which stay needed, and never a
     hand-written cloud deny for a connector no source uses; exit 0. The
     settings printed off pass with the off line alone; without a limited
-    tool's cloud-name deny they fail. On: the on line, and a missing cloud
+    tool's cloud-name deny they fail, the line saying why it is needed. On: the on line, and a missing cloud
     name fails as before."""
     w, env, _ = ow
     cloud_on(w)
@@ -125,7 +128,7 @@ def test_check_settings(ow, cli):
     r = cli("sources", "check-settings", cwd=w, env=env)
     assert r.rc == 1 and "no longer needed" not in _o(r), _o(r)
     assert "missing (rules your sources need):\n%s" % "".join(
-        "  deny: %s (cloud name)\n" % c for c in LIMITED) in _o(r), _o(r)
+        "  deny: %s%s\n" % (c, LIMITED_WHY) for c in LIMITED) in _o(r), _o(r)
     cloud_on(w)
     r = cli("sources", "check-settings", cwd=w, env=env)
     assert r.rc == 1 and "misspelled keys: none\ncloud sessions: on for this wiki\n" in _o(r), _o(r)
@@ -168,8 +171,9 @@ def test_cloud_name_binding(ow, cli):
 @pytest.mark.checks("sources-cloud-off/binding-mix", "sources-cloud-off/settings-check")
 def test_sourcelib_off(ow):
     """In-process: settings_check (wiki-check's and install-source-file's)
-    needs no cloud name off but a limited tool's cloud-name denies; a
-    binding mix is still an error."""
+    needs no cloud name off but a limited tool's cloud-name denies, which
+    readers.limited_denies names (check-settings' reason; none with cloud
+    sessions on); a binding mix is still an error."""
     w, _, _ = ow
     root = posix(w)
     pairs = sourcelib.connector_pairs(posix(PLUGIN))
@@ -178,6 +182,9 @@ def test_sourcelib_off(ow):
     assert [m for m in miss if sourcelib.is_cloud(m[1], pairs)] == [("deny", r) for r in LIMITED], miss
     assert [ln for ln in sourcelib.needed_rules(root, posix(PLUGIN)) if sourcelib.is_cloud(ln.split("\t")[1], pairs)
             ] == ["deny\t%s\t%s" % (r, r) for r in LIMITED]
+    assert readers.limited_denies(root, posix(PLUGIN)) == set(LIMITED)  # not the reader_deny cloud names
+    cloud_on(w)
+    assert readers.limited_denies(root, posix(PLUGIN)) == set()  # on, the line says "(cloud name)" alone
     write(w / ".claude/sources/instances/g2.md", "---\nkey: g2\ntype: gmail\nlabels: X\nstate:\n  - last_checked\n"
           "reader:\n  - search threads: %ssearch_threads\n---\n" % GC)
     for cloud in (None, False, True):
