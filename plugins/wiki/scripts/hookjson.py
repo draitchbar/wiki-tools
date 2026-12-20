@@ -116,6 +116,9 @@ HARMLESS = frozenset((
     # Copilot's session tools, from a live denial. send_session_message sends text
     # to another session, which the guard doesn't cover there: the owner's call.
     "list_sessions", "send_session_message",
+    # Copilot's agent tools: write_agent (text to a running agent, itself under
+    # the guard) from a live denial; read_agent and list_agents, the owner's call.
+    "write_agent", "read_agent", "list_agents",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
