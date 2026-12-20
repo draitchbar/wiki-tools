@@ -16,7 +16,8 @@ import sys
 import pytest
 
 import contract
-from conftest import TESTS, call_main, copytree, posix, write
+import sources
+from conftest import PLUGIN, PLUGIN_BASH, TESTS, call_main, copytree, git, posix, write
 
 FIXTURES = TESTS / "fixtures" / "contract"
 
@@ -180,3 +181,70 @@ def test_field(tmp_path):
         r = call_main(contract._cli, ["field", f, k])
         assert (r.rc, r.out) == (0, want)
     assert call_main(contract._cli, ["field", f, "Bad"]).rc == 1
+
+
+# sections (sources contract --section, issue #228).
+SECTIONED = ("---\ntype: x\n## in the frontmatter\n---  \n# Title\n\nintro\n```\n## X\n```\n## A\na1\n### sub\n"
+             "~~~\n## Y\n~~~\n## B  \nb1\n## A\na2\n")
+
+
+@pytest.mark.parametrize("crlf", [pytest.param(False, id="contract-py/sections"),
+                                  pytest.param(True, id="contract-py/sections-crlf")])
+def test_sections(tmp_path, crlf):
+    """top is the frontmatter (its end as has_fm and fm find it, a closing
+    fence with trailing spaces too; a `## ` line in it is no section) and
+    the body up to the first `## ` heading outside fenced code (``` or
+    ~~~); `#` and `###` headings stay in their part; trailing whitespace
+    leaves a name; a name may head two parts; the parts rebuild the file."""
+    text = SECTIONED.replace("\n", "\r\n") if crlf else SECTIONED
+    f = posix(write(tmp_path / "SOURCE.md", text.encode()))
+    contract._cache.clear()
+    got = contract.sections(f)
+    assert got == [
+        ("top", ["---", "type: x", "## in the frontmatter", "---  ", "# Title", "", "intro", "```", "## X", "```"]),
+        ("A", ["## A", "a1", "### sub", "~~~", "## Y", "~~~"]),
+        ("B", ["## B  ", "b1"]),
+        ("A", ["## A", "a2"]),
+    ]
+    assert "\n".join(ln for _, part in got for ln in part) + "\n" == SECTIONED
+    assert contract.section_names(f) == ["top", "A", "B"]
+
+
+@pytest.mark.checks("contract-py/sections-no-frontmatter")
+def test_sections_no_frontmatter(tmp_path):
+    f = posix(write(tmp_path / "SOURCE.md", "# T\n## A\nx\n"))
+    contract._cache.clear()
+    assert contract.sections(f) == [("top", ["# T"]), ("A", ["## A", "x"])]
+    f = posix(write(tmp_path / "bare.md", "## A\n"))
+    assert contract.sections(f) == [("top", []), ("A", ["## A"])]
+
+
+# The standard sections, named here only (the core knows none): the reads
+# the skills prescribe each stay under READ_MAX bytes on every standard
+# contract, so none spills to a file (issue #165).
+STANDARD = {"Bind", "Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats", "Research"}
+READ_MAX = 25_000
+CONTRACTS = sorted(p.parent.name for p in PLUGIN.glob("sources/*/SOURCE.md"))
+
+
+def _reads(names):
+    own = [n for n in names if n != "top" and n not in STANDARD]
+    reads = {"step-3": ["top", "Check", "Caveats"] + own, "list-new-fetch": ["List new", "Fetch"],
+             "writing": ["Mark ingested", "Cite", "Resolve citation"],
+             "audit-clarify": ["top"] + own + ["Fetch", "Resolve citation", "Caveats"], "bind": ["Bind"]}
+    return {k: [n for n in v if n in names] for k, v in reads.items()}
+
+
+@pytest.mark.parametrize("t", [pytest.param(t, id="contract-py/read-size-" + t) for t in CONTRACTS])
+def test_read_size(tmp_path, t):
+    git(tmp_path, "init", "-q")
+    c = posix(PLUGIN / "sources" / t / "SOURCE.md")
+    contract._cache.clear()
+    names = contract.section_names(c)
+    research = contract.field(c, "mode") == "research"
+    reads = {"whole": []} if research else {k: v for k, v in _reads(names).items() if v}
+    assert reads
+    for k, sel in reads.items():
+        r = call_main(sources.main, ["--plugin", PLUGIN_BASH, "contract", t] + [a for n in sel for a in ("--section", n)],
+                      cwd=tmp_path)
+        assert r.rc == 0 and 0 < len(r.out) < READ_MAX, (k, sel, r.rc, len(r.out))

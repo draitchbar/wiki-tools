@@ -57,6 +57,9 @@ ACCEPTED = [
     ("plain", "lint", ["lint"]),
     ("words", "sources show gmail", ["sources", "show", "gmail"]),
     ("text-space", "ocr 'raw/scan 1.pdf'", ["ocr", "raw/scan 1.pdf"]),
+    # A contract section name with a space (sources contract --section, #228).
+    ("text-with-space", "sources contract jira --section 'List new'",
+     ["sources", "contract", "jira", "--section", "List new"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
     ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",
