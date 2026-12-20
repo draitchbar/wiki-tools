@@ -474,7 +474,7 @@ _WIKI_PY_TOKEN = re.compile(r"/scripts/wiki\.py(?=[ \t\n\v\f\r;&|<>()`'\"]|\Z)",
 # The call form's parts (parse_call_form).
 _CF_ROOT_BARE = re.compile(r"[A-Za-z0-9_.:+%/-]+", re.ASCII)
 _CF_COMMAND = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
-_CF_WORD = re.compile(r"[A-Za-z0-9_.:+%-]+", re.ASCII)
+_CF_WORD = re.compile(r"[A-Za-z0-9_.:+%/-]+", re.ASCII)
 _CF_OPTION = re.compile(r"-[A-Za-z]|--(?:[a-z0-9-]+(?:=([A-Za-z0-9_.:+%-]+))?)?", re.ASCII)
 _CF_DRIVE = re.compile(r"[A-Za-z]:/", re.ASCII)
 _CF_DOTDOT = re.compile(r"(?:\A|[/=:,@ ])\.\.(?=\Z|[/=:,@ ])")
@@ -685,8 +685,9 @@ def first_line(path: str) -> str:
 #   <root>    '...' (anything but ') or bare [A-Za-z0-9_.:+%/-]; not
 #             starting with ~ or $ (whose folder it is: Context.own_wiki_py)
 #   <command> [a-z][a-z0-9-]*
-#   <arg>     <word> [A-Za-z0-9_.:+%-]+ | <option> -[A-Za-z], -- or
-#             --[a-z0-9-]+ (=<word>)? | '<text>': not empty, only
+#   <arg>     <word> [A-Za-z0-9_.:+%/-]+ (a / in it: a bare path, taken
+#             when '<word>' is) | <option> -[A-Za-z], -- or --[a-z0-9-]+
+#             (=<word without />)? | '<text>': not empty, only
 #             _CF_TEXT_ASCII and visible Unicode letters, marks, digits
 #   every word, option value and text: not starting with - (but an
 #   option), @, ~ or /; no =/, =~ or :/ (but a leading drive X:/); no ..
@@ -801,7 +802,7 @@ def _cf_arg_problem(a: str, quoted: bool) -> str:  # noqa: C901, PLR0911  # docs
             return "'%s' is not an option (-x, --, --name or --name=<word>)" % a
         return _cf_value_problem(a, m.group(1)) if m.group(1) else ""
     if not _CF_WORD.fullmatch(a):
-        return "'%s' is not a plain word (letters, digits, _ . : + %% -); text goes in '...'" % a
+        return "'%s' is not a plain word (letters, digits, _ . : + %% - /, no leading /); text goes in '...'" % a
     return _cf_value_problem(a, a)
 
 
