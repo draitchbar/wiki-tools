@@ -369,6 +369,72 @@ def test_printed_line_guard(path, gw, guard_run):  # noqa: F811
         assert verdict(cmd) == "deny", cmd
 
 
+# Paths that need permission, as the guard sees them in a command: those it
+# refuses (protected), and those it doesn't, which the look: line keeps.
+LOOK = [(".claude/sources/instances/k.md", ".claude"), (".claude/settings.json", ".claude"),
+        (".claude/settings.local.json", ".claude"), (".claude/skills/a/SKILL.md", ".claude"),
+        (".claude/agents/a.md", ".claude"), (".claude/plugins/x.json", ".claude"),
+        (".claude/commands/x.md", ".claude"), ("wiki/.claude/settings.json", "wiki/.claude"),
+        (".Claude/Settings.json", ".Claude"), (".mcp.json", "."), ("wiki/.mcp.json", "wiki"),
+        (".github/hooks/x.json", ".github"), (".github/copilot/x.md", ".github"),
+        (".github/skills/a/SKILL.md", ".github"), (".github/agents/a.md", ".github"),
+        (".github/mcp.json", ".github"), (".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+        ("CLAUDE.md", "CLAUDE.md"), (".gitattributes", ".gitattributes"), ("wiki/page.md", "wiki/page.md")]
+
+
+@pytest.mark.checks("save/look-folder")
+@pytest.mark.parametrize("path,folder", [pytest.param(p, f, id="save/look-folder-" + str(i))
+                                         for i, (p, f) in enumerate(LOOK)])
+def test_look_folder(path, folder):
+    assert save.look_folder(path) == folder
+
+
+@pytest.mark.checks("save/look-line-deduplicated")
+def test_look_line_dedup():
+    """Each folder once, in the order of the paths; other paths as they are."""
+    perm = [".claude/settings.json", ".claude/sources/instances/k.md", "CLAUDE.md", "wiki/a b.md"]
+    assert save.look_line("abc1234", "def5678", perm) == (
+        "look: git diff abc1234 def5678 -- .claude CLAUDE.md 'wiki/a b.md'")
+
+
+@pytest.mark.checks("save/look-line-passes-guard")
+@pytest.mark.parametrize("path,folder", [pytest.param(p, f, id="save/look-line-guard-" + str(i))
+                                         for i, (p, f) in enumerate(LOOK)])
+def test_look_line_guard(path, folder, gw, guard_run):  # noqa: F811
+    """The look: line save prints passes the guard as printed; where it
+    names a folder in place of the path, the guard refuses the path (so
+    the folder form is never needless), but under .claude/: every path
+    there names .claude, the simpler rule (.claude/commands passes)."""
+    if not (gw / ".git").exists():
+        git(gw, "init", "-q")
+    wiki = posix(gw)
+
+    def verdict(line):
+        assert line.startswith("look: ")
+        data = gbash(line[len("look: "):]).replace("/home/u/wikis/mywiki", wiki)
+        return guard_verdict(guard_run(data, wiki))[0]
+    line = save.look_line("abc1234", "def5678", sorted(["CLAUDE.md", path], key=save._key))
+    assert verdict(line) == "allow", line
+    if folder != path and not path.startswith(".claude/commands/"):
+        assert verdict("look: git diff abc1234 def5678 -- %s" % path) == "deny", path
+
+
+@pytest.mark.checks("save/look-line-folder-printed")
+def test_look_line_printed(wk):
+    """A protected path that needs permission: the look: line names .claude,
+    the run: line and the --allow list keep the file (issue #288)."""
+    before = wk.remote()
+    wk.commit("bind", ".claude/sources/instances/k.md", "wiki/page.md")
+    r = wk.save()
+    refused(r, "these changes need your permission: .claude/sources/instances/k.md")
+    assert se(r) == (
+        "save: refused: these changes need your permission: .claude/sources/instances/k.md\n"
+        "look: git diff %s %s -- .claude\n"
+        "run: %s --allow '.claude/sources/instances/k.md'\n" % (wk.short(before), wk.short(), CALL))
+    assert wk.save("--allow", ".claude/sources/instances/k.md").rc == 0
+    assert wk.remote() == wk.head()
+
+
 def _index_entry(wk, mode, sha, path):
     git(wk.w, "update-index", "--add", "--cacheinfo", "%s,%s,%s" % (mode, sha, path))
 
