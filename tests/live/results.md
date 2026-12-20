@@ -502,3 +502,17 @@ A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` sour
 - **An agent's plain file read of the clone is not refused.** The guard keeps only the main session out of an agent_only root; agents are bound by their `tools:`. Not a defect of the guard.
 
 **Not exercised:** Copilot's long fetch. The last fetch was from the same day; to be re-run on a day when the last fetch is older.
+
+## Step G: `gmail` on Google's server, Copilot CLI on Windows (2026-12-20, Copilot CLI 1.0.129)
+A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server (`google_gmail`) added by `/wiki:bind-reader` in Copilot CLI on Windows 11; the plugin at `3cf0879`. Wiki, account and thread names left out.
+
+**Passed.**
+- **Sign-in:** `/mcp auth google_gmail` with the Desktop OAuth client, read-only consent; the `tools` filter of the four read tools.
+- **Bind:** every test passed. The deny call: tool search found no write tool, as the tool filter hides them, recorded as "write tools not exposed (tool filter)", the contract's pass.
+- **Operations:** `search_threads` with `pageSize: 1` on a 12-thread label gave a next-page token and a result estimate; `THREAD_VIEW_SUMMARY` gave the newest message's date; `get_thread` with `PLAIN_TEXT` left the read state as it was.
+- **Thread IDs:** one thread named in rows written through the claude.ai connector came back with the same ID from Google's server.
+- **Ingest:** `/wiki:ingest` right after the bind, continuing the connector's history row: Check needed cleared, one thread in the window, nothing new; the history row names the reader. `/wiki:save` worked as documented.
+
+**Found:** the instance's `## Reader` notes from the connector show unheaded beside Google's server's (#285); bind-reader's step 7 doesn't name the contract's "not exposed" pass (#286); `sources show` is about 42 KB (#228); `check-settings` exits 1 for other instances' gaps (#287); save's `look:` line names a path the guard refuses (#288); `git add` warns about CRLF, as an older wiki lacks the LF line in `.gitattributes` (#289).
+
+**Not seen:** an HTML-only mail; a second ingest from the date; `/wiki:audit` on a cited page; Claude Code on Windows and Linux (G's done run).
