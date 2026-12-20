@@ -6,6 +6,8 @@ later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
 has/chk/eq."""
 
+import sys
+
 import pytest
 
 from codebase_story import build, doc_regex_forms, names, rev
@@ -125,3 +127,15 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/grep-every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+def test_head_reports_the_fatal_line_not_a_warning(monkeypatch):
+    """A failed git grep is reported by its fatal: line even when a warning: comes first."""
+    from codebase_story import gitrepo
+    script = ("import sys; sys.stderr.write('warning: a note\\nfatal: bad regex\\n'); sys.exit(128)")
+    real = gitrepo.subprocess.Popen
+    monkeypatch.setattr(gitrepo.subprocess, "Popen", lambda argv, **kw: real([sys.executable, "-c", script], **kw))
+    repo = object.__new__(gitrepo.Repo)
+    repo.exe, repo.top, repo.env = "git", ".", None
+    with pytest.raises(gitrepo.Refused, match=r"^git grep failed: fatal: bad regex$"):
+        repo.head(5, "grep", "x", ok=(0, 1))

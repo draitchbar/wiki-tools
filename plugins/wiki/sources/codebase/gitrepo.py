@@ -196,8 +196,8 @@ class Repo:
         """The first n lines of git's stdout, and whether there were more:
         git is stopped once it prints line n + 1. When git ends by itself
         with an exit code not in ok (git grep: 1 is no match, above it an
-        error such as a regex it can't compile), Refused with the first
-        line of its stderr."""
+        error such as a regex it can't compile), Refused with its first
+        fatal: or error: line, else its first line."""
         argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
         got: list[str] = []
         with tempfile.TemporaryFile() as errs:  # a file: a full pipe would block git
@@ -214,7 +214,8 @@ class Repo:
                     got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
             if p.returncode not in ok:
                 errs.seek(0)
-                why = (lines(errs.read().replace(b"\r", b"")) or [""])[0]
+                said = lines(errs.read().replace(b"\r", b""))
+                why = next((ln for ln in said if ln.startswith(("fatal:", "error:"))), said[0] if said else "")
                 raise Refused("git %s failed: %s" % (args[0], why or "exit code %d" % p.returncode))
         return got, False
 
