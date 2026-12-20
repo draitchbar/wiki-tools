@@ -486,3 +486,19 @@ The same wiki, root and account in Copilot CLI on Windows 11, interactive, in de
 - The PDF couldn't be read: `pdftotext` is only in Git Bash on Windows, not on PowerShell's PATH; Copilot's `view` refused the file as too large (1.6 MB), and `{wiki} ocr` needs `ocrmypdf`, which Windows doesn't have. The PDF is a scan that has a text layer, so it needed no OCR. Not a Proton problem. In Claude Code the same PDF's pages can't be read as images either without Poppler's `pdftoppm`.
 
 **Not exercised:** a timeout and `notifications/cancelled`; names with `\/` (the drive has none); several roots; Linux (the combined Linux pass).
+
+## Step K0: codebase in Copilot CLI on Windows (2026-12-20)
+A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` source. Repository, account and folder names left out. The run was `/wiki:research <key> "<question>" --critique`, done with general-purpose agents as a workaround for the agents' missing shell (below).
+
+**Passed.**
+- **L7, guard half:** the main session's codebase `grep` was refused with the agent_only message. `status`, a main op, passed and showed the `gh account:` line.
+- **L7, subagents:** the general-purpose subagents' wrapper calls passed as a subagent's: 40 calls, 39 passed, none refused as the main session. The one refusal was a call-form one: a `(` in a regex.
+- **The run:** the answer had 10 claims; `verify-all` gave `12 citations: 12 ok`; the run took about 15 minutes.
+
+**Found:**
+- **L7, agent half: fails.**
+  - `wiki:source-researcher`, `wiki:critic` and its checkers get no shell tool in Copilot, so they can't call `{wiki} run codebase git.py …`: the researcher answered that it had only file view, search, create and edit tools; the critic's checkers judged every claim unverifiable for the same reason. The critique gave `revise`. Separate issue: #277.
+  - The main session's `write_agent` call was refused as unknown by the guard. Separate issue: #278.
+- **An agent's plain file read of the clone is not refused.** The guard keeps only the main session out of an agent_only root; agents are bound by their `tools:`. Not a defect of the guard.
+
+**Not exercised:** Copilot's long fetch. The last fetch was from the same day; to be re-run on a day when the last fetch is older.
