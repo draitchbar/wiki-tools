@@ -57,6 +57,7 @@ Then restart `claude` in the wiki (or run `/reload-plugins`). Automatic updates 
 ## More
 
 - `docs/setup.md`: prerequisites in full (OCR, what each source needs), setting up a wiki in detail, known issues
+- `docs/google-setup.md`: Gmail, Drive, Calendar and Tasks, step by step, for Copilot CLI and Claude Code
 - `docs/skills.md`: every skill, including lint and audit
 - `docs/sources.md`: source types and instances, adding a source, adding a source type
 - `docs/guard.md`: the security model, what the guard blocks, and its known false positives

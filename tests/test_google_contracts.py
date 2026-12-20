@@ -1,5 +1,5 @@
 """The contracts that read Google through its own remote MCP servers
-(docs/adr.md, 26; docs/setup.md, "Google's MCP servers"), beside the claude.ai connectors: one Service per contract, so a
+(docs/adr.md, 26; docs/google-setup.md), beside the claude.ai connectors: one Service per contract, so a
 further contract is one more entry in SERVICES. The bound tools and the
 denies are read from the contract's own `## Bind`, and checked against the
 servers' public tools/list (tests/fixtures/google-mcp/tools.json: names and
@@ -22,7 +22,7 @@ from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, co
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 FIXTURE = json.loads((TESTS / "fixtures" / "google-mcp" / "tools.json").read_text(encoding="utf-8"))
-SETUP = (TESTS.parent / "docs" / "setup.md").read_text(encoding="utf-8")
+SETUP = (TESTS.parent / "docs" / "google-setup.md").read_text(encoding="utf-8")
 LOCAL = readers.Session("claude-local", False, lambda _: "/bin/x")
 COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
 
@@ -456,11 +456,7 @@ def test_gmail_cloud_takes_connector(tmp_path):
         assert sel.out is None and dict(sel.picked) == {o: n for o, n in want.items() if o not in left}
 
 
-# docs/setup.md, "Google's MCP servers": all four servers.
-
-def setup_section():
-    return SETUP.split("\n## Google's MCP servers\n", 1)[1].split("\n## ", 1)[0]
-
+# docs/google-setup.md: all four servers.
 
 def reads_rows():
     """{server: its tools} of the data file's Google rows."""
@@ -471,13 +467,16 @@ def reads_rows():
 
 def claude_servers():
     return {k: json.loads(j) for k, j in
-            re.findall(r"^claude mcp add-json --scope user (\w+) '(.*)' --client-secret$", setup_section(), re.M)}
+            re.findall(r"^claude mcp add-json --scope user (\w+) '(.*)' --client-secret$", SETUP, re.M)}
 
 
 def test_setup_copilot_config():
     """Copilot's entries: every server, its tool filter exactly the read
     tools the wiki uses, read-only scopes, the v1 address."""
-    conf = json.loads(re.search(r"```json\n(\{.*?\n\})\n```", setup_section(), re.S).group(1))["mcpServers"]
+    blocks = [json.loads(b)["mcpServers"] for b in re.findall(r"```json\n(\{.*?\n\})\n```", SETUP, re.S)]
+    assert list(blocks[0]) == ["google_gmail"]  # the worked example stands alone
+    conf = {k: v for b in blocks for k, v in b.items()}
+    assert sum(map(len, blocks)) == len(conf)
     assert {k: set(v["tools"]) for k, v in conf.items()} == reads_rows() and set(conf) == set(FIXTURE)
     for k, v in conf.items():
         assert v["oauthScopes"] and all(s.endswith(".readonly") for s in v["oauthScopes"]), k
@@ -490,7 +489,7 @@ def test_setup_copilot_config():
 def test_setup_denies():
     """The deny lines: every tool of the servers that isn't read-only, and
     the Calendar connector's four writes."""
-    rules = re.findall(r'^"(mcp__\w+)",?$', setup_section(), re.M)
+    rules = re.findall(r'^"(mcp__\w+)",?$', SETUP, re.M)
     want = ["mcp__%s__%s" % (k, t) for k, ts in FIXTURE.items() for t, ro in ts.items() if ro is not True]
     want += ["mcp__claude_ai_Google_Calendar__" + t for t, ro in FIXTURE["google_calendar"].items() if ro is not True]
     assert sorted(rules) == sorted(want)

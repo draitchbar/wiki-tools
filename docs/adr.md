@@ -374,7 +374,7 @@ With cloud sessions on, everything works as before. The guard is unchanged.
 - Rejected (2026-12-19): a reader over the `gwscli` CLI (a closed binary that calls itself unstable, with a hook and a guard word in every wiki); a reader plugin of our own with a client to the same servers (code would do the paging and deduplication the model does now, but about 6,000 lines to own). The scores were close, and the deciding weight was maintenance. The plan, its grades and the reviewed plugin design are in the git history: `docs/plans/google-mcp.md` and `docs/plans/google-reader-fallback.md` at `7dc5f71`.
 
 **Consequences.**
-- Each user makes a Google Cloud project of their own, with a Desktop client, and signs in once per client and machine (`docs/setup.md`, "Google's MCP servers").
+- Each user makes a Google Cloud project of their own, with a Desktop client, and signs in once per client and machine (`docs/google-setup.md`).
 - No tool shows the granted scope, so Check reports read-only as not verified: it rests on the sign-in, the deny rules and, in Copilot, the tool filter.
 - Defaults: Drive on Google's server in both clients; Gmail on the connector in Claude Code, since Google's server can't download attachments (in Copilot the user saves one to `raw/`). Cloud sessions use the connectors.
 - The servers' limits, such as 10 MB per Drive download, and their quirks are notes in each type's `SOURCE.md`.
