@@ -180,6 +180,22 @@ def test_skill_reader_allow_as_written():
     assert "never narrow it by hand; `{wiki} sources settings <type> --key <key>` narrows it" in text
 
 
+def test_step4_does_not_run_settings_key_before_install():
+    """`sources settings <type> --key` reads the installed instance file, so
+    before the install it prints the previous binding's rules (#258): step 4
+    drafts the `reader_allow` lines from the draft and says not to run it;
+    step 5, after the install, is where it confirms them."""
+    text = SKILL.read_text(encoding="utf-8")
+    step4 = text[text.index("## 4. Draft and install, denies included"):text.index("## 5. Verify the install")]
+    cmd = "`{wiki} sources settings <type> --key $ARGUMENTS`"
+    assert cmd in step4
+    assert "Don't run " + cmd in step4
+    assert "reads the installed instance file" in step4
+    assert "run it after the install (step 5)" in step4
+    assert "$ARGUMENTS` prints it" not in step4
+    assert "Edit(~/.cache/wiki-sources/<wiki>/$ARGUMENTS/<path>)" in step4
+
+
 # Names of sources, servers and tools the skill must not carry: they belong
 # in each contract's `## Bind` (docs/adr.md, 2).
 _SOURCE_WORDS = re.compile(r"jira|atlassian|rovo|confluence|gmail|google|drive|onenote|proton|teams|outlook|"
@@ -371,3 +387,20 @@ def test_skill_reader_plugin():
     assert "one item per operation in each client" in form and "keeps the other client's items" in form
     assert "shell rules the `## Bind` section names" in form
     assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)
+
+
+@pytest.mark.checks("bind-reader/unheaded-notes")
+def test_skill_unheaded_reader_notes():
+    """Merging a second reader moves the first reader's unheaded notes under
+    its heading, and lists notes that contradict the contract for the user to
+    drop; no source, server or tool named."""
+    text = SKILL.read_text(encoding="utf-8")
+    draft = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    assert "**Unheaded notes.**" in draft
+    para = draft[draft.index("**Unheaded notes.**"):].split("\n")[0]
+    assert "no per-reader heading" in para and "move those notes under the heading" in para
+    assert "in the draft the user reviews" in para and "ask the user" in para
+    assert "contradicts it in the hand-over" in para and "Never drop or reword one yourself" in para
+    hand = text[text.index("## 8. Hand over"):]
+    assert "contradicts the contract, for the user to drop" in hand
+    assert not _SOURCE_WORDS.search(para), _SOURCE_WORDS.search(para)
