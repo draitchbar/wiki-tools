@@ -28,7 +28,7 @@ Read each issue with its comments, then the code it names: check that the proble
 
 **A stale proposal.** If the issue's fix no longer fits (a number now taken, a function since moved), keep its intent and adapt; say so in the pull request body.
 
-**The tier for the fix.** For each issue to fix, pick the tier its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: the tier must fit the fix's complexity. An issue whose first attempt failed (step 5) is retried one tier up; already on the strongest tier, there is no retry.
+**The tier for the fix.** For each issue to fix, pick the tier its subagent runs on from the table in `docs/agent-pr-flow.md`, "Models", by the kind of work, not by the issue's length: the tier must fit the fix's complexity. The tier map ("Models") turns each tier into a model; show it with the table below. An issue whose first attempt failed (step 5) is retried one tier up; already on the strongest tier, there is no retry.
 
 Show the user one table before going on (issue, severity, cost of maintenance, verdict: fix, won't fix or roadmap, tier, open choices decided), then carry on without waiting.
 
@@ -85,7 +85,7 @@ As in `docs/agent-pr-flow.md`, "Following a pull request", each through the issu
 
 ## 6. Hand over
 When every pull request is ready, or blocked and reported, stop following and tell the user:
-- a table: issue, outcome (the pull request, closed as won't fix, or on the roadmap and still open), the model that fixed it, state;
+- a table: issue, outcome (the pull request, closed as won't fix, or on the roadmap and still open), the model that fixed it (checked against the tier map), state;
 - per pull request, what to look at before merging: open choices you decided, steps beyond the issue's text, behaviour that changes, wording you are unsure of;
 - what wasn't checked (a tool missing locally, the push hook run without a personal denylist).
 
