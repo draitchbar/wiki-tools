@@ -454,6 +454,29 @@ def test_stray_markdown(mk, cli):
     assert "Failures: 0." in out
 
 
+@pytest.mark.checks("wiki-check/copilot-reads-broken-row", "wiki-check/copilot-reads-not-failure")
+def test_copilot_reads_broken_row(mk, tmp_path, monkeypatch):
+    """A row of the plugin's sources/copilot-reads.md that opens nothing is
+    a WARN (the plugin's to fix; the wiki isn't broken), one per row; the
+    shipped file gives none."""
+    monkeypatch.chdir(mk("f26"))
+    c = wiki_check.Check(posix(PLUGIN))
+    assert c.run() == 0
+    assert not [ln for ln in c.out if "copilot-reads" in ln], c.out
+    p = copytree(PLUGIN, tmp_path / "plugin")
+    write(p / "sources/copilot-reads.md", "---\nservers:\n  - server=a tools=x\n  - server=b tools=\n"
+          "  - server=a tools=y\n---\n")
+    c = wiki_check.Check(posix(p))
+    assert c.run() == 0
+    warns = [ln for ln in c.out if "copilot-reads" in ln]
+    assert warns == [
+        "- WARN the plugin's sources/copilot-reads.md: servers item 'server=b tools=' must be 'server=<key> "
+        "tools=<tool>[,<tool>...]' with an optional ' connector=<prefix><hex>-'; its tools don't pass; update "
+        "or reinstall the wiki plugin",
+        "- WARN the plugin's sources/copilot-reads.md: server 'a' is listed again in 'server=a tools=y'; that "
+        "row's tools don't pass; update or reinstall the wiki plugin"], warns
+
+
 @pytest.mark.checks("wiki-check/lint-internal-error")
 def test_lint_failure_is_named(mk, monkeypatch):
     """A bug in lint is a failure that names the error, on one line."""

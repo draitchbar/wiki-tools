@@ -423,6 +423,38 @@ def connector_pairs(plugin: str | None) -> Pairs:
     return res
 
 
+# Copilot's ad hoc read tools (docs/guard.md): sources/copilot-reads.md,
+# one row per server, read by the guard (guard.copilot_reads) the same way.
+
+COPILOT_READS = "the plugin's sources/copilot-reads.md"
+ReadRows = dict[str, tuple[tuple[str, ...], str]]  # {server: (tools, connector prefix or "")}
+
+
+def copilot_reads(plugin: str | None) -> tuple[ReadRows, list[str]]:
+    """The table's rows that open tools, in its order, and a problem per
+    row that opens none (it doesn't parse, or names a server again) or
+    for a file without a 'servers' list: fail closed per row, as the
+    guard reads it."""
+    plugin = contract.PLUGIN if plugin is None else plugin
+    path = plugin + "/sources/copilot-reads.md"
+    items = contract.list_(path, "servers") if contract.has_fm(path) else []
+    if not items:
+        return {}, ["%s has no 'servers' list, so no Copilot read tool passes unbound" % COPILOT_READS]
+    rows: ReadRows = {}
+    bad: list[str] = []
+    for it in items:
+        m = contract.READS_ROW.fullmatch(it)
+        if not m:
+            bad.append("%s: servers item '%s' must be 'server=<key> tools=<tool>[,<tool>...]' with an optional "
+                       "' connector=<prefix><hex>-'; its tools don't pass" % (COPILOT_READS, it))
+        elif m.group(1) in rows:
+            bad.append("%s: server '%s' is listed again in '%s'; that row's tools don't pass"
+                       % (COPILOT_READS, m.group(1), it))
+        else:
+            rows[m.group(1)] = (tuple(m.group(2).split(",")), m.group(3) or "")
+    return rows, bad
+
+
 def server_of(rule: str) -> str | None:
     """An MCP rule's server: the text after mcp__ up to the next __ (or the
     whole rest, for a server rule); None for any other rule."""

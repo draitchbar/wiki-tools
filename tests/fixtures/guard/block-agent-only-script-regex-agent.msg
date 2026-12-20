@@ -1,1 +1,1 @@
-wiki guard: the call of peek.sh contains '|'. A script call must be plain: no ; & | < > $ or backtick, one call per Bash call. For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern file, as vault's SOURCE.md says.
+wiki guard: the call of peek.sh contains '|'. A script call must be plain: no ; & | < > $ or backtick, one call per Bash call. For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern file, as vault's SOURCE.md says.

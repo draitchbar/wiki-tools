@@ -300,6 +300,7 @@ def test_core_at_file_link(dw, tmp_path, monkeypatch):
 # Copilot CLI's saved tool output: by bare name, from the temp folder.
 
 SAVED = "1765180800000-copilot-tool-output-" + "0123456789abcdef" * 2 + ".txt"
+SESSION = "copilot-4e057ad7-0000-4000-8000-0123456789ab"
 # The folders a miss names: the fake temp folder (@TMP@) once, in any
 # spelling, then /tmp on POSIX.
 GONE = ("no input file '%%s' below the wiki, the cache folder of gmail or the temp folder (%s); Copilot CLI "
@@ -330,8 +331,51 @@ def test_decode_saved_output(name, dd, tmpd):
     assert dd.out.read_text() == WANT
 
 
+@pytest.mark.checks("decode-download/saved-output-session-folder")
+def test_decode_saved_output_session(dd, tmpd):
+    """Copilot CLI 1.0.129 saves into the session's copilot-<uuid> folder in
+    the temp folder: the bare name finds it there, beside other sessions'."""
+    t, env = tmpd
+    (t / SESSION.replace("4e05", "0a0b")).mkdir()
+    write(t / SESSION / SAVED, INPUTS["b64content.json"])
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
+# Google's Drive server (docs/plans/google-mcp.md, "Spike results", S3): one
+# JSON object, the base64 under "content", the title able to hold anything.
+GOOGLE_SAVED = json.dumps({"id": "1AbCdEf", "title": 'plan "content": v2.drawio', "mimeType": "application/xml",
+                           "content": B64})
+
+
+@pytest.mark.checks("decode-download/google-copilot-session")
+def test_decode_google_copilot(dd, tmpd):
+    """Copilot's saved download from Google's server, in its session folder."""
+    t, env = tmpd
+    write(t / SESSION / SAVED, GOOGLE_SAVED)
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert b"(%d bytes)" % len(WANT) in r.out and dd.out.read_text() == WANT
+
+
+@pytest.mark.checks("decode-download/google-claude-tool-results")
+def test_decode_google_claude(dd, dw, at):
+    """The same result saved by Claude Code: an absolute tool-results/ path,
+    through a path file."""
+    at("dd/tool-results/mcp-google_drive-1.txt", GOOGLE_SAVED)
+    at("iw/in.txt", posix(dw / "dd/tool-results/mcp-google_drive-1.txt") + "\n")
+    r = dd("gmail", "@in.txt", "Projects/plan.drawio")
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
 @pytest.mark.parametrize("name,where,msg", [
     pytest.param(SAVED, None, GONE % SAVED, id="decode-download/saved-output-gone"),
+    pytest.param(SAVED, "copilot-x/" + SAVED, GONE % SAVED, id="decode-download/saved-output-other-folder"),
+    pytest.param(SAVED, SESSION + "/sub/" + SAVED, GONE % SAVED, id="decode-download/saved-output-too-deep"),
+    pytest.param(SESSION + "/" + SAVED, SESSION + "/" + SAVED, NOT_FOUND % (SESSION + "/" + SAVED),
+                 id="decode-download/saved-output-session-path"),
     pytest.param(SAVED.replace("abcdef", "ABCDEF"), None, GONE % SAVED.replace("abcdef", "ABCDEF"),
                  id="decode-download/saved-output-upper-hex-gone"),
     pytest.param("other.txt", "other.txt", NOT_FOUND % "other.txt", id="decode-download/saved-output-other-name"),
@@ -363,6 +407,24 @@ def test_decode_saved_output_link(target, dd, tmpd, tmp_path):
     out = write(tmp_path / target, INPUTS["b64content.json"])
     try:
         (t / SAVED).symlink_to(out)
+    except OSError:
+        pytest.skip("no symlinks here")
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, norm(r.err, t)) == (1, "decode-download: %s\n" % (GONE % SAVED)), r
+    assert not dd.out.exists()
+
+
+@pytest.mark.checks("decode-download/saved-output-session-link")
+def test_decode_saved_output_session_link(dd, tmpd, tmp_path):
+    """Neither a session folder that is a link out nor a link inside a real
+    one is followed."""
+    t, env = tmpd
+    out = write(tmp_path / "elsewhere" / SAVED, INPUTS["b64content.json"])
+    real = t / SESSION.replace("4e05", "0a0b")
+    real.mkdir()
+    try:
+        (t / SESSION).symlink_to(out.parent, target_is_directory=True)
+        (real / SAVED).symlink_to(out)
     except OSError:
         pytest.skip("no symlinks here")
     r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)

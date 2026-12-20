@@ -364,7 +364,7 @@ def test_main_op_not_plain(args, gw):  # noqa: F811
     assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
 
 
-_PATFILE = (" For an argument that needs one (e.g. a regex): one argument per alternative, else a pattern "
+_PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern "
             "file, as codebase's SOURCE.md says.")
 
 

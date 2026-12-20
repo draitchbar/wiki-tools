@@ -228,6 +228,10 @@ _MCP_TOOL = re.compile(r"mcp__[A-Za-z0-9_-]+\Z", re.ASCII)
 _LIMIT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9_.:/-]+)\Z", re.ASCII)
 _SHELL_RULE = re.compile(r"(Bash|PowerShell)\(\S.*\)\Z", re.S)
 MCP_NAME = re.compile(r"mcp__[A-Za-z0-9_-]+", re.ASCII)
+# A row of sources/copilot-reads.md (guard.copilot_reads, sourcelib.copilot_reads):
+# server, tools, an optional connector prefix before <hex>-.
+READS_ROW = re.compile(r"server=([a-z0-9]+(?:[_-][a-z0-9]+)*) tools=([a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*)"
+                       r"(?: connector=((?:[a-z0-9]+-)+)<hex>-)?", re.ASCII)
 
 
 def operation(item: str) -> tuple[str, str] | None:

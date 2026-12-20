@@ -29,7 +29,7 @@ Intent always, facts never. Read first: `docs/adr.md` (the decisions the goal to
 - Stop when the goal set is clear. Show it once as a short summary (the user's answers, marked as theirs) and go on; the user can correct it at any point.
 
 ## 2. Size the work
-Decide the depth and say why, with a rough cost (subagents and their tiers, `docs/agent-pr-flow.md`, "Models"); the user may overrule:
+Decide the depth and say why, with a rough cost (subagents, their tiers and the models the tier map gives them, `docs/agent-pr-flow.md`, "Models"); the user may overrule:
 - **Small** (one area, one obvious approach, no ADR touched): one design, one review round.
 - **Large or contested** (a new mechanism or dependency, an ADR changed, the guard, a migration for existing wikis, several reasonable approaches): two or three competing designs, then grading, distilling and review rounds.
 
@@ -50,7 +50,7 @@ Decide the depth and say why, with a rough cost (subagents and their tiers, `doc
 - **Distill** one candidate: the winner as the backbone, plus what the others do better, where it doesn't add a second mechanism for one job. Mark every proposed change to an ADR, `AGENTS.md`, `CONTRIBUTING.md` or an agent file as **pending the user's acceptance**, with the alternative that keeps the rule, so a "no" doesn't leave the design without one. Write it in the scratchpad as the plan file will read: goal and requirements, the design in a few lines, the sections, delivery (step 3), risks, rejected alternatives with their grades, evidence. With one design (a small goal), it is that design, checked by you.
 
 ## 6. Review until it holds
-- A reviewer subagent on the strongest tier, never below the designers' (`docs/agent-pr-flow.md`, "Models", the review row; **Copilot CLI:** rubber duck, as in `/implement-feature-ai` step 4), with fresh context: give it the brief, the distilled design and the candidate designs, not your conclusions. Ask for an adversarial review: does it pass the gate; are the key mechanisms correct (verified by running things where it can); is the complexity claim credible; can each phase ship alone; what is missing against the ADRs and `AGENTS.md`; its own grades. Findings as blocker, major or minor, each with evidence and a fix, written to the scratchpad.
+- A reviewer subagent on the tier map's strongest model, never below the designers' (`docs/agent-pr-flow.md`, "Models", the review row; **Copilot CLI:** rubber duck, as in `/implement-feature-ai` step 4), with fresh context: give it the brief, the distilled design and the candidate designs, not your conclusions. Ask for an adversarial review: does it pass the gate; are the key mechanisms correct (verified by running things where it can); is the complexity claim credible; can each phase ship alone; what is missing against the ADRs and `AGENTS.md`; its own grades. Findings as blocker, major or minor, each with evidence and a fix, written to the scratchpad.
 - Check each finding; fold in what is real, and record each with its outcome (a "Review outcomes" section). Send the revision back to the same reviewer (Claude Code: SendMessage) to verify the fixes and look for new problems.
 - Stop when the reviewer reports no blocker or major and agrees the design is ready. After **3 rounds**, stop anyway and show the user what is still open.
 

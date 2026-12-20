@@ -29,7 +29,8 @@ of the test suite on both), except:
   same);
 - a contract's recommended rule missing (recommended_missing): WARN, printed
   like a FAIL but leaving the exit code alone, when the instance binds the
-  operation it serves, else INFO; a legacy helper `reader_allow` item: INFO.
+  operation it serves, else INFO; a legacy helper `reader_allow` item: INFO;
+- a row of the plugin's sources/copilot-reads.md that opens nothing: WARN.
 
   wiki_check.py --plugin DIR
 
@@ -560,6 +561,10 @@ class Check:
                 if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract._lines(root + "/" + tf)):
                     self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
                               "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
+
+        # 6b. Copilot's ad hoc read tools: a row that opens nothing is the plugin's to fix.
+        for problem in sourcelib.copilot_reads(self.plugin)[1]:
+            self.warn(problem + "; update or reinstall the wiki plugin")
 
         # 7. Structural lint (errors only; warnings are normal on a young wiki).
         if os.path.isdir(root + "/wiki"):
