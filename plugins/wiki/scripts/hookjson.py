@@ -119,6 +119,11 @@ HARMLESS = frozenset((
     # Copilot's agent tools: write_agent (text to a running agent, itself under
     # the guard) from a live denial; read_agent and list_agents, the owner's call.
     "write_agent", "read_agent", "list_agents",
+    # Copilot's background-shell tools (#304): read_powershell and list_powershell
+    # from a live denial, read_bash, list_bash and stop_powershell their siblings.
+    # They read, list or stop the session's own shells; write_bash and
+    # write_powershell (input to a running shell, a command) stay refused.
+    "read_powershell", "list_powershell", "stop_powershell", "read_bash", "list_bash",
 ))
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
