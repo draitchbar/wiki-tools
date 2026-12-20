@@ -526,7 +526,7 @@ def _show_due(cli, w, remote=True):
     env = {"CLAUDE_CODE_REMOTE": "true"} if remote else None
     r1, r2 = cli("sources", "show", "gmail", cwd=w, env=env), cli("sources", "due", cwd=w, env=env)
     assert r1.rc == 0 and r2.rc == 0, (r1, r2)
-    # show's status lines, before the instance file and the contract (which quotes them).
+    # show's status lines, before the instance file and the contract's section list.
     return r1.out.decode("utf-8", "surrogateescape").split("=====")[0], r2.out.decode("utf-8", "surrogateescape")
 
 

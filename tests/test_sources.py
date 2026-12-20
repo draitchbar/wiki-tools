@@ -14,6 +14,7 @@ import sys
 
 import pytest
 
+import contract
 import sourcelib
 import sources
 from conftest import IS_WIN, PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, cloud_on, copytree, git, msys, norm, posix, recorded, story_assert, write
@@ -31,7 +32,11 @@ LIST_ETC = [
                     "cannot read it), last checked: 2026-10-02", ["list"]),
     ("show-header", "Source scans: valid", ["show", "scans"]),
     ("show-instance", "  - ~/Pictures/Receipts", ["show", "scans"]),
-    ("show-contract", "# Source type: Local folder", ["show", "scans"]),
+    # show ends with the contract's section names and how to read them,
+    # not the contract (issue #228).
+    ("show-contract-index", "Read the ones a step needs with {wiki} sources contract local-folder --section <name>",
+     ["show", "scans"]),
+    ("show-contract-sections", "\n- Resolve citation\n", ["show", "scans"]),
     ("show-raw", "raw is built in", ["show", "raw"]),
     ("show-unknown", "no source 'nosuch' in this wiki", ["show", "nosuch"]),
     ("catalog", "- bookish (local, script): Bookish (local test type)", ["catalog"]),
@@ -123,6 +128,7 @@ COUNTS = [  # name, args, a regex no line may match
     # A type alone has no binding, so no cloud names; the pair table isn't a type.
     ("settings-jira-no-cloud", ["settings", "jira"], r"mcp__(Gmail|Microsoft_365|Atlassian_MCP)__|Cloud names"),
     ("catalog-no-connectors", ["catalog"], r"connectors"),
+    ("show-no-contract-body", ["show", "scans"], r"^(# Source type:|## Check)"),
 ]
 COUNT_ONE = [  # name, args, a regex exactly one line matches
     ("settings-reader-once", ["settings"], r'"mcp__claude_ai_Atlassian_MCP__executeRead"'),
@@ -156,6 +162,14 @@ SHADOW = [
     ("shadow-contract", "shown is the standard contract", ["contract", "onenote"]),
     ("shadow-contract-body", "# Source type: OneNote", ["contract", "onenote"]),
 ]
+CONTRACTS = sorted(p.parent.name for p in PLUGIN.glob("sources/*/SOURCE.md"))
+# sources contract --section (issue #228): the checks' names, in story order.
+CONTRACT_USAGE = "sources: usage: {wiki} sources contract <type> [--section <name>]...\n"
+SECTION_USAGE = {"no-name": ["gmail", "--section"], "option-first": ["--section", "Check", "gmail"],
+                 "equals": ["gmail", "--section=Check"], "bare-word": ["gmail", "Check"]}
+SECTIONS = (["section-order", "section-once", "section-root-filled", "section-fenced-heading", "section-unknown",
+             "section-crlf", "section-unknown-invalid", "section-no-final-newline"] + ["section-all-%s" % t for t in CONTRACTS]
+            + ["section-usage-" + n for n in SECTION_USAGE] + ["shadow-section", "shadow-section-unknown"])
 
 
 def _first(pattern, repl):
@@ -260,13 +274,16 @@ SCK = [  # name, exit, text, change to the settings `settings` prints
     # A cloud name missing: reported as such (docs/adr.md, 17).
     ("cloud-missing", 1, "  allow: mcp__Gmail__get_thread (cloud name)\n", _sub('      "mcp__Gmail__get_thread",\n', "")),
 ]
-CONTRACTS = sorted(p.parent.name for p in PLUGIN.glob("sources/*/SOURCE.md"))
 PLACEHOLDERS = ["FOLDER-ID-TBD", "<label>", "todo", "?", "..."]
 EDGE_ARGS = [a.split() for a in ("", "bogus", "list extra", "show", "show a?b", "show raw", "catalog x",
                                  "contract", "contract nosuch", "check-settings extra", "settings nosuch",
                                  "settings --key", "settings gmail --key x --key y", "settings onenote gmail",
                                  "show -x")]
 EDGE_ARGS += [["show", ""], ["show", "a b"], ["contract", "bad name"], ["settings", ""], ["settings", "gmail jira"]]
+# The whole contract, a section name with a space (quoted in the call form
+# under --e2e) and an unknown name, through the launcher.
+EDGE_ARGS += [["contract", "local-folder"], ["contract", "local-folder", "--section", "List new"],
+              ["contract", "gmail", "--section", "Nosuch"]]
 
 NAMES = (["sources/" + n for n, _, _ in LIST_ETC + NOTES + PROSE + SHADOW] + ["sources/contract-root-filled"]
          + ["sources/" + n for n, _, _ in COUNTS + COUNT_ONE] +["sources/check-settings-" + n for n, _, _, _ in SCK]
@@ -275,7 +292,8 @@ NAMES = (["sources/" + n for n, _, _ in LIST_ETC + NOTES + PROSE + SHADOW] + ["s
             "sources/check-not-needed", "sources/check-not-for-never"]
          + ["sources/placeholder-" + v for v in PLACEHOLDERS]
          + ["sources/placeholder-word-inside", "sources/show-platform", "sources/show-invalid",
-            "sources-edge/same", "sources-edge/cases"])
+            "sources-edge/same", "sources-edge/cases"]
+         + ["sources/" + n for n in SECTIONS])
 
 
 @pytest.fixture(scope="module")
@@ -320,6 +338,7 @@ def story(tmp_path_factory, cli, request):
         st.eq("sources/" + n, 0, sum(bool(re.search(rx, ln)) for ln in srun(*args, memo=memo).split("\n")))
     for n, args, rx in COUNT_ONE:
         st.eq("sources/" + n, 1, sum(bool(re.search(rx, ln)) for ln in srun(*args, memo=memo).split("\n")))
+    sections_story(st, inproc, sw)
     write(inst / "notes.md", "---\nkey: notes\ntype: onenote\nsections:\n  - Book > Tab\nstate:\n"
           "  - last_checked\n  - cursor\n---\n")
     expect(NOTES)
@@ -336,6 +355,15 @@ def story(tmp_path_factory, cli, request):
     shadow = sw / ".claude/sources/types/onenote/SOURCE.md"
     write(shadow, (sw / ".claude/sources/types/bookish/SOURCE.md").read_bytes())
     expect(SHADOW)
+    r = inproc("contract", "onenote", "--section", "Check")
+    o = r.out.decode("utf-8", "surrogateescape")
+    st.check("sources/shadow-section", r.rc == 0 and o.startswith("WARNING: shown is the standard contract")
+             and "\n===== Contract " in o and "\n## Check\n" in o and "# Source type: OneNote" not in o
+             and "\n## List new" not in o, r)
+    r = inproc("contract", "onenote", "--section", "Nosuch")
+    e = r.err.decode("utf-8", "surrogateescape")
+    st.check("sources/shadow-section-unknown", r.rc == 1 and not r.out and "shadows the standard type" in e
+             and "\nsources: no section 'Nosuch' in type onenote's contract (" in e, r)
     shadow.unlink()
     shadow.parent.rmdir()
     # check-settings: start from what `settings` prints, then plant one fault each.
@@ -430,8 +458,63 @@ def story(tmp_path_factory, cli, request):
         import difflib
         st.check("sources-edge/same", False, "".join(difflib.unified_diff(
             want.splitlines(True), out.splitlines(True), "recorded", "now"))[:4000])
-    st.eq("sources-edge/cases", 28, len(cases))
+    st.eq("sources-edge/cases", 31, len(cases))
     return st
+
+
+def sections_story(st, inproc, sw):
+    """sources contract --section on the wiki as the steps left it: the
+    parts named, in contract order, once each; the root filled in, CRs
+    dropped; an unknown name or a fenced heading refused with nothing on
+    stdout; every name at once is the whole contract; the usage."""
+    def run(*args):
+        r = inproc("contract", *args)
+        return r, r.out.decode("utf-8", "surrogateescape"), r.err.decode("utf-8", "surrogateescape")
+
+    r, o, _ = run("local-folder", "--section", "Fetch", "--section", "top")
+    st.check("sources/section-order", r.rc == 0 and -1 < o.find("\ntype: local-folder\n") < o.find("\n## Fetch\n")
+             and "## Check" not in o and o.startswith("===== Contract "), r)
+    r, o, _ = run("local-folder", "--section", "Fetch", "--section", "Fetch")
+    st.eq("sources/section-once", (0, 1), (r.rc, o.split("\n").count("## Fetch")))
+    r, o, _ = run("google-drive", "--section", "Bind")
+    st.check("sources/section-root-filled", r.rc == 0 and "%s/sources/connectors.md" % PLUGIN_BASH in o
+             and "${CLAUDE_PLUGIN_ROOT}" not in o and "\n## Check" not in o, r)
+    # jira's `## Jira` is inside a fenced example: not a section.
+    r, o, e = run("jira", "--section", "Jira")
+    st.check("sources/section-fenced-heading", r.rc == 1 and not o and "its sections: top, Scopes, Bind," in e, r)
+    r, o, e = run("gmail", "--section", "Nosuch", "--section", "Check")
+    st.check("sources/section-unknown", r.rc == 1 and not o and e.startswith(
+        "sources: no section 'Nosuch' in type gmail's contract (%s/sources/gmail/SOURCE.md); its sections: top, Bind, "
+        "Check, List new, Fetch, Mark ingested, Cite, Resolve citation, Caveats.\n" % PLUGIN_BASH)
+        and "'Check'" not in e, r)
+    # A local type with CRLF lines and a stray CR, which doesn't validate.
+    crlf = sw / ".claude/sources/types/crlf/SOURCE.md"
+    write(crlf, b"---\r\ntype: crlf\r\n---\r\n\r\n# T\r\n\r\n## Check\r\n\r\nA\rB\xff\r\n## Fetch\r\nx\r\n")
+    r, o, _ = run("crlf", "--section", "Check", "--section", "top")
+    st.check("sources/section-crlf", r.rc == 0 and b"\r" not in r.out
+             and b"\n---\n\n# T\n\n## Check\n\nAB\xff\n" in r.out and "## Fetch" not in o, r)
+    whole, (r, o, e) = run("crlf")[1], run("crlf", "--section", "Nosuch")
+    st.check("sources/section-unknown-invalid", r.rc == 1 and not o and "no section 'Nosuch'" in e
+             and whole.startswith("WARNING: contract does not validate:"), (whole, r))
+    crlf.unlink()
+    crlf.parent.rmdir()
+    # A last line without a newline: the parts print no newline the file lacks.
+    nonl = sw / ".claude/sources/types/nonl/SOURCE.md"
+    write(nonl, b"---\ntype: nonl\n---\n# T\n## Check\nc\n## Fetch\nlast")
+    whole = run("nonl")[0].out
+    r = run("nonl", "--section", "Fetch", "--section", "Check", "--section", "top")[0]
+    st.check("sources/section-no-final-newline", r.rc == 0 and r.out == whole and whole.endswith(b"\n## Fetch\nlast"),
+             (whole, r))
+    nonl.unlink()
+    nonl.parent.rmdir()
+    for t in CONTRACTS:
+        whole = run(t)[1]
+        names = contract.section_names(posix(PLUGIN / "sources" / t / "SOURCE.md"))
+        r, o, _ = run(t, *[a for n in names[::-1] for a in ("--section", n)])
+        st.check("sources/section-all-" + t, r.rc == 0 and o == whole, "rc %d, %d bytes of %d" % (r.rc, len(o), len(whole)))
+    for n, args in SECTION_USAGE.items():
+        r, o, e = run(*args)
+        st.eq("sources/section-usage-" + n, (1, "", CONTRACT_USAGE), (r.rc, o, e))
 
 
 @pytest.mark.parametrize("name", [pytest.param(n, id=n) for n in NAMES])
