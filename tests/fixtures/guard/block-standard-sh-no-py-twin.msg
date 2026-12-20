@@ -1,0 +1,1 @@
+wiki guard: the plugin's source wrappers run only in the call form: {wiki} run ms-teams <wrapper> <arguments>, as the type's contract lists them ({wiki} sources contract ms-teams); a plain call of snapshot.sh is refused.
