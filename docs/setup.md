@@ -166,8 +166,8 @@ Checked on Linux with one personal account (Copilot CLI 1.0.129 and Claude Code,
 
 **1. A Google Cloud project, once per Google account** ([Google's guide](https://developers.google.com/workspace/guides/configure-mcp-servers)), in the Cloud console:
 1. Create a project and onboard it in **Personal mode** (no app verification, and the sign-in doesn't expire after 7 days).
-2. For each service you use, enable **both** the product API and the MCP service: `drive.googleapis.com` and `drivemcp.googleapis.com`, `gmail.googleapis.com` and `gmailmcp.googleapis.com`, `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, `tasksmcp.googleapis.com` (and `tasks.googleapis.com` if Tasks answers 403). With only the MCP service the sign-in works and the server then answers HTTP 403.
-3. Create one OAuth client of type **Desktop app**, with **"Use this client for an AI-powered agent"** ticked (without it calls fail with `invalid token`). Keep its client ID and secret out of every repository and chat.
+2. In this same project (check the project picker: the OAuth client below must belong to it), for each service you use, enable **both** the product API and the MCP service: `drive.googleapis.com` and `drivemcp.googleapis.com`, `gmail.googleapis.com` and `gmailmcp.googleapis.com`, `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`, `tasksmcp.googleapis.com` (and `tasks.googleapis.com` if Tasks answers 403). With only the MCP service the sign-in works and the server then answers HTTP 403.
+3. In the same project, create one OAuth client of type **Desktop app**, with **"Use this client for an AI-powered agent"** ticked (without it calls fail with `invalid token`). Keep its client ID and secret out of every repository and chat.
 
 **2. Copilot CLI.** Add the servers you use to `mcpServers` in `~/.copilot/mcp-config.json` (on Windows under your user profile), keeping what is there. The keys must be spelled like this, and always `/mcp/v1`, never `/mcp/v1self` (it leaves results out without saying so). `tools` hides every write tool from Copilot.
 ```json
@@ -216,14 +216,14 @@ claude mcp add-json --scope user google_gmail '{"type":"http","url":"https://gma
 claude mcp add-json --scope user google_calendar '{"type":"http","url":"https://calendarmcp.googleapis.com/mcp/v1","oauth":{"clientId":"<client id>","callbackPort":53682,"scopes":"https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly"}}' --client-secret
 claude mcp add-json --scope user google_tasks '{"type":"http","url":"https://tasksmcp.googleapis.com/mcp/v1","oauth":{"clientId":"<client id>","callbackPort":53682,"scopes":"https://www.googleapis.com/auth/tasks.readonly"}}' --client-secret
 ```
-`--client-secret` asks for the secret; or set it in the environment variable `MCP_CLIENT_SECRET` for that command. Then start `claude`, type `/mcp` and sign in to each server. A Drive source uses `google_drive` by default; Gmail sources use the claude.ai connector (it can download attachments), and there is no Tasks connector, so ad hoc Tasks needs `google_tasks`.
+`--client-secret` asks for the secret; or set it in the environment variable `MCP_CLIENT_SECRET` for that command. Then start `claude`, type `/mcp` and sign in to each server. A Drive source uses `google_drive` by default. If its folders hold small files that can't be read as text (`.drawio`, `.svg`, archives), choose the claude.ai connector when `/wiki:bind-reader` asks: one under about 37 KB may come back from Google's server in a form the wiki can't save, and is then skipped, while the connector saves it (not yet seen in Claude Code, so nothing may be lost). Gmail sources use the claude.ai connector (it can download attachments), and there is no Tasks connector, so ad hoc Tasks needs `google_tasks`.
 
 **Read-only.** The consent screen must list only read access. **Decline any consent that lists more**, also one that comes up later during a call. Google then refuses every write, whatever tool is called.
 
 **Where sign-ins live:** Copilot keeps the secret and the tokens in its own store, Claude Code in the system keychain or its credentials file; neither in the config above. The guard refuses edits to MCP config but doesn't cover reads of those stores. To undo a sign-in, remove the app's access in your Google account (Security, third-party connections).
 
 **If it fails**
-- **HTTP 403 after a good sign-in:** the product API isn't enabled beside the MCP service (step 1.2).
+- **HTTP 403 after a good sign-in:** the product API isn't enabled beside the MCP service, or they are enabled in another project than the OAuth client's (step 1.2).
 - **`invalid token`:** the AI-agent tick on the OAuth client is missing (step 1.3).
 - **The server looks connected but calls fail:** it lists its tools signed out too; sign in again (`/mcp auth <key>`, or `/mcp` in Claude Code).
 

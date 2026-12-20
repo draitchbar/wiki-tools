@@ -110,6 +110,14 @@ def copilot_added(svc):
     return instance(svc, connector_items(svc) + google_items(svc, " @copilot"), " @copilot")
 
 
+def google_only(svc):
+    return instance(svc, google_items(svc), "", con=False)
+
+
+def google_only_copilot(svc):
+    return instance(svc, google_items(svc, " @copilot"), " @copilot", con=False)
+
+
 def wiki_of(tmp_path, text):
     w = tmp_path / "gmw"
     git(tmp_path, "init", "-q", "gmw")
@@ -169,7 +177,8 @@ def test_tools_match_fixture(svc):
 
 
 @each
-@pytest.mark.parametrize("draft", [google_first, connector_first, copilot_added])
+@pytest.mark.parametrize("draft", [google_first, connector_first, copilot_added, google_only,
+                                   google_only_copilot])
 def test_drafted_instances_validate(svc, draft, tmp_path):
     w = wiki_of(tmp_path, draft(svc))
     assert reader_checks.instance_errors(w, "g", posix(PLUGIN)) == []
@@ -205,6 +214,24 @@ def test_select_copilot_only_items(svc, tmp_path):
     assert dict(found(svc, w, COPILOT, copilot_names(svc).values()).picked) == copilot_names(svc)
     assert found(svc, w, LOCAL, google_names(svc).values()).out is not None
     assert found(svc, w, COPILOT).out is not None
+
+
+@each
+def test_google_only_instance(svc, tmp_path, cli):
+    """Only Google's items: untagged, both clients read and Claude needs the
+    rules; all `@copilot`, Claude has no reader and needs no rule."""
+    w = wiki_of(tmp_path, google_only(svc))
+    sel = found(svc, w, LOCAL, google_names(svc).values(), con_names(svc).values())
+    assert sel.out is None and dict(sel.picked) == google_names(svc)
+    assert dict(found(svc, w, COPILOT, copilot_names(svc).values()).picked) == copilot_names(svc)
+    assert settings(cli, svc, w) == (set(google_names(svc).values()),
+                                     {"mcp__%s__%s" % (svc.server, t) for t in google_deny(svc)})
+    write(tmp_path / "gmw" / INST / "g.md", google_only_copilot(svc))
+    assert found(svc, w, LOCAL, google_names(svc).values(), con_names(svc).values()).out is not None
+    sel = found(svc, w, COPILOT, copilot_names(svc).values())
+    assert sel.out is None and dict(sel.picked) == copilot_names(svc)
+    out = cli("sources", "settings", svc.type, "--key", "g", cwd=w).out.decode("utf-8")
+    assert svc.server not in out, out
 
 
 def settings(cli, svc, w):
@@ -311,6 +338,28 @@ def test_drive_downloads_text():
     head = DRIVE.text.split("\n## Bind\n")[0]
     assert "comments when they may matter, PDFs through **read file**, no known limit" in head
     assert "{wiki} expand-saved <key> '<saved file>'" in head
+
+
+def test_core_base64_rule():
+    """The core file-reading rules agree: the model writes base64 out only
+    where a contract says so (Gmail's and Teams' do), and name no source."""
+    core = (PLUGIN / "skills" / "ingest" / "reading-files.md").read_text(encoding="utf-8")
+    line = next(ln for ln in core.splitlines() if ln.startswith("- **Base64 downloads**"))
+    assert "Write base64 into a file yourself only where the source's contract says so" in line
+    assert "a file you wrote the base64 into" not in core and "Google" not in line
+
+
+def test_drive_probe_and_choice_text():
+    """A folder that can't be opened is no failed probe, anything unclear
+    is; the bind question states what Google's server may lose in Claude."""
+    head, bind = DRIVE.text.split("\n## Bind\n")[0], section(DRIVE, "Bind")
+    folder = next(ln for ln in head.splitlines() if ln.startswith("- **About this folder**"))
+    assert "no failed probe" in folder and "Check's step 3" in folder and "goes on with the other folders" in folder
+    other = next(ln for ln in head.splitlines() if ln.startswith("- **Anything else**"))
+    assert "or unclear" in other and "isn't enabled" in other and "a failed Check" in other
+    choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
+    assert "recommending Google's server" in choice and "under about 37 KB" in choice
+    assert "recommend the connector instead" in choice and "hasn't been seen" in choice
 
 
 # docs/setup.md, "Google's MCP servers": all four servers.
