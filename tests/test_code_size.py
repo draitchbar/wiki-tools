@@ -45,7 +45,9 @@ CEILINGS = {
     # Lowered to 1406 by the cloud setting's review: cloud_missing moved to readers.py.
     # Raised from 1406 by W1 (google-mcp): copilot_reads, the data file's rows and problems for wiki-check.
     # Then lowered by 36 by step K (k2-retire): instance-fields, the bash bridge's only command, gone.
-    "plugins/wiki/scripts/sourcelib.py": 1402,
+    # Raised from 1402 by issue #260: a reader_allow cache item not among the contract's
+    # recommended_tools rules refused, naming them; the reader_allow checks split out (_allow_errors).
+    "plugins/wiki/scripts/sourcelib.py": 1416,
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).

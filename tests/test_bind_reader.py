@@ -172,6 +172,14 @@ def test_skill_carries_bind_extras():
     assert not re.search(r"teams|outlook|Microsoft", body, re.I)
 
 
+def test_skill_reader_allow_as_written():
+    """A contract's recommended rule goes in reader_allow exactly as written
+    (issue #260): `sources settings` narrows it, never the item."""
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    assert "copied exactly as the contract writes it, stars included" in text
+    assert "never narrow it by hand; `{wiki} sources settings <type> --key <key>` narrows it" in text
+
+
 # Names of sources, servers and tools the skill must not carry: they belong
 # in each contract's `## Bind` (docs/adr.md, 2).
 _SOURCE_WORDS = re.compile(r"jira|atlassian|rovo|confluence|gmail|google|drive|onenote|proton|teams|outlook|"
