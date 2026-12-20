@@ -89,6 +89,18 @@ def test_skill_rules():
     assert "**stops**" in text
 
 
+@pytest.mark.checks("bind-reader/one-word-key")
+def test_one_word_key():
+    """Extra words after the key are not part of it and not dropped
+    silently: the skill stops before any command and asks for one key
+    (issue 257)."""
+    text = SKILL.read_text(encoding="utf-8")
+    rule = next(line for line in text.splitlines() if line.startswith("- `$ARGUMENTS` must be"))
+    assert "exactly one word" in rule and "more than one word" in rule
+    assert "stop before any command and ask for one instance key" in rule
+    assert text.index(rule) < text.index("{wiki} sources show $ARGUMENTS")
+
+
 @pytest.mark.checks("bind-reader/ms-teams-contract")
 def test_ms_teams_contract():
     """ms-teams (docs/adr.md 10): Check stops for a parameter's unbound
