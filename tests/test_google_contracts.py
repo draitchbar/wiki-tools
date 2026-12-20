@@ -425,7 +425,7 @@ def test_gmail_already_held_text():
     assert "same subject, sender and day is not enough" in held and "When in doubt, it is new" in held
     rows = next(ln for ln in lines if ln.startswith("- **Another reader's rows:**"))
     assert "only where any row of this key that names threads came through another reader, or doesn't say which" in rows
-    assert "read again, once" in rows and "not yet checked" in rows and "Never skip reading it" in rows
+    assert "read again, once" in rows and "one thread checked" in rows and "Never skip reading it" in rows
     assert "read it, and all of it is new, but for the two cases below" in new
     assert "rows that read threads but name no thread IDs and the citation is older than its first row with them" in new
     assert "1 skipped (reader: claude.ai connector); thread IDs: 18f0a1b2c3d4e5f6" in head
