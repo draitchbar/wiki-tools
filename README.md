@@ -115,6 +115,26 @@ Then restart `copilot` in the wiki. On a machine with both agents, Copilot may r
 
 OCR and what each source needs: [`docs/setup.md`](docs/setup.md), "Per machine". Full walkthrough: "Setting up a wiki" (Claude Code) and "Copilot only" there.
 
+## Sources
+
+A **source** is where the wiki's facts come from: a mailbox, a drive, a project tracker, a folder of files. The agent reads a source and writes what it learns into the wiki's pages, each claim citing the message, file or issue it came from. It never writes back to a source: every source is read-only.
+
+The plugin comes with these source types:
+
+| Source type | What the wiki reads |
+|---|---|
+| `raw` (always there) | Files you put in the wiki's own `raw/` folder: PDFs, notes, exports |
+| `local-folder` | A folder elsewhere on your machine |
+| `gmail` | Mail, filtered by labels or senders |
+| `google-drive` | Files in Drive folders |
+| `ms-teams` | Teams channels, chats and their files |
+| `jira` | Jira issues |
+| `onenote` | OneNote notebooks |
+| `proton-files` | Files in Proton Drive |
+| `codebase` | A git repository; too big to read in full, so it is researched per question (`/wiki:research`) instead of ingested |
+
+A wiki can have several sources of one type, each with its own key, e.g. `work-mail` and `home-mail`, both `gmail`. You add one with `/wiki:add-source <type> <key>`, then bring its new material in with `/wiki:ingest <key>`. For a type read through an online service, the agent also needs a **reader**: the connector or MCP server that reaches the service. `/wiki:bind-reader <key>` sets it up; what each type needs is in [`docs/setup.md`](docs/setup.md), "Per machine". A wiki can also define a source type of its own ([`docs/sources.md`](docs/sources.md)).
+
 ## Use it
 
 Start `claude` or `copilot` in the wiki's folder. The commands are the same in both:
