@@ -556,15 +556,24 @@ def _edge_block():
 
 @pytest.mark.parametrize("s", [LOCAL, CLOUD], ids=["local", "cloud"])
 def test_show_lines_today(s, on):
-    """Gmail's literal bindings print as sources.reader_names did, byte for
-    byte, with no surface block in Claude sessions. Jira's contract has
-    `probe:` (J3), so the tracker's `show` adds the surface block and the
-    probe line after the 7 lines of the cloud-names block: each item's
+    """Gmail's literal bindings print as pinned, byte for byte: the
+    cloud-names block, then, since its contract has `probe:` (google-mcp,
+    G), the surface block and the probe line; in a cloud session only the
+    surface's name and each item's cloud name differ. Jira's contract has
+    `probe:` too (J3), so the tracker's `show` adds the same after the 7
+    lines of its cloud-names block: each item's
     state (in a cloud session the two dispatcher items are not usable,
     their limit holds only under the bound name)."""
     f = GUARD_WIKI + "/.claude/sources/instances/gmail.md"
     c = contract.contract(GUARD_WIKI, "gmail", posix(PLUGIN))
-    assert readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s) == _edge_block()
+    want = _edge_block()
+    assert len(want) == 15 and want[7] == "Reader items in this session (claude-local):"
+    assert want[-1] == "Probe: list labels (the contract's probe: list labels)"
+    if s.name == "claude-cloud":
+        want[7] = "Reader items in this session (claude-cloud):"
+        want[8:14] = ["%s (as %s)" % (ln, ln.split(": ")[1].replace("mcp__claude_ai_Gmail__", "mcp__Gmail__"))
+                      for ln in want[8:14]]
+    assert readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s) == want
     f = GUARD_WIKI + "/.claude/sources/instances/tracker.md"
     c = contract.contract(GUARD_WIKI, "jira", posix(PLUGIN))
     lines = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, s)

@@ -19,7 +19,7 @@ import pytest
 import reader_checks
 import readers
 import sourcelib
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 FIXTURE = json.loads((TESTS / "fixtures" / "google-mcp" / "tools.json").read_text(encoding="utf-8"))
@@ -38,6 +38,8 @@ class Service(NamedTuple):
     params: str  # the instance's parameter lines
     read_deny: set  # read tools denied too
     unbound: set  # operations Google's server can't do
+    con_head: str  # what opens the connector's part of `## Bind`
+    default: str  # the reader the bind question recommends in Claude
 
     @property
     def path(self):
@@ -56,8 +58,13 @@ DRIVE = Service(
     con_deny=("create_file", "copy_file", "update_file", "share_file", "trash_file", "request_access",
               "get_file_permissions"),
     probe="get item", params="folders:\n  - Receipts (1AbCdEf)\n", read_deny={"get_file_permissions"},
-    unbound={"show scope"})
-SERVICES = [pytest.param(DRIVE, id="google-drive")]
+    unbound={"show scope"}, con_head="**The connector**", default="Google's server")
+GMAIL = Service(
+    type="gmail", server="google_gmail", connector=GMAIL_T, con_tools=GMAIL_OPS, con_deny=GMAIL_DENY,
+    probe="list labels", params="labels:\n  - Receipts\n", read_deny={"list_drafts", "get_draft"},
+    unbound={"show scope", "download attachment"}, con_head="**The claude.ai Gmail connector.**",
+    default="the connector")
+SERVICES = [pytest.param(DRIVE, id="google-drive"), pytest.param(GMAIL, id="gmail")]
 each = pytest.mark.parametrize("svc", SERVICES)
 
 
@@ -98,7 +105,10 @@ def instance(svc, reader, mark=None, con=True):
 
 
 def google_first(svc):
-    return instance(svc, google_items(svc) + connector_items(svc), "")
+    """Google's items first. Operations only the connector does are left out:
+    Gmail's **download attachment** can't use Google's attachment IDs."""
+    con = [i for i in connector_items(svc) if i.split(":")[0] in google_tools(svc)]
+    return instance(svc, google_items(svc) + con, "")
 
 
 def connector_first(svc):
@@ -143,6 +153,11 @@ def google_names(svc):
     return {op: "mcp__%s__%s" % (svc.server, t) for op, t in google_tools(svc).items()}
 
 
+def con_both(svc):
+    """The connector's tools for the operations Google's server does too."""
+    return {o: n for o, n in con_names(svc).items() if o in google_tools(svc)}
+
+
 def copilot_names(svc):
     return {op: "%s-%s" % (svc.server, t) for op, t in google_tools(svc).items()}
 
@@ -173,7 +188,7 @@ def test_tools_match_fixture(svc):
     assert len(deny) == len(set(deny)) and set(deny) == (set(tools) - reads) | svc.read_deny
     for t in reads - bound - set(deny):
         assert "`%s`" % t in section(svc, "Bind"), t
-    assert set(svc.con_deny) <= set(re.findall(r"`([a-z_]+)`", section(svc, "Bind").split("**The connector**", 1)[1]))
+    assert set(svc.con_deny) <= set(re.findall(r"`([a-z_]+)`", section(svc, "Bind").split("\n" + svc.con_head, 1)[1]))
 
 
 @each
@@ -189,11 +204,12 @@ def test_drafted_instances_validate(svc, draft, tmp_path):
 def test_select_follows_order(svc, tmp_path):
     """Claude with both readers takes the instance's first; with one, that
     one. Copilot takes Google's whatever the order."""
-    google, con = google_names(svc), con_names(svc)
+    google, con, both = google_names(svc), con_names(svc), con_both(svc)
     w = wiki_of(tmp_path, google_first(svc))
     sel = found(svc, w, LOCAL, google.values(), con.values())
-    assert sel.out is None and dict(sel.picked) == google and sel.probe == (svc.probe, google[svc.probe])
-    assert dict(found(svc, w, LOCAL, con.values()).picked) == con
+    assert sel.out is None and dict(sel.picked) == google
+    assert sel.probe == (svc.probe, google[svc.probe])
+    assert dict(found(svc, w, LOCAL, con.values()).picked) == both
     assert dict(found(svc, w, COPILOT, copilot_names(svc).values()).picked) == copilot_names(svc)
     write(tmp_path / "gmw" / INST / "g.md", connector_first(svc))
     sel = found(svc, w, LOCAL, google.values(), con.values())
@@ -250,7 +266,7 @@ def test_settings_untagged(svc, tmp_path, cli):
     con_deny = {svc.connector + t for t in svc.con_deny}
     rules = {"mcp__%s__%s" % (svc.server, t) for t in google_deny(svc)}
     allow, deny = settings(cli, svc, w)
-    assert allow == {*google_names(svc).values(), *con_names(svc).values()} and deny == rules | con_deny
+    assert allow == {*google_names(svc).values(), *con_both(svc).values()} and deny == rules | con_deny
     write(tmp_path / "gmw/.claude/settings.json", json.dumps(
         {"permissions": {"allow": sorted(con_names(svc).values()), "deny": sorted(con_deny)}}))
     r = cli("sources", "check-settings", cwd=w)
@@ -333,6 +349,8 @@ def test_drive_downloads_text():
     assert "otherwise report the file as skipped, with its size" in fetch
     assert "must equal the file's size from **get item**" in fetch
     assert "--raw" in fetch and "<ms>-copilot-tool-output-<32 hex>.txt" in fetch
+    # Seen live: Copilot CLI saves JSON, Claude Code the raw file.
+    assert "(no `--raw`). **Claude Code:** a binary file saved as raw bytes" in bind
     for note in ("comments: never", "PDFs: download first", "download limit: 10 MB"):
         assert "`%s`" % note in bind, note
     head = DRIVE.text.split("\n## Bind\n")[0]
@@ -360,6 +378,83 @@ def test_drive_probe_and_choice_text():
     choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
     assert "recommending Google's server" in choice and "under about 37 KB" in choice
     assert "recommend the connector instead" in choice and "hasn't been seen" in choice
+
+
+@each
+def test_bind_default(svc):
+    """The bind question recommends the owner's default per source."""
+    choice = next(ln for ln in section(svc, "Bind").splitlines() if ln.startswith("**The order is the choice.**"))
+    assert "ask which one this source uses, recommending %s, and say the trade-off" % svc.default in choice
+
+
+def test_gmail_attachment_text():
+    """Gmail: Google's server downloads nothing, so a Google-first instance
+    drops the connector's download item; the bind question says the cost."""
+    bind = section(GMAIL, "Bind")
+    choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
+    assert "no attachment can be fetched" in choice and "falls back to the connector, such as a cloud one" in choice
+    assert "With Google's server first, leave out the connector's **download attachment** item" in choice
+    assert "draft `reader_allow` with `Edit(~/.cache/wiki-sources/*/*/**)`" in choice
+    assert "**no attachment download** in any client" in bind
+    assert "otherwise ask the user to save it to `raw/`" in section(GMAIL, "Fetch")
+    assert con_both(DRIVE) == con_names(DRIVE)
+    assert set(con_names(GMAIL)) - set(con_both(GMAIL)) == {"download attachment"}
+
+
+def test_gmail_labels_every_ingest():
+    """Gmail: a renamed or deleted label finds nothing without an error, so
+    every ingest, not only one that runs Check, compares the labels with the
+    probe's list before it lists anything."""
+    head = GMAIL.text.split("\n## Bind\n")[0]
+    probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
+    assert "every error is a failed Check" in probe
+    assert "**Every ingest** compares the instance's labels with this list as Check's step 3 says" in probe
+    assert "missing or differs, do that step and list nothing until it is settled" in probe
+    assert "unattended: the source fails" in probe and "audit or clarify re-read goes on" in probe
+    assert "If a name is missing or differs" in section(GMAIL, "Check")
+
+
+def test_gmail_already_held_text():
+    """Gmail: a new thread is never taken for a known one by its subject,
+    sender and day; the comparison is only for rows of another or an unnamed
+    reader, so each row names its reader before the thread IDs."""
+    head, new = GMAIL.text.split("\n## Bind\n")[0], section(GMAIL, "List new")
+    lines = new.splitlines()
+    held = next(ln for ln in lines if ln.startswith("**Already held.**"))
+    assert "only if they cite it **and** already state its facts" in held
+    assert "same subject, sender and day is not enough" in held and "When in doubt, it is new" in held
+    rows = next(ln for ln in lines if ln.startswith("- **Another reader's rows:**"))
+    assert "only where any row of this key that names threads came through another reader, or doesn't say which" in rows
+    assert "read again, once" in rows and "not yet checked" in rows and "Never skip reading it" in rows
+    assert "read it, and all of it is new, but for the two cases below" in new
+    assert "rows that read threads but name no thread IDs and the citation is older than its first row with them" in new
+    assert "1 skipped (reader: claude.ai connector); thread IDs: 18f0a1b2c3d4e5f6" in head
+    assert "`(reader: google_gmail)`" in head
+
+
+def test_gmail_list_new_text():
+    """Gmail: paging by token with the connector's split kept as the
+    default; message dates and row dates are compared in one time zone."""
+    head, new = GMAIL.text.split("\n## Bind\n")[0], section(GMAIL, "List new")
+    assert "A missing line means `next page: no` and `newest dates: thread dates`" in head
+    for note in ("next page: yes", "newest dates: search threads"):
+        assert "`%s`" % note in section(GMAIL, "Bind") and "`%s`" % note in new, note
+    assert "first page is full and has no next-page field is split" in new and "halve its date range" in new
+    assert "Compare the two in one time zone" in new and "if the row is only one day later" in new
+
+
+def test_gmail_cloud_takes_connector(tmp_path):
+    """A cloud session has the connector only, under its cloud names: it
+    reads through it in either order, without downloads where Google's server is first."""
+    w = wiki_of(tmp_path, google_first(GMAIL))
+    cloud_on(tmp_path / "gmw")
+    cloud = readers.Session("claude-cloud", False, lambda _: "/bin/x")
+    want = {o: n.replace(GMAIL_T, "mcp__Gmail__") for o, n in con_names(GMAIL).items()}
+    for draft in (google_first, connector_first, copilot_added):
+        write(tmp_path / "gmw" / INST / "g.md", draft(GMAIL))
+        sel = found(GMAIL, w, cloud, want.values())
+        left = {"download attachment"} if draft is google_first else set()
+        assert sel.out is None and dict(sel.picked) == {o: n for o, n in want.items() if o not in left}
 
 
 # docs/setup.md, "Google's MCP servers": all four servers.
