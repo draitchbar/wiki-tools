@@ -132,6 +132,29 @@ def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
     return None
 
 
+def account_note(users: list[str]) -> str:
+    """status's line on the gh account the wrappers would use here, for an
+    instance with gh_user: the name only, never the token. Logins that
+    are none are left out, as fetch leaves them out."""
+    users = [u for u in users if LOGIN.fullmatch(u)]
+    gh = tool("gh")
+    if not gh:
+        return "gh account: none (gh not found on PATH)"
+    picked = pick_account(gh, users)
+    if picked:
+        return ("gh account: %s (the first of gh_user with a token here; for PR and issue operations, and for "
+                "fetch with an https GitHub remote)" % picked[0])
+    return ("gh account: none (gh has no token for %s; PR and issue operations are off and fetch uses the user's "
+            "git credentials; the user runs gh auth login)" % (", ".join(users) or "a login in gh_user"))
+
+
+def said(errs: bytes) -> str:
+    """What git said went wrong: the first fatal: or error: line of its
+    stderr, else its first line, "" if it said nothing."""
+    got = lines(errs.replace(b"\r", b""))
+    return next((ln for ln in got if ln.startswith(("fatal:", "error:"))), got[0] if got else "")
+
+
 def _not_here(p: str) -> bool:
     """A root written for another platform: a /home/... (Git Bash or Linux)
     path on Windows, which native() couldn't convert; a C:/... on Linux."""
@@ -215,9 +238,7 @@ class Repo:
                     got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
             if p.returncode not in ok:
                 errs.seek(0)
-                said = lines(errs.read().replace(b"\r", b""))
-                why = next((ln for ln in said if ln.startswith(("fatal:", "error:"))), said[0] if said else "")
-                raise Refused("git %s failed: %s" % (args[0], why or "exit code %d" % p.returncode))
+                raise Refused("git %s failed: %s" % (args[0], said(errs.read()) or "exit code %d" % p.returncode))
         return got, False
 
     def out1(self, *args: str) -> str | None:
@@ -318,7 +339,9 @@ class Repo:
     def fetch_note(self) -> None:
         """When the remote refs were last fetched (status, drift-all).
         FETCH_HEAD only says when something fetched: the user's own git
-        fetch touches it too, so it never stands for a fetch by this wrapper."""
+        fetch touches it too, so it never stands for a fetch by this wrapper;
+        it is reported as a fetch from outside only when it is newer than
+        this wrapper's last fetch and its last failed one."""
         fh, stamp, failed = self.git_path("FETCH_HEAD"), self.cached("last-fetch"), self.cached("fetch-failed")
         st, pid, when = self.fetch_state()
         if os.path.isfile(stamp):
@@ -327,7 +350,8 @@ class Repo:
             out("last fetch: none by git.py")
         else:
             out("last fetch: never")
-        if st == 1 and os.path.isfile(fh) and newer(fh, stamp):
+        # A fetch by git.py that failed touched FETCH_HEAD too: not "outside".
+        if st == 1 and os.path.isfile(fh) and newer(fh, stamp) and newer(fh, failed):
             out("remote refs: fetched %s outside git.py (e.g. by the user); the ref above is as of then"
                 % time.strftime("%Y-%m-%d %H:%M", time.localtime(os.stat(fh).st_mtime)))
         if st == 0:
@@ -340,8 +364,8 @@ class Repo:
 
 
 def firstline(f: str) -> str:
-    with open(f, "rb") as fh:
-        return text(fh.readline().rstrip(b"\n"))
+    with open(f, "rb") as fh:  # a marker written on Windows ends in CR LF
+        return text(fh.readline().rstrip(b"\r\n"))
 
 
 def newer(a: str, b: str) -> bool:

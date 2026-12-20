@@ -15,8 +15,12 @@
   -e, or starts with a bracket. files searches path names, with Python's
   regexes; see gitgrep.py)
   {wiki} run codebase git.py <key> show     <rev> '<path>' [Lx-Ly]
+  (the range also as two numbers, `show <rev> '<path>' 160 200`, or on the
+  path as a citation has it, `show <rev> '<path>#L160-L200'`; no flags)
   {wiki} run codebase git.py <key> ls       <rev> ['<path>']
   {wiki} run codebase git.py <key> log      <rev> ['<path>' [Lx-Ly]]
+  (with -n <k>, anywhere after the operation, the newest k commits only,
+  k from 1 to 50; without it 50. No other flag)
   {wiki} run codebase git.py <key> blame    <rev> '<path>' Lx-Ly
   {wiki} run codebase git.py <key> branches ['<text>']
   {wiki} run codebase git.py <key> contains <rev>
@@ -56,7 +60,11 @@ runs at a time: while it runs, <cache>/fetch-running holds its PID and
 start time; at the end it records its completion in <cache>/last-fetch, or
 a failure in <cache>/fetch-failed. status reports all three, a marker whose
 process is gone (or older than FETCH_MAX_AGE) as stale, and a fetch by
-anything else (FETCH_HEAD newer than last-fetch) as outside git.py.
+anything else (FETCH_HEAD newer than both last-fetch and fetch-failed: a
+failed fetch touches FETCH_HEAD too) as outside git.py. A failed fetch that
+used a gh account quotes git's own first fatal: or error: line, in its
+message and in fetch-failed; status also names the gh account that would
+be used (the name, never the token).
 
 <rev> is a commit SHA (7 to 40 hex) or a ref name (origin/main, a tag),
 or "ref" for the instance's ref. Paths are relative to the repository's top
@@ -110,11 +118,16 @@ from wrapperlib import Refused, out  # noqa: E402
 OPS = ("status resolve fetch grep igrep files show ls log blame branches contains drift verify "
        "drift-all verify-all").split()
 NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 1),
-         "show": (2, 3), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
+         "show": (2, 4), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
 # The normalising pass (_flags): per operation, its flags (each with what
-# its value is, "" for none) and how a refusal names them.
-FLAGS = {"grep": gitgrep.GREP, "igrep": gitgrep.GREP, "files": gitgrep.FILES}
+# its value is, "" for none), how a refusal names them, and what it adds.
+_DASH = " (a regex that starts with - goes after -e, or starts with a bracket: '[-]x')"
+FLAGS = {"grep": (*gitgrep.GREP, _DASH), "igrep": (*gitgrep.GREP, _DASH), "files": (*gitgrep.FILES, _DASH),
+         "log": ({"-n": "a number of commits"}, "-n <k> (the newest k commits, k from 1 to 50) and no other flag",
+                 ""),
+         "show": ({}, "no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
+                      "'<path>#Lx-Ly'", "")}
 _VALUED = ("-e", "-x", "-A", "-B", "-C")
 SHOW_DEFAULT = 400
 SHOW_MAX = 600
@@ -124,6 +137,8 @@ USAGE = "usage: git.py <key> <%s> [args]; see the comment at the top of git.py" 
 
 _SHA = re.compile(r"[0-9a-f]{7,40}", re.ASCII)
 _FILTER = re.compile(r"[A-Za-z0-9._/-]{1,100}", re.ASCII)
+_NUM = re.compile(r"[0-9]{1,7}", re.ASCII)
+_CITED = re.compile(r"(.+)#(L[0-9]{1,7}(?:-L?[0-9]{1,7})?)", re.ASCII | re.DOTALL)
 
 
 # --- the operations ----------------------------------------------------------
@@ -140,6 +155,8 @@ def op_status(r: Repo, args: list[str]) -> int:
     for s in r.skipped:
         out("root skipped: " + s)
     out("remote: %s %s%s" % (remote, url, " (GitHub %s)" % repo if repo else ""))
+    if r.inst.values("gh_user"):
+        out(gitrepo.account_note(r.inst.values("gh_user")))
     out("checkout: %s @ %s, %s" % (branch, head[:12], "%d uncommitted changes in the root" % dirty
                                    if dirty else "clean"))
     rsha = r.out1("rev-parse", "--verify", "--quiet", r.iref + "^{commit}")
@@ -230,9 +247,13 @@ def op_fetch(r: Repo, args: list[str]) -> int:
         err(e)
         sha = r.out1("rev-parse", "--verify", "--quiet", r.iref + "^{commit}") if rc == 0 else None
         if not sha:
-            msg = ("fetch from '%s' failed (using %s; started %s). git never prompts here: with an https "
-                   "GitHub remote, set gh_user in the instance, or fix the git credentials." % (remote, via, t0)
-                   if rc else "fetched, but '%s' is not found." % r.iref)
+            msg = "fetched, but '%s' is not found." % r.iref
+            if rc and via.startswith("gh account "):  # not about which credentials: git's own reason
+                msg = "fetch from '%s' failed (using %s; started %s): %s. See git's message above." % (
+                    remote, via, t0, (gitrepo.said(e) or "git exit code %d" % rc)[:200].rstrip("."))
+            elif rc:
+                msg = ("fetch from '%s' failed (using %s; started %s). git never prompts here: with an https "
+                       "GitHub remote, set gh_user in the instance, or fix the git credentials." % (remote, via, t0))
             with open(cache + "/fetch-failed", "w", encoding="utf-8") as f:
                 f.write("%s: %s\n" % (t0, msg))
             raise Refused(msg)
@@ -248,10 +269,19 @@ def op_fetch(r: Repo, args: list[str]) -> int:
 
 def op_show(r: Repo, args: list[str]) -> int:
     sha = r.rev(args[0])
-    p = r.path_ok(args[1])
+    given, span = args[1], args[2:]
+    cited = _CITED.fullmatch(given) if not span else None
+    if cited:  # '<path>#Lx-Ly', as a citation has it
+        given, span = cited.group(1), [cited.group(2)]
+    if len(span) == 2:
+        if not all(_NUM.fullmatch(a) for a in span):
+            raise Refused("'%s %s': 'show' takes the range as Lx-Ly or as two line numbers (show <rev> '<path>' "
+                          "160 200)." % (span[0], span[1]))
+        span = ["-".join(span)]
+    p = r.path_ok(given)
     if not r.is_blob(sha, p):
         raise Refused("'%s' is not a file at %s (a folder? use ls)." % (p, sha[:12]))
-    x, y = gitrepo.rng(args[2]) if len(args) == 3 else (1, SHOW_DEFAULT)
+    x, y = gitrepo.rng(span[0]) if span else (1, SHOW_DEFAULT)
     if y - x + 1 > SHOW_MAX:
         raise Refused("at most %d lines per call." % SHOW_MAX)
     rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
@@ -289,23 +319,35 @@ def op_ls(r: Repo, args: list[str]) -> int:
     return 0
 
 
-def op_log(r: Repo, args: list[str]) -> int:
+def _log_n(opts: list[gitgrep.Opt]) -> str:
+    """log's -n <k>: how many commits, LOG_CAP without it; the last one counts."""
+    k = str(LOG_CAP)
+    for _, v, _ in opts:
+        if not re.fullmatch(r"[0-9]{1,3}", v, re.ASCII) or not 1 <= int(v) <= LOG_CAP:
+            raise Refused("'%s': log -n takes a number of commits from 1 to %d (at most %d commits per call; "
+                          "narrow the path or the range for older ones)." % (v, LOG_CAP, LOG_CAP))
+        k = str(int(v))
+    return k
+
+
+def op_log(r: Repo, args: list[str], opts: list[gitgrep.Opt]) -> int:
     sha = r.rev(args[0])
     fmt = "--format=%h %cs %an: %s"
+    k = _log_n(opts)
     if len(args) == 3:
         p = r.path_ok(args[1])
         x, y = gitrepo.rng(args[2])
         if not r.is_blob(sha, p):
             raise Refused("'%s' is not a file at %s." % (p, sha[:12]))
         out("@%s log of %s#L%d-L%d" % (sha[:12], p, x, y))
-        o = r.g("log", "--no-color", "-s", "-n", str(LOG_CAP), fmt, "-L", "%d,%d:%s" % (x, y, p), sha)[1]
+        o = r.g("log", "--no-color", "-s", "-n", k, fmt, "-L", "%d,%d:%s" % (x, y, p), sha)[1]
         for ln in lines(o):
             if ln:
                 out(ln)
     else:
         p = r.path_ok(args[1]) if len(args) == 2 else r.here
         out("@%s log of %s" % (sha[:12], p))
-        rc, o, e = r.g("log", "--no-color", "-n", str(LOG_CAP), fmt, sha, "--", p)
+        rc, o, e = r.g("log", "--no-color", "-n", k, fmt, sha, "--", p)
         sys.stdout.buffer.write(o)
         err(e)
     if r.out1("rev-parse", "--is-shallow-repository") == "true":
@@ -363,7 +405,7 @@ def _ops(opts: list[gitgrep.Opt]) -> dict[str, Callable[[Repo, list[str]], int]]
             "grep": lambda r, a: gitgrep.op_grep(r, a, opts, "grep"),
             "igrep": lambda r, a: gitgrep.op_grep(r, a, opts, "igrep"),
             "files": lambda r, a: gitgrep.op_files(r, a, opts),
-            "show": op_show, "ls": op_ls, "log": op_log, "blame": op_blame, "branches": op_branches,
+            "show": op_show, "ls": op_ls, "log": lambda r, a: op_log(r, a, opts), "blame": op_blame, "branches": op_branches,
             "contains": op_contains,
             "verify": lambda r, a: gitcite.one(r, "verify", a), "drift": lambda r, a: gitcite.one(r, "drift", a),
             "verify-all": lambda r, a: gitcite.all_(r, "verify", a),
@@ -408,7 +450,7 @@ def _flags(op: str, args: list[str]) -> tuple[list[str], list[gitgrep.Opt]]:
     A flag's value is taken as it is, a -e or a -x too."""
     if op not in FLAGS:
         return args, []
-    table, named = FLAGS[op]
+    table, named, more = FLAGS[op]
     rest: list[str] = []
     opts: list[gitgrep.Opt] = []
     words = iter(args)
@@ -419,8 +461,7 @@ def _flags(op: str, args: list[str]) -> tuple[list[str], list[gitgrep.Opt]]:
                 raise Refused("%s needs %s after it." % (a, table[a]))
             opts.append((a, v, len(rest)))
         elif a.startswith("-"):
-            raise Refused("'%s': %s takes %s (a regex that starts with - goes after -e, or starts with a bracket: "
-                          "'[-]x'); for anything else see the contract." % (a, op, named))
+            raise Refused("'%s': %s takes %s%s; for anything else see the contract." % (a, op, named, more))
         else:
             rest.append(a)
     return rest, opts

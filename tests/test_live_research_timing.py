@@ -443,6 +443,41 @@ def test_grep_value_flags_are_not_pathspecs():
     assert rt.grep_pathspecs(" abc foo -l -n") == []
 
 
+@pytest.mark.parametrize(("rest", "want"), [
+    pytest.param(" -i ref 'foo'", ([], False), id="timing/grep-flag-before-rev"),
+    pytest.param(" ref -C 2 'foo' 'app/*'", (["app/*"], False), id="timing/grep-flags-scoped"),
+    pytest.param(" -C 2 -x 'app/test/*' ref 'foo' 'app/*' -l", (["app/*"], False), id="timing/grep-flags-anywhere"),
+    pytest.param(" ref -i -C 1 'foo' .", (["."], False), id="timing/grep-dot-whole-tree"),
+    pytest.param(" ref 'foo' -x 'app/test/*'", ([], False), id="timing/grep-x-is-no-pathspec"),
+    pytest.param(" ref --bulk 'foo' '*.json'", (["*.json"], True), id="timing/grep-bulk-seen"),
+    pytest.param(" --bulk -e foo -e bar ref", ([], True), id="timing/grep-bulk-before-rev-by-e"),
+    pytest.param(" ref -e foo -- 'app/*' --", (["app/*"], False), id="timing/grep-bare-dashes-skipped"),
+    pytest.param(" ref -e -- 'app/*'", (["app/*"], False), id="timing/grep-dashes-as-e-value"),
+])
+def test_grep_calls_as_git_py_reads_them(rest, want):
+    assert rt.grep_call(rest) == want
+
+
+def test_k3_greps_whole_tree_scoped_and_bulk_are_counted(tmp_path):
+    """timing/k3-greps-counted: flags before the rev and `.` are whole-tree greps, flags with values
+    leave a scoped grep scoped, `files` is no grep, and --bulk is counted when the grep ran."""
+    g = "py -3 /p/scripts/wiki.py run codebase git.py code"
+    hit = "@abc123456789 grep foo in .\nno matches"
+    cells = calls_run(
+        tmp_path,
+        (bash(f"{g} grep -i abc 'foo'"), hit, False),
+        (bash(f"{g} grep abc -C 2 'foo' 'app/*'"), hit, False),
+        (bash(f"{g} grep abc -l 'foo' ."), hit, False),
+        (bash(f"{g} grep abc 'foo' -x 'app/test/*'"), hit, False),
+        (bash(f"{g} grep abc --bulk 'foo' '*.json'"), hit, False),
+        (bash(f"{g} grep abc --bulk 'foo' -C 11"), "Exit code 1\ncodebase: '11': -C takes a number of lines from 0 "
+         "to 10 (at most 10 lines of context; for more, show the range).", True),
+        (bash(f"{g} files abc 'Foo'"), "@abc123456789 files Foo in .\nno matches", False),
+    )
+    assert (cells["wrapper"], cells["whole_greps"], cells["grep_s"]) == ("7", "3", "15")
+    assert (cells["bulk_greps"], cells["wrapper_refused"]) == ("1", "1")
+
+
 def calls_run(tmp_path, *calls):
     """A run with one agent making the given wrapper calls: (command, result body, is_error) each, 10 s apart."""
     agent = []
@@ -458,8 +493,8 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     usage = "usage: git.sh <key> <status|show> [args]; see the comment at the top of git.sh"
     cells = calls_run(
         tmp_path,
-        (bash(f"{G} show abc x.java L1-L5 extra"), f"Exit code 1\ncodebase: 'show' takes 2 to 3 arguments, got 4. {usage}", True),
-        (bash(f"{G} grep abc foo -- x"), "Exit code 1\ncodebase: '--': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
+        (bash(f"{G} show abc x.java L1-L5 a b"), f"Exit code 1\ncodebase: 'show' takes 2 to 4 arguments, got 5. {usage}", True),
+        (bash(f"{G} grep abc foo --stat x"), "Exit code 1\ncodebase: '--stat': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True),
         (bash("bash /p/sources/codebase/gh.sh code pr x7"), "Exit code 1\ncodebase-gh: pr takes a number.", True),
         (bash(f"{G} show abc 'x|y'"), "wiki guard: the call of git.sh contains '|'.", True),
         # errors that refuse nothing about the call's form
@@ -474,8 +509,35 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
 
 @pytest.mark.parametrize(("message", "refusal"), [
     ("codebase: operation 'push' is not allowed; read-only ops are: status", True),
-    ("codebase: 'grep' takes no -i; use igrep for a case-insensitive search.", True),
     ("codebase: -e needs a regex after it.", True),
+    # K3's wordings (timing/k3-refusals-counted): one made-up result each
+    ("codebase: -x needs a path after it.", True),
+    ("codebase: -A needs a number of lines after it.", True),
+    ("codebase: -n needs a number of commits after it.", True),
+    ("codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that "
+     "starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True),
+    ("codebase: '-v': files takes -i and -e '<regex>' (a regex that starts with - goes after -e, or starts with a "
+     "bracket: '[-]x'); for anything else see the contract.", True),
+    ("codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
+     "range).", True),
+    ("codebase: at most 10 -x exclusions.", True),
+    ("codebase: at most 10 pathspecs.", True),
+    ("codebase: at most 20 -e patterns.", True),
+    ("codebase: -l takes no -C: it prints file names only; leave one of them out.", True),
+    ("codebase: -e after 'x': 'grep' takes every -e before the pathspecs, and with a -e every other argument after "
+     "<rev> is a pathspec.", True),
+    ("codebase: 'grep' takes a regex after <rev>: '<regex>', or -e '<regex>' (several).", True),
+    ("codebase: 'files' takes a <rev> first, got none. usage: git.py <key> <status|files> [args]", True),
+    ("codebase: '[' is not a regex Python's re can compile (unterminated character set at position 0); files takes "
+     "Python's regexes, not git's.", True),
+    ("codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) and no other flag; for anything "
+     "else see the contract.", True),
+    ("codebase: '51': log -n takes a number of commits from 1 to 50 (at most 50 commits per call; narrow the path or "
+     "the range for older ones).", True),
+    ("codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
+     "'<path>#Lx-Ly'; for anything else see the contract.", True),
+    ("codebase: '2 L3': 'show' takes the range as Lx-Ly or as two line numbers (show <rev> '<path>' 160 200).", True),
+    ("codebase: 'show' takes 2 to 4 arguments, got 5. usage: git.py <key> <status|show> [args]", True),
     ("codebase: 'L5' is not a line range Lx-Ly.", True),
     ("codebase: '/etc/x' must be a path relative to the repository's top folder (no leading -, :, / or ~, no backslashes).", True),
     ("codebase: 'a b' is not a SHA or a plain ref name.", True),
@@ -488,6 +550,10 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     ("codebase: 'x/y' does not exist at abc123456789.", False),
     ("codebase: 'abc' is not a commit in this clone (fetch first?).", False),
     ("codebase: fetch from 'origin' failed (using the user's git credentials; started 2026-12-01 09:00).", False),
+    ("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: early EOF. "
+     "See git's message above.", False),
+    ("codebase: git cat-file failed: fatal: bad object", False),
+    ("codebase: git grep failed: fatal: command line, '[': Unmatched [", False),
     ("codebase: no instance 'code' (sources/code.md) in this wiki.", False),
     ("fatal: 'grep' takes no such thing", False),
 ])
@@ -500,7 +566,7 @@ def test_a_refused_or_failed_grep_is_no_whole_tree_grep(tmp_path):
     cells = calls_run(
         tmp_path,
         (bash(f"{G} igrep abc 'foo|bar'"), "wiki guard: the call of git.sh contains '|'.", True),
-        (bash(f"{G} grep abc foo -A 3"), "Exit code 1\ncodebase: '-A': 'grep' takes no flags but -e, and -e goes before the pathspecs.", True),
+        (bash(f"{G} grep abc foo -A 30"), "Exit code 1\ncodebase: '30': -A takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the range).", True),
         (bash(f"{G} grep nosuchref foo"), "Exit code 1\ncodebase: 'nosuchref' is not a commit in this clone (fetch first?).", True),
         (bash(f"{G} grep abc foo"), "@abc123456789 grep foo in .\nno matches", False),
     )
@@ -520,7 +586,7 @@ def test_a_timed_out_grep_searched_and_guard_text_in_output_is_no_refusal(tmp_pa
 def test_calls_from_the_powershell_tool_are_read(tmp_path):
     call = "py -3 C:/p/scripts/wiki.py run codebase git.py code grep abc -e foo"
     cells = calls_run(tmp_path, (("PowerShell", {"command": call}), "@abc123456789 grep foo in .\nno matches", False),
-                      (("PowerShell", {"command": call + " -q"}), "codebase: '-q': 'grep' takes no flags but -e.", True))
+                      (("PowerShell", {"command": call + " -q"}), "codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True))
     assert (cells["wrapper"], cells["whole_greps"], cells["wrapper_refused"]) == ("2", "1", "1")
     plan = ("p", "PowerShell", {"command": f"Set-Content x; echo plan > {RUN_DIR}/plan.md"})
     assert len(active_of(tmp_path, [human(0), use(1, "m1", plan), text(10, "m2")], sid="55555555-0000")) == 1

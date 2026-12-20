@@ -8,9 +8,12 @@ Each check is its own test, named by the literal first argument of
 has/chk/eq."""
 
 import os
+import re
 import subprocess
 import sys
 import time
+
+from unittest.mock import patch
 
 import pytest
 
@@ -28,7 +31,7 @@ def ctx(tmp_path_factory, run):
 @pytest.fixture(scope="module")
 def story(ctx):
     c = ctx
-    has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
+    has, chk, eq, out, cbn = c.has, c.chk, c.eq, c.out, c.cbn
     ghn, ghx = c.ghn, c.ghx
     clone, cb, remote, inst, cache, c1 = c.clone, c.cb, c.remote, c.inst, c.cache, c.c1
     # The build aborts the run unless the wrappers' own lookup finds the fake.
@@ -38,6 +41,7 @@ def story(ctx):
     o = out("code", "status")
     has("codebase/status-never-fetched", o, "last fetch: none by git.py")
     has("codebase/status-outside-fetch", o, "outside git.py (e.g. by the user)")
+    chk("codebase/status-no-gh-user-no-line", "gh account" not in o and "\nremote: origin " in o, o)
     has("codebase/fetch", out("code", "fetch"), "fetched origin (using the user's git credentials, started ")
     has("codebase/fetch-stamp", (cache / "last-fetch").read_text(), ", origin/main @")
     chk("codebase/fetch-marker-gone", not (cache / "fetch-running").exists())
@@ -79,9 +83,40 @@ def story(ctx):
     cbm.unlink()
     # A failed fetch is recorded until the next one completes.
     remote.rename(cb / "remote.gone")
-    eq("codebase/fetch-fails", "1", cbx("code", "fetch"))
+    o, rc = cbn("code", "fetch")
+    eq("codebase/fetch-fails", 1, rc)
+    # Without a gh account the failure may be the credentials: the hint stays.
+    chk("codebase/fetch-fails-credentials-hint-kept", re.search(
+        r"\ncodebase: fetch from 'origin' failed \(using the user's git credentials; started [0-9: -]{16}\)\. git "
+        r"never prompts here: with an https GitHub remote, set gh_user in the instance, or fix the git "
+        r"credentials\.\n$", o), o)
     chk("codebase/fetch-fails-marker-gone", not cbm.exists())
     has("codebase/status-fetch-failed", out("code", "status"), "fetch: the last attempt failed: ")
+    # With a gh account the failure isn't about which credentials: git's own
+    # first fatal: line is quoted (cut to 200 characters), in status too.
+    o, rc = cbn("hub", "fetch")
+    m = re.search(r"\ncodebase: (fetch from 'origin' failed \(using gh account reader; started ([0-9: -]{16})\): "
+                  r"(fatal: [^\n]*[^.\n])\. See git's message above\.)\n$", o)
+    said, t0, why = m.groups() if m else ("?", "?", "?")
+    chk("codebase/fetch-fails-gh-account-no-credential-hint", rc == 1 and m and len(why) <= 200
+        and o.startswith(why) and "set gh_user" not in o and "tok-reader" not in o, o)
+    has("codebase/status-fetch-failed-git-reason", out("hub", "status"),
+        "\nfetch: the last attempt failed: %s: %s\n" % (t0, said))
+    # Fix 3: git.py's failed fetch touched FETCH_HEAD, which is no fetch from
+    # outside. The times are set here, so nothing rests on what git touches:
+    # last-fetch, then FETCH_HEAD, then fetch-failed.
+    now = time.time()
+    fh = clone / ".git/FETCH_HEAD"
+    for f, at in ((cache / "last-fetch", now - 200), (fh, now - 100), (cache / "fetch-failed", now)):
+        os.utime(f, (at, at))
+    o = out("code", "status")
+    chk("codebase/status-failed-fetch-not-outside", "outside git.py" not in o
+        and "fetch: the last attempt failed: " in o, o)
+    # Something else fetched after the failure: still said.
+    os.utime(fh, (now + 100, now + 100))
+    o = out("code", "status")
+    chk("codebase/status-outside-after-failed", "outside git.py (e.g. by the user)" in o
+        and "fetch: the last attempt failed: " in o, o)
     (cb / "remote.gone").rename(remote)
     out("code", "fetch")
     o = out("code", "status")
@@ -89,10 +124,27 @@ def story(ctx):
     has("codebase/status-fetched", o, "last fetch: completed ")
     chk("codebase/status-fetched-quiet", o.count("fetch:") < 2 and "outside git.py" not in o, o)
     has("codebase/fetch-gh-user", out("hub", "fetch"), "using gh account reader")
+    chk("codebase/fetch-gh-user-clears-failure", "last attempt failed" not in out("hub", "status"))
+    # Fix 1: status names the gh account that would be used (never its token).
+    o = out("hub", "status")
+    has("codebase/status-gh-account", o, "\ngh account: reader (the first of gh_user with a "
+        "token here; for PR and issue operations, and for fetch with an https GitHub remote)\ncheckout: ")
+    chk("codebase/status-gh-account-no-token-printed", "tok-" not in o, o)
+    real = gitrepo.tool
+    with patch.object(gitrepo, "tool", lambda name: None if name == "gh" else real(name)):
+        has("codebase/status-gh-account-no-gh", out("hub", "status"), "\ngh account: none (gh not found on PATH)\n")
     hub = inst / "hub.md"
     write(hub, hub.read_text().replace("gh_user: reader", "gh_user: nobody"))
     has("codebase/fetch-no-token", out("hub", "fetch"), "using the user's git credentials")
-    write(hub, hub.read_text().replace("gh_user: nobody", "gh_user: reader"))
+    has("codebase/status-gh-account-none", out("hub", "status"), "\ngh account: none (gh has no token for nobody; PR "
+        "and issue operations are off and fetch uses the user's git credentials; the user runs gh auth login)\n")
+    # Alternatives: the first with a token; a word that is no login is left out.
+    write(hub, hub.read_text().replace("gh_user: nobody", "gh_user:\n  - nobody\n  - other\n  - reader"))
+    has("codebase/status-gh-account-second", out("hub", "status"), "\ngh account: other (the first of gh_user with ")
+    write(hub, hub.read_text().replace("gh_user:\n  - nobody\n  - other\n  - reader", "gh_user:\n  - nobody\n  - -x"))
+    o = out("hub", "status")
+    has("codebase/status-gh-account-invalid-login-dropped", o, "\ngh account: none (gh has no token for nobody; ")
+    write(hub, hub.read_text().replace("gh_user:\n  - nobody\n  - -x", "gh_user: reader"))
     o = ghn("hub", "pr-of", c1[:7])[0]
     me = "FAKE gh api -X GET repos/acme/widgets/commits/%s/pulls token=tok-reader" % c1
     has("gh/pr-of", o, "#3 %s (closed; merged 2026-01-02T03:04:05Z; https://github.com/acme/widgets/pull/3)\n" % me)
