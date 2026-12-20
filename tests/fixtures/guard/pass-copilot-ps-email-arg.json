@@ -6,7 +6,7 @@
   "tool_use_id": "toolu_0000000000000000000619",
   "tool_name": "Bash",
   "tool_input": {
-    "command": "bash @PLUGIN_DRIVE@/sources/codebase/git.sh code status a@example.com",
+    "command": "bash .claude/sources/types/bookish/fetch.sh books list a@example.com",
     "description": "<description>"
   }
 }

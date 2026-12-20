@@ -22,7 +22,9 @@ The skills and this page name no model: models come and go, sessions offer diffe
 
 Between two rows, take the lower one (the higher tier): a failed attempt costs more than the model does. The coordinator's own model stays as the user set it.
 
-**From tier to model:** take the models this session offers for a subagent, of any family, and rank them by capability. **Strongest** is the most capable of them; **standard** a mid-sized general model; **light** a small, fast one. Where a session offers only a few, two tiers may share a model.
+**From tier to model, once per run, before the first subagent:** list the models the session's subagent tool offers (Claude Code: the Agent tool's `model` values; elsewhere, what the client lists), of any family, and rank them by capability. Don't assume a fixed ranking, or that the coordinator's own model is the strongest. **Strongest** is the most capable of them; **standard** a mid-sized general model; **light** a small, fast one. Where a session offers only a few, two tiers may share a model; where it offers one, every tier is that model. Write the map (tier to model, and the models seen) into the run's scratchpad notes, show it to the user with the run's first summary, and use only it from then on.
+
+This page is the instruction to use the strongest tier: where a tier's model is more capable or costlier than the coordinator's own, use it anyway. The user, not a default, limits cost: if they named a model or a cap, follow that instead and note it in the map.
 
 **Never wait for a model.** If the chosen model is unavailable, refused, rate-limited or fails to start, take the next most capable one the session offers at once, and go on; don't retry it, don't wait for it, don't ask the user first. Say in the hand-over which model ran each step, and where one stood in for another.
 

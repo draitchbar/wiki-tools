@@ -177,7 +177,7 @@ def _named_core_scripts():
     skills/save/SKILL.md, which explains the guard's text rule."""
     plugin = REPO / "plugins" / "wiki"
     names = set(CORE_SH) | {p.name for p in (plugin / "scripts").glob("*.sh")
-                            if p.name not in ("lib-source.sh", "run-wrapper.sh", "py-run.sh")}
+                            if p.name != "run-wrapper.sh"}
     word = re.compile(r"(?<![\w.-])(%s)(?![\w-])" % "|".join(re.escape(n) for n in sorted(names)))
     paths = sorted(plugin.glob("skills/**/*.md")) + sorted(plugin.glob("agents/*.md")) +         sorted(plugin.glob("sources/*/SOURCE.md")) + sorted(plugin.glob("schema/*.md")) +         sorted(plugin.glob("templates/**/*.md"))
     return ["%s: %s" % (path.relative_to(REPO), name)

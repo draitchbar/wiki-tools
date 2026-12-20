@@ -31,7 +31,7 @@ The instance's roots are in its file `.claude/sources/instances/<key>.md`; `<key
 {wiki} run local-folder read.py <key> copy '<file below a root>'
 ```
 
-Paths are relative, below a root: `.` is the root itself, `2026/bill.pdf` a file below it. Each listing line is `<f|d> <YYYY-MM-DD HH:MM> <bytes> <path below the root>`; when the instance has several roots, a line `root <n>: <root>` comes before each root's lines.
+Paths are relative, below a root: `.` is the root itself, `2026/bill.pdf` a file below it. Each listing line is `<f|d> <YYYY-MM-DD HH:MM> <bytes> <path below the root>`; when the instance has several roots, a line `root <n>: <root>` comes before each root's lines. A root that doesn't exist on this machine is skipped (`new` notes `root <path> does not exist`) and the others are read; with none of them here, the source is not available on this machine (`{wiki} sources list` says so, `show` refuses) until its path here is added to `roots:`.
 
 ## Check
 `list '.'` each root (or `info '.'` for a root that is a single file; with several roots `--root=<n>` before the path) and `new never` to count the files. Report the counts and the main subfolders. If a root is wrong, propose the corrected instance file for the user to save.

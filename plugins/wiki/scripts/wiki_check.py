@@ -78,6 +78,7 @@ if TYPE_CHECKING:
     Ts = TypeVarTuple("Ts")
 
 _SCHEMA_IMPORT = re.compile(r"@.*/schema/wiki-(conventions|layout)\.md")
+_LIB_SOURCE = re.compile(r"(^|&&|;|\|\|)[ \t]*(\.|source)[ \t][^;&|]*lib-source\.sh")  # gone in step K
 _TEMPLATE_RULE = re.compile(r'"(mcp__[A-Za-z_]+|Bash\([^"]*\)|Read\([^"]*\))"')
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _SPACE = re.compile(r"[ \t\n\v\f\r]")
@@ -557,6 +558,9 @@ class Check:
                 elif tf in self.dirty:
                     self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
                               "%s && git commit` (you, not Claude)" % tf)
+                if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract._lines(root + "/" + tf)):
+                    self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
+                              "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
 
         # 6b. Copilot's ad hoc read tools: a row that opens nothing is the plugin's to fix.
         for problem in sourcelib.copilot_reads(self.plugin)[1]:

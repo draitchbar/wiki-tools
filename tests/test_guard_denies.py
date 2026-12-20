@@ -20,7 +20,7 @@ import guard
 import hookjson
 import pytest
 
-from conftest import TESTS, call_main, copytree, guard_verdict, write
+from conftest import TESTS, call_main, copytree, git, guard_verdict, posix, write
 
 GUARD_WIKI = TESTS / "guard-wiki"
 DENIES = TESTS / "fixtures" / "guard-denies"
@@ -58,20 +58,24 @@ def claude(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
     return json.dumps(d, ensure_ascii=False)
 
 
-def copilot(tool, ti, cwd="/home/u/wikis/mywiki"):
-    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "00000000-0000-4000-8000-000000000001",
-                       "timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
-                       "tool_use_id": "toolu_0000000000000000000001", "tool_name": tool, "tool_input": ti},
-                      ensure_ascii=False)
+def copilot(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
+    d = {"hook_event_name": "PreToolUse", "session_id": "00000000-0000-4000-8000-000000000001",
+         "timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
+         "tool_use_id": "toolu_0000000000000000000001", "tool_name": tool, "tool_input": ti}
+    if agent:
+        d["agent_id"] = agent
+    return json.dumps(d, ensure_ascii=False)
 
 
 # The three shapes a shell call comes in: Claude's Bash, Claude's
 # PowerShell, Copilot's Bash tool (its shell on every platform) carrying
-# PowerShell text.
+# PowerShell text. agent: a subagent's call ("" the main session).
 SHAPES = {
-    "claude-bash": lambda c: claude("Bash", {"command": c, "description": "x"}),
-    "claude-powershell": lambda c: claude("PowerShell", {"command": c, "description": "x"}),
-    "copilot-bash": lambda c: copilot("Bash", {"command": c, "description": "<description>"}),
+    "claude-bash": lambda c, agent="": claude("Bash", {"command": c, "description": "x"}, agent=agent),
+    "claude-powershell": lambda c, agent="": claude("PowerShell", {"command": c, "description": "x"},
+                                                    agent=agent),
+    "copilot-bash": lambda c, agent="": copilot("Bash", {"command": c, "description": "<description>"},
+                                                agent=agent),
 }
 
 
@@ -392,6 +396,38 @@ def test_onenote_reader_deny(shape, cmd, want, dw_read, guard_run):
     check_case(guard_run, SHAPES[shape](cmd), dw_read, want)
 
 
+# The false positive research runs hit (copilot-readers step K1): a
+# subagent's grep of the codebase instance (code) with an alternative in a
+# quoted regex, beside onenote, whose reader_deny holds a
+# Bash(bash */....sh signin*) item. It is refused by the call form's text
+# rule (the '|' and the form to use), not by onenote's deny; the same
+# alternatives as -e options pass. In the main session agent_only would
+# refuse igrep.
+_IGREP = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase git.py code igrep ref "
+
+
+@pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
+def test_igrep_pipe_beside_signin_deny(shape, dw_read, guard_run):
+    make = claude if shape == "claude-bash" else copilot
+    data = make("Bash", {"command": _IGREP % guard.C.PLUGIN + "'foo|bar'", "description": "x"},
+                cwd=posix(dw_read), agent="a1")
+    check_case(guard_run, data, dw_read, "wiki_form")
+    check, reason = decide(data, str(dw_read))
+    assert "holds '|'" in reason, reason
+    assert "one -e per alternative, else a pattern file, as codebase's SOURCE.md says" in reason, reason
+    assert "signin" not in reason, reason
+
+
+@pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
+def test_igrep_dash_e_pass_beside_signin_deny(shape, tmp_path, guard_run):
+    dw = _deny_wiki(tmp_path)
+    git(dw, "init", "-q")  # the call form runs only in the wiki's git work tree
+    make = claude if shape == "claude-bash" else copilot
+    data = make("Bash", {"command": _IGREP % guard.C.PLUGIN + "-e 'foo' -e 'bar'", "description": "x"},
+                cwd=posix(dw), agent="a1")
+    check_case(guard_run, data, dw, "allow")
+
+
 # A core helper in its old form (a .sh script, gone) is refused with the
 # call form to use (old_script), from any shell tool.
 @pytest.mark.parametrize("shape", list(SHAPES))
@@ -508,11 +544,20 @@ def test_no_instance_no_deny(data, no_code, guard_run):
     check_case(guard_run, data, no_code, "allow")
 
 
-def test_gh_wrapper_text_without_instance(no_code):
-    """The codebase wrapper call naming gh api as text: not refused by
-    no_gh_write or source_denies without a codebase instance."""
-    data = bash('bash %s/sources/codebase/gh.sh code pr-search "is:open (gh api call)"' % guard.C.PLUGIN)
-    assert decide(data, str(no_code))[0] not in ("no_gh_write", "source_denies")
+@pytest.mark.parametrize("call_form", [pytest.param(False, id="gh-wrapper-text-plain"),
+                                       pytest.param(True, id="gh-wrapper-text-call-form")])
+def test_gh_wrapper_text_without_instance(call_form, no_code):
+    """A wrapper call (a subagent's) naming gh api as text: not refused by
+    no_gh_write or source_denies without a codebase instance; codebase's
+    gh.py in the call form, and the plain .sh path on the guard wiki's
+    local agent_only type."""
+    if call_form:
+        git(no_code, "init", "-q")
+        c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase gh.py code pr-search 'gh api'" % guard.C.PLUGIN
+        data = bash(c, cwd=posix(no_code), agent="a1")
+    else:
+        data = bash('bash .claude/sources/types/vault/peek.sh vault search "is:open (gh api call)"', agent="a1")
+    assert decide(data, str(no_code))[0] == ""
 
 
 # --- git's configuration ----------------------------------------------------

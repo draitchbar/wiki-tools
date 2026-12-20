@@ -32,11 +32,13 @@ import itertools
 import json
 import os
 import shutil
+import re
 import subprocess
 
 import pytest
 
 import guard
+from codebase_story import doc_regex_forms
 from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
 from test_guard import _link, _long_short, _place, gw  # noqa: F401
 
@@ -58,8 +60,8 @@ ACCEPTED = [
     ("text-space", "ocr 'raw/scan 1.pdf'", ["ocr", "raw/scan 1.pdf"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
-    ("pattern-file", "run codebase git.sh code grep ref '@run/p.txt'",
-     ["run", "codebase", "git.sh", "code", "grep", "ref", "@run/p.txt"]),
+    ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",
+     ["run", "codebase", "git.py", "code", "grep", "ref", "@run/p.txt"]),
     ("pattern-file-dot", "lint '@./p.txt'", ["lint", "@./p.txt"]),
     ("drive", "ocr 'C:/scans/a.pdf'", ["ocr", "C:/scans/a.pdf"]),
     ("numbers", "lint 1kb 0x10 1e5 1d 07 1.50 .5 +5 1..3", ["lint", "1kb", "0x10", "1e5", "1d", "07", "1.50",
@@ -80,6 +82,19 @@ ACCEPTED = [
     ("file-snapshot-compare-merge", "file-snapshot notes compare --merge",
      ["file-snapshot", "notes", "compare", "--merge"]),
     ("file-snapshot-save-merge", "file-snapshot notes save --merge", ["file-snapshot", "notes", "save", "--merge"]),
+    # R1 (copilot-readers step K): ^ \ { } in '<text>' and a bare --. The
+    # grammar no longer judges a path written with \ (C:\x, \\srv\x, ..\x):
+    # the cores do (test_call_form_cores.py).
+    ("text-caret", "lint '^foo' 'a^b'", ["lint", "^foo", "a^b"]),
+    ("text-backslash", "lint 'a\\b' '\\bFoo' '\\\\srv\\x' 'C:\\x' '..\\x' 'a\\\\b'",
+     ["lint", "a\\b", "\\bFoo", "\\\\srv\\x", "C:\\x", "..\\x", "a\\\\b"]),
+    # With a \ (a / to Git Bash): only a leading drive's : or one written [:].
+    ("text-backslash-colon", "lint '\\bkey[:].value' 'C:\\x' 'c:\\a\\b.c' 'a\\b[:]c' '[:]\\w+[:].'",
+     ["lint", "\\bkey[:].value", "C:\\x", "c:\\a\\b.c", "a\\b[:]c", "[:]\\w+[:]."]),
+    ("text-braces", "lint '\\s{2}x' '{a}' 'a{1,3}'", ["lint", "\\s{2}x", "{a}", "a{1,3}"]),
+    ("text-regex", "run codebase git.py code grep ref '^\\s{2}\\bFoo\\b'",
+     ["run", "codebase", "git.py", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
+    ("double-dash", "lint -- x --", ["lint", "--", "x", "--"]),
 ]
 
 
@@ -127,11 +142,10 @@ REFUSED = [
     ("empty", cf("lint ''"), "an empty argument"),
     ("dash-text", cf("lint '-x'"), "starts with '-'"),
     ("dash-word", cf("lint -"), "is not an option"),
-    ("double-dash", cf("lint --"), "is not an option"),
-    # POSIX end of options and grouped options: never needed in the call form
-    # (no operand may start with -), so not accepted.
+    # A bare -- is an argument (R1), never the command; grouped options
+    # are never needed in the call form, so not accepted.
     ("end-of-options-command", cf("-- lint"), "is not a command"),
-    ("end-of-options-run", cf("run -- tl echo.sh"), "is not an option"),
+    ("double-dash-value", cf("lint --=x"), "is not an option"),
     ("option-group", cf("lint -ab"), "is not an option"),
     ("help", cf("-h"), "is not a command"),
     ("option-upper", cf("lint --Fix"), "is not an option"),
@@ -158,7 +172,18 @@ REFUSED = [
     ("text-dotdot", cf("lint 'a/../b'"), "'..' segment"),
     ("text-dotdot-end", cf("lint 'a/..'"), "'..' segment"),
     ("option-dotdot", cf("lint --x=.."), "'..' segment"),
-    ("text-backslash", cf("lint 'a\\b'"), "'\\'"),
+    ("text-caret-slash", cf("lint '^/x'"), "starts with '^'"),
+    ("text-backslash-slash", cf("lint '\\/x'"), "starts with '\\'"),
+    ("text-brace-slash", cf("lint '{/x'"), "starts with '{'"),
+    ("text-paren-open", cf("lint 'a(b'"), "'('"),
+    ("text-paren-close", cf("lint 'a)b'"), "')'"),
+    ("text-pipe", cf("lint 'a|b'"), "'|'"),
+    # A text ending in \ (a tightening of R1): PowerShell before 7.3 (and 7.3+
+    # with Legacy argument passing) joins the arguments after it.
+    ("text-trailing-backslash", cf("lint 'a\\'"), "ends with '\\'"),
+    ("text-trailing-backslash-space", cf("lint 'a b\\' c"), "ends with '\\'"),
+    ("text-only-backslash", cf("lint '\\'"), "ends with '\\'"),
+    ("text-at-trailing-backslash", cf("lint '@a\\'"), "ends with '\\'"),
     ("text-dollar", cf("lint 'a$b'"), "'$'"),
     ("text-tilde", cf("lint 'a~b'"), "'~'"),
     ("text-double-quote", cf("lint 'a\"b'"), "'\"'"),
@@ -190,6 +215,20 @@ REFUSED = [
     ("slash-flag-underscore", cf("lint '_-I/usr'"), "starts with '_'"),
     ("slash-flag-plus", cf("lint '+-L/usr/lib'"), "starts with '+'"),
     ("slash-space-first", cf("lint ' a/b'"), "starts with ' '"),
+    # A tightening (review of K2): Git Bash reads a \ as a /, so a text
+    # holding one and a : is a path list to it ('\bkey:.value' arrives as
+    # \bkey;.value).
+    ("backslash-path-list", cf("lint '\\bkey:.value'"), "holds a '\\' and a ':' other than a leading drive's"),
+    ("backslash-path-list-end", cf("lint '\\w+:.'"), "or one written '[:]'"),
+    ("backslash-path-list-plain", cf("lint 'a\\b:c'"), "(Git Bash rewrites that as a path list)"),
+    ("backslash-path-list-before", cf("lint 'a:.\\b'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-drive", cf("lint 'C:\\x:y'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-two-letters", cf("lint 'ab:\\x'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-pattern", cf("lint '@p\\a:.b'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-class", cf("lint '\\w[[:]:]'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-posix-class", cf("lint '\\b[[:alpha:]]'"), "holds a '\\' and a ':' other than"),
+    # With a / too, the / rule as before: X:\ is no leading drive to it.
+    ("backslash-slash-drive", cf("lint 'C:\\x/y'"), "holds a '/' and a ':' other than a leading drive's"),
 ]
 
 
@@ -201,16 +240,18 @@ def test_refused(command, part):
 
 # --- whose wiki.py, the working folder, in-process --------------------------
 
-def _guard(gw, command, cwd=None, plugin=None, env=None, monkeypatch=None, tool="Bash"):  # noqa: F811
+def _guard(gw, command, cwd=None, plugin=None, env=None, monkeypatch=None, tool="Bash", agent=None):  # noqa: F811
     """The guard in-process on a Bash call of command, in the guard wiki gw
-    (a git repository), HOME /home/u; plugin: contract.PLUGIN for this run."""
+    (a git repository), HOME /home/u; plugin: contract.PLUGIN for this run;
+    agent: the call's agent_id (a subagent's call), else the main session."""
     import contract
     if plugin is not None:
         monkeypatch.setattr(contract, "PLUGIN", posix(plugin))
     if not (gw / ".git").exists():
         git(gw, "init", "-q")
     data = json.dumps({"session_id": "t", "cwd": posix(cwd or gw), "hook_event_name": "PreToolUse",
-                       "tool_name": tool, "tool_input": {"command": command}})
+                       "tool_name": tool, "tool_input": {"command": command},
+                       **({"agent_id": agent} if agent else {})})
     e = {"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)}
     e.update(env or {})
     return guard_verdict(call_main(guard.main, None, env=e, input=data.encode("utf-8")))
@@ -278,13 +319,119 @@ def test_root_posix(path, want, monkeypatch):
 @pytest.mark.parametrize("args", [
     pytest.param("lint --plugin plug", id="call-form/plugin-option"),
     pytest.param("sources --plugin=x list", id="call-form/plugin-option-value"),
-    pytest.param("run codebase git.sh code status --plugin", id="call-form/plugin-option-run"),
+    pytest.param("run codebase git.py code status --plugin", id="call-form/plugin-option-run"),
 ])
 def test_plugin_option(args, gw):  # noqa: F811
     """--plugin, in any spelling, for any command: wiki.py's plugin is the
     folder it runs from, never one the call names."""
     d, why = _guard(gw, _cf_root(PLUGIN_P, args))
     assert d == "deny" and "with --plugin" in why, why
+
+
+# A bare -- (R1) moves the argv positions the guard reads: type and wrapper
+# (run_problem, argv[2:4]), key and operation (wiki_form, argv[4:6]).
+# wiki.py run drops one leading --, a wrapper may ignore one anywhere; the
+# guard reads the fixed positions and fails closed on a -- there. code is
+# the guard wiki's agent_only codebase instance (status is a main_op).
+@pytest.mark.parametrize("args,main,sub,part", [
+    pytest.param("run -- codebase git.py code grep ref 'x'", "deny", "deny", "invalid source type name '--'", id="call-form/double-dash-type"),
+    pytest.param("run codebase -- git.py code status", "deny", "deny", "'--' is not a script", id="call-form/double-dash-wrapper"),
+    pytest.param("run codebase git.py -- code grep ref 'x'", "deny", "allow", "'?' of git.py", id="call-form/double-dash-key"),
+    pytest.param("run codebase git.py code -- status", "deny", "allow", "'?' of git.py", id="call-form/double-dash-op"),
+    pytest.param("run codebase git.py code status --", "allow", "allow", None, id="call-form/double-dash-last"),
+    pytest.param("run codebase git.py code grep ref -- 'x'", "deny", "allow", "'grep' of git.py", id="call-form/double-dash-arg"),
+    pytest.param("save -- --check", "deny", "deny", "'--' is not --allow", id="call-form/double-dash-save"),
+])
+def test_double_dash(args, main, sub, part, gw):  # noqa: F811
+    """In the main session no -- gets an agent_only operation past main_ops:
+    the guard reads a -- as the key or operation, which fails closed. save's
+    -- is the permission case (not --allow): refused."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    assert d == main and (part is None or part in why), why
+    assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == sub
+
+
+# The call-form twins of test_guard's main-op-quoted and main-op-backslash
+# (the plain .sh path, on the guard wiki's local agent_only type): a key or
+# operation that isn't a plain word fails closed in the main session.
+@pytest.mark.parametrize("args", [
+    pytest.param("run codebase git.py 'code status' grep x", id="call-form/main-key-not-plain"),
+    pytest.param("run codebase git.py code 'status grep' x", id="call-form/main-op-not-plain"),
+])
+def test_main_op_not_plain(args, gw):  # noqa: F811
+    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    assert d == "deny" and "'?' of git.py" in why, why
+    assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
+
+
+_PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern "
+            "file, as codebase's SOURCE.md says.")
+
+
+@pytest.mark.parametrize("args,hint", [
+    pytest.param("run codebase git.py code grep ref 'Foo|Bar'",
+                 _PATFILE, id="call-form/text-form-pattern-file"),
+    pytest.param("run codebase git.py code grep ref 'Foo\\'",
+                 _PATFILE, id="call-form/text-form-trailing-backslash"),
+    pytest.param("run codebase git.py code grep ref -e '-x'", _PATFILE, id="call-form/text-form-leading-dash"),
+    pytest.param("run codebase git.py code grep ref 'http://x'", _PATFILE, id="call-form/text-form-url"),
+    pytest.param("run codebase git.py code grep ref '^/x'", _PATFILE, id="call-form/text-form-slash-rewrite"),
+    pytest.param("run codebase git.py code grep ref '\\bkey:.value'", _PATFILE,
+                 id="call-form/text-form-backslash-colon"),
+    pytest.param("run local-folder read.py scans info '~x'",
+                 " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-value-contract"),
+    pytest.param("run codebase git.py code grep ref 'a/../b'", "'@<path>'.", id="call-form/text-form-dotdot"),
+    pytest.param("run local-folder read.py scans info 'a(b'",
+                 " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-contract"),
+    pytest.param("run nosuch x.py k 'a|b'", "'@<path>'.", id="call-form/text-form-unknown-type"),
+    pytest.param("lint 'a|b'", "'@<path>'.", id="call-form/text-form-not-run"),
+    pytest.param("run codebase git.py code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
+])
+def test_text_form(args, hint, gw):  # noqa: F811
+    """A run call's argument refused for a character or a value rule (a
+    leading - @ ~ /, a :/ or =/, a / or \\ Git Bash rewrites) names the form to use,
+    from the type's contract, in chained_message's words (form_hint): a
+    pattern file only when the contract mentions pattern files. Other
+    refusals keep their text."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    assert d == "deny" and why.endswith(hint), why
+
+
+_REGEX_FORMS = doc_regex_forms()
+
+
+@pytest.mark.parametrize("span", [pytest.param(k, id="call-form/doc-regex %s" % k) for k in _REGEX_FORMS])
+def test_doc_regex_forms(span, gw):  # noqa: F811
+    """Every regex form codebase's SOURCE.md documents passes the guard as
+    an agent's call (git.py runs each in test_codebase_grep)."""
+    args = " ".join("'%s'" % a if a[:1] != "-" and not re.fullmatch(r"[A-Za-z0-9_.:+%-]+", a) else a
+                    for a in _REGEX_FORMS[span])
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code " + args), agent="a1")
+    assert d == "allow", (args, why)
+
+
+def test_doc_regex_forms_found():
+    """The paragraph still holds the forms (the parse found them)."""
+    assert len(_REGEX_FORMS) >= 7 and "-e '[-]{2}'" in _REGEX_FORMS, _REGEX_FORMS
+
+
+@pytest.mark.parametrize("arg,part", [
+    pytest.param("'-{2}'", "starts with '-'", id="call-form/regex-dash"),
+    pytest.param("'[/]x'", "holds a '/'", id="call-form/regex-bracket-slash"),
+    pytest.param("'^/x'", "holds a '/'", id="call-form/regex-anchor-slash"),
+    pytest.param("'~x'", "holds '~'", id="call-form/regex-tilde"),
+    pytest.param("'/x'", "starts with '/'", id="call-form/regex-slash"),
+    pytest.param("'http://x'", "holds ':/'", id="call-form/regex-url"),
+    pytest.param("'a=/b'", "holds '=/'", id="call-form/regex-eq-slash"),
+    pytest.param("'a\\'", "ends with '\\'", id="call-form/regex-backslash-end"),
+    pytest.param("'\\w+:.'", "holds a '\\' and a ':'", id="call-form/regex-backslash-colon"),
+    pytest.param("'\\bkey:value'", "one written '[:]'", id="call-form/regex-backslash-colon-word"),
+])
+def test_doc_regex_refused(arg, part, gw):  # noqa: F811
+    """What SOURCE.md says the call form refuses is refused, naming the
+    pattern file (text_form)."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref -e " + arg), agent="a1")
+    assert d == "deny" and part in why and why.endswith(_PATFILE), why
 
 
 @pytest.mark.checks("call-form/root-realpath-link")
@@ -363,16 +510,17 @@ def test_run_py_wrapper(gw):  # noqa: F811
 @pytest.mark.checks("call-form/run-local-shadows-standard")
 def test_run_local_shadows(gw):  # noqa: F811
     write(gw / ".claude/sources/types/codebase/SOURCE.md",
-          "---\ntype: codebase\naccess: script\nscripts:\n  - git.sh\n---\n")
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.sh code status"))
+          "---\ntype: codebase\naccess: script\nscripts:\n  - git.py\n---\n")
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code status"))
     assert d == "deny" and "shadows the standard type" in why
 
 
 @pytest.mark.checks("call-form/no-allow-for-plain-call", "call-form/old-form-refused")
 def test_no_allow_for_plain_call(gw):  # noqa: F811
-    """A plain wrapper call passes silently: no JSON allow for it. The old
-    .sh form of a core script is refused, naming the call form."""
-    assert _guard(gw, "bash %s/sources/codebase/git.sh code status" % PLUGIN_P) == ("allow", None)
+    """A plain wrapper call (a local type's .sh) passes silently: no JSON
+    allow for it. The old .sh form of a core script is refused, naming the
+    call form."""
+    assert _guard(gw, "bash .claude/sources/types/bookish/fetch.sh books list") == ("allow", None)
     d, why = _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P)
     assert d == "deny" and "{wiki} lint <arguments>" in why, why
 
@@ -405,7 +553,6 @@ COUNTER = [
     ("dash-dot", "lint -a.b", ["lint", "-a.b"], {"pwsh"}),
     ("dash-comma", "lint -ab,c", ["lint", "-ab,c"], {"pwsh"}),
     ("backslash-in-double-quotes", 'lint "a\\\\b"', ["lint", "a\\\\b"], {"bash", "gitbash"}),
-    ("backslash-in-quotes", "lint 'a\\b'", ["lint", "a\\b"], set()),
     ("api-path", "lint '/api/v1'", ["lint", "/api/v1"], {"gitbash"}),
     ("key-slash", "lint 'k=/v'", ["lint", "k=/v"], {"gitbash"}),
     ("option-slash", "lint --opt=/x", ["lint", "--opt=/x"], {"gitbash"}),
@@ -481,20 +628,35 @@ def _accepted_commands(echo, e2e):
     return out
 
 
-# Every text of up to 4 characters holding a "/" over these (the
-# allow-list's ASCII punctuation, space, a letter, a digit) that the
-# grammar accepts, 200 to a call (a command line of about 1.5 kB): Git
-# Bash and bash must pass each unchanged (pwsh passes '...' as written).
-SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/"
+# Every text of up to 4 characters holding a "/" or a "\" (a "/" to Git
+# Bash) over these (the allow-list's ASCII punctuation, R1's ^ \ { } among
+# them, space, a letter, a digit) that the grammar accepts, 200 to a call (a
+# command line of about 1.5 kB): Git Bash and bash must pass each unchanged
+# (pwsh passes '...' as written). Also the 5-character texts holding a "\"
+# over PATH_LIST_ALPHABET (a review of K2 found '\w:.x' arriving as \w;.x
+# there), and the texts of up to 5 PATH_LIST_UNITS holding a "\" and the
+# "[:]" that carries a colon past the rule.
+SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/^\\{}"
+PATH_LIST_ALPHABET = "a.\\:=,/"
+PATH_LIST_UNITS = ("a", "C", ".", "\\", ":", "=", ",", "[:]", " ")
+
+
+def _slash_texts():
+    for n in range(1, 5):
+        for t in itertools.product(SLASH_ALPHABET, repeat=n):
+            yield "".join(t)
+    for t in itertools.product(PATH_LIST_ALPHABET, repeat=5):
+        if "\\" in t:
+            yield "".join(t)
+    for n in range(2, 6):
+        for t in itertools.product(PATH_LIST_UNITS, repeat=n):
+            if "\\" in t and "[:]" in t:
+                yield "".join(t)
 
 
 def _slash_cases(echo):
-    texts = []
-    for n in range(1, 5):
-        for t in itertools.product(SLASH_ALPHABET, repeat=n):
-            a = "".join(t)
-            if "/" in a and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None:
-                texts.append(a)
+    texts = list(dict.fromkeys(a for a in _slash_texts() if ("/" in a or "\\" in a)
+                               and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None))
     out = []
     for i in range(0, len(texts), 200):
         chunk = texts[i:i + 200]
@@ -617,10 +779,13 @@ def test_e2e_fixtures(shell_runs):
 @pytest.mark.e2e_only("a sweep: every short text holding a slash")
 @pytest.mark.checks("call-form/e2e-slash-texts")
 def test_e2e_slash_texts(shell_runs):
-    """Every accepted text of up to 4 characters holding a "/" (over
-    SLASH_ALPHABET) reaches wiki.py unchanged through bash or Git Bash."""
+    """Every accepted text of up to 4 characters holding a "/" or a "\\"
+    (over SLASH_ALPHABET), and the longer ones of _slash_texts, reaches
+    wiki.py unchanged through bash or Git Bash."""
     _, _, runs, slash = shell_runs
-    assert sum(len(w) - 1 for _, _, w in slash) > 2500
+    texts = {a for _, _, w in slash for a in w[1:]}
+    assert len(texts) > 30000 and sum(1 for a in texts if "[:]" in a) > 1000
+    assert {"a/C", "a\\C", "C:\\a", "\\a[:]."} <= texts
     for shell, got in runs.items():
         if shell == "pwsh":
             continue

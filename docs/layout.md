@@ -34,17 +34,15 @@ plugins/wiki/
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
     local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
-    codebase/{SOURCE.md,git.sh,gh.sh}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh
+    codebase/{SOURCE.md,git.py,gh.py}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh; the call-form wrappers, on wrapperlib.py, with their sibling modules (gitrepo.py, gitcite.py)
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
     run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
     guard.py                      the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unknown tools refused), source denies, the wiki.py call form, rules from the contracts
     hookjson.py                   hook-input parsing and tool classification for guard.py (fails closed)
-    contract.py                   parsing of source contracts and instances for guard.py (the Python side of lib-source.sh)
+    contract.py                   parsing of source contracts and instances for guard.py and the commands
     py-launch.sh                  a tombstone, kept for good: a cloud snapshot's older hooks.json guard line reaches it, and it refuses every call, exit 2 (docs/adr.md, 19)
-    lib-source.sh                 jq-free instance reading for the source wrappers and the wikis' local types; validation runs in sourcelib.py
-    py-run.sh                     finds Python for the bridge lib-source.sh calls (`_pr_find`, `_pr_call`); sourced only
-    sourcelib.py                  validation, needed rules and settings parsing for the scripts and lib-source.sh; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
+    sourcelib.py                  validation, needed rules and settings parsing for the scripts; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
     wiki_settings.py              the one reader of the wiki's `cloud` setting (the `cloud` section of HEAD's .claude/settings.wiki.json; off when missing) and of whether this is a cloud session (`in_cloud`, CLAUDE_CODE_REMOTE); used by sources, save, the session start and wiki-check, never by the guard (docs/adr.md, 25); also home of `CONFIG`, `clean_env` and the cloud-name wording; imports no plugin module
     readers.py                    the session surface (claude-local, claude-cloud, copilot) and what each reader item is there: states, "no reader in this session", `sources show`'s reader lines, and `sources select` (the items a session calls among the tool names it found, the cursor groups out, the probe call; exit 4 for no reader)
     reader_checks.py              validation of the reader forms: contract `probe:`, `cursor_groups:` and `snapshot:`, Copilot-name collisions (`reader_plugin`/`reader_script` are ignored keys since W1), the GitHub refusal at install, newer-form notes
@@ -62,7 +60,7 @@ plugins/wiki/
     wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge, the path tiers, the host's protection (gh api on GitHub), the push or the holding branch
 scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/development.md, "Personal data")
-scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock (sourced by run-tests.sh and dev-lint.sh)
+scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock, and for WIKI_TOOLS_DEV_VENV=off finds Python 3.11 or later on PATH (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv
 pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/development.md, "Dev environment"); never the plugin's
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)

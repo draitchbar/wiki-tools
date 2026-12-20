@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# Stand-in for the gh CLI, used by run-tests.sh via PATH.
-# Prints the help lines gh.sh checks (recorded from gh 2.103.2), a token for
-# the accounts "reader" and "other", and echoes every other call as
-# "FAKE gh <args> token=<GH_TOKEN>", so tests never touch GitHub.
-# FAKE_GH_SYNTAX=changed simulates a gh whose pr view syntax changed.
+# Stand-in for the gh CLI, first on the codebase tests' PATH (on Windows
+# through gh.cmd beside it). Prints the help lines gh.py checks (recorded
+# from gh 2.103.2), a token for the accounts "reader" and "other", and
+# answers every other call as gh would, with JSON (a diff for pr diff) whose
+# title holds "FAKE gh <args> token=<GH_TOKEN>", so the tests see what
+# reached gh and never touch GitHub.
+# `auth token -u reader` answers tok-from-env if the caller's GH_TOKEN,
+# GITHUB_TOKEN, GH_HOST or GH_REPO reached it.
+# FAKE_GH_SYNTAX=changed simulates a gh whose pr view syntax changed;
+# FAKE_GH_DIFF_LINES=<n> makes pr diff print n more lines; pr view 99
+# fails as gh does for a missing PR.
 
+me="FAKE gh $* token=${GH_TOKEN:-}"
+me=${me//\\/\\\\}
+me=${me//\"/\\\"}
+url=https://github.com/acme/widgets
 case "$*" in
   "auth token --help")
     printf 'USAGE\n  gh auth token [flags]\n\nFLAGS\n  -h, --hostname string   The hostname\n  -u, --user string       The account to output the token for\n' ;;
@@ -24,8 +34,29 @@ case "$*" in
     printf 'USAGE\n  gh issue view {<number> | <url>} [flags]\n\nFLAGS\n      --json fields\n' ;;
   "issue list --help")
     printf 'USAGE\n  gh issue list [flags]\n\nFLAGS\n  -S, --search query\n  -s, --state string\n' ;;
-  "auth token -u reader") echo tok-reader ;;
+  "auth token -u reader")
+    # A token, host or repository from the caller would win over the account.
+    if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}${GH_HOST:-}${GH_REPO:-}" ]; then echo tok-from-env; else echo tok-reader; fi ;;
   "auth token -u other") echo tok-other ;;
   "auth token -u "*) echo "no oauth token found for github.com account" >&2; exit 1 ;;
-  *) echo "FAKE gh $* token=${GH_TOKEN:-}" ;;
+  "api -X GET "*)
+    printf '[{"number":3,"title":"%s","state":"closed","merged_at":"2026-01-02T03:04:05Z","html_url":"%s/pull/3"},' "$me" "$url"
+    printf '{"number":4,"title":"open one","state":"open","merged_at":null,"html_url":"%s/pull/4"}]\n' "$url" ;;
+  "pr view 99 "*) echo "GraphQL: Could not resolve to a PullRequest with the number of 99." >&2; exit 1 ;;
+  "pr view "*)
+    printf '{"number":12,"title":"%s","author":{"login":"dev1"},"state":"MERGED","mergedAt":"2026-01-02T03:04:05Z",' "$me"
+    printf '"url":"%s/pull/12","body":"Why: speed.\\r\\nSee #7.","files":[{"path":"app/src/A.java"},{"path":"lib/B.java"}],' "$url"
+    printf '"reviews":[{"author":{"login":"rev1"},"state":"APPROVED","body":"ok"},{"author":null,"state":"COMMENTED","body":""}],'
+    printf '"comments":[{"author":{"login":"dev2"},"body":"thanks \\u00e6"}]}\n' ;;
+  "pr diff "*)
+    echo "$me"
+    i=0
+    while [ "$i" -lt "${FAKE_GH_DIFF_LINES:-0}" ]; do echo "+line $i"; i=$((i + 1)); done ;;
+  "pr list "*)
+    printf '[{"number":12,"title":"%s","state":"MERGED","mergedAt":"2026-01-02T03:04:05Z","url":"%s/pull/12"}]\n' "$me" "$url" ;;
+  "issue view "*)
+    printf '{"number":7,"title":"%s","state":"OPEN","author":{"login":"dev1"},"url":"%s/issues/7","body":null,"comments":[]}\n' "$me" "$url" ;;
+  "issue list "*)
+    printf '[{"number":7,"title":"%s","state":"OPEN","url":"%s/issues/7"}]\n' "$me" "$url" ;;
+  *) echo "$me" ;;
 esac
