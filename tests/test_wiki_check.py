@@ -837,6 +837,34 @@ def test_no_root_here(mk, cli, tmp_path):
     assert "isn't available here" not in out, out
 
 
+@pytest.mark.checks("wiki-check/no-root-platform-first")
+def test_no_root_unsupported_platform(mk, monkeypatch):
+    """On a platform the type doesn't support, only the platform line: the
+    setup step wouldn't help (the order of `sources`)."""
+    monkeypatch.setattr(wiki_check.sources, "platform", lambda: "macos")
+    monkeypatch.chdir(mk("np"))
+    c = wiki_check.Check(posix(PLUGIN))
+    c.run()
+    out = "".join(ln + "\n" for ln in c.out)
+    assert ("- PASS source `scans` (type local-folder) is valid\n- INFO source `scans` (type local-folder) isn't "
+            "available on macos; it supports linux windows\n") in out, out
+    assert "isn't available here" not in out, out
+
+
+@pytest.mark.checks("wiki-check/no-root-cloud-off", "wiki-check/no-root-cloud-on")
+def test_no_root_cloud(mk, cli):
+    """In a cloud session with cloud sessions off no source runs (5c says
+    so): no line per source; with them on, the line as locally."""
+    line = NO_ROOT_INFO % ("scans", "local-folder", "local-folder")
+    w = mk("nc0")
+    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
+    assert "- INFO no source runs in this session: cloud sessions are off for this wiki\n" in out, out
+    assert "- PASS source `scans` (type local-folder) is valid\n" in out and line not in out, out
+    cloud_on(w)
+    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
+    assert CLOUD_PASS in out and line in out, out
+
+
 @pytest.mark.checks("wiki-check/no-root-tools-type-unaffected")
 def test_no_root_tools_type(mk, cli):
     """An access: tools instance's roots are remote paths: no such line."""
@@ -891,6 +919,12 @@ def test_local_sh_run_hint(mk, cli):
     out = text(r)
     assert r.rc == 0 and "- PASS local source type `bookish` is valid\n" in out, out
     assert "also runs as" not in out, out
+    # Another script's rule with the same folder and file name, or the path as an argument: not this wrapper's.
+    write(t / "SOURCE.md", src.replace(rule, "  - Bash(bash ~/.claude/skills/bookish/fetch.sh *)\n"
+                                       "  - Bash(bash ~/tools/run.sh .claude/sources/types/bookish/fetch.sh *)\n", 1))
+    git(w, "commit", "-qam", "other rules")
+    out = text(wc(cli, w))
+    assert "- PASS local source type `bookish` is valid\n" in out and "also runs as" not in out, out
 
 
 GUARD_SECTION = ("## Wiki guard\n\nIf your context lacks the line `Wiki guard: active`, the wiki plugin didn't load: "

@@ -63,9 +63,10 @@ CEILINGS = {
     # Raised from 642 by W1 (google-mcp): check 6b, a broken row of sources/copilot-reads.md (WARN).
     # Then by 4 for step K (k2-retire): a local .sh wrapper that sources the removed bash
     # library is a FAIL with its fix, in the local-types loop that already reads them.
-    # Then by 10 for K4 (copilot-readers step K): INFO for a filesystem source with no root
-    # on this machine (sources.here, as `sources` says it) and for a local .sh type's call form.
-    "plugins/wiki/scripts/wiki_check.py": 661,
+    # Then by 13 for K4 (copilot-readers step K): INFO for a filesystem source with no root
+    # on this machine (sources.here, as `sources` says it; not where cloud sessions are off) and
+    # for a local .sh type's call form (only its own Bash rule, anchored).
+    "plugins/wiki/scripts/wiki_check.py": 664,
 }
 
 
