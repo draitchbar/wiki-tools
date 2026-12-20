@@ -343,6 +343,33 @@ def test_decode_saved_output_session(dd, tmpd):
     assert dd.out.read_text() == WANT
 
 
+# Google's Drive server (docs/plans/google-mcp.md, "Spike results", S3): one
+# JSON object, the base64 under "content", the title able to hold anything.
+GOOGLE_SAVED = json.dumps({"id": "1AbCdEf", "title": 'plan "content": v2.drawio', "mimeType": "application/xml",
+                           "content": B64})
+
+
+@pytest.mark.checks("decode-download/google-copilot-session")
+def test_decode_google_copilot(dd, tmpd):
+    """Copilot's saved download from Google's server, in its session folder."""
+    t, env = tmpd
+    write(t / SESSION / SAVED, GOOGLE_SAVED)
+    r = dd("gmail", SAVED, "Projects/plan.drawio", env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    assert b"(%d bytes)" % len(WANT) in r.out and dd.out.read_text() == WANT
+
+
+@pytest.mark.checks("decode-download/google-claude-tool-results")
+def test_decode_google_claude(dd, dw, at):
+    """The same result saved by Claude Code: an absolute tool-results/ path,
+    through a path file."""
+    at("dd/tool-results/mcp-google_drive-1.txt", GOOGLE_SAVED)
+    at("iw/in.txt", posix(dw / "dd/tool-results/mcp-google_drive-1.txt") + "\n")
+    r = dd("gmail", "@in.txt", "Projects/plan.drawio")
+    assert (r.rc, r.err) == (0, b""), r
+    assert dd.out.read_text() == WANT
+
+
 @pytest.mark.parametrize("name,where,msg", [
     pytest.param(SAVED, None, GONE % SAVED, id="decode-download/saved-output-gone"),
     pytest.param(SAVED, "copilot-x/" + SAVED, GONE % SAVED, id="decode-download/saved-output-other-folder"),

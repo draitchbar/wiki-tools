@@ -11,7 +11,7 @@ Every source type works in GitHub Copilot CLI on par with Claude Code, **one sou
 3. **`installed-plugin-readers.md` absorbed:** built once, for both clients, on `wiki.py` (withdrawn 2026-12-10, `docs/plans/onenote-source.md`).
 4. **Grading:** requirements as a gate; then maintenance 50% (including value per pull request), requirements 30%, ease of setup 20%.
 
-Constraints: `AGENTS.md`, `CONTRIBUTING.md`, the ADRs; unattended Copilot runs stay out of scope (ADR 21); interactive Copilot only. The end state is conditional: steps D and G rest on the `gws` reader, which doesn't exist yet, and step T on Work IQ, a preview.
+Constraints: `AGENTS.md`, `CONTRIBUTING.md`, the ADRs; unattended Copilot runs stay out of scope (ADR 21); interactive Copilot only. The end state is conditional: steps D and G rest on Google's remote MCP servers, and step T on Work IQ, a preview.
 
 ## The design in eight lines
 
@@ -220,10 +220,11 @@ Redesigned 2026-12-19 (three competing designs, graded in [Step K design](#step-
 **Routes:** every local route through `{wiki} run codebase git.py …`. C cloud: unavailable, said so (K2).
 
 ### Steps D and G: `google-drive`, then `gmail`
-- **Replaced 2026-12-19** by [google-mcp.md](google-mcp.md): Google's remote MCP servers bound directly (`mcp:google_drive/<tool>`, `mcp:google_gmail/<tool>`), no reader plugin, no outside prerequisite; its spike, W1 and the contract text are there. The rest of this section is the 2026-12-03 design on `gws`, kept for history. *Was:* **Outside prerequisite:** the `gws` reader plugin (the `google` plugin in aitchbar-ai-tools): a Python entry, GET-only commands, a `status` that reports the granted scopes (write-capable ones under `writable`) and checks the version, protection of `~/.config/gws/`. `gws mcp` has no read-only mode, so it is a command reader. **Prerequisite check,** as for P: the `gws` reader's own hook (the one protecting `~/.config/gws/`) under Copilot on Windows.
-- **Routes:** C local: the claude.ai connectors (unchanged) or the `gws` plugin; C cloud: Gmail through its connector, Drive unpaired (ADR 17); Cp L and W: the `gws` plugin through `plugin:` items (no Google connector is listed for Copilot, https://docs.github.com/en/copilot/reference/supported-connectors).
-- **Core:** none. The reader writes downloads into the cache itself, so the `tool-results/*.bin` gap doesn't arise on this route; `decode-download` stays for the connectors.
-- **Contracts:** `guard_words: gws`, `## Bind` names, the probe. Drive first (one state rule fewer), Gmail reuses it.
+- **Design:** [google-mcp.md](google-mcp.md) (2026-12-19; it replaced the design on a `gws` reader plugin, never built): Google's remote MCP servers bound directly, no reader plugin, no outside prerequisite. Its spike passed in both clients on Linux (2026-12-19 and 20).
+- **Routes:** C local: Google's server or the claude.ai connector per source, chosen at `/wiki:bind-reader` by the items' order (defaults: Drive on Google's server, Gmail on the connector, which can download attachments); C cloud: Gmail through its connector, Drive unpaired (ADR 17); Cp L and W: Google's servers (`mcp:google_drive/<tool>`, `mcp:google_gmail/<tool>`).
+- **Core:** none for the contracts. `decode-download` and `expand-saved` find Copilot's saved result in its session folder too, and ad hoc reads are W1 ([google-mcp.md](google-mcp.md), section 5).
+- **D, built:** the `google-drive` contract (Google's items, `probe: get item`, the denies, downloads only from a saved result, Google's 10 MB limit), `docs/setup.md` ("Google's MCP servers", all four), `tests/test_google_contracts.py`. Connector-bound instances stay valid as they are. **Left:** D's done run (Windows in both clients, Claude Code on Linux; Copilot on Linux in the combined Linux pass).
+- **G, left:** the `gmail` contract (Google's items, `probe: list labels`) and its tests in the same module; its done run.
 
 ## 4. The spike (about a day, no product code)
 
@@ -273,7 +274,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 
 ## 7. Platforms and Copilot-only setup
 - **Linux:** `python3`. **Windows:** Claude through Git Bash (its hooks run `command` in bash); Copilot through pwsh 7 (L11) and `py -3`; after step K, Git Bash only for wikis' local `.sh` types and `.sh` reader entries.
-- **Setup, Copilot only:** install git, Python 3.11+ (with `py` on Windows), pwsh 7 and Copilot CLI; `copilot plugin marketplace add draitchbar/wiki-tools`; create the wiki from the settings template; `copilot` in its folder, trust with "remember"; `/wiki:init`; per source, the reader (Atlassian's remote MCP server on `/v2/mcp` for Jira, the Work IQ plugin's server for Teams, no Copilot connector; `copilot plugin install <reader>@<marketplace>` or a directory marketplace, plus its sign-in in a terminal, for OneNote, Proton and Google); where you configure an MCP server yourself, list only its read tools in its `tools` config (not possible for connectors), and keep a literal `$` out of its args and headers (Copilot expands `$VAR`, S6); allow the bound read tools once (S8: a hook allow doesn't spare Copilot's permission prompt for MCP tools); `/wiki:add-source`, `/wiki:bind-reader <key>`; install the drafted file with the line bind-reader prints; the tests run; commit.
+- **Setup, Copilot only:** install git, Python 3.11+ (with `py` on Windows), pwsh 7 and Copilot CLI; `copilot plugin marketplace add draitchbar/wiki-tools`; create the wiki from the settings template; `copilot` in its folder, trust with "remember"; `/wiki:init`; per source, the reader (Atlassian's remote MCP server on `/v2/mcp` for Jira, the Work IQ plugin's server for Teams, no Copilot connector; `copilot plugin install <reader>@<marketplace>` or a directory marketplace, plus its sign-in in a terminal, for OneNote and Proton; Google's own servers for Google Drive and Gmail, `docs/setup.md`); where you configure an MCP server yourself, list only its read tools in its `tools` config (not possible for connectors), and keep a literal `$` out of its args and headers (Copilot expands `$VAR`, S6); allow the bound read tools once (S8: a hook allow doesn't spare Copilot's permission prompt for MCP tools); `/wiki:add-source`, `/wiki:bind-reader <key>`; install the drafted file with the line bind-reader prints; the tests run; commit.
 
 ## 8. Delivery
 | Phase | Pull requests | Live checks |
@@ -285,7 +286,7 @@ Results go to `tests/live/results.md`; captured payloads become fixtures only af
 | O onenote | [onenote-source.md](onenote-source.md) | that plan's done runs |
 | P proton-files | one (contract and tests) | the prerequisite check on Windows (the Proton hook, the CLI, the server in both clients; passed 2026-12-17); done run (Windows, both clients, and Claude Code on Linux, 2026-12-19): done; Linux Copilot: in the combined Linux pass |
 | K codebase | K1 speed (text), K2 port and per machine, K3 speed operations, K4 guard and migration | L7 and Copilot's long call (K0); replays (before K1, after K1, after K3); second-machine check; done run |
-| D, G | one each, after [google-mcp.md](google-mcp.md)'s spike (W1 for ad hoc reads) | the spike (sign-in in both clients); done runs |
+| D, G | one each, after [google-mcp.md](google-mcp.md)'s spike (W1 for ad hoc reads); D built | the spike (sign-in in both clients; passed 2026-12-20); done runs |
 
 Every pull request ships alone with green `bash tests/run-tests.sh` (and `--e2e` where a launcher, `hooks.json` or the call form changes); none changes a format a later one needs (the format is fixed in J1, after the spike and the owner's decisions).
 
