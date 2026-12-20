@@ -506,9 +506,14 @@ class Check:
                 self.ok("source `%s` (type %s) is valid" % (k, t))
                 c = contract.contract(root, t, self.plugin)
                 plats = contract.list_(c, "platforms")
+                roots = contract.values("%s/%s" % (root, f), "roots") if contract.field(c, "access") == "filesystem" else []
                 if plat not in plats:
                     self.info("source `%s` (type %s) isn't available on %s; it supports %s"
                               % (k, t, plat, " ".join(plats)))
+                elif roots and not any(map(sources.here, roots)):  # as sources.Wiki.no_reader
+                    self.info("source `%s` (type %s) isn't available here: %s; to use it here, add this machine's "
+                              "path to its roots: (drafted, installed with {wiki} install-source-file, committed), "
+                              "see {wiki} sources contract %s" % (k, t, sources.NO_ROOT, t))
                 why = readers.view(root, self.plugin, "%s/%s" % (root, f), c, readers.session()).out
                 if why:
                     self.info("source `%s` (type %s) isn't available in this session: %s" % (k, t, why))
@@ -558,6 +563,11 @@ class Check:
                 elif tf in self.dirty:
                     self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
                               "%s && git commit` (you, not Claude)" % tf)
+                if s.endswith(".sh") and any(r.startswith("Bash(bash ") and re.search(
+                        r"/%s/%s[ )]" % (re.escape(t), re.escape(s)), r) for r in contract.list_(c, "read_tools")):
+                    self.info("local source type `%s`: `%s` also runs as `{wiki} run %s %s <arguments>`, from any "
+                              "shell and with no permission rule; its contract can name that form and drop the "
+                              "Bash rule" % (t, s, t, s))
                 if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract._lines(root + "/" + tf)):
                     self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
                               "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
