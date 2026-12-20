@@ -6,6 +6,8 @@ later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
 has/chk/eq."""
 
+import sys
+
 import pytest
 
 from codebase_story import build, doc_regex_forms, names, rev
@@ -95,6 +97,21 @@ def story(tmp_path_factory, run):
     o = out("code", "grep", rev(c.clone), "^m", "lib/many.txt")
     chk("codebase/grep-cap", o.count("\nlib/many.txt#L") == 200 and o.endswith(
         "lib/many.txt#L200: m199\n(more matches not shown; narrow the regex or the path)\n"), o[-300:])
+    # A regex git can't compile is an error with git's message, not "no
+    # matches" (git grep: exit 1 is no match, above it an error). An
+    # unclosed bracket: every regex library refuses it.
+    def bad_regex(op):
+        o, rc = cbn("code", op, "ref", "b[")
+        ln = o.split("\n")
+        return rc == 1 and "no matches" not in o and len(ln) == 3 and ln[1].startswith(
+            "codebase: git grep failed: fatal: ") and "b[" in ln[1], o
+    chk("codebase/grep-bad-regex", *bad_regex("grep"))
+    chk("codebase/igrep-bad-regex", *bad_regex("igrep"))
+    write(cache / "bad.txt", "foo\nb[\n")
+    o, rc = cbn("code", "grep", "ref", "@bad.txt")
+    chk("codebase/grep-bad-regex-patfile", rc == 1 and "\ncodebase: git grep failed: fatal: " in o, o)
+    eq("codebase/grep-none-exit", "@%s grep zzzz in .\nno matches\n|0" % rev(c.clone)[:12],
+       "%s|%d" % cbn("code", "grep", rev(c.clone), "zzzz"))
     # The documented regex for a "--" finds one, not a "-".
     v = doc_regex_forms()["-e '[-]{2}'"]
     o = out("code", v[0], rev(c.clone), *v[2:], "lib/dash.txt")
@@ -110,3 +127,15 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/grep-every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+def test_head_reports_the_fatal_line_not_a_warning(monkeypatch):
+    """A failed git grep is reported by its fatal: line even when a warning: comes first."""
+    from codebase_story import gitrepo
+    script = ("import sys; sys.stderr.write('warning: a note\\nfatal: bad regex\\n'); sys.exit(128)")
+    real = gitrepo.subprocess.Popen
+    monkeypatch.setattr(gitrepo.subprocess, "Popen", lambda argv, **kw: real([sys.executable, "-c", script], **kw))
+    repo = object.__new__(gitrepo.Repo)
+    repo.exe, repo.top, repo.env = "git", ".", None
+    with pytest.raises(gitrepo.Refused, match=r"^git grep failed: fatal: bad regex$"):
+        repo.head(5, "grep", "x", ok=(0, 1))

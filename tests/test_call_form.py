@@ -88,6 +88,9 @@ ACCEPTED = [
     ("text-caret", "lint '^foo' 'a^b'", ["lint", "^foo", "a^b"]),
     ("text-backslash", "lint 'a\\b' '\\bFoo' '\\\\srv\\x' 'C:\\x' '..\\x' 'a\\\\b'",
      ["lint", "a\\b", "\\bFoo", "\\\\srv\\x", "C:\\x", "..\\x", "a\\\\b"]),
+    # With a \ (a / to Git Bash): only a leading drive's : or one written [:].
+    ("text-backslash-colon", "lint '\\bkey[:].value' 'C:\\x' 'c:\\a\\b.c' 'a\\b[:]c' '[:]\\w+[:].'",
+     ["lint", "\\bkey[:].value", "C:\\x", "c:\\a\\b.c", "a\\b[:]c", "[:]\\w+[:]."]),
     ("text-braces", "lint '\\s{2}x' '{a}' 'a{1,3}'", ["lint", "\\s{2}x", "{a}", "a{1,3}"]),
     ("text-regex", "run codebase git.py code grep ref '^\\s{2}\\bFoo\\b'",
      ["run", "codebase", "git.py", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
@@ -212,6 +215,20 @@ REFUSED = [
     ("slash-flag-underscore", cf("lint '_-I/usr'"), "starts with '_'"),
     ("slash-flag-plus", cf("lint '+-L/usr/lib'"), "starts with '+'"),
     ("slash-space-first", cf("lint ' a/b'"), "starts with ' '"),
+    # A tightening (review of K2): Git Bash reads a \ as a /, so a text
+    # holding one and a : is a path list to it ('\bkey:.value' arrives as
+    # \bkey;.value).
+    ("backslash-path-list", cf("lint '\\bkey:.value'"), "holds a '\\' and a ':' other than a leading drive's"),
+    ("backslash-path-list-end", cf("lint '\\w+:.'"), "or one written '[:]'"),
+    ("backslash-path-list-plain", cf("lint 'a\\b:c'"), "(Git Bash rewrites that as a path list)"),
+    ("backslash-path-list-before", cf("lint 'a:.\\b'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-drive", cf("lint 'C:\\x:y'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-two-letters", cf("lint 'ab:\\x'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-pattern", cf("lint '@p\\a:.b'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-class", cf("lint '\\w[[:]:]'"), "holds a '\\' and a ':' other than"),
+    ("backslash-path-list-posix-class", cf("lint '\\b[[:alpha:]]'"), "holds a '\\' and a ':' other than"),
+    # With a / too, the / rule as before: X:\ is no leading drive to it.
+    ("backslash-slash-drive", cf("lint 'C:\\x/y'"), "holds a '/' and a ':' other than a leading drive's"),
 ]
 
 
@@ -359,6 +376,8 @@ _PATFILE = (" For an argument that needs one (e.g. a regex): one argument per al
     pytest.param("run codebase git.py code grep ref -e '-x'", _PATFILE, id="call-form/text-form-leading-dash"),
     pytest.param("run codebase git.py code grep ref 'http://x'", _PATFILE, id="call-form/text-form-url"),
     pytest.param("run codebase git.py code grep ref '^/x'", _PATFILE, id="call-form/text-form-slash-rewrite"),
+    pytest.param("run codebase git.py code grep ref '\\bkey:.value'", _PATFILE,
+                 id="call-form/text-form-backslash-colon"),
     pytest.param("run local-folder read.py scans info '~x'",
                  " For an argument that needs one, see local-folder's SOURCE.md.", id="call-form/text-form-value-contract"),
     pytest.param("run codebase git.py code grep ref 'a/../b'", "'@<path>'.", id="call-form/text-form-dotdot"),
@@ -370,7 +389,7 @@ _PATFILE = (" For an argument that needs one (e.g. a regex): one argument per al
 ])
 def test_text_form(args, hint, gw):  # noqa: F811
     """A run call's argument refused for a character or a value rule (a
-    leading - @ ~ /, a :/ or =/, a / Git Bash rewrites) names the form to use,
+    leading - @ ~ /, a :/ or =/, a / or \\ Git Bash rewrites) names the form to use,
     from the type's contract, in chained_message's words (form_hint): a
     pattern file only when the contract mentions pattern files. Other
     refusals keep their text."""
@@ -405,6 +424,8 @@ def test_doc_regex_forms_found():
     pytest.param("'http://x'", "holds ':/'", id="call-form/regex-url"),
     pytest.param("'a=/b'", "holds '=/'", id="call-form/regex-eq-slash"),
     pytest.param("'a\\'", "ends with '\\'", id="call-form/regex-backslash-end"),
+    pytest.param("'\\w+:.'", "holds a '\\' and a ':'", id="call-form/regex-backslash-colon"),
+    pytest.param("'\\bkey:value'", "one written '[:]'", id="call-form/regex-backslash-colon-word"),
 ])
 def test_doc_regex_refused(arg, part, gw):  # noqa: F811
     """What SOURCE.md says the call form refuses is refused, naming the
@@ -607,21 +628,35 @@ def _accepted_commands(echo, e2e):
     return out
 
 
-# Every text of up to 4 characters holding a "/" over these (the
-# allow-list's ASCII punctuation, R1's ^ \ { } among them, space, a letter,
-# a digit) that the grammar accepts, 200 to a call (a command line of about
-# 1.5 kB): Git Bash and bash must pass each unchanged (pwsh passes '...' as
-# written).
+# Every text of up to 4 characters holding a "/" or a "\" (a "/" to Git
+# Bash) over these (the allow-list's ASCII punctuation, R1's ^ \ { } among
+# them, space, a letter, a digit) that the grammar accepts, 200 to a call (a
+# command line of about 1.5 kB): Git Bash and bash must pass each unchanged
+# (pwsh passes '...' as written). Also the 5-character texts holding a "\"
+# over PATH_LIST_ALPHABET (a review of K2 found '\w:.x' arriving as \w;.x
+# there), and the texts of up to 5 PATH_LIST_UNITS holding a "\" and the
+# "[:]" that carries a colon past the rule.
 SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/^\\{}"
+PATH_LIST_ALPHABET = "a.\\:=,/"
+PATH_LIST_UNITS = ("a", "C", ".", "\\", ":", "=", ",", "[:]", " ")
+
+
+def _slash_texts():
+    for n in range(1, 5):
+        for t in itertools.product(SLASH_ALPHABET, repeat=n):
+            yield "".join(t)
+    for t in itertools.product(PATH_LIST_ALPHABET, repeat=5):
+        if "\\" in t:
+            yield "".join(t)
+    for n in range(2, 6):
+        for t in itertools.product(PATH_LIST_UNITS, repeat=n):
+            if "\\" in t and "[:]" in t:
+                yield "".join(t)
 
 
 def _slash_cases(echo):
-    texts = []
-    for n in range(1, 5):
-        for t in itertools.product(SLASH_ALPHABET, repeat=n):
-            a = "".join(t)
-            if "/" in a and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None:
-                texts.append(a)
+    texts = list(dict.fromkeys(a for a in _slash_texts() if ("/" in a or "\\" in a)
+                               and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None))
     out = []
     for i in range(0, len(texts), 200):
         chunk = texts[i:i + 200]
@@ -744,10 +779,13 @@ def test_e2e_fixtures(shell_runs):
 @pytest.mark.e2e_only("a sweep: every short text holding a slash")
 @pytest.mark.checks("call-form/e2e-slash-texts")
 def test_e2e_slash_texts(shell_runs):
-    """Every accepted text of up to 4 characters holding a "/" (over
-    SLASH_ALPHABET) reaches wiki.py unchanged through bash or Git Bash."""
+    """Every accepted text of up to 4 characters holding a "/" or a "\\"
+    (over SLASH_ALPHABET), and the longer ones of _slash_texts, reaches
+    wiki.py unchanged through bash or Git Bash."""
     _, _, runs, slash = shell_runs
-    assert sum(len(w) - 1 for _, _, w in slash) > 5000
+    texts = {a for _, _, w in slash for a in w[1:]}
+    assert len(texts) > 30000 and sum(1 for a in texts if "[:]" in a) > 1000
+    assert {"a/C", "a\\C", "C:\\a", "\\a[:]."} <= texts
     for shell, got in runs.items():
         if shell == "pwsh":
             continue

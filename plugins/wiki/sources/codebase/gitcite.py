@@ -99,8 +99,19 @@ def one(r: Repo, op: str, args: list[str]) -> int:
     return 0 if ok else 1
 
 
+def _clone(r: Repo, sha: str, clones: dict[str, Repo]) -> Repo:
+    """The clone to check a citation at sha in, as verify and drift pick
+    theirs: r, the first usable root, when it has the SHA or is the only
+    root; else the first usable root that has it (pick_root), r if none."""
+    if sha not in clones:
+        here = len(r.inst.values("roots")) < 2 or r.out1("rev-parse", "--verify", "--quiet", sha + "^{commit}")
+        clones[sha] = r if here else Repo(r.inst, sha)
+    return clones[sha]
+
+
 def all_(r: Repo, op: str, args: list[str]) -> int:
-    """Every citation <path>#L<x>[-L<y>] @<sha> in a file, checked one by one."""
+    """Every citation <path>#L<x>[-L<y>] @<sha> in a file, checked one by
+    one, each in a clone that has its SHA (_clone)."""
     f = args[0]
     pf = f[1:] if f.startswith("@") else f
     if not _FILE.fullmatch(pf):
@@ -118,11 +129,11 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
         return 0
     if len(cites) > CITE_MAX:
         raise Refused("%d citations in %s; at most %d per call." % (len(cites), pf, CITE_MAX))
-    bad, kinds = 0, Counter[str]()
+    bad, kinds, clones = 0, Counter[str](), dict[str, Repo]()
     for c in cites:
         p, span, sha = c.split("#", 1)[0], c.split(" @", 1)[0].split("#", 1)[1], c.rsplit("@", 1)[1]
         try:
-            res, ok = check(r, op, sha, p, span)
+            res, ok = check(_clone(r, sha, clones), op, sha, p, span)
         except Refused as e:
             res, ok = str(e), False
         bad += not ok

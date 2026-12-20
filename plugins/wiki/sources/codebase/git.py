@@ -22,7 +22,8 @@
 Run only by `wiki.py run`, as `<py> -I -S -X utf8 git.py ...`; it imports
 wrapperlib from the folder `wiki.py run` names in WIKI_PLUGIN_SCRIPTS, and
 gitcite.py (verify, drift and their -all forms) from its own folder. A
-bare `--` argument is ignored anywhere.
+bare `--` argument is ignored anywhere, but right after a -e: there it is
+that -e's regex, as any argument is.
 
 verify-all and drift-all run verify or drift on every citation
 `<path>#L<x>-L<y> @<sha>` in <file>: @<path below the cache folder> (a run's
@@ -55,7 +56,8 @@ Rules:
 - <key> is a codebase instance of this wiki. Its `roots:` are alternatives,
   the same clone on several machines: the first that is a folder here,
   inside a git work tree, is used (pick_root); for an operation at a SHA,
-  a later one that has the SHA wins over one that hasn't. Nothing from the
+  a later one that has the SHA wins over one that hasn't (verify-all and
+  drift-all: for each citation's SHA). Nothing from the
   caller reaches git except checked values; git runs without pager,
   external diff or textconv, one process per call, no shell.
 - The only write is `fetch` (remote-tracking refs and objects in .git).
@@ -292,7 +294,8 @@ def op_grep(r: Repo, args: list[str], op: str) -> int:
     flags = ["-n", "-I", "--no-color", "-E"] + (["-i"] if op == "igrep" else [])
     shown += "|".join(p.replace("\r", "") for p in pats if p.replace("\r", ""))
     out("@%s grep %s in %s" % (sha[:12], shown, " ".join(specs)))
-    found, more = r.head(GREP_CAP, "grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs)
+    found, more = r.head(GREP_CAP, "grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs,
+                         ok=(0, 1))  # 1: no match; above it git's error (a regex it can't compile)
     for ln in found:
         rest_ = ln.split(":", 1)[-1]  # drop "<sha>:"
         p, _, rest_ = rest_.partition(":")
@@ -446,8 +449,20 @@ def _counts(op: str, args: list[str]) -> None:
         raise Refused("arguments may not contain a newline.")
 
 
+def _no_bare(argv: list[str]) -> list[str]:
+    """argv without its free-standing `--` arguments. An option's value is
+    taken first: the argument after a -e is its regex, a `--` or a -e too."""
+    kept: list[str] = []
+    value = False
+    for a in argv:
+        if value or a != "--":
+            kept.append(a)
+        value = not value and a == "-e"
+    return kept
+
+
 def _main(argv: list[str]) -> int:
-    argv = [a for a in argv if a != "--"]
+    argv = _no_bare(argv)
     if len(argv) < 2:
         raise Refused(USAGE)
     key, op, args = argv[0], argv[1], argv[2:]
