@@ -114,6 +114,21 @@ def test_expand_saved_output(es, dw, tmpd):
     assert '   "next": "p2"\n' in data.decode("utf-8")
 
 
+@pytest.mark.checks("expand-saved/google-listing-session")
+def test_expand_google_listing(es, tmpd):
+    """A Drive listing from Google's server that Copilot saved in its session
+    folder: each field on its own line, the paging token last."""
+    t, env = tmpd
+    item = {"id": "1AbCdEf", "title": "plan.pdf", "mimeType": "application/pdf",
+            "modifiedTime": "2026-12-01T10:00:00Z"}
+    listing = {"files": [item, dict(item, id="2AbCdEf")], "nextPageToken": "p2"}
+    write(t / tdd.SESSION / SAVED, json.dumps(listing))
+    r = es("gmail", SAVED, env=env)
+    assert (r.rc, r.err) == (0, b""), r
+    text = (es.saved / (SAVED[:-4] + ".json")).read_text(encoding="utf-8")
+    assert json.loads(text) == listing and text.endswith('\n "nextPageToken": "p2"\n}\n')
+
+
 @pytest.mark.parametrize("where,arg,name", [
     pytest.param("iw/_in/list.txt", "_in/list.txt", "list.json", id="expand-saved/relative-wiki"),
     pytest.param("iw/_in/list.txt", "_in\\list.txt", "list.json", id="expand-saved/relative-backslash"),
