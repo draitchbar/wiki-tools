@@ -1,5 +1,13 @@
 # wiki-tools
 
+## What is an LLM wiki?
+
+An LLM wiki is a knowledge base that an AI agent writes and keeps up to date for you. You don't ask the agent to search your documents afresh for every question. It reads your sources once, as new material arrives, and turns what it learns into a set of linked Markdown pages: one page per person, project or topic, each claim citing where it came from. The wiki grows with each source it reads, and you can read, search and correct it like any other notes.
+
+The main inspiration is Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) gist, which describes the pattern. wiki-tools is one implementation of it.
+
+## What wiki-tools is
+
 An agent plugin for LLM-managed wikis. Your coding agent, **Claude Code** or **GitHub Copilot CLI**, builds and maintains a wiki of Markdown pages from your own sources, with every claim cited.
 
 - **Agents:** Claude Code and GitHub Copilot CLI, the same plugin and the same wiki in both
@@ -19,52 +27,28 @@ The plugin, `wiki`, gives each wiki:
 
 ## Quick start
 
-1. [Install](#1-install-once-per-machine) the prerequisites and the marketplace, once per machine.
-2. [Create a wiki](#2-create-a-wiki) and run `/wiki:init`.
-3. [Use it](#use-it): add sources, ingest, commit.
+Pick your agent and follow its section: [Claude Code](#claude-code) or [Copilot CLI](#copilot-cli). Then [use it](#use-it): add sources, ingest, commit.
 
-## 1. Install (once per machine)
+The plugin is never active outside a wiki. Each wiki turns it on for itself.
 
-### Prerequisites
+## Claude Code
 
-| | Claude Code | Copilot CLI |
-|---|---|---|
-| **Both platforms** | Claude Code, git, Python 3.11 or later | Copilot CLI, git, Python 3.11 or later |
-| **Windows, also** | Git for Windows (the hooks run in Git Bash); Python from python.org with its `py` launcher, and the `python3` App execution alias turned off in Settings | PowerShell 7.x (5.1 is not supported); Python from python.org or the Python install manager (either provides `py`) |
+### 1. Install (once per machine)
 
-OCR and what each source needs: [`docs/setup.md`](docs/setup.md), "Per machine".
+Prerequisites:
 
-### Add the marketplace
+- Claude Code, git, Python 3.11 or later.
+- **Windows, also:** Git for Windows (the hooks run in Git Bash); Python from python.org with its `py` launcher, and the `python3` App execution alias turned off in Settings.
 
-<table>
-<tr><th>Claude Code</th><th>Copilot CLI</th></tr>
-<tr><td>
+Add the marketplace:
 
 ```bash
 claude plugin marketplace add draitchbar/wiki-tools
 ```
 
-</td><td>
+Install no plugin yet. Never install it at user scope.
 
-```bash
-copilot plugin marketplace add draitchbar/wiki-tools
-copilot plugin install wiki@wiki-tools
-copilot plugin disable wiki@wiki-tools
-```
-
-</td></tr>
-</table>
-
-The plugin is never active outside a wiki. Each wiki turns it on for itself in the next step.
-
-- **Claude Code:** install no plugin yet. Never install it at user scope.
-- **Copilot CLI:** install it, then disable it for your user. `copilot plugin list` should show `wiki@wiki-tools [disabled]`. Never enable it for your user.
-
-## 2. Create a wiki
-
-<table>
-<tr><th>Claude Code</th><th>Copilot CLI</th></tr>
-<tr><td>
+### 2. Create a wiki
 
 ```bash
 mkdir ~/wikis/<name>
@@ -73,7 +57,41 @@ claude plugin install wiki@wiki-tools --scope project
 claude
 ```
 
-</td><td>
+The install enables the plugin for this folder only, in `.claude/settings.json`. Then, in the session, type `/wiki:init <what the wiki is for>`.
+
+### 3. Update
+
+`git pull` doesn't reach the copy of the plugin Claude Code runs. Update it there:
+
+```bash
+claude plugin marketplace update wiki-tools
+cd ~/wikis/<name>
+claude plugin update wiki@wiki-tools --scope project
+```
+
+Then restart `claude` in the wiki, or run `/reload-plugins`. Automatic updates are off for this marketplace; turn them on in `/plugin`, tab Marketplaces.
+
+## Copilot CLI
+
+### 1. Install (once per machine)
+
+Prerequisites:
+
+- Copilot CLI, git, Python 3.11 or later.
+- **Windows, also:** PowerShell 7.x (Windows PowerShell 5.1 is not supported). Copilot CLI runs its shell and the plugin's hooks in PowerShell on Windows. Python from python.org or the Python install manager (either provides `py`).
+- **Linux:** no PowerShell needed; the hooks run in bash.
+
+Add the marketplace, install the plugin, then disable it for your user:
+
+```bash
+copilot plugin marketplace add draitchbar/wiki-tools
+copilot plugin install wiki@wiki-tools
+copilot plugin disable wiki@wiki-tools
+```
+
+`copilot plugin list` should show `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session.
+
+### 2. Create a wiki
 
 ```bash
 mkdir ~/wikis/<name>
@@ -86,20 +104,44 @@ copilot
 
 **This settings file enables the plugin for this wiki.** Its `enabledPlugins` entry turns on `wiki@wiki-tools` in this folder only, though it stays disabled for your user. Don't run `copilot plugin enable`: that enables it everywhere.
 
-When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard. Check that the session context starts with `Wiki guard: active`.
+When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard. Check that the session context starts with `Wiki guard: active`. Then type `/wiki:init <what the wiki is for>`.
 
-</td></tr>
-</table>
+### 3. Update
 
-Then, in the session, type:
+`git pull` doesn't reach the copy of the plugin Copilot runs. Update it there:
 
-```text
-/wiki:init <what the wiki is for>
+```bash
+copilot plugin marketplace update wiki-tools
+copilot plugin update wiki@wiki-tools
 ```
+
+Then restart `copilot` in the wiki. On a machine with both agents, Copilot may run Claude Code's copy; then the Claude Code update updates both. The session context's first line, `Wiki guard: active (<commit>)`, names the copy that runs.
+
+## After `/wiki:init`
 
 `/wiki:init` agrees the wiki's purpose, page types and sources with you and creates the layout. A folder with existing notes is adopted rather than started fresh. It ends with a few steps only you can do: saving `.claude/settings.json` and the source files, committing them, and restarting the agent.
 
-Full walkthrough, both agents: [`docs/setup.md`](docs/setup.md), "Setting up a wiki" and "Copilot only".
+OCR and what each source needs: [`docs/setup.md`](docs/setup.md), "Per machine". Full walkthrough: "Setting up a wiki" (Claude Code) and "Copilot only" there.
+
+## Sources
+
+A **source** is where the wiki's facts come from: a mailbox, a drive, a project tracker, a folder of files. The agent reads a source and writes what it learns into the wiki's pages, each claim citing the message, file or issue it came from. It never writes back to a source: every source is read-only.
+
+The plugin comes with these source types:
+
+| Source type | What the wiki reads |
+|---|---|
+| `raw` (always there) | Files you put in the wiki's own `raw/` folder: PDFs, notes, exports |
+| `local-folder` | A folder elsewhere on your machine |
+| `gmail` | Mail, filtered by labels or senders |
+| `google-drive` | Files in Drive folders |
+| `ms-teams` | Teams channels, chats and their files |
+| `jira` | Jira issues |
+| `onenote` | OneNote notebooks |
+| `proton-files` | Files in Proton Drive |
+| `codebase` | A git repository; too big to read in full, so it is researched per question (`/wiki:research`) instead of ingested |
+
+A wiki can have several sources of one type, each with its own key, e.g. `work-mail` and `home-mail`, both `gmail`. You add one with `/wiki:add-source <type> <key>`, then bring its new material in with `/wiki:ingest <key>`. For a type read through an online service, the agent also needs a **reader**: the connector or MCP server that reaches the service. `/wiki:bind-reader <key>` sets it up; what each type needs is in [`docs/setup.md`](docs/setup.md), "Per machine". A wiki can also define a source type of its own ([`docs/sources.md`](docs/sources.md)).
 
 ## Use it
 
@@ -123,35 +165,6 @@ Good to know:
 - **Pushing:** the agent can't run `git push`. Push the wiki yourself, or turn on saving and use `/wiki:save`, which pushes through a script pinned to the wiki's own remote.
 - **Unattended runs** (`--unattended`, a schedule, a cloud session) are Claude Code only, e.g. `claude -p "/wiki:ingest all --unattended"`. Use Copilot CLI interactively, with its default prompts or in `assisted` mode.
 - **One wiki, both agents:** register the marketplace in each. A source is bound once per agent only when the agents use different readers.
-
-## Update
-
-`git pull` doesn't reach the copy of the plugin an agent runs. Update it there:
-
-<table>
-<tr><th>Claude Code</th><th>Copilot CLI</th></tr>
-<tr><td>
-
-```bash
-claude plugin marketplace update wiki-tools
-cd ~/wikis/<name>
-claude plugin update wiki@wiki-tools --scope project
-```
-
-</td><td>
-
-```bash
-copilot plugin marketplace update wiki-tools
-copilot plugin update wiki@wiki-tools
-```
-
-</td></tr>
-</table>
-
-Then restart the agent in the wiki (in Claude Code, `/reload-plugins` also works).
-
-- **Which copy runs:** the session context's first line, `Wiki guard: active (<commit>)`, names it. On a machine with both agents, Copilot may run Claude Code's copy; then the Claude Code update updates both.
-- **Automatic updates** are off for this marketplace; turn them on in `/plugin`, tab Marketplaces.
 
 ## Documentation
 
