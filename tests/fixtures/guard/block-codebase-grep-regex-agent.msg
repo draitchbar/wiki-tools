@@ -1,1 +1,0 @@
-wiki guard: the call of git.sh contains '|'. A script call must be plain: no ; & | < > $ or backtick, one call per Bash call. For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern file, as codebase's SOURCE.md says.

@@ -7,16 +7,17 @@ own `uv sync --locked`."""
 
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from conftest import BASH, CACHE, FLOOR, TESTS, git, msys, posix, write
+from conftest import BASH, FLOOR, IS_WIN, SCRIPTS, TESTS, git, msys, posix, write
 
 REPO = TESTS.parent
-COPY = ["scripts/dev-env.sh", "scripts/dev-lint.sh", "tests/run-tests.sh", "plugins/wiki/scripts/py-run.sh"]
+COPY = ["scripts/dev-env.sh", "scripts/dev-lint.sh", "tests/run-tests.sh"]
 
 # A fake uv: logs "<cwd>|<UV_PYTHON_DOWNLOADS>|<args>", says FAKE_UV_ERR on
 # stderr, exits FAKE_UV_RC.
@@ -152,20 +153,73 @@ def test_uv_exit_2(run, dev, tmp_path):
     assert b"out of date" not in r.err
 
 
+# A fake python on PATH for WIKI_TOOLS_DEV_VENV=off: answers dev-env.sh's
+# probe with FAKE_PROBE ("ok" or "old", then the path; default "ok" and
+# its own path), else behaves as FAKE_TOOL.
+FAKE_PY = r'''#!/usr/bin/env bash
+case "$*" in *version_info*) printf '%s %s\n' "${FAKE_PROBE:-ok}" "${FAKE_PROBE_PATH:-$0}"; exit 0 ;; esac
+''' + FAKE_TOOL.split("\n", 1)[1]
+
+
 @pytest.mark.checks("dev-env/override")
 def test_override(run, dev, tmp_path):
-    """WIKI_TOOLS_DEV_VENV=off: uv never asked; pytest from the Python
-    py-run.sh finds (here the plugin-data cache's)."""
+    """WIKI_TOOLS_DEV_VENV=off: uv never asked; pytest from the first
+    Python 3.11 or later on PATH (dev-env.sh's _de_find_py)."""
     root, env = dev
-    fake = exe(tmp_path / "ovr" / "python", FAKE_TOOL)
-    write(tmp_path / "data" / CACHE, posix(fake) + "\n")
+    exe(tmp_path / "ovr" / "python", FAKE_PY)
     r = run(["bash", root / "tests" / "run-tests.sh", "-x"],
-            env=dict(env, WIKI_TOOLS_DEV_VENV="off", CLAUDE_PLUGIN_DATA=posix(tmp_path / "data")))
+            env=dict(env, WIKI_TOOLS_DEV_VENV="off", PATH=str(tmp_path / "ovr") + os.pathsep + env["PATH"]))
     assert r.rc == 0, r
     assert b"run-tests: WIKI_TOOLS_DEV_VENV=off: tools from PATH, outside uv.lock\n" in r.err
     assert log(tmp_path, "uv.log") == []
     assert log(tmp_path, "tools.log") == ["python -c import pytest", "python -c import xdist",
                                           pytest_cmd(root, " -x")]
+
+
+def _tools_only(tmp_path):
+    """A PATH folder with the programs run-tests.sh needs before Python
+    (bash, dirname) and no Python: links to them elsewhere (Linux's
+    python3 sits beside bash in /usr/bin); on Windows Git's usr/bin, which
+    has none (links there need a privilege)."""
+    if IS_WIN:
+        return str(Path(BASH).parent)
+    d = tmp_path / "tools"
+    d.mkdir()
+    for t in ("bash", "dirname"):
+        os.symlink(shutil.which(t), d / t)
+    return str(d)
+
+
+@pytest.mark.parametrize("probe", [
+    pytest.param({"FAKE_PROBE": "old"}, id="dev-env/override-old-python"),
+    pytest.param({"FAKE_PROBE_PATH": "/x/WindowsApps/stub.exe"}, id="dev-env/override-store-alias"),
+    pytest.param({"FAKE_PROBE_PATH": "x/python"}, id="dev-env/override-relative-path"),
+])
+def test_override_no_python(probe, run, dev, tmp_path):
+    """A Python older than the floor, the Store alias (an executable not
+    named python*) or a relative path is skipped; none left: the message,
+    exit 1, pytest never started."""
+    root, env = dev
+    exe(tmp_path / "ovr" / "python", FAKE_PY)
+    env = dict(env, WIKI_TOOLS_DEV_VENV="off", PATH=str(tmp_path / "ovr") + os.pathsep + _tools_only(tmp_path),
+               **probe)
+    assert run(["bash", "-c", "command -v python3 || command -v py"], env=env).rc != 0
+    r = run(["bash", root / "tests" / "run-tests.sh"], env=env)
+    assert r.rc == 1, r
+    assert b"run-tests: no Python 3.11 or later found (tried python, python3, py -3)" in r.err
+    assert log(tmp_path, "tools.log") == []
+
+
+@pytest.mark.checks("dev-env/same-floor")
+def test_same_floor():
+    """dev-env.sh's floor is the one the tests, wiki.py, wiki_check.py's
+    hooks check and the guard assume."""
+    de = (REPO / "scripts" / "dev-env.sh").read_text()
+    assert re.findall(r"^_de_floor=(.*)$", de, re.M) == [FLOOR]
+    tup = "(%s)" % FLOOR.replace(".", ", ")
+    assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki.py").read_text()
+    assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki_check.py").read_text()
+    assert "sys.version_info < %s" % tup in (SCRIPTS / "guard.py").read_text()
 
 
 @pytest.mark.checks("dev-env/override-bad-value")

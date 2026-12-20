@@ -1,26 +1,34 @@
-"""codebase/git.sh's read operations and its refusals, end to end through bash
-(formerly the codebase section of run-tests.sh). The fetch and status steps
-and gh.sh are in test_codebase_fetch.py, the grep patterns in
-test_codebase_grep.py.
+"""codebase/git.py's read operations, its refusals and its roots as
+alternatives, in-process (`codebase_story`), with a few call-form lines
+through bash and pwsh (--e2e). The fetch and status steps and gh.py are in
+test_codebase_fetch.py, the grep patterns in test_codebase_grep.py.
 
 The steps run in order on one repository and wiki (`codebase_story.Ctx`):
 later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
 has/chk/eq."""
 
+import os
+import re
+import shutil
+import subprocess
+
 import pytest
 
-import sourcelib
-from codebase_story import CBR, build, names, rev
-from conftest import call_main, git, posix, story_assert, write
+from codebase_story import build, names, rev
+from conftest import BASH, IS_WIN, PLUGIN_P, git, posix, story_assert, write
 
 NAMES = names(__file__)
 
 
 @pytest.fixture(scope="module")
-def story(tmp_path_factory, run):
-    c = build(tmp_path_factory, run, "cbt")
-    run = c.run  # the story's runner: it checks the fake gh before a call that may run gh
+def ctx(tmp_path_factory, run):
+    return build(tmp_path_factory, run, "cbt")
+
+
+@pytest.fixture(scope="module")
+def story(ctx):
+    c = ctx
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
     clone, cbw, inst, cache, C, CB = c.clone, c.cbw, c.inst, c.cache, c.C, c.CB
     c1, c3, c4, t = c.c1, c.c3, c.c4, c.t
@@ -126,27 +134,148 @@ def story(tmp_path_factory, run):
     eq("codebase/refuse-bad-range", "1 1", cbx("code", "show", "ref", "app/src/A.java", "L3-L1") + " "
        + cbx("code", "show", "ref", "app/src/A.java", "3x"))
     eq("codebase/refuse-unknown-rev", "1", cbx("code", "show", "deadbeef", "app/src/A.java"))
-    eq("codebase/refuse-two-roots", "1", cbx("two", "status"))
     eq("codebase/refuse-wrong-type", "1", cbx("mail", "status"))
     eq("codebase/refuse-no-instance", "1", cbx("nosuch", "status"))
-    r = run(["bash", CBR, "code", "status"], cwd=t, merged=True)
-    eq("codebase/refuse-outside-git", 1, r.rc)
-    # One bridge call reads the instance (the fields git.sh asks for).
-    def lines(key):
-        r = call_main(sourcelib.main, ["instance-fields", posix(cbw), key, "type", "roots[]", "ref", "gh_user"])
-        return r.out.decode().split("\n")[:-1]
-    eq("codebase/instance-lines", "1|codebase|1|%s/app|origin/main|" % C, "|".join(lines("sub")))
-    eq("codebase/instance-lines-other", "1|gmail|0|||", "|".join(lines("mail")))
+    eq("codebase/refuse-outside-git", 1, c.cbn("code", "status", cwd=t)[1])
     write(inst / "ph.md", "---\nkey: ph\ntype: codebase\nroots:\n  - %s\nref: TBD\n---\n" % C)
-    eq("codebase/instance-lines-invalid", "0|codebase", "|".join(lines("ph")[:2]))
     has("codebase/refuse-invalid-instance", out("ph", "status"), "doesn't validate")
     (inst / "ph.md").unlink()
     has("codebase/refuse-newline-key", out("code\nx", "status"), "invalid instance key")
-    # A root with backslashes, doubled slashes and a trailing one (src_expand).
+    # A root with backslashes, doubled slashes and a trailing one (expanded).
     write(inst / "bs.md", "---\nkey: bs\ntype: codebase\nroots:\n  - %s\\\\clone//app\\\\\nref: origin/main\n---\n" % CB)
     has("codebase/root-expanded", out("bs", "status"), "root: %s/clone/app (folder app of" % CB)
     (inst / "bs.md").unlink()
+    roots(c)
+    bare_double_dash(c)
+    call_form_core(c)
+    shallow(c)
+    no_cache_folder(c)
     return c.st
+
+
+def no_cache_folder(c):
+    """Only fetch makes the cache folder: status, a pattern file and
+    drift-all look in it, as the old bash wrapper's [ -f ] did."""
+    sub = c.cbhome / ".cache/wiki-sources/cbw/sub"
+    o = c.out("sub", "status") + c.out("sub", "grep", "ref", "@p.txt") + c.out("sub", "drift-all", "@a.md")
+    c.chk("codebase/no-cache-folder-made", not sub.exists() and "last fetch: none by git.py" in o
+          and "pattern file '~/.cache/wiki-sources/cbw/sub/p.txt' not found" in o
+          and "/.cache/wiki-sources/cbw/sub/a.md' not found." in o, o)
+
+
+def shallow(c):
+    """A shallow clone: status says from when, log says where it stops."""
+    git(c.cb, "clone", "-q", "--depth", "1", "file://" + ("" if c.CB.startswith("/") else "/") + posix(c.remote),
+        "shallow")
+    write(c.inst / "sh.md", "---\nkey: sh\ntype: codebase\nroots:\n  - %s/shallow\n---\n" % c.CB)
+    c.chk("codebase/status-shallow-yes", re.search(r"\nshallow: yes, history from [0-9]{4}-[0-9]{2}-[0-9]{2} \(older "
+                                                   r"log and blame unavailable\)\n", c.out("sh", "status")))
+    c.has("codebase/log-shallow", c.out("sh", "log", "ref"), "(shallow clone: history stops at the shallow boundary)\n")
+
+
+def roots(c):
+    """`roots:` as alternatives: the first usable item; a later clone that
+    has the SHA asked for; skipped items, with why, in status."""
+    has, eq, out, cbn, inst, C, CB = c.has, c.eq, c.out, c.cbn, c.inst, c.C, c.CB
+    clone = c.clone
+    eq("codebase/two-roots-first", "root: %s (folder . of %s)" % (C, C),
+       [ln for ln in out("two", "status").split("\n") if ln.startswith("root:")][0])
+    missing = CB + "/nowhere"
+    write(inst / "alt.md", "---\nkey: alt\ntype: codebase\nroots:\n  - %s\n  - %s/ghclone\n  - %s\n"
+          "ref: origin/main\n---\n" % (missing, CB, C))
+    o = out("alt", "status")
+    has("codebase/roots-first-missing", o, "root: %s/ghclone (folder . of %s/ghclone)" % (CB, CB))
+    has("codebase/status-chosen-and-skipped", o, "root skipped: %s (is not a folder on this machine)\n"
+        "remote: origin " % missing)
+    # A commit only in the clone (not pushed, so not in ghclone): the later root.
+    local = rev(clone, "local-work")
+    o, rc = cbn("alt", "resolve", local[:12])
+    eq("codebase/roots-sha-in-later-clone", "%s %s|0" % (local[:12], local), "%s|%d" % (o.split(" (")[0], rc))
+    # verify-all and drift-all pick the clone per citation, as verify and
+    # drift do: c1 is in both clones, local only in the later one.
+    cited = "app/src/A.java#L1-L2 @%s" % local[:12]
+    write(c.cbw / "wiki/alt.md", "%s and lib/B.java#L1 @%s.\n" % (cited, c.c1[:12]))
+    o, rc = cbn("alt", "verify", local[:12], "app/src/A.java", "L1-L2")
+    eq("codebase/roots-verify-sha-in-later-clone", "ok: %s\n|0" % cited, "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "verify-all", "wiki/alt.md", "--all")
+    eq("codebase/roots-verify-all-sha-in-later-clone",
+       "%s -> ok: %s\nlib/B.java#L1 @%s -> ok: lib/B.java#L1-L1 @%s\n2 citations: 2 ok\n|0"
+       % (cited, cited, c.c1[:12], c.c1[:12]), "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "drift-all", "wiki/alt.md", "--all")
+    c.chk("codebase/roots-drift-all-sha-in-later-clone", rc == 0 and "not a commit" not in o
+          and o.split("\n")[0] == "%s -> %s" % (cited, c.out("alt", "drift", local[:12], "app/src/A.java",
+                                                               "L1-L2").rstrip("\n")), o)
+    write(c.cbw / "wiki/alt2.md", "%s, lib/B.java#L1 @deadbeefdead\n" % cited)
+    o, rc = cbn("alt", "verify-all", "wiki/alt2.md")
+    eq("codebase/roots-verify-all-sha-in-none", "lib/B.java#L1 @deadbeefdead -> 'deadbeefdead' is not a commit in "
+       "this clone (fetch first?).\n2 citations: 1 'deadbeefdead', 1 ok\n|1", "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "resolve", "deadbeefdead")
+    eq("codebase/roots-sha-in-none", "codebase: 'deadbeefdead' is not a commit in this clone (fetch first?).\n|1",
+       "%s|%d" % (o, rc))
+    other = "/home/u/src/clone" if IS_WIN else "C:/src/clone"
+    write(inst / "plat.md", "---\nkey: plat\ntype: codebase\nroots:\n  - %s\n  - %s\n---\n" % (other, C))
+    # A /home/... item on Windows, a C:/... item on Linux.
+    has("codebase/roots-other-platform-path", out("plat", "status"), "root skipped: %s (is not a path on this machine)\nremote:" % other)
+    notgit = posix(c.t / "notgit")
+    os.makedirs(notgit, exist_ok=True)
+    write(inst / "none.md", "---\nkey: none\ntype: codebase\nroots:\n  - %s\n  - %s\n  - %s\n---\n"
+          % (missing, other, notgit))
+    o, rc = cbn("none", "status")
+    eq("codebase/roots-none-found", "codebase: no root of 'none' is usable on this machine: '%s' is not a folder on "
+       "this machine; '%s' is not a path on this machine; '%s' is not inside a git work tree.\n|1"
+       % (missing, other, notgit), "%s|%d" % (o, rc))
+    write(inst / "one.md", "---\nkey: one\ntype: codebase\nroots:\n  - %s\n---\n" % missing)
+    o, rc = cbn("one", "status")
+    eq("codebase/roots-one-not-found", "codebase: root '%s' of 'one' is not a folder on this machine.\n|1"
+       % missing, "%s|%d" % (o, rc))
+    o, rc = cbn("alt", "fetch")
+    has("codebase/roots-fetch-by-path", o + "|%d" % rc, "fetched origin (using the user's git credentials")
+
+
+def bare_double_dash(c):
+    """R1: a bare `--` is ignored anywhere, but right after a -e, where it
+    is that -e's regex (an option's value is taken first)."""
+    s1 = c.c1[:12]
+    c.eq("codebase/bare-double-dash", c.out("code", "resolve", s1),
+         c.out("--", "code", "--", "resolve", "--", s1, "--"))
+    write(c.clone / "lib/dd.txt", "a -- b\nfoo\n-e\n")
+    git(c.clone, "add", "lib/dd.txt")
+    git(c.clone, "commit", "-qm", "dd")
+    sha = rev(c.clone)
+    o, rc = c.cbn("code", "grep", sha, "-e", "--", "-e", "foo", "lib/dd.txt")
+    c.eq("codebase/double-dash-after-e-is-its-regex",
+         "@%s grep --|foo in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L2: foo\n|0" % sha[:12], "%s|%d" % (o, rc))
+    o, rc = c.cbn("code", "--", "grep", sha, "--", "-e", "--", "--", "-e", "foo", "--", "lib/dd.txt", "--")
+    c.eq("codebase/double-dash-free-standing-ignored",
+         "@%s grep --|foo in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L2: foo\n|0" % sha[:12], "%s|%d" % (o, rc))
+    # A -e that is a -e's regex takes no value of its own.
+    o, rc = c.cbn("code", "igrep", sha, "-e", "-e", "--", "-e", "--", "lib/dd.txt")
+    c.eq("codebase/double-dash-after-e-value",
+         "@%s grep -e|-- in lib/dd.txt\nlib/dd.txt#L1: a -- b\nlib/dd.txt#L3: -e\n|0" % sha[:12], "%s|%d" % (o, rc))
+    o, rc = c.cbn("code", "grep", sha, "-e", "--")
+    c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
+
+
+def call_form_core(c):
+    """git.py is the boundary for what the call form's quoted text lets
+    through (`\\`, drives, UNC paths, `..` with backslashes, `:` magic)."""
+    eq, cbn = c.eq, c.cbn
+
+    def refused(*args):
+        o, rc = cbn("code", *args)
+        return "%d %s" % (rc, "must be" in o or "not allowed" in o)
+    eq("codebase/backslash-path-refused", "1 True", refused("show", "ref", "app\\src\\A.java"))
+    eq("codebase/drive-path-refused", "1 True 1 True", refused("show", "ref", "C:/x") + " "
+       + refused("grep", "ref", "x", "C:x"))
+    eq("codebase/unc-path-refused", "1 True 1 True", refused("show", "ref", "\\\\srv\\share\\x") + " "
+       + refused("ls", "ref", "//srv/share"))
+    eq("codebase/dotdot-backslash-refused", "1 True 1 True", refused("show", "ref", "..\\x") + " "
+       + refused("show", "ref", "a\\..\\b"))
+    eq("codebase/rootrel-backslash-refused", "1 True", refused("show", "ref", "\\x"))
+    o, rc = cbn("code", "grep", "ref", "@..\\x")
+    eq("codebase/pattern-file-dotdot-backslash-refused", "1 True", "%d %s" % (rc, "a pattern file is @<path" in o))
+    eq("codebase/colon-magic-refused", "1 True 1 True", refused("grep", "ref", "x", ":^lib") + " "
+       + refused("grep", "ref", "x", ":(exclude)lib"))
 
 
 @pytest.mark.parametrize("name", [pytest.param(n, id=n) for n in NAMES])
@@ -157,3 +286,48 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+@pytest.mark.checks("codebase/git-exe-only")
+def test_git_exe_only(ctx, tmp_path):
+    """On Windows only a git.exe runs: a git.cmd first on PATH (which would
+    hand regexes to cmd.exe) is refused."""
+    if not IS_WIN:
+        pytest.skip("PATHEXT and batch files are Windows'")
+    write(tmp_path / "git.cmd", "@exit /b 0\n")
+    o, rc = ctx.cbn("code", "status", extra={"PATH": str(tmp_path) + os.pathsep + ctx.path})
+    assert (rc, "not a program (.exe)" in o) == (1, True), o
+
+
+# --- end to end: the call form in a real shell --------------------------------
+
+PY = "py -3" if IS_WIN else "python3"
+
+
+def _shell(name):
+    if name == "pwsh":
+        pwsh = shutil.which("pwsh")
+        if pwsh is None:
+            if IS_WIN:
+                pytest.fail("pwsh (PowerShell 7) not on PATH")
+            pytest.skip("pwsh not on PATH")
+        return lambda f: [pwsh, "-NoProfile", "-NonInteractive", "-File", posix(f)]
+    return lambda f: [BASH, posix(f)]
+
+
+@pytest.mark.parametrize("shell", [
+    pytest.param("bash", id="codebase/e2e-bash", marks=pytest.mark.e2e_only("a shell")),
+    pytest.param("pwsh", id="codebase/e2e-pwsh", marks=pytest.mark.e2e_only("another shell")),
+])
+def test_e2e_call_form(shell, ctx, tmp_path):
+    """The contract's lines as a session runs them: status, a grep whose
+    quoted regex has a backslash and braces, a refusal."""
+    head = "%s -I -S -X utf8 '%s/scripts/wiki.py' run codebase git.py code " % (PY, PLUGIN_P)
+    want = (("status", 0, "instance: code\n"), ("grep ref '^\\s{2}x'", 0, " grep ^\\s{2}x in .\n"),
+            ("show ref '../x'", 1, "codebase: '.' and '..' are not allowed in paths.\n"))
+    for i, (args, rc, sub) in enumerate(want):
+        f = write(tmp_path / ("call%d.%s" % (i, "ps1" if shell == "pwsh" else "sh")),
+                  head + args + ("\nexit $LASTEXITCODE\n" if shell == "pwsh" else "\n"))
+        r = subprocess.run(_shell(shell)(f), cwd=str(ctx.cbw), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, env=dict(os.environ, **ctx.env), timeout=120)
+        assert (r.returncode, sub in r.stdout.decode("utf-8", "replace")) == (rc, True), (args, r)

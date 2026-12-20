@@ -2,29 +2,65 @@
 repo with a bare "remote", a fake gh first on PATH, and a wiki with
 codebase instances. Each test module builds its own copy (`build`) and
 replays its own steps on it, so the modules run in parallel (xdist
---dist loadfile). The run aborts if the fake isn't the gh that PATH finds
-(checked by the story's runner, `Ctx.run`, before the first command that
-may run gh: gh.sh, or one naming fetch).
+--dist loadfile).
 
-Each git.sh call costs a bash start and the instance bridge before its
-operation, so a step adds a call only for a branch no other step reaches;
-a check reads an earlier call's output where that output shows it.
+In-process: git.py's and gh.py's main(argv), loaded from their files as
+wiki.py never does (it runs them as subprocesses), with WIKI_PLUGIN_SCRIPTS
+set as `wiki.py run` sets it, and HOME, PATH and the working folder set
+per call (call_main). Only git and the fake gh run as processes.
+
+The fake gh (B1): on Linux the bash script itself, as `gh`; on Windows,
+where Python can't start a bash script, `gh.cmd` beside it runs it with
+the test bash. Before anything runs, the build aborts the run unless
+shutil.which, the wrappers' own lookup, finds the fake on the story's PATH
+(`gh/fake-is-what-the-wrapper-runs` checks the wrappers' own function).
 
 A module's check names are read from its own text: the literal first
 arguments of has/chk/eq (`names`)."""
 
+import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
-from conftest import PLUGIN, TESTS, Story, git, posix, spellings, write
+from conftest import BASH, IS_WIN, PLUGIN, SCRIPTS_P, TESTS, Story, call_main, git, posix, write
 
-CBR = posix(PLUGIN / "sources/codebase/git.sh")
-CBH = posix(PLUGIN / "sources/codebase/gh.sh")
+CODEBASE = PLUGIN / "sources" / "codebase"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location("cb_" + name, CODEBASE / (name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    with patch.dict(os.environ, {"WIKI_PLUGIN_SCRIPTS": SCRIPTS_P}):
+        spec.loader.exec_module(mod)
+    return mod
+
+
+cb_git, cb_gh = _load("git"), _load("gh")
+import gitrepo  # noqa: E402  (git.py put its folder on sys.path)
+
+
+def doc_regex_forms():
+    """Every regex form codebase's SOURCE.md documents in its paragraph on
+    what the call form refuses, as {code span: git.py argv after the key}:
+    a span that is a whole grep call (<sha> -> ref, <run> -> r1), or an
+    argument (-e '<regex>' or '<regex>') given to `grep ref`. Pinned through
+    the guard (test_call_form) and through git.py (test_codebase_grep)."""
+    text = (CODEBASE / "SOURCE.md").read_text(encoding="utf-8")
+    para = next(p for p in text.split("\n\n") if p.startswith("**Alternatives and regexes"))
+    forms = {}
+    for span in re.findall(r"`([^`]+)`", para):
+        if re.match(r"i?grep ", span):
+            forms[span] = shlex.split(span.replace("<sha>", "ref").replace("<run>", "r1"))
+        elif re.match(r"(-e )?'[^'…]+'$", span):
+            forms[span] = ["grep", "ref"] + shlex.split(span)
+    return forms
 
 
 def names(module_file):
@@ -35,16 +71,39 @@ def rev(d, ref="HEAD"):
     return subprocess.run(["git", "-C", str(d), "rev-parse", ref], stdout=subprocess.PIPE).stdout.decode().strip()
 
 
+def _msys_bash():
+    """The MSYS bash itself (<git>/usr/bin), not Git's launcher."""
+    u = Path(BASH).parent.parent / "usr" / "bin" / "bash.exe"
+    return str(u if u.is_file() else BASH)
+
+
+def fake_gh(fakebin):
+    """The fake gh in fakebin; its environment."""
+    fakebin.mkdir()
+    if IS_WIN:
+        shutil.copy(TESTS / "sources/codebase/fake-gh", fakebin / "fake-gh")
+        shutil.copy(TESTS / "sources/codebase/gh.cmd", fakebin / "gh.cmd")
+        return fakebin / "gh.cmd", {"FAKE_GH_BASH": _msys_bash()}
+    shutil.copy(TESTS / "sources/codebase/fake-gh", fakebin / "gh")
+    (fakebin / "gh").chmod(0o755)
+    return fakebin / "gh", {}
+
+
+def _same(p):
+    return os.path.normcase(os.path.realpath(str(p)))
+
+
 class Ctx:
     """The repo, the wiki and the calls a module's steps use."""
 
     def __init__(self, t, run):
-        self.t, self.run_any, self.st = t, run, Story()
-        fakebin = t / "bin"
-        shutil.copy(TESTS / "sources/codebase/fake-gh", fakebin.mkdir() or fakebin / "gh")
-        (fakebin / "gh").chmod(0o755)
-        self.fakegh, self.gh_checked = fakebin / "gh", False
-        self.path = path = str(fakebin) + os.pathsep + os.environ.get("PATH", "")
+        self.t, self.run, self.st = t, run, Story()
+        self.fakegh, extra = fake_gh(t / "bin")
+        self.path = path = str(t / "bin") + os.pathsep + os.environ.get("PATH", "")
+        found = shutil.which("gh", path=path)
+        if not found or _same(found) != _same(self.fakegh):
+            pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run codebase tests against a real gh.",
+                        3)
 
         self.cb = cb = t / "cb"
         cb.mkdir()
@@ -88,6 +147,7 @@ class Ctx:
         write(inst / "code.md", "---\nkey: code\ntype: codebase\nroots:\n  - %s\n---\n" % C)
         write(inst / "sub.md", "---\nkey: sub\ntype: codebase\nroots:\n  - %s/app\nref: origin/main\n---\n" % C)
         write(inst / "hub.md", "---\nkey: hub\ntype: codebase\nroots:\n  - %s/ghclone\ngh_user: reader\n---\n" % CB)
+        # Alternatives: the same repository on two machines; both are here.
         write(inst / "two.md", "---\nkey: two\ntype: codebase\nroots:\n  - %s\n  - %s/ghclone\n---\n" % (C, CB))
         write(inst / "mail.md", "---\nkey: mail\ntype: gmail\nlabels: X\n---\n")
         # HOME is a test folder: the instance cache (pattern files, last-fetch)
@@ -98,25 +158,28 @@ class Ctx:
         self.cache.mkdir(parents=True)
         git(cb, "config", "-f", posix(cbhome / ".gitconfig"), "url.%s.insteadOf" % posix(remote),
             "https://github.com/acme/widgets.git")
-        self.env = {"HOME": posix(cbhome), "PATH": path}
+        # Git's global and system config: the test home's only, so a
+        # developer's own (an insteadOf, a credential helper) can't send a
+        # fetch to the network.
+        self.env = dict(extra, HOME=posix(cbhome), PATH=path, GIT_CONFIG_GLOBAL=posix(cbhome / ".gitconfig"),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_SYSTEM=posix(cb / "no-system-config"))
+        found = self.wrapper_gh()
+        if not found or _same(found) != _same(self.fakegh):
+            pytest.exit("ABORT: the wrappers would run %s, not the fake gh." % found, 3)
 
-    def run(self, argv, **kw):
-        """The story's runner (steps use it, not the fixture): before the
-        first command that may run gh (gh.sh, or anything naming fetch), it
-        aborts the run unless the fake is the gh that bash finds on PATH."""
-        a = [str(x) for x in argv]
-        if not self.gh_checked and any(x.endswith("gh.sh") or x == "fetch" for x in a):
-            r = self.run_any(["bash", "-c", "command -v gh"], env={"PATH": self.path})
-            if r.out.decode().strip() not in spellings(self.fakegh):
-                pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run codebase tests against a real gh.",
-                            3)
-            self.gh_checked = True
-        return self.run_any(argv, **kw)
-
-    def cbn(self, *args, extra=None):
-        """git.sh: (merged output, exit code)."""
-        r = self.run(["bash", CBR] + list(args), cwd=self.cbw, env=dict(self.env, **(extra or {})), merged=True)
+    def call(self, main, args, extra=None, cwd=None):
+        r = call_main(main, [str(a) for a in args], cwd=cwd or self.cbw, env=dict(self.env, **(extra or {})))
         return r.merged.decode("utf-8", "surrogateescape"), r.rc
+
+    def wrapper_gh(self):
+        """The gh the wrappers would run here (gitrepo.tool), as a path."""
+        got = []
+        call_main(lambda _: got.append(gitrepo.tool("gh")) or 0, [], cwd=self.cbw, env=self.env)
+        return got[0]
+
+    def cbn(self, *args, extra=None, cwd=None):
+        """git.py: (merged output, exit code)."""
+        return self.call(cb_git.main, args, extra, cwd)
 
     def out(self, *args):
         return self.cbn(*args)[0]
@@ -125,10 +188,11 @@ class Ctx:
         return str(self.cbn(*args)[1])
 
     def ghn(self, *args, extra=None):
-        """gh.sh: (merged output, exit code)."""
-        r = self.run(["bash", CBH] + list(args), cwd=self.cbw, env=dict({"PATH": self.path}, **(extra or {})),
-                     merged=True)
-        return r.merged.decode("utf-8", "surrogateescape"), r.rc
+        """gh.py: (merged output, exit code). Its HOME has no .gitconfig,
+        whose insteadOf would turn hub's GitHub remote into the local one."""
+        home = posix(self.cb / "ghhome")
+        return self.call(cb_gh.main, args, dict({"HOME": home, "GIT_CONFIG_GLOBAL": home + "/.gitconfig"},
+                                                **(extra or {})))
 
     def ghx(self, *args):
         return str(self.ghn(*args)[1])

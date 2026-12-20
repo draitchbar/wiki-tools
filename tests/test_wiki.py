@@ -23,10 +23,11 @@ from conftest import IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, call
 WIKI_PY = posix(SCRIPTS / "wiki.py")
 HERE = posix(SCRIPTS)
 TYPES = sorted(p.parent.name for p in PLUGIN.glob("sources/*/SOURCE.md"))
-# A standard type whose contract lists a script, and that script.
+# A standard type whose contract lists a script, and that script (a .py
+# since step K: no standard type has a .sh wrapper).
 STD_TYPE, STD_SCRIPT = next((t, s[0]) for t in TYPES
                             for s in [contract.list_(PLUGIN_P + "/sources/%s/SOURCE.md" % t, "scripts")]
-                            if s and s[0].endswith(".sh"))
+                            if s)
 
 
 def wk(*argv, cwd=None, env=None, input=b""):
@@ -397,13 +398,16 @@ def test_posix_run_end(rw, fake_spawn):
     assert data.split(b"\0")[1:] == [b"-x", b"--", b"-", b""]
 
 
-@pytest.mark.checks("wiki/run-standard-sh")
-def test_run_standard_sh(tmp_path, fake_spawn):
-    """A standard type's listed script, from the plugin's sources folder."""
+@pytest.mark.checks("wiki/run-standard")
+def test_run_standard(tmp_path, fake_spawn):
+    """A standard type's listed script, from the plugin's sources folder:
+    a .py, run by this Python with -I -S -X utf8 (a .sh one runs as a
+    local one does: test_run_local_sh)."""
+    assert STD_SCRIPT.endswith(".py"), STD_SCRIPT
     git(tmp_path, "init", "-q", "w")
     assert wk("run", STD_TYPE, STD_SCRIPT, "a b", cwd=tmp_path / "w").rc == 5
-    assert fake_spawn == [(["/fake/bash", HERE + "/run-wrapper.sh"],
-                           nul(PLUGIN_P + "/sources/%s/%s" % (STD_TYPE, STD_SCRIPT), "a b"))]
+    assert fake_spawn == [([sys.executable, "-I", "-S", "-X", "utf8",
+                            PLUGIN_P + "/sources/%s/%s" % (STD_TYPE, STD_SCRIPT), "a b"], None)]
     assert fake_spawn.envs == [{"WIKI_PLUGIN_SCRIPTS": HERE}]
 
 

@@ -30,13 +30,22 @@ CEILINGS = {
     # as Claude's (copilot_read), from a live denial.
     # Raised from 2782 by W1 (google-mcp): that list moved to the data file sources/copilot-reads.md, read
     # per row, fail closed (copilot_reads, Context.copilot_reads; the row pattern in contract.py), and reader_inputs checks its tools too.
-    "plugins/wiki/scripts/guard.py": 2816,
+    # Then by R1 (copilot-readers step K2). The call form takes `^ \ { }` and a bare `--`.
+    # A text ending in a backslash is refused. save's paths may hold ^.
+    # A run call's refused argument names the form to use (text_form). The hint comes from the
+    # type's contract (form_hint, shared with chained_message).
+    # Then by K2's review: a text holding a backslash may hold no colon but a leading
+    # drive's or one written [:]. Git Bash reads the backslash as a slash and turns such a colon
+    # into a semicolon (a path list). Three lines of rule, two in the grammar's comment.
+    # Together with W1's, 2840.
+    "plugins/wiki/scripts/guard.py": 2840,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
     # Lowered to 1406 by the cloud setting's review: cloud_missing moved to readers.py.
     # Raised from 1406 by W1 (google-mcp): copilot_reads, the data file's rows and problems for wiki-check.
-    "plugins/wiki/scripts/sourcelib.py": 1438,
+    # Then lowered by 36 by step K (k2-retire): instance-fields, the bash bridge's only command, gone.
+    "plugins/wiki/scripts/sourcelib.py": 1402,
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).
@@ -45,12 +54,16 @@ CEILINGS = {
     "plugins/wiki/scripts/save.py": 1023,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
-    # what cloud_blocked blocks, before any reader call.
-    "plugins/wiki/scripts/sources.py": 741,
+    # what cloud_blocked blocks, before any reader call. Raised from 741 by issue #248
+    # (codebase step K): availability of an access: filesystem instance, a root here
+    # (here, no_reader), and show's and select's refusal with its fix line.
+    "plugins/wiki/scripts/sources.py": 767,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
     # Raised from 642 by W1 (google-mcp): check 6b, a broken row of sources/copilot-reads.md (WARN).
-    "plugins/wiki/scripts/wiki_check.py": 647,
+    # Then by 4 for step K (k2-retire): a local .sh wrapper that sources the removed bash
+    # library is a FAIL with its fix, in the local-types loop that already reads them.
+    "plugins/wiki/scripts/wiki_check.py": 651,
 }
 
 
