@@ -57,9 +57,9 @@ OWN = ("plus `--section <name>` for each of the type's own sections (any `show` 
        "**Resolve citation**, **Caveats** and **Research**)")
 NEEDS = {
     "ingest": [BY_SECTION, OWN, "--section 'List new' --section Fetch --section 'Mark ingested' --section Cite`",
-               "--section Bind`", "**Pointers.**"],
-    "audit": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`"],
-    "clarify": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`"],
+               "--section Bind`", "if `show` lists **Bind**", "**Pointers.**"],
+    "audit": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
+    "clarify": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
 }
 
 
