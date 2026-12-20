@@ -1,0 +1,1 @@
+wiki guard: the plugin's source wrappers run only in the call form: {wiki} run codebase gh.py <arguments>, as the type's contract lists them ({wiki} sources contract codebase); a plain call of gh.sh is refused.
