@@ -526,6 +526,38 @@ def settings_note(root: str, plugin: str | None, rules: list[str]) -> str | None
     return wiki_settings.CLOUD_NOTE
 
 
+def limited_denies(root: str, plugin: str | None) -> set[str]:
+    """With cloud sessions off, the cloud-name denies of the tools the wiki
+    binds only with a limit (reader_rules' denies beyond the binding's
+    own), still needed (docs/adr.md, 25); with them on, none."""
+    pairs, free, on = sourcelib.cloud_setup(root, plugin)
+    res: set[str] = set()
+    for _, f in sourcelib.tools_instances(root, plugin) if pairs and not on else []:
+        res |= {sourcelib._fields(ln)[1] for ln in set(sourcelib.reader_rules(f, pairs, free, False))
+                - set(sourcelib.reader_rules(f))}
+    return res
+
+
+def cloud_why(root: str, plugin: str | None, cloud: set[tuple[str, str]],
+              user: set[str]) -> dict[tuple[str, str], str]:
+    """check-settings' note on each cloud-name line (list, rule) in cloud,
+    should it be missing: met only in the user's settings (user, as
+    settings_rules gives them), which a cloud session doesn't read; with
+    cloud sessions off, a limited tool's deny (limited_denies) and why it
+    is needed all the same; else the cloud name alone."""
+    limited = limited_denies(root, plugin) if cloud else set()
+    res: dict[tuple[str, str], str] = {}
+    for m in cloud:
+        if "%s\t%s" % m in user:
+            res[m] = " (cloud name; only in ~/.claude/settings.json, which a cloud session doesn't read)"
+        elif m[0] == "deny" and m[1] in limited:
+            res[m] = (" (cloud name of a tool bound with a limit, which holds only under the bound name; "
+                      "needed with cloud sessions off too)")
+        else:
+            res[m] = " (cloud name)"
+    return res
+
+
 def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str]) -> tuple[list[str], list[str]]:
     """check-settings' cloud part, for the needed rules need (needed_rules,
     as the setting gives them) and the settings' rules have: (the rules
