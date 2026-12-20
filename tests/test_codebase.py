@@ -44,14 +44,16 @@ def story(ctx):
     has("codebase/grep", out("code", "grep", c1, "fo+"), "app/src/A.java#L2: foo")
     has("codebase/igrep", out("code", "igrep", "ref", "foo"), "app/src/A.java#L3: FOO")
     has("codebase/grep-pathspec", out("code", "grep", "ref", "b", "lib/*.java"), "lib/B2.java#L1: b1")
-    # A regex that starts with - goes after -e (K3: outside it, -x is the
-    # exclusion flag and any other such word an unknown flag); no line has "-x".
+    # A regex that starts with - is read as one only after -e (K3: outside
+    # it, -x is the exclusion flag and any other such word an unknown flag);
+    # the refusal names the bracket form, which the call form takes. No line
+    # has "-x".
     o = out("code", "grep", "ref", "-e", "-x")
     has("codebase/grep-dash-regex", o, "no matches")
     has("codebase/grep-none", o, "no matches")
     o, rc = cbn("code", "grep", "ref", "-q")
     chk("codebase/grep-dash-positional-refused", rc == 1 and o.startswith("codebase: '-q': grep takes -i -l ")
-        and "a regex that starts with - goes after -e" in o, o)
+        and "(a regex that starts with - starts with a bracket instead: '[-]x')" in o, o)
     o = out("code", "show", c1, "app/src/A.java", "L2-L3")
     has("codebase/show-header", o, "app/src/A.java#L2-L3 @%s (6 lines in the file)" % s1)
     has("codebase/show-lines", o, "     3  l3")

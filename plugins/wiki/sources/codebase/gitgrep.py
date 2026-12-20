@@ -235,6 +235,9 @@ def _below(p: str, folder: str) -> bool:
 def op_files(r: Repo, args: list[str], opts: list[Opt]) -> int:
     sha = r.rev(args[0])
     pats, rest = _split("files", args, opts)
+    if pats[0].startswith("@") and not any(f == "-e" for f, _, _ in opts):
+        raise Refused("'%s': files takes no pattern file; give each alternative in its own -e, and a regex that "
+                      "starts with @ too: -e '%s'." % (pats[0], pats[0]))
     specs = _specs(r, rest)
     res = []
     for p in _sized(pats):

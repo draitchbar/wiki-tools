@@ -87,8 +87,8 @@ def story(tmp_path_factory, run):
     unknown = refused("code", "grep", "ref", "-e", "foo", "--ignore-case")
     eq("codebase/refuse-grep-flags", "1 1 1", " ".join([unknown[0], mixed[0], cbx("code", "grep", "ref", "foo", *elev)]))
     eq("codebase/grep-unknown-flag-names-forms", "codebase: '--ignore-case': grep takes -i -l -n -w -F, -A/-B/-C <n>, "
-       "-x '<path>', --bulk and -e '<regex>' (a regex that starts with - goes after -e, or starts with a bracket: "
-       "'[-]x'); for anything else see the contract.\n", unknown[1])
+       "-x '<path>', --bulk and -e '<regex>' (a regex that starts with - starts with a bracket instead: '[-]x'); "
+       "for anything else see the contract.\n", unknown[1])
     eq("codebase/refuse-e-mixed-msg", "codebase: -e after 'foo': 'grep' takes every -e before the pathspecs, and "
        "with a -e every other argument after <rev> is a pathspec.\n", mixed[1])
     flags(c)
@@ -211,6 +211,10 @@ def files(c):
         eq("codebase/files-cap", "@%s files . in .\napp/src/A.java @%s\nlib/B2.java @%s\n(1 more not shown; narrow "
            "the regex or the path)\n" % (s, s, s), out("code", "files", "ref", "."))
     o, rc = cbn("code", "files", "ref", "b[")
+    eq("codebase/files-pattern-file-refused", "codebase: '@p.txt': files takes no pattern file; give each alternative "
+       "in its own -e, and a regex that starts with @ too: -e '@p.txt'.\n|1", "%s|%d" % cbn("code", "files", "ref", "@p.txt"))
+    eq("codebase/files-at-regex-by-e", "@%s files @p in .\nno matches\n|0" % rev(c.clone, "origin/main")[:12],
+       "%s|%d" % cbn("code", "files", "ref", "-e", "@p"))
     has("codebase/files-bad-regex", "%s|%d" % (o, rc), "codebase: 'b[' is not a regex Python's re can compile (")
     eq("codebase/files-refusals", "1 1 1 1", " ".join(c.cbx("code", "files", *a) for a in (
         ["ref"], ["ref", "x", "-l"], ["ref", "x", "../y"], ["ref", "x"] + ["d%d" % i for i in range(11)])))

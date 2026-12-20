@@ -518,9 +518,11 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     ("codebase: -A needs a number of lines after it.", True),
     ("codebase: -n needs a number of commits after it.", True),
     ("codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that "
-     "starts with - goes after -e, or starts with a bracket: '[-]x'); for anything else see the contract.", True),
-    ("codebase: '-v': files takes -i and -e '<regex>' (a regex that starts with - goes after -e, or starts with a "
-     "bracket: '[-]x'); for anything else see the contract.", True),
+     "starts with - starts with a bracket instead: '[-]x'); for anything else see the contract.", True),
+    ("codebase: '-v': files takes -i and -e '<regex>' (a regex that starts with - starts with a bracket instead: "
+     "'[-]x'); for anything else see the contract.", True),
+    ("codebase: '@p.txt': files takes no pattern file; give each alternative in its own -e, and a regex that starts "
+     "with @ too: -e '@p.txt'.", True),
     ("codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
      "range).", True),
     ("codebase: at most 10 -x exclusions.", True),
