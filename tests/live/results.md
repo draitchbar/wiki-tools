@@ -516,3 +516,14 @@ The same wiki, source and Copilot session as run 1, after the agents named `exec
 **Found:** the checkers' call-form refusals cost a call each; a reminder in the critic's brief may avoid them (issue to follow).
 
 **Not exercised:** Copilot's long fetch, again: the last fetch was from the same day.
+
+## Step K: research in Claude Code on Windows (2026-12-20)
+The same codebase wiki, in Claude Code on Windows 11, with the plugin at `3cf0879`. Repository, account, folder and path names left out. `wiki-check` gave `Failures: 0.`. `status` named the `gh` account, and the last fetch was from the same day, so no fetch was started. The run was `/wiki:research <key> "<question>" --critique`. The first question named a class that doesn't exist at the pinned SHA, which step 1 showed (bulk files included), so the user's question was re-scoped to a class not researched before.
+
+**Passed.**
+- **Agents:** 4 source-researchers made 40 wrapper calls (38 passed, 2 refused). The critic's 2 checkers made 14 (13 passed, 1 refused). No agent was refused as the main session.
+- **The run:** 2 of 5 steps; 12 claims; `verify-all` gave `15 citations: 15 ok` on the draft and `17 citations: 17 ok` on the final answer. The critique gave `revise-prose` in 1 round. The run took about 6.5 minutes.
+
+**Found.**
+- **Call-form refusals: 3 of 54 calls (5.6%),** above step K's < 3% target, though one run is no measure: two regexes with `(` alternation (the hint names one `-e` per alternative) and one call starting with `cd … &&`. Together with K0 run 2's 4 checker refusals: #283.
+- **A call outside the brief:** one researcher appended to its notes with an inline `py -c` Bash call. The guard doesn't refuse it, since an agent's own shell calls are bound by its rules, not the guard. The agent has `Write` but no `Edit`, so appending means rewriting the notes file. Follow-up to decide.
