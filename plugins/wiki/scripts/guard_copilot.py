@@ -131,7 +131,7 @@ def instance_servers(f: str) -> tuple[bool, set[str]]:
 
 # A row's server, when the item starts with a well-formed server=<key>,
 # even if the rest doesn't parse (read_servers: a broken row still closes).
-_ROW_SERVER = re.compile(r"server=([a-z0-9]+(?:[_-][a-z0-9]+)*)(?: |\Z)", re.ASCII)
+_ROW_SERVER = re.compile(r"server=([a-z0-9]+(?:[_-][a-z0-9]+)*)(?: |\Z)", re.ASCII | re.IGNORECASE)
 
 
 def read_servers(plugin: str, rows: list[tuple[str, frozenset[str], str]]) -> set[str] | None:

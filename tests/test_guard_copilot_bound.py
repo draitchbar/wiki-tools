@@ -279,6 +279,9 @@ def _reads_plugin(tmp_path, monkeypatch, text):
     pytest.param(["server=workiq tools=fetch extra=1", "server=google_drive tools=search_files"],
                  ["workiq-delete_item", "google_drive-share_file"], ["google_drive-search_files", "acme-get_page"],
                  id="bad-tail"),
+    # The server match ignores case, so a row's key does too.
+    pytest.param(["server=Workiq tools=fetch"], ["workiq-delete_item", "WORKIQ-fetch"], ["acme-get_page"],
+                 id="upper-server"),
     # Not a well-formed server=<key> prefix: nothing to know.
     pytest.param(["server=Bad_ tools=x", "server=google_drive tools=search_files"],
                  ["google_drive-share_file"], ["bad_-x", "acme-get_page"], id="bad-server"),
