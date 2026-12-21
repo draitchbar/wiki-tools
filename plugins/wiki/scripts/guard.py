@@ -43,8 +43,9 @@ limits are unknown. A reader item of a form newer than this copy (an
 unknown <word>: or @<word>) is valid but unread: the MCP tools it names
 (local and cloud names) are refused unless another item binds them.
 
-Copilot CLI names an MCP tool <server>-<tool> (kind unknown). A name that
-equals the Copilot name of a bound mcp: item (@copilot too) in any
+Copilot CLI names an MCP tool <server>-<tool> (kind unknown; the code is
+in guard_copilot.py). A name that equals the Copilot name of a bound mcp:
+item (@copilot too) in any
 instance is that item's mcp__<server>__<tool> (Sources.copilot), judged
 as Claude's call (decide); a name two items render alike, once per
 canonical name the reader items give it (a literal's too, limited or
@@ -223,6 +224,7 @@ import re
 
 import contract as C
 import hookjson
+from guard_copilot import _UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread
 from hookjson import as_given, lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
@@ -2398,10 +2400,6 @@ def agent_only_ops(call: HookCall, ctx: Context) -> str | None:
             % (wop or "?", name, " ".join(ops)))
 
 
-_UNREAD = ("%s is named in a reader binding of a form this copy of the wiki plugin can't read; it isn't called "
-           "until the plugin is updated")
-
-
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
     with none of their values."""
@@ -2711,66 +2709,6 @@ def save_ask(call: HookCall, ctx: Context) -> str | None:
     return ("saving will push changes to: %s. These paths can change how Claude, git or the "
             "host behave in this wiki. Check the diff first (git diff <base>..HEAD -- <paths>), "
             "then choose Yes, not \"don't ask again\"." % " ".join(words[1:]))
-
-
-def copilot_names(call: HookCall, ctx: Context) -> list[str]:
-    """The canonical names of an unknown tool whose name is exactly the
-    Copilot name of a bound mcp: item (Sources.copilot_open): every tool
-    the reader items name under it (Sources.copilot); [] otherwise."""
-    if call.kind != "unknown" or not ctx.wiki_root or call.tool not in ctx.sources.copilot_open:
-        return []
-    return ctx.sources.copilot[call.tool]
-
-
-def copilot_unread(call: HookCall, ctx: Context) -> str | None:
-    """An unknown tool named as the Copilot name of a newer-form item's
-    tool, a name no bound mcp: item opens: refused as reader_tools refuses
-    that tool in Claude (unread, and bound nowhere)."""
-    if call.kind != "unknown" or not ctx.wiki_root or call.tool in ctx.sources.copilot_open:
-        return None
-    s = ctx.sources
-    tool = next((t for t in s.copilot.get(call.tool, []) if t in s.unread and t not in s.free and t not in s.limits),
-                None)
-    return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
-
-
-# sources/copilot-reads.md: Copilot MCP read tools the guard lets through
-# unbound, as Claude's guard lets an unbound MCP tool through, one row per
-# server; a connector=<prefix><hex>- passes its tools under that prefix too.
-_HEX = re.compile(r"[0-9a-f]+", re.ASCII)
-
-
-def copilot_reads(plugin: str) -> list[tuple[str, frozenset[str], str]]:
-    """The rows of plugin's sources/copilot-reads.md as (server, tools,
-    connector prefix or ""), fail closed per row: one that doesn't parse
-    or names a server again opens nothing; no list, no rows
-    (sourcelib.copilot_reads reads it the same way for wiki-check)."""
-    path = plugin + "/sources/copilot-reads.md"
-    rows: list[tuple[str, frozenset[str], str]] = []
-    seen: set[str] = set()
-    for it in C.list_(path, "servers") if C.has_fm(path) else []:
-        m = C.READS_ROW.fullmatch(it)
-        if m and m.group(1) not in seen:
-            rows.append((m.group(1), frozenset(m.group(2).split(",")), m.group(3) or ""))
-        if m:
-            seen.add(m.group(1))
-    return rows
-
-
-def copilot_read(call: HookCall, ctx: Context) -> list[str]:
-    """[Claude's mcp__<server>__<tool>] of an unknown tool that is a
-    Copilot read tool of copilot_reads (<server>-<tool>, or a row's
-    connector name), so decide checks it as Claude's call; [] otherwise."""
-    if call.kind != "unknown":
-        return []
-    names: list[str] = []
-    for server, tools, conn in ctx.copilot_reads():
-        tool = call.tool[len(server) + 1:] if call.tool.startswith(server + "-") else ""
-        if conn and call.tool.startswith(conn):
-            hexid, _, rest = call.tool[len(conn):].partition("-")
-            tool = rest if _HEX.fullmatch(hexid) else tool
-        names += ["mcp__%s__%s" % (server, tool)] if tool in tools else []
-    return names
 
 
 def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tuple[None, None]:

@@ -134,17 +134,36 @@ def test_no_copies():
         defs |= {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
                  for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
         assert defs & shared == own.get(f.name, set()), f.name
-    guard = ast.parse((SCRIPTS / "guard.py").read_text(encoding="utf-8"))
-    mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
-    mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
-    assert "sourcelib" not in mods and not {"lint", "sources", "sync_status", "wiki_settings"} & mods
+    for name in ("guard.py", "guard_copilot.py"):
+        guard = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
+        mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
+        assert "sourcelib" not in mods and not {"lint", "sources", "sync_status", "wiki_settings"} & mods, name
     # readers.py imports contract and sourcelib, reader_checks.py also
     # readers; never the reverse (nor the guard).
-    for name, banned in (("guard.py", {"readers", "reader_checks"}), ("contract.py", {"readers", "reader_checks"}),
+    for name, banned in (("guard.py", {"readers", "reader_checks"}), ("guard_copilot.py", {"readers", "reader_checks"}),
+                         ("contract.py", {"readers", "reader_checks"}),
                          ("sourcelib.py", {"readers", "reader_checks"}), ("readers.py", {"reader_checks"})):
         tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         mods = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         assert not banned & (mods | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}), name
+
+
+@pytest.mark.checks("shared/guard-copilot-imports")
+def test_guard_copilot_imports():
+    """guard_copilot.py, a guard-side module guard.py imports: at run time
+    it imports only contract and hookjson of the plugin's modules, never
+    guard (no circular import); guard's names only under TYPE_CHECKING."""
+    tree = ast.parse((SCRIPTS / "guard_copilot.py").read_text(encoding="utf-8"))
+    mods = set()
+    for n in tree.body:
+        if isinstance(n, ast.If):
+            continue  # if TYPE_CHECKING: annotation-only imports
+        mods |= {a.name for a in n.names} if isinstance(n, ast.Import) else set()
+        mods |= {n.module} if isinstance(n, ast.ImportFrom) else set()
+    assert mods <= {"__future__", "re", "contract", "hookjson"}, mods
+    assert all(isinstance(n.test, ast.Name) and n.test.id == "TYPE_CHECKING"
+               for n in tree.body if isinstance(n, ast.If))
 
 
 @pytest.mark.checks("shared/die-bound")

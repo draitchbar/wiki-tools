@@ -38,7 +38,8 @@ CEILINGS = {
     # drive's or one written [:]. Git Bash reads the backslash as a slash and turns such a colon
     # into a semicolon (a path list). Three lines of rule, two in the grammar's comment.
     # Together with W1's, 2840.
-    "plugins/wiki/scripts/guard.py": 2840,
+    # Lowered by #311 (guard-tool-optout): Copilot's MCP names moved to guard_copilot.py (docs/adr.md, 22).
+    "plugins/wiki/scripts/guard.py": 2777,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

@@ -28,6 +28,7 @@ BOUNDARY = {
     "wrapper-empty-stdin": "run-wrapper.sh given nothing fails closed instead of reading commands",
     "guard-import-fails": "a guard that can't be imported blocks the call (exit 2)",
     "guard-run-fails": "a guard whose run() raises blocks the call (exit 2)",
+    "guard-copilot-import-fails": "a guard_copilot.py that can't be imported blocks the call (exit 2)",
 }
 
 
@@ -114,6 +115,22 @@ def broken_guard(tmp_path):
         write(d / "guard.py", text)
         return posix(d / "wiki.py")
     return _make
+
+
+@bnd("guard-copilot-import-fails")
+def test_hook_guard_copilot_import_fails(run, tmp_path):
+    """A guard_copilot.py that can't be imported (guard.py imports it):
+    wiki.py hook guard exits 2 with the fail-closed line, nothing on
+    stdout, as for a broken guard.py."""
+    d = tmp_path / "plug" / "scripts"
+    d.mkdir(parents=True)
+    for f in ("wiki.py", "guard.py", "contract.py", "hookjson.py"):
+        shutil.copy(SCRIPTS / f, d / f)
+    write(d / "guard_copilot.py", "raise RuntimeError('broken')\n")
+    r = run([sys.executable, "-I", "-S", "-X", "utf8", posix(d / "wiki.py"), "hook", "guard"], cwd=tmp_path,
+            input=b'{"tool_name": "Bash", "tool_input": {"command": "ls"}}')
+    assert r.rc == 2 and r.out == b"", r
+    assert r.err.replace(b"\r\n", b"\n") == b"wiki guard: guard.py failed (RuntimeError); refusing (fail closed).\n"
 
 
 @pytest.mark.parametrize("name,text,exc", [
