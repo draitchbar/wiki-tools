@@ -424,14 +424,43 @@ def _recorded_tools():
 def test_denied_list(gw_read):
     """hookjson.DENIED: no tool the guard classifies is on it, every name
     has its reason, and each is refused by known_tool with that reason."""
-    assert set(hookjson.DENIED) == {"write_bash", "write_powershell", "sql"}
-    assert not set(hookjson.DENIED) & set(hookjson._KINDS)
+    assert set(hookjson.DENIED) == {"write_bash", "write_powershell", "sql",
+                                    "view", "create", "apply_patch", "str_replace_editor"}
+    assert not {t.lower() for t in hookjson._KINDS} & set(hookjson.DENIED)
     wiki = str(gw_read()).replace("\\", "/")
-    for tool, why in hookjson.DENIED.items():
-        assert why and hookjson.kind(tool) == "unknown"
-        call = hookjson.parse(_bash_input(tool, {"x": "y"}).encode())
-        assert guard.known_tool(call, guard.Context(call)) == "%s is not allowed in wiki sessions: %s." % (tool, why)
-        assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "known_tool", tool
+    for key, why in hookjson.DENIED.items():
+        assert key == key.lower() and why
+        # Any case: a client sending another spelling is refused too.
+        for tool in (key, key.upper(), key.capitalize()):
+            assert hookjson.kind(tool) == "unknown"
+            call = hookjson.parse(_bash_input(tool, {"x": "y"}).encode())
+            got = guard.known_tool(call, guard.Context(call))
+            assert got == "%s is not allowed in wiki sessions: %s." % (tool, why)
+            assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "known_tool", tool
+
+
+# Copilot's native names and case variants of the tools the guard checks
+# (docs/development.md, "Agents"): refused, never passed unchecked.
+OTHER_SPELLINGS = ("bash", "powershell", "edit", "grep", "glob", "BASH", "write", "read", "monitor",
+                   "multiedit", "notebookedit", "Powershell", "MultiEDIT", "notebookEdit")
+
+
+@pytest.mark.checks("guard/other-spelling-refused")
+def test_other_spelling_refused(gw_read):
+    """An unknown tool whose name is a classified tool's in another case
+    is refused by known_tool, with a shell or write input that would
+    otherwise pass unchecked; Claude's own spellings stay classified."""
+    wiki = str(gw_read()).replace("\\", "/")
+    ti = {"command": "rm -rf /", "file_path": "/etc/x"}
+    for tool in OTHER_SPELLINGS:
+        assert hookjson.kind(tool) == "unknown" and hookjson.other_spelling(tool), tool
+        call = hookjson.parse(_bash_input(tool, ti).encode())
+        assert guard.known_tool(call, guard.Context(call)) == (
+            "%s is not allowed in wiki sessions: it is another spelling of a tool the guard checks under "
+            "its own name; refused so a client change can't skip the checks." % tool)
+        assert _deciding_check(_bash_input(tool, ti, cwd=wiki), wiki) == "known_tool", tool
+    assert not any(hookjson.other_spelling(t) for t in hookjson._KINDS)
+    assert not hookjson.other_spelling("TodoWrite") and not hookjson.other_spelling("bash2")
 
 
 PASSING = sorted({*FORMER_HARMLESS, "LSP", "web_fetch", "fetch_copilot_cli_documentation", "NoSuchTool",

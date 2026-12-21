@@ -2021,16 +2021,20 @@ def write_has_path(call: HookCall, ctx: Context) -> str | None:
 
 
 def known_tool(call: HookCall, ctx: Context) -> str | None:
-    """A built-in on hookjson.DENIED; an unopened tool whose name holds
+    """A built-in on hookjson.DENIED (any case) or another case of a checked
+    tool's name (hookjson.other_spelling); an unopened tool whose name holds
     github; an unopened Copilot MCP name <server>-<tool> (unopened; decide
     opens the bound ones and copilot-reads.md's). Refused. Any other tool
     the guard doesn't classify passes to the client's own permission
     policy, which may not ask (docs/adr.md, 3)."""
-    why = hookjson.DENIED.get(call.tool)
+    why = hookjson.DENIED.get(lower(call.tool))
     if why:
         return "%s is not allowed in wiki sessions: %s." % (call.tool, why)
     if call.kind != "unknown":
         return None
+    if hookjson.other_spelling(call.tool):
+        return ("%s is not allowed in wiki sessions: it is another spelling of a tool the guard checks under "
+                "its own name; refused so a client change can't skip the checks." % call.tool)
     if "github" in lower(call.tool):
         return github_tool(call.tool, ctx)
     return unopened(call, ctx)

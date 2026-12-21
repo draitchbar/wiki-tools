@@ -105,11 +105,18 @@ DENIED = {
     # Until live check S5 (1.4) shows SQLite's ATTACH and VACUUM INTO
     # can't create files outside Copilot's session database.
     "sql": "it may create files at any path (SQLite ATTACH, VACUUM INTO), past the write checks",
+    # Copilot's own names for the tools it sends to hooks under Claude's
+    # (docs/development.md, "Agents"); its bash, powershell, edit, grep and
+    # glob are spellings of Claude's names (other_spelling).
+    **dict.fromkeys(("view", "create", "apply_patch", "str_replace_editor"),
+                    "Copilot's own name for a tool the guard checks under Claude's name (it sends "
+                    "Claude's); refused so a client change can't skip the checks"),
 }
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
           "Write": "write", "Edit": "write", "MultiEdit": "write", "NotebookEdit": "write",
           "Read": "read", "Grep": "read", "Glob": "read"}
+_KINDS_LOWER = frozenset(k.lower() for k in _KINDS)
 _SHELLS = {"Bash": "bash", "PowerShell": "powershell", "Monitor": "bash"}
 _CHECKED = ("shell", "write", "read")
 
@@ -122,6 +129,13 @@ _SPELLINGS = (("file_path", "path"), ("content", "file_text"), ("new_string", "n
 # Copilot's patch: the file section headers (Add, Update, Delete).
 _PATCH_HEADS = (("*** Add File: ", "A"), ("*** Update File: ", "U"), ("*** Delete File: ", "D"))
 _MOVE = "*** Move to: "
+
+
+def other_spelling(tool: str) -> bool:
+    """An unknown tool whose name is a classified tool's in another case
+    (Copilot's bash, edit): refused (guard.known_tool), so a client that
+    stops sending Claude's names can't skip the checks."""
+    return tool not in _KINDS and lower(tool) in _KINDS_LOWER
 
 
 def kind(tool: str) -> str:
