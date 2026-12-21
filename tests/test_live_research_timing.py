@@ -625,3 +625,11 @@ def test_an_agent_dated_by_its_first_message_not_an_earlier_attachment(tmp_path)
     dump(tmp_path / SID / "subagents" / "agent-b.jsonl", agent)
     (run,) = active_of(tmp_path, [human(0), use(5, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(60, "m2")])
     assert rt.row(run)[3] == "1"
+
+
+def test_an_away_summary_after_the_run_is_not_run_time(tmp_path):
+    # Claude Code 2.1.35x writes a system "away_summary" entry when the user comes back to an idle
+    # terminal, minutes after the run; it is no part of the run.
+    away = {"type": "system", "subtype": "away_summary", "timestamp": at(240), "content": MARK}
+    (run,) = active_of(tmp_path, [human(0), use(5, "m1", ("w", *write(f"{RUN_DIR}/plan.md"))), text(60, "m2"), away])
+    assert rt.row(run)[1:3] == ["1.0", "1.0"]
