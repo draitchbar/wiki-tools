@@ -421,7 +421,8 @@ def _analyse(path: Path) -> tuple[list[Run], int, int]:
         return [], 0, 1
     if not entries:
         return [], bad, 1 if bad else 0
-    main = [e for e in entries if not e.get("isSidechain")]
+    # An away summary is written when the user comes back to an idle terminal: not run time.
+    main = [e for e in entries if not e.get("isSidechain") and e.get("subtype") != "away_summary"]
     runs = find_runs(session_id(path.stem), main)
     if not runs:
         return [], bad, 0
