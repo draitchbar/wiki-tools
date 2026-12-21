@@ -1,19 +1,25 @@
 """guard_copilot.py: the guard's code for Copilot CLI's MCP names, a
 guard-side module of guard.py (docs/adr.md, 22), imported by it as it
-imports hookjson.
+imports hookjson, and by wiki_check.py (instance_servers, for its INFO
+line on sources not bound for Copilot): the one import of it outside the
+guard.
 
 Copilot names an MCP tool <server>-<tool>, which hookjson classifies as
 unknown. copilot_names gives the canonical names of such a call when it
 is exactly the Copilot name of a bound mcp: item, copilot_unread refuses
 the Copilot name of a newer-form item's tool, and copilot_read matches
 the read tools of the plugin's sources/copilot-reads.md (copilot_reads);
-unopened refuses any other such name (guard.known_tool).
+unopened refuses any other such name of a known server, or every one while
+the wiki isn't bound for Copilot (instance_servers) or is broken
+(guard.known_tool, O1).
 The checks themselves run in both clients (no client switch): guard.decide
 runs these first for an unknown call.
 
-Each function takes the call and guard's Context as arguments; this
-module imports only contract at run time (guard's and hookjson's names only
-for annotations), so there is no circular import, and typing only under
+instance_servers reads one instance file through contract alone. Each
+check takes the call and
+guard's Context as arguments; this
+module imports only contract and hookjson's lower at run time (guard's
+names only for annotations), so there is no circular import, and typing only under
 TYPE_CHECKING, as in every guard-side module (AGENTS.md).
 """
 
@@ -22,6 +28,7 @@ from __future__ import annotations
 import re
 
 import contract as C
+from hookjson import lower
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
 TYPE_CHECKING = False
@@ -93,13 +100,83 @@ def copilot_read(call: HookCall, ctx: Context) -> list[str]:
     return names
 
 
+def instance_servers(f: str) -> tuple[bool, set[str]]:
+    """(bound for Copilot, the Copilot-supplied servers) of access: tools
+    instance f (O1, docs/adr.md, 3 and 11). An item is Copilot-supplied when
+    it is an mcp: item with @copilot, or a plain one of a server f's
+    copilot_names marker lists (the servers whose plain items were bound or
+    checked in Copilot). Bound when each operation the reader list binds with
+    an MCP tool, or with an item of a newer form (whatever its text), has
+    such an item; a literal, a plain item of an unlisted server or a
+    newer-form item supplies none (fail closed). The servers: of every mcp:
+    item, supplied or not, since its Copilot name is opened (they only
+    close). Items that don't parse are skipped: they make the wiki broken
+    (Sources.add_reader)."""
+    listed = set(C.field(f, "copilot_names").split(","))
+    ops: dict[str, bool] = {}
+    servers: set[str] = set()
+    for it in C.list_(f, "reader"):
+        e = C.reader_entry(it)
+        if isinstance(e, str):
+            continue
+        op, kind, tool, _, _, mark = e
+        if kind != C.NEWER and not tool.startswith("mcp__"):
+            continue
+        server = tool[len("mcp__"):].partition("__")[0]
+        given = kind == C.MCP and (mark == "copilot" or server in listed)
+        ops[op] = ops.get(op, False) or given
+        servers |= {server} if kind == C.MCP else set()
+    return all(ops.values()), servers
+
+
+# A row's server, when the item starts with a well-formed server=<key>,
+# even if the rest doesn't parse (read_servers: a broken row still closes).
+_ROW_SERVER = re.compile(r"server=([a-z0-9]+(?:[_-][a-z0-9]+)*)(?: |\Z)", re.ASCII)
+
+
+def read_servers(plugin: str, rows: list[tuple[str, frozenset[str], str]]) -> set[str] | None:
+    """The servers copilot-reads.md names for unopened: each item's
+    server=<key> prefix (a row that doesn't parse too) and each parsed
+    row's connector prefix less its "-"; None when the file or its list
+    can't be read (unopened then refuses every dashed name, fail closed)."""
+    path = plugin + "/sources/copilot-reads.md"
+    items = C.list_(path, "servers") if C.has_fm(path) else []
+    if not items:
+        return None
+    return {m.group(1) for m in map(_ROW_SERVER.match, items) if m} | {c[:-1] for _, _, c in rows if c}
+
+
+_UNOPENED = ("tool '%s' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in "
+             "wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md "
+             "names it")
+
+
 def unopened(call: HookCall, ctx: Context) -> str | None:
     """An unknown tool named as a Copilot MCP tool, <server>-<tool> (a
-    dash), that decide didn't open: no bound mcp: item and no
-    copilot-reads.md row names it. Refused, in a wiki or not (known_tool).
-    No built-in of either client has a dash so far."""
-    if "-" not in call.tool:
+    dash), that decide didn't open (no bound mcp: item and no
+    copilot-reads.md row names it), in a wiki: every one while a source file
+    can't be used; one of a known server (Sources.servers,
+    Context.read_servers: a prefix match ignoring case, so server google
+    also covers google-x-... and Google-x; every one while copilot-reads.md
+    can't be read; every one while the wiki isn't bound for Copilot
+    (Sources.copilot_bound). Refused (known_tool), in that order. Any other passes to Copilot's own policy, as an unbound
+    mcp__ tool goes to Claude's (O1); outside a wiki every one passes. No
+    built-in of either client has a dash so far."""
+    if "-" not in call.tool or not ctx.wiki_root:
         return None
-    return ("tool '%s' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in "
-            "wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md "
-            "names it." % call.tool)
+    s = ctx.sources
+    if s.broken:
+        return "tool '%s' is refused (fail closed): %s" % (call.tool, s.broken)
+    reads = ctx.read_servers()
+    if reads is None:
+        return (_UNOPENED + "; the plugin's sources/copilot-reads.md has no readable 'servers' list, so every "
+                "such tool is refused (fail closed): update or reinstall the wiki plugin.") % call.tool
+    tool = lower(call.tool)
+    srv = next((p for p in sorted(s.servers | reads) if tool.startswith(lower(p) + "-")), None)
+    if srv is not None:
+        return (_UNOPENED + " exactly; a source or that file names its server, %s.") % (call.tool, srv)
+    if not s.copilot_bound:
+        k = s.unbound_for_copilot[0]
+        return (_UNOPENED + "; other servers' tools too, until every source is bound for Copilot: %s isn't "
+                "(/wiki:bind-reader %s, in Copilot).") % (call.tool, k, k)
+    return None

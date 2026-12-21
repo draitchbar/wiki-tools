@@ -487,6 +487,7 @@ def _sources():
     s.broken = ""
     s.deny_tools, s.deny_servers = {}, {}
     s.unread = set()
+    s.servers = set()
     return s
 
 

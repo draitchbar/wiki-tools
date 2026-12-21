@@ -1193,6 +1193,23 @@ def test_reader_newer_info(mk, cli):
             'plugin): "search: future:find"; update the plugin, or correct a typo') in o, o
 
 
+@pytest.mark.checks("wiki-check/not-bound-for-copilot")
+def test_not_bound_for_copilot(mk, cli):
+    """O1 (#311): an access: tools source not bound for Copilot (a plain
+    mcp: item of a server copilot_names doesn't list) gets an INFO line
+    naming it (gmail's literals too); with the marker, none."""
+    w = mk("nb")
+    f = w / ".claude/sources/instances/tracker.md"
+    write(f, _jira("tracker", _JIRA))
+    o = text(wc(cli, w))
+    line = ("- INFO source `tracker` isn't bound for Copilot: if the wiki is used there, bind it in Copilot "
+            "(`/wiki:bind-reader tracker`) to open other servers' tools there")
+    assert line in o, o
+    write(f, _jira("tracker", _JIRA).replace("type: jira\n", "type: jira\ncopilot_names: example_srv\n"))
+    o = text(wc(cli, w))
+    assert "- PASS source `tracker` (type jira) is valid" in o and "`tracker` isn't bound" not in o, o
+
+
 @pytest.mark.checks("wiki-check/local-type-probe-groups")
 def test_local_type_probe_groups(mk, cli):
     """A local type with a bad probe and a bad cursor group fails."""

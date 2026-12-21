@@ -515,15 +515,18 @@ def test_unknown_short_cut(tool, gw_read):
 
 @pytest.mark.checks("guard/dashed-unknown-refused")
 def test_dashed_unknown_refused(gw, tmp_path):
-    """Phase 1 (#311): every unopened Copilot MCP name <server>-<tool> is
-    still refused by known_tool, in a wiki, a broken wiki and outside one;
-    one holding github gets the GitHub refusal."""
+    """Every unopened Copilot MCP name <server>-<tool> is refused by
+    known_tool in the guard wiki (not bound for Copilot: literal bindings)
+    and a broken one; in a folder with no sources (bound for Copilot) only
+    one holding github, which gets the GitHub refusal (O1, #311: the others
+    were refused there in phase 1)."""
     for where in ("wiki", "no-wiki", "broken-wiki"):
         if where == "broken-wiki":
             BROKEN["instance-no-frontmatter"](gw)
         wiki = str(gw if where != "no-wiki" else tmp_path).replace("\\", "/")
         for tool in ("acme-get_page", "spikemcp-probe", "github-create_pull_request"):
-            assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "known_tool", (where, tool)
+            want = "" if where == "no-wiki" and "github" not in tool else "known_tool"
+            assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == want, (where, tool)
     call = hookjson.parse(_bash_input("github-create_pull_request", {}).encode())
     assert guard.known_tool(call, guard.Context(call)).startswith("github-create_pull_request is a GitHub tool")
 

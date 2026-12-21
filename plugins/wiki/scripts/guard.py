@@ -226,7 +226,8 @@ import re
 
 import contract as C
 import hookjson
-from guard_copilot import _UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, unopened
+from guard_copilot import (_UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, instance_servers,
+                           read_servers, unopened)
 from hookjson import as_given, lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
@@ -1147,6 +1148,10 @@ class Context:
         """Claude's names of every tool of copilot_reads (reader_inputs)."""
         return {"mcp__%s__%s" % (server, t) for server, tools, _ in self.copilot_reads() for t in tools}
 
+    def read_servers(self) -> set[str] | None:
+        """copilot-reads.md's servers for unopened (read_servers); None if it can't be read."""
+        return read_servers(self.plugin, self.copilot_reads())
+
     @property
     def sources(self) -> Sources:
         """Every source file, for shell, write and MCP calls (Sources)."""
@@ -1576,7 +1581,9 @@ class Sources:
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
-    holds "github"), the source denies
+    holds "github"; servers: the Copilot-supplied servers and the denied
+    ones, unbound_for_copilot: the access: tools instances not bound for
+    Copilot, instance_servers; copilot_bound: none is), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
@@ -1585,7 +1592,7 @@ class Sources:
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
-                 "bound", "copilot", "copilot_open", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
+                 "bound", "copilot", "copilot_open", "servers", "unbound_for_copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1599,6 +1606,8 @@ class Sources:
     bound: set[str]
     copilot: dict[str, list[str]]
     copilot_open: set[str]
+    servers: set[str]
+    unbound_for_copilot: list[str]
     deny_patterns: dict[tuple[str, ...], str]
     forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
@@ -1617,6 +1626,8 @@ class Sources:
         self.bound = set()
         self.copilot = {}
         self.copilot_open = set()
+        self.servers = set()
+        self.unbound_for_copilot = []
         self.deny_patterns = {}
         self.forbidden_patterns = {}
         self.deny_tools = {}
@@ -1725,6 +1736,7 @@ class Sources:
             if not server:
                 continue
             servers = [server, *pairs.get(server, ())]
+            self.servers.add(server)
             if tool:
                 for s in servers:
                     self.deny_tools.setdefault("mcp__%s__%s" % (s, tool), why)
@@ -1801,6 +1813,9 @@ class Sources:
         name into copilot; the MCP tools of an item of a newer form into
         unread; shell items are the settings' alone."""
         items = C.list_(f, "reader")
+        bound, servers = instance_servers(f)
+        self.servers |= servers
+        self.unbound_for_copilot += [] if bound else [k]
         for s in items:
             self.named.update(C.mcp_names(s))
         for s in items:
@@ -1827,6 +1842,10 @@ class Sources:
                 self.limits.setdefault(tool, {}).setdefault((fld, val), []).append(k)
             else:
                 self.free.add(tool)
+
+    @property
+    def copilot_bound(self) -> bool:
+        return not self.unbound_for_copilot
 
     def set_broken(self, f: str, reason: str) -> None:
         if self.broken:
@@ -2023,10 +2042,11 @@ def write_has_path(call: HookCall, ctx: Context) -> str | None:
 def known_tool(call: HookCall, ctx: Context) -> str | None:
     """A built-in on hookjson.DENIED (any case) or another case of a checked
     tool's name (hookjson.other_spelling); an unopened tool whose name holds
-    github; an unopened Copilot MCP name <server>-<tool> (unopened; decide
-    opens the bound ones and copilot-reads.md's). Refused. Any other tool
-    the guard doesn't classify passes to the client's own permission
-    policy, which may not ask (docs/adr.md, 3)."""
+    github; in a wiki, an unopened Copilot MCP name <server>-<tool> of a
+    known server, or any while the wiki is broken or not bound for Copilot
+    (unopened; decide opens the bound ones and copilot-reads.md's). Refused.
+    Any other tool the guard doesn't classify passes to the client's own
+    permission policy, which may not ask (docs/adr.md, 3; O1)."""
     why = hookjson.DENIED.get(lower(call.tool))
     if why:
         return "%s is not allowed in wiki sessions: %s." % (call.tool, why)

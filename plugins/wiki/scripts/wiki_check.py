@@ -30,7 +30,9 @@ of the test suite on both), except:
 - a contract's recommended rule missing (recommended_missing): WARN, printed
   like a FAIL but leaving the exit code alone, when the instance binds the
   operation it serves, else INFO; a legacy helper `reader_allow` item: INFO;
-- a row of the plugin's sources/copilot-reads.md that opens nothing: WARN.
+- a row of the plugin's sources/copilot-reads.md that opens nothing: WARN;
+- an access: tools source not bound for Copilot (guard_copilot.instance_servers,
+  O1): INFO.
 
   wiki_check.py --plugin DIR
 
@@ -59,6 +61,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
+import guard_copilot
 import lint
 import reader_checks
 import readers
@@ -534,6 +537,9 @@ class Check:
                 if newer:
                     self.info("source `%s`: reader items this copy of the wiki plugin can't use yet (needs a "
                               "newer wiki plugin):%s; update the plugin, or correct a typo" % (k, newer))
+                if contract.field(c, "access") == "tools" and not guard_copilot.instance_servers(root + "/" + f)[0]:
+                    self.info("source `%s` isn't bound for Copilot: if the wiki is used there, bind it in Copilot "
+                              "(`/wiki:bind-reader %s`) to open other servers' tools there" % (k, k))
                 legacy = "".join(' "%s"' % r for r in sourcelib.legacy_allow("%s/%s" % (root, f)))
                 if legacy:
                     self.info("source `%s`: `reader_allow` items no longer needed (a helper run as `{wiki} "

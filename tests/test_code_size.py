@@ -40,8 +40,11 @@ CEILINGS = {
     # Together with W1's, 2840.
     # Lowered by #311 (guard-tool-optout): Copilot's MCP names moved to guard_copilot.py (docs/adr.md, 22);
     # then up 21 by its opt-out (known_tool's DENIED, other-spelling, github and dash rules, decide's
-    # short cut), still under 2840.
-    "plugins/wiki/scripts/guard.py": 2798,
+    # short cut), still under 2840; then up 19 by its O1 (#311): Sources.servers and unbound_for_copilot,
+    # filled in add_reader and add_tool_names, copilot_bound, Context.read_servers.
+    # Then up 1 by its review fixes (known servers from every mcp: item and broken rows; an unreadable
+    # copilot-reads.md refuses every unopened dashed name).
+    "plugins/wiki/scripts/guard.py": 2818,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
@@ -75,7 +78,8 @@ CEILINGS = {
     # on this machine (sources.here, as `sources` says it; not where cloud sessions are off) and
     # for a local .sh type's call form (only its own Bash rule, anchored).
     # Then by 11 for issue #289: INFO when .gitattributes lacks `* text=auto eol=lf`.
-    "plugins/wiki/scripts/wiki_check.py": 675,
+    # Then by 6 for #311: O1, INFO for an access: tools source not bound for Copilot.
+    "plugins/wiki/scripts/wiki_check.py": 681,
 }
 
 
