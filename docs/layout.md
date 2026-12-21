@@ -38,8 +38,8 @@ plugins/wiki/
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
     run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
-    guard.py                      the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unclassified tools passed but for hookjson's DENIED, GitHub and unopened Copilot MCP names), source denies, the wiki.py call form, rules from the contracts
-    guard_copilot.py              guard.py's code for Copilot CLI's MCP names (<server>-<tool>): bound names, copilot-reads.md's rows
+    guard.py                      the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unclassified tools passed but for hookjson's DENIED, GitHub and, in a wiki, unopened Copilot MCP names of known servers or while it isn't bound for Copilot), source denies, the wiki.py call form, rules from the contracts
+    guard_copilot.py              guard.py's code for Copilot CLI's MCP names (<server>-<tool>): bound names, copilot-reads.md's rows, known servers and copilot_bound (O1; instance_servers also for wiki-check)
     hookjson.py                   hook-input parsing and tool classification for guard.py (fails closed)
     contract.py                   parsing of source contracts and instances for guard.py and the commands
     py-launch.sh                  a tombstone, kept for good: a cloud snapshot's older hooks.json guard line reaches it, and it refuses every call, exit 2 (docs/adr.md, 19)

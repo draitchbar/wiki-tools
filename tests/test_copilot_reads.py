@@ -131,7 +131,9 @@ def gw(tmp_path):
     pytest.param("google_gmail-list_drafts", "known_tool", id="gmail-left-out"),
     pytest.param("google_drive-get_file_permissions", "known_tool", id="drive-left-out"),
     pytest.param("google_drive-share_file", "known_tool", id="drive-write"),
-    pytest.param("google_x-get_thread", "known_tool", id="unknown-server"),
+    # O1 (#311): a server no source and no row names, in a wiki bound for
+    # Copilot (this one binds no MCP tool), goes to Copilot's own policy.
+    pytest.param("google_x-get_thread", "allow", id="unknown-server"),
     pytest.param("google_gmail-get_thread-x", "known_tool", id="longer-name"),
     # A bound instance's reader_deny holds on a listed tool.
     pytest.param("google_gmail-get_message", "source_denies", id="denied"),
@@ -217,8 +219,12 @@ def test_placed_rows(cp, want, tmp_path, gw, guard_run, monkeypatch):
 
 
 def test_no_file(tmp_path, gw, guard_run, monkeypatch):
-    """Without the data file no Copilot read tool passes; the wiki works."""
+    """Without the data file no Copilot read tool is opened; the wiki works.
+    A tool of a server a source still names (google_gmail, denied here) is
+    refused; the others are other servers' now, which go to Copilot's own
+    policy in a wiki bound for Copilot (O1, #311)."""
     monkeypatch.setattr(contract, "PLUGIN", posix(_plugin(tmp_path, None)))
-    for cp in ("workiq-fetch", "browser-use-list_tabs", "google_gmail-get_thread"):
-        assert outcome(guard_run, copilot(cp, {}), gw) == "known_tool", cp
+    assert outcome(guard_run, copilot("google_gmail-get_thread", {}), gw) == "known_tool"
+    for cp in ("workiq-fetch", "browser-use-list_tabs"):
+        assert outcome(guard_run, copilot(cp, {}), gw) == "allow", cp
     assert outcome(guard_run, claude("Bash", {"command": "git status"}), gw) == "allow"

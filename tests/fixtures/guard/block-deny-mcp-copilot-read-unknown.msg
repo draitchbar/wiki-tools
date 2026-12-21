@@ -1,1 +1,1 @@
-wiki guard: tool 'claude_ai_Gmail-get_thread' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md names it.
+wiki guard: tool 'claude_ai_Gmail-get_thread' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md names it exactly; a source or that file names its server, claude_ai_Gmail.

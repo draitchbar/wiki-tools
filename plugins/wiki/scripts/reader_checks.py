@@ -10,8 +10,8 @@ them (nor the guard) imports it. No command line.
   `validate_contract`).
 - An instance's contract's probe and groups, mcp: items (and denied MCP
   tools) whose Copilot names collide and a tool bound with and without
-  @copilot, across the wiki (`instance_errors`, `wiki_errors`,
-  `validate_instance`).
+  @copilot, across the wiki, and its `copilot_names` marker
+  (`instance_errors`, `wiki_errors`, `marker_errors`, `validate_instance`).
 - At install: new items naming a GitHub server (`install_errors`) and items
   that need a newer wiki plugin (`newer_items`).
 """
@@ -186,7 +186,7 @@ def wiki_errors(root: str, plugin: str | None, k: str) -> list[str]:
 def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
     """What this module finds wrong with instance k, as `<file>: <message>`
     lines: its contract's probe and cursor groups, the wiki-wide Copilot
-    name collision and @copilot mix. [] when the file or its contract
+    name collision and @copilot mix, the copilot_names marker. [] when the file or its contract
     can't be read (sourcelib says why)."""
     f = "%s/%s.md" % (contract.instance_dir(root), k)
     if not os.path.isfile(f) or not contract.has_fm(f):
@@ -199,7 +199,20 @@ def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
     res = ["%s: %s" % (c, m) for m in contract_errors(c)] if contract.has_fm(c) else []
     if tools:
         res.extend("%s: %s" % (f, m) for m in wiki_errors(root, plugin, k))
+    res.extend("%s: %s" % (f, m) for m in marker_errors(f))
     return res
+
+
+def marker_errors(f: str) -> list[str]:
+    """Instance f's `copilot_names: <server>[,<server>...]` marker (O1,
+    docs/adr.md, 11): each listed server must be one an mcp: item of its
+    reader names, so a marker can't vouch for a server added later."""
+    v = contract.field(f, "copilot_names")
+    es = [contract.reader_entry(it) for it in map(sourcelib._unquoted, contract.list_(f, "reader"))]
+    named = {e[2][len("mcp__"):].partition("__")[0] for e in es if not isinstance(e, str) and e[1] == contract.MCP}
+    return ["copilot_names lists '%s', which no mcp: item of reader names; list only the servers whose plain "
+            "mcp: items were bound or checked in Copilot, comma-separated" % s
+            for s in (v.split(",") if v else []) if s not in named]
 
 
 def validate_instance(root: str, k: str, plugin: str | None) -> bool:
