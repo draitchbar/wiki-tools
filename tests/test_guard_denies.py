@@ -978,3 +978,239 @@ def test_wiki_call_project_dir_in_wiki(dw, guard_run):
     data = claude("Bash", {"command": "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % PLUGIN_P},
                   cwd=str(other).replace("\\", "/"))
     assert guard_verdict(guard_run(data, top + "/.claude"))[0] == "deny"
+
+
+# --- the wiki's settings denies (Sources.add_settings; #311 phase 1b) --------
+
+def _settings(dw, deny, name="settings.json"):
+    """dw's .claude/<name> with deny as its permissions.deny (text as is)."""
+    text = deny if isinstance(deny, str) else json.dumps({"permissions": {"allow": ["Bash(rm *)"], "deny": deny}})
+    write(dw / ".claude" / name, text)
+
+
+SETTINGS_RULES = ["Bash(wipe-cli purge *)", "PowerShell(Remove-WipeItem *)", "mcp__zz_srv__wipe", "mcp__yy_srv",
+                  "mcp__xx_srv__*", "Bash(wipe-cli move:*)", "Bash(wipe-cli drop)", "Read(./secret/**)",
+                  "WebFetch", "Agent", "Bash"]
+
+
+@pytest.fixture(scope="module")
+def sw_read(tmp_path_factory):
+    """The deny wiki with SETTINGS_RULES in its .claude/settings.json, for
+    the cases that only read it."""
+    w = _deny_wiki(tmp_path_factory.mktemp("sw-read"))
+    _settings(w, SETTINGS_RULES)
+    return w
+
+
+# Each shape: a settings Bash(...) and PowerShell(...) deny, matched as a
+# source deny's pattern (deny_pattern: the :* and plain forms are prefixes).
+@pytest.mark.parametrize("shape", list(SHAPES))
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param("wipe-cli purge all", "source_denies", id="bash-rule"),
+    pytest.param("Remove-WipeItem -Id 1", "source_denies", id="powershell-rule"),
+    pytest.param("wipe-cli move a b", "source_denies", id="colon-star-rule"),
+    pytest.param("wipe-cli drop a", "source_denies", id="plain-rule"),
+    pytest.param("wipe-cli list", "allow", id="other-command"),
+    # Bash(rm *)-like denies match anywhere, wider than Claude's anchored
+    # rule: a commit message naming the command is refused too.
+    pytest.param('git commit -m "no wipe-cli purge here"', "source_denies", id="named-in-commit-message"),
+])
+def test_settings_shell_denies(shape, cmd, want, sw_read, guard_run):
+    check_case(guard_run, SHAPES[shape](cmd), sw_read, want)
+
+
+@pytest.mark.parametrize("tool,want", [
+    # mcp__s__t: Claude's local name, Copilot's <server>-<tool>.
+    pytest.param("mcp__zz_srv__wipe", "source_denies", id="tool-local"),
+    pytest.param("zz_srv-wipe", "source_denies", id="tool-copilot"),
+    pytest.param("mcp__zz_srv__read", "allow", id="tool-other-local"),
+    # Its server is a known server now (O1): its other Copilot names stay closed.
+    pytest.param("zz_srv-read", "known_tool", id="tool-other-copilot-known-server"),
+    # mcp__s and mcp__s__*: every tool of the server, in both names.
+    pytest.param("mcp__yy_srv__any", "source_denies", id="server-local"),
+    pytest.param("yy_srv-any", "source_denies", id="server-copilot"),
+    pytest.param("mcp__xx_srv__any", "source_denies", id="server-star-local"),
+    pytest.param("xx_srv-any", "source_denies", id="server-star-copilot"),
+])
+def test_settings_mcp_denies(tool, want, sw_read, guard_run):
+    check_case(guard_run, mcp(tool, id="x"), sw_read, want)
+
+
+def test_settings_known_server_message(sw_read):
+    assert "names its server, zz_srv." in decide(copilot("zz_srv-read", {}), str(sw_read))[1]
+
+
+def test_settings_cloud_names(dw, guard_run):
+    """A settings deny of a paired connector's tool holds under its cloud
+    names too (sources/connectors.md), as a source deny does."""
+    _settings(dw, ["mcp__claude_ai_Microsoft_365__outlook_delete"])
+    for t in ("mcp__claude_ai_Microsoft_365__outlook_delete", "mcp__Microsoft_365__outlook_delete",
+              "mcp__Microsoft-365__outlook_delete", "claude_ai_Microsoft_365-outlook_delete"):
+        check_case(guard_run, mcp(t, id="x"), dw, "source_denies")
+
+
+@pytest.mark.parametrize("data", [
+    # Read(...), WebFetch, a bare tool name (Bash, Agent): Claude's alone.
+    pytest.param(claude("Read", {"file_path": "/home/u/wikis/mywiki/secret/a.md"}), id="read-rule"),
+    pytest.param(claude("WebFetch", {"url": "https://example.com/", "prompt": "x"}), id="webfetch-bare"),
+    pytest.param(claude("Agent", {"prompt": "x"}), id="bare-unknown-tool"),
+    pytest.param(bash("ls"), id="bare-bash"),
+])
+def test_settings_other_forms_not_enforced(data, sw_read, guard_run):
+    check_case(guard_run, data, sw_read, "allow")
+
+
+def test_settings_message(sw_read):
+    """A settings deny's reason names the file and the rule."""
+    reason = decide(bash("wipe-cli purge all"), str(sw_read))[1]
+    assert reason.startswith("command matches 'wipe-cli purge', denied by the wiki's settings "
+                             "(.claude/settings.json: Bash(wipe-cli purge *)). "), reason
+    assert decide(mcp("yy_srv-x"), str(sw_read))[1].startswith(
+        "yy_srv-x is denied by the wiki's settings (.claude/settings.json: mcp__yy_srv), under each of its names.")
+
+
+def test_settings_local_read(dw, guard_run):
+    """settings.local.json is read too, named in the reason."""
+    _settings(dw, ["Bash(wipe-cli purge *)", "mcp__zz_srv__wipe"], "settings.local.json")
+    check_case(guard_run, bash("wipe-cli purge all"), dw, "source_denies")
+    check_case(guard_run, copilot("zz_srv-wipe", {}), dw, "source_denies")
+    assert "(.claude/settings.local.json: Bash(wipe-cli purge *))" in decide(bash("wipe-cli purge all"), str(dw))[1]
+
+
+def test_settings_source_deny_first(dw):
+    """A source deny and a settings deny for the same command or tool: the
+    source's message (the instances are read first)."""
+    _settings(dw, ["Bash(notes-cli delete *)", "mcp__notes_admin", "mcp__notes_server__delete_page"])
+    assert "in the reader_deny of instance notes" in decide(bash("notes-cli delete page-1"), str(dw))[1]
+    for t in ("notes_admin-purge", "mcp__notes_server__delete_page"):
+        assert "in the reader_deny of instance notes" in decide(mcp(t), str(dw))[1]
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("{}", id="empty-object"),
+    pytest.param('{"permissions": {"allow": ["Bash(ls *)"], "ask": ["Bash(rm *)"]}}', id="no-deny"),
+    pytest.param('{"permissions": {"deny": []}}', id="empty-deny"),
+])
+def test_settings_no_deny_no_change(text, dw, guard_run):
+    """A settings file with no deny line changes nothing (allow and ask
+    aren't read); the deny wiki has no settings file at all."""
+    assert not (dw / ".claude/settings.json").exists()
+    write(dw / ".claude/settings.json", text)
+    check_case(guard_run, bash("rm -f x"), dw, "allow")
+    check_case(guard_run, bash("ls"), dw, "allow")
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
+@pytest.mark.parametrize("raw,why", [
+    pytest.param(b'{"permissions": {"deny": ["Bash(x *)",]}}', "it isn't UTF-8 JSON", id="trailing-comma"),
+    pytest.param(b'\xef\xbb\xbf{"permissions": {"deny": []}}', "it isn't UTF-8 JSON", id="bom"),
+    pytest.param(b'{"permissions": {"deny": ["\xff"]}}', "it isn't UTF-8 JSON", id="not-utf8"),
+    pytest.param(b'{"permissions": {"deny": "Bash(x *)"}}', "permissions.deny is a list of strings", id="deny-string"),
+    pytest.param(b'{"permissions": {"deny": ["Bash(x *)", 1]}}', "permissions.deny is a list of strings",
+                 id="deny-non-string"),
+    pytest.param(b'{"permissions": []}', "permissions.deny is a list of strings", id="permissions-list"),
+    pytest.param(b'[]', "permissions.deny is a list of strings", id="not-object"),
+])
+def test_settings_broken(name, raw, why, dw, guard_run):
+    """A settings file the guard can't use makes the wiki broken: shell
+    and write calls refused, naming the file; the read-only diagnostics
+    pass, and so does Read; every unopened dashed name is refused."""
+    path = dw / ".claude" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    check, reason = decide(bash("ls"), str(dw))
+    assert check == "broken_sources"
+    assert posix(reason).startswith("settings file '%s/.claude/%s' can't be used: " % (posix(dw), name)), reason
+    assert why in reason and "The user fixes it with an editor, outside the session." in reason
+    check_case(guard_run, claude("Write", {"file_path": "/home/u/wikis/mywiki/n.md", "content": "x\n"}), dw,
+               "broken_sources")
+    check_case(guard_run, bash("git status"), dw, "allow")
+    check_case(guard_run, claude("Read", {"file_path": "/home/u/wikis/mywiki/.claude/" + name}), dw, "allow")
+    check_case(guard_run, copilot("qq_srv-x", {}), dw, "known_tool")
+
+
+def test_settings_broken_call_form_diagnostic(dw, guard_run):
+    """With a broken settings file, the call form's sources list still runs."""
+    write(dw / ".claude/settings.json", "{")
+    git(dw, "init", "-q")
+    c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % guard.C.PLUGIN
+    assert decide(bash("ls", cwd=posix(dw)), str(dw))[0] == "broken_sources"
+    assert decide(bash(c, cwd=posix(dw)), str(dw))[0] == ""
+
+
+def test_settings_star_refuses_every_shell_call(dw, guard_run):
+    """Bash(*) in the settings refuses every shell call, the call form's
+    diagnostics included (docs/guard.md)."""
+    _settings(dw, ["Bash(*)"])
+    git(dw, "init", "-q")
+    c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % guard.C.PLUGIN
+    for shape in SHAPES.values():
+        check_case(guard_run, shape("ls"), dw, "source_denies")
+    assert decide(bash("git status"), str(dw))[0] == "source_denies"
+    assert decide(bash(c, cwd=posix(dw)), str(dw))[0] == "source_denies"
+    check_case(guard_run, mcp("mcp__notes_server__scope"), dw, "allow")
+
+
+def test_settings_outside_root_not_read(tmp_path):
+    """Only the wiki root's settings are read: not a parent folder's, a
+    subfolder's (the call's working folder), nor the user's
+    ~/.claude/settings.json."""
+    w = _deny_wiki(tmp_path)
+    home = tmp_path / "home"
+    for d in (tmp_path, w / "sub", home):
+        _settings(d, ["Bash(wipe-cli purge *)"])
+    got = []
+
+    def run():
+        call = hookjson.parse(bash("wipe-cli purge all", cwd=posix(w / "sub")).encode("utf-8"))
+        got.append(guard.decide(call)[0])
+    call_main(run, None, env={"HOME": str(home), "USERPROFILE": str(home), "CLAUDE_PROJECT_DIR": str(w)})
+    assert got == [None]
+
+
+def test_settings_bare_deny_short_cut(sw_read):
+    """A bare tool name denied in the settings (Agent) stays Claude's: the
+    short cut for an undashed unknown tool reads no file."""
+    assert decide(claude("Agent", {"prompt": "x"}), str(sw_read)) == ("", None)
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param('{"permissions": {"deny": ["Bash(a *)", "mcp__s__t"], "allow": ["Read(x)"]}}', id="plain"),
+    pytest.param('{\r\n  "permissions": {\r\n    "deny": ["Bash(a \\"b\\" *)"]\r\n  }\r\n}\r\n', id="crlf-escaped-quote"),
+    pytest.param('{"permissions": {"deny": ["Bash(a/b *)", "Bash(c\\\\d)"]}}', id="slash-backslash"),
+    pytest.param('{"model": "x", "permissions": {"deny": []}, "env": {"A": "1"}}', id="other-keys"),
+    pytest.param('{"permissions": {"deny": ["a", "b"]}}', id="no-newline"),
+    pytest.param('\ufeff{"permissions": {"deny": ["Bash(a *)"]}}', id="bom"),
+    pytest.param('{"permissions": {"deny": ["Bash(a *)",]}}', id="trailing-comma"),
+    pytest.param('{"permissions": {"deny": ["Bash(a *)"]}', id="unclosed"),
+    pytest.param('{"permissions": {"deny": ["Bash(a *)"] "allow": []}}', id="missing-comma"),
+    pytest.param('{"permissions": {"deny": ["Bash(a\n *)"]}}', id="line-break-in-string"),
+])
+def test_settings_parity(text, tmp_path, monkeypatch):
+    """The guard's own JSON read of a settings file gives the deny lines
+    sourcelib.settings_rules gives, and fails (the wiki broken) where it
+    fails, a BOM included."""
+    import sourcelib
+    write(tmp_path / ".claude/settings.json", text)
+    got: list[str] = []
+    monkeypatch.setattr(guard.Sources, "add_deny", lambda self, r, why, mcp, forbidden=False: got.append(r))
+    s = _sources()
+    s.add_settings(posix(tmp_path), ".claude/settings.json", {})
+    rules, err = sourcelib.settings_rules(text)
+    assert bool(s.broken) == (err is not None)
+    assert got == [r.split("\t", 1)[1] for r in rules if r.startswith("deny\t")]
+
+
+@pytest.mark.parametrize("rule", SETTINGS_RULES + ["Bash()", "mcp__", "Read(mcp__a__b)", "PowerShell(x)", "bash(x *)",
+                                  "mcp:a_b/c", "Read(mcp:a/)", "x mcp:a/b"])
+def test_settings_enforced_forms_agree(rule):
+    """wiki-check's list of the deny lines the guard doesn't enforce
+    (wiki_settings) reads a rule as the guard's add_deny does."""
+    import wiki_settings
+    s = _sources()
+    s.deny_patterns, s.forbidden_patterns = {}, {}
+    mcp_rules: dict[str, str] = {}
+    s.add_deny(rule, "w", mcp_rules)
+    s.add_tool_names(guard.C.PLUGIN, mcp_rules)
+    held = bool(s.deny_patterns or s.deny_tools or s.deny_servers)
+    assert bool(wiki_settings._GUARD_HOLDS.match(rule)) == held

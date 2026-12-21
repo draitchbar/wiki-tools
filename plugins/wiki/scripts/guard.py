@@ -65,8 +65,9 @@ Source denies (source_denies), in both clients, besides the deny rules
 wiki.py sources settings gives Claude: the shell items and MCP tools of
 the contracts' forbidden_tools (contracts with an instance in this wiki,
 the set sources settings makes rules for) and of every instance's
-reader_deny, mcp:<server>/<tool> items (@copilot too) included. An MCP
-tool is refused under each of its names: Claude's
+reader_deny, mcp:<server>/<tool> items (@copilot too) included, and the
+wiki's own .claude/settings.json and settings.local.json permissions.deny
+lines (Sources.add_settings). An MCP tool is refused under each of its names: Claude's
 local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
@@ -1588,7 +1589,8 @@ class Sources:
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
     tool in every name; deny_servers: {name prefix: what denies it} for a
-    rule naming a server alone), and broken, the message for the first
+    rule naming a server alone; the wiki's settings denies too, after
+    the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
@@ -1691,6 +1693,9 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
+        # After the instances, so a source deny keeps its own message.
+        for f in (".claude/settings.json", ".claude/settings.local.json"):
+            self.add_settings(wiki_root, f, mcp)
         if not (mcp or self.unread or self.free or self.limits):
             return
         pairs = self.add_tool_names(plugin, mcp)
@@ -1700,7 +1705,7 @@ class Sources:
             self.bound.update([name, *("mcp__%s__%s" % (c, tool) for c in pairs.get(server, ()))])
 
     def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
-        """A reader_deny or forbidden_tools item: a Bash(...) or
+        """A reader_deny or forbidden_tools item, or a settings deny line: a Bash(...) or
         PowerShell(...) item as a pattern (deny_pattern; deny_patterns,
         and for forbidden_tools forbidden_patterns too); every MCP tool name in it
         into mcp, for add_tool_names. Any other item (Read(...), Edit(...))
@@ -1713,6 +1718,29 @@ class Sources:
         self.deny_patterns.setdefault(p, why)
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
+
+    def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
+        """The permissions.deny lines of the wiki's settings file root/f, if
+        it is a regular file (not a FIFO, which open would wait on), as source
+        denies (add_deny); not allow or ask. A file that isn't UTF-8 JSON (a
+        BOM too, as sourcelib.settings_rules reads it), or whose
+        permissions.deny isn't a list of strings, makes the wiki broken."""
+        path = root + "/" + f
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "rb") as fh:
+                data: object = json.loads(fh.read().decode("utf-8"))
+        except (OSError, ValueError, RecursionError):
+            self.set_broken(path, "it isn't UTF-8 JSON", settings=True)
+            return
+        perms = data.get("permissions", {}) if isinstance(data, dict) else None
+        deny = perms.get("deny", []) if isinstance(perms, dict) else None
+        if not isinstance(deny, list) or not all(isinstance(r, str) for r in deny):
+            self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of strings", settings=True)
+            return
+        for r in deny:
+            self.add_deny(r, "the wiki's settings (%s: %s)" % (f, r), mcp)
 
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> dict[str, tuple[str, ...]]:
         """The denied MCP rules under every name a tool can have: Claude's
@@ -1847,14 +1875,15 @@ class Sources:
     def copilot_bound(self) -> bool:
         return not self.unbound_for_copilot
 
-    def set_broken(self, f: str, reason: str) -> None:
+    def set_broken(self, f: str, reason: str, settings: bool = False) -> None:
         if self.broken:
             return
         self.broken = (
-            "source file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
+            "%s file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
             "are refused (fail closed), except git status/log/diff/show and {wiki} sources "
             "list/show/contract; Read still works on the file. The user fixes it with "
-            "{wiki} install-source-file in a terminal, or an editor, outside the session." % (f, reason))
+            "%s, outside the session." % ("settings" if settings else "source", f, reason, "an editor" if settings
+                                          else "{wiki} install-source-file in a terminal, or an editor"))
 
 
 def git_top(d: str) -> str:
@@ -1994,7 +2023,7 @@ def search_hint(p: str) -> str:
 
 def source_denies(call: HookCall, ctx: Context) -> str | None:
     """A source's write or forbidden tool (Sources: reader_deny and
-    forbidden_tools): a shell command holding a denied prefix, whatever
+    forbidden_tools; the wiki's settings denies): a shell command holding a denied prefix, whatever
     the shell tool (Sources.shell_hit); an MCP tool under any of its
     names, Copilot's <server>-<tool> (kind unknown) included, so it gets
     this message rather than known_tool's. The arguments of a plain call

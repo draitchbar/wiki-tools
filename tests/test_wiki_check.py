@@ -747,6 +747,50 @@ def test_cloud_on_helper(mk, cli):
     assert (w / ".gitignore").read_text().count("!.claude/settings.wiki.json") == 1
 
 
+# --- the wiki's settings denies as the guard reads them (wiki_settings.report) ---
+
+def _deny_lines(w, *rules):
+    st = w / ".claude/settings.json"
+    data = json.loads(st.read_text(encoding="utf-8"))
+    data["permissions"]["deny"] += list(rules)
+    write(st, json.dumps(data, indent=2) + "\n")
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "deny")
+
+
+@pytest.mark.checks("wiki-check/settings-denies-unenforced")
+def test_settings_denies_unenforced(mk, cli):
+    """INFO for the wiki's deny lines the guard doesn't enforce (only
+    Claude Code holds them); none for the template's or shell and MCP rules."""
+    w = mk("sd0")
+    out = text(wc(cli, w))
+    assert "only Claude Code holds" not in out, out
+    _deny_lines(w, "Read(./secret/**)", "WebFetch", "Bash(rm *)", "mcp__zz_srv__wipe")
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Edit(./x/**)", "WebFetch"]}}\n')
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0, out
+    assert ("- INFO deny rules in the wiki's settings that only Claude Code holds (the wiki guard enforces "
+            "Bash(...), PowerShell(...) and mcp__ rules in both clients; Copilot CLI reads no settings deny): "
+            '"Read(./secret/**)" "WebFetch" "Edit(./x/**)"\n') in out, out
+
+
+@pytest.mark.checks("wiki-check/settings-local-broken")
+def test_settings_local_broken(mk, cli):
+    """A settings file the guard can't use is a FAIL naming it: the guard
+    treats the wiki as broken."""
+    w = mk("sd1")
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": "Bash(rm *)"}}\n')
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 1, out
+    assert ("- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't a JSON object whose "
+            "`permissions.deny` is a list of strings; until it is fixed, the guard refuses every shell command "
+            "and Write/Edit but a few read-only diagnostics. Fix: correct it in an editor (you, not Claude)\n") in out, out
+    write(w / ".claude/settings.local.json", "{\n")
+    assert "- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't UTF-8 JSON;" in text(wc(cli, w))
+
+
 # --- phase 1c: the guard section, the marketplace, stale rules, the root --------
 
 def _empty_home(tmp_path):
