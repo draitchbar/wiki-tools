@@ -344,8 +344,8 @@ def test_parse_none(path):
 
 
 @pytest.mark.parametrize("tool,ti,want", [
-    pytest.param("WebFetch", {"url": "https://example.com"}, ("harmless", "", ""),
-                 id="hookjson/parse-harmless"),
+    pytest.param("WebFetch", {"url": "https://example.com"}, ("unknown", "", ""),
+                 id="hookjson/parse-former-harmless"),
     pytest.param("mcp__example__search", {"query": "x"}, ("mcp", "", ""), id="hookjson/parse-kind-mcp"),
     pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, ("unknown", "", ""),
                  id="hookjson/parse-unknown"),
@@ -378,7 +378,7 @@ ODD_INPUT = {"content": [{"type": "text", "text": "x"}], "path": 3, "command": {
 
 @pytest.mark.parametrize("tool,parsed", [
     pytest.param("mcp__example__write_page", True, id="hookjson/parse-mcp-non-string"),
-    pytest.param("TodoWrite", True, id="hookjson/parse-harmless-non-string"),
+    pytest.param("TodoWrite", True, id="hookjson/parse-former-harmless-non-string"),
     pytest.param("NoSuchTool", True, id="hookjson/parse-unknown-non-string"),
     pytest.param("Bash", False, id="hookjson/parse-shell-non-string"),
     pytest.param("Write", False, id="hookjson/parse-write-non-string"),
@@ -390,38 +390,113 @@ def test_parse_non_string(tool, parsed):
 
 @pytest.mark.parametrize("tool,want", [
     pytest.param("mcp__example__write_page", "allow", id="guard/mcp-non-string-input"),
-    pytest.param("TodoWrite", "allow", id="guard/harmless-non-string-input"),
-    pytest.param("NoSuchTool", "deny", id="guard/unknown-non-string-input"),
+    pytest.param("TodoWrite", "allow", id="guard/former-harmless-non-string-input"),
+    pytest.param("NoSuchTool", "allow", id="guard/unknown-non-string-input"),
+    pytest.param("write_bash", "deny", id="guard/denied-non-string-input"),
 ])
 def test_non_string_input(tool, want, gw_read, guard_run):
     gw = gw_read()
     assert guard_verdict(guard_run(_bash_input(tool, ODD_INPUT), str(gw)))[0] == want
 
 
-@pytest.mark.checks("hookjson/harmless-list")
-def test_harmless_list():
-    """No tool that runs commands, writes or reads files is on the list."""
-    assert not hookjson.HARMLESS & {"Bash", "PowerShell", "Monitor", "Write", "Edit", "MultiEdit",
-                                    "NotebookEdit", "Read", "Grep", "Glob", "LSP"}
+# The former hookjson.HARMLESS list (#311): unknown now, and passing.
+FORMER_HARMLESS = (
+    "Agent", "Artifact", "AskUserQuestion", "CronCreate", "CronDelete", "CronList",
+    "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
+    "ListAgents", "ListMcpResourcesTool", "PushNotification", "ReadMcpResourceTool", "ReadNotifications",
+    "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendFeedback", "SendMessage",
+    "SendUserFile", "ShareOnboardingGuide", "Skill", "SubagentHandback", "TaskCreate", "TaskGet",
+    "TaskList", "TaskStop", "TaskUpdate", "TaskOutput", "TodoWrite", "ToolSearch",
+    "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow", "Task", "BashOutput", "KillShell",
+    "skill", "stop_bash", "task_complete", "tool_search_tool", "store_memory", "list_sessions",
+    "send_session_message", "write_agent", "read_agent", "list_agents", "read_powershell",
+    "list_powershell", "stop_powershell", "read_bash", "list_bash",
+)
 
 
-@pytest.mark.checks("hookjson/harmless-names")
-def test_harmless_names():
-    """The built-in tools a wiki session uses stay allowed, current names and
-    legacy ones. One payload of each kind runs through the guard as a
-    fixture: pass-harmless-tool, pass-real-agent, pass-task-legacy-agent."""
-    assert {"Agent", "Skill", "TaskCreate", "ToolSearch", "EnterWorktree", "ExitWorktree", "TodoWrite",
-            "Task", "BashOutput", "KillShell"} <= hookjson.HARMLESS
+def _recorded_tools():
+    """The tool names of the recorded PreToolUse payloads (tests/fixtures/clients/)."""
+    return {json.loads(f.read_text(encoding="utf-8"))["tool_name"]
+            for f in sorted((FIXTURES / "clients").glob("*-pre-*.json"))}
 
 
-@pytest.mark.checks("hookjson/harmless-read-notifications")
-def test_read_notifications_passes(gw_read, guard_run):
-    """ReadNotifications (reads the session's notification queue, writes and
-    runs nothing) is harmless and passes the guard, not refused as unknown
-    (issue 225, a scheduled cloud session)."""
-    assert hookjson.kind("ReadNotifications") == "harmless"
-    gw = gw_read()
-    assert guard_verdict(guard_run(_bash_input("ReadNotifications", {}), str(gw)))[0] == "allow"
+@pytest.mark.checks("hookjson/denied-list")
+def test_denied_list(gw_read):
+    """hookjson.DENIED: no tool the guard classifies is on it, every name
+    has its reason, and each is refused by known_tool with that reason."""
+    assert set(hookjson.DENIED) == {"write_bash", "write_powershell", "sql"}
+    assert not set(hookjson.DENIED) & set(hookjson._KINDS)
+    wiki = str(gw_read()).replace("\\", "/")
+    for tool, why in hookjson.DENIED.items():
+        assert why and hookjson.kind(tool) == "unknown"
+        call = hookjson.parse(_bash_input(tool, {"x": "y"}).encode())
+        assert guard.known_tool(call, guard.Context(call)) == "%s is not allowed in wiki sessions: %s." % (tool, why)
+        assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "known_tool", tool
+
+
+PASSING = sorted({*FORMER_HARMLESS, "LSP", "web_fetch", "fetch_copilot_cli_documentation", "NoSuchTool",
+                  "report_intent"} | (_recorded_tools() - set(hookjson._KINDS)))
+
+
+@pytest.mark.parametrize("where", ["wiki", "no-wiki", "broken-wiki"])
+@pytest.mark.checks("guard/unknown-passes")
+def test_unknown_passes(where, gw, tmp_path):
+    """An unclassified tool without a dash passes to the client's own
+    policy (no reply): the former HARMLESS names, the recorded built-ins,
+    LSP, Copilot's web_fetch and fetch_copilot_cli_documentation, a
+    made-up one; in a wiki, outside one, and in a broken wiki."""
+    assert set(PASSING) >= _recorded_tools() - set(hookjson._KINDS)
+    if where == "broken-wiki":
+        BROKEN["instance-no-frontmatter"](gw)
+    wiki = str(gw if where != "no-wiki" else tmp_path).replace("\\", "/")
+    for tool in PASSING:
+        assert hookjson.kind(tool) == "unknown", tool
+        assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "", tool
+
+
+class _Untouchable(guard.Context):
+    """A Context whose sources and copilot-reads.md rows raise if read."""
+    __slots__ = ()
+
+    @property
+    def sources(self):
+        raise AssertionError("sources read")
+
+    def copilot_reads(self):
+        raise AssertionError("copilot-reads.md read")
+
+
+@pytest.mark.parametrize("tool", ["TodoWrite", "Agent", "NoSuchTool", "write_bash", "create_github_pr"])
+@pytest.mark.checks("guard/unknown-short-cut")
+def test_unknown_short_cut(tool, gw_read):
+    """decide's short cut: an unknown tool without a dash reads no source
+    file and no copilot-reads.md row (a Context whose both raise), in a
+    wiki with instances; only known_tool judges it."""
+    wiki = str(gw_read()).replace("\\", "/")
+    assert list((gw_read() / INST).glob("*.md"))
+    got = []
+
+    def run():
+        call = hookjson.parse(_bash_input(tool, {"x": "y"}, cwd=wiki).encode())
+        check = guard.decide(call, _Untouchable(call))[0]
+        got.append(check.__name__ if check else "")
+    call_main(run, None, env={"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": wiki})
+    assert got == ["known_tool" if tool in ("write_bash", "create_github_pr") else ""]
+
+
+@pytest.mark.checks("guard/dashed-unknown-refused")
+def test_dashed_unknown_refused(gw, tmp_path):
+    """Phase 1 (#311): every unopened Copilot MCP name <server>-<tool> is
+    still refused by known_tool, in a wiki, a broken wiki and outside one;
+    one holding github gets the GitHub refusal."""
+    for where in ("wiki", "no-wiki", "broken-wiki"):
+        if where == "broken-wiki":
+            BROKEN["instance-no-frontmatter"](gw)
+        wiki = str(gw if where != "no-wiki" else tmp_path).replace("\\", "/")
+        for tool in ("acme-get_page", "spikemcp-probe", "github-create_pull_request"):
+            assert _deciding_check(_bash_input(tool, {"x": "y"}, cwd=wiki), wiki) == "known_tool", (where, tool)
+    call = hookjson.parse(_bash_input("github-create_pull_request", {}).encode())
+    assert guard.known_tool(call, guard.Context(call)).startswith("github-create_pull_request is a GitHub tool")
 
 
 # --- hooks.json: one guard command, run as Claude Code runs it ------------
@@ -456,8 +531,9 @@ def test_hooks_json_sync_status_matcher():
                  id="hooks-json/notebook-edit-root"),
     pytest.param("mcp__example__search", {"query": ["x"]}, "allow", id="hooks-json/mcp"),
     pytest.param("WebSearch", {"query": "x"}, "allow", id="hooks-json/harmless"),
-    pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "deny",
+    pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "allow",
                  id="hooks-json/unknown"),
+    pytest.param("write_bash", {"shellId": "s1", "input": "x"}, "deny", id="hooks-json/denied"),
 ])
 def test_hooks_json_every_tool(tool, ti, want, gw_read, guard_run):
     """The matcher sends every tool to the guard; through hooks.json's

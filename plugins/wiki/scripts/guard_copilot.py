@@ -6,7 +6,8 @@ Copilot names an MCP tool <server>-<tool>, which hookjson classifies as
 unknown. copilot_names gives the canonical names of such a call when it
 is exactly the Copilot name of a bound mcp: item, copilot_unread refuses
 the Copilot name of a newer-form item's tool, and copilot_read matches
-the read tools of the plugin's sources/copilot-reads.md (copilot_reads).
+the read tools of the plugin's sources/copilot-reads.md (copilot_reads);
+unopened refuses any other such name (guard.known_tool).
 The checks themselves run in both clients (no client switch): guard.decide
 runs these first for an unknown call.
 
@@ -90,3 +91,15 @@ def copilot_read(call: HookCall, ctx: Context) -> list[str]:
             tool = rest if _HEX.fullmatch(hexid) else tool
         names += ["mcp__%s__%s" % (server, tool)] if tool in tools else []
     return names
+
+
+def unopened(call: HookCall, ctx: Context) -> str | None:
+    """An unknown tool named as a Copilot MCP tool, <server>-<tool> (a
+    dash), that decide didn't open: no bound mcp: item and no
+    copilot-reads.md row names it. Refused, in a wiki or not (known_tool).
+    No built-in of either client has a dash so far."""
+    if "-" not in call.tool:
+        return None
+    return ("tool '%s' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in "
+            "wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md "
+            "names it." % call.tool)

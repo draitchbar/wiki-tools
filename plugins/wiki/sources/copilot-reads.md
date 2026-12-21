@@ -16,7 +16,7 @@ Each item is one server: `server=<key>` (the server's key in Copilot's MCP confi
 
 How it is used (`docs/adr.md`, 2):
 
-- Read by the guard (`scripts/guard.py`) at each call and by `scripts/sourcelib.py` for `{wiki} wiki-check`. Fail closed, per row: a row that doesn't parse, or names a server an earlier row names, opens none of its tools; the other rows still do, and the wiki isn't broken. A file without the list opens nothing. `{wiki} wiki-check` reports each such row.
+- Read by the guard (`scripts/guard_copilot.py`) at each MCP call and each unclassified one with a dash in its name (a Copilot MCP name) and by `scripts/sourcelib.py` for `{wiki} wiki-check`. Fail closed, per row: a row that doesn't parse, or names a server an earlier row names, opens none of its tools; the other rows still do, and the wiki isn't broken. A file without the list opens nothing. `{wiki} wiki-check` reports each such row.
 - **Admission rule:** read tools only (never one that sends, creates, changes, shares or deletes), exact names, each seen live in Copilot CLI. A row is added or changed by pull request to wiki-tools. Tools a source reads are bound in its instance instead (`mcp:<server>/<tool>`); a row here is only for ad hoc reads.
 - The clients' own tools and the GitHub MCP refusal are the guard's code, not rows here. This file is not a source type.
 
