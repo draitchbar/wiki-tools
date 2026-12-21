@@ -219,12 +219,8 @@ def test_placed_rows(cp, want, tmp_path, gw, guard_run, monkeypatch):
 
 
 def test_no_file(tmp_path, gw, guard_run, monkeypatch):
-    """Without the data file no Copilot read tool is opened; the wiki works.
-    A tool of a server a source still names (google_gmail, denied here) is
-    refused; the others are other servers' now, which go to Copilot's own
-    policy in a wiki bound for Copilot (O1, #311)."""
+    """Without the data file no Copilot read tool passes; the wiki works."""
     monkeypatch.setattr(contract, "PLUGIN", posix(_plugin(tmp_path, None)))
-    assert outcome(guard_run, copilot("google_gmail-get_thread", {}), gw) == "known_tool"
-    for cp in ("workiq-fetch", "browser-use-list_tabs"):
-        assert outcome(guard_run, copilot(cp, {}), gw) == "allow", cp
+    for cp in ("workiq-fetch", "browser-use-list_tabs", "google_gmail-get_thread"):
+        assert outcome(guard_run, copilot(cp, {}), gw) == "known_tool", cp
     assert outcome(guard_run, claude("Bash", {"command": "git status"}), gw) == "allow"

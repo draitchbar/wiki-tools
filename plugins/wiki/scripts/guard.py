@@ -226,7 +226,8 @@ import re
 
 import contract as C
 import hookjson
-from guard_copilot import _UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, instance_servers, unopened
+from guard_copilot import (_UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, instance_servers,
+                           read_servers, unopened)
 from hookjson import as_given, lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
@@ -1147,9 +1148,9 @@ class Context:
         """Claude's names of every tool of copilot_reads (reader_inputs)."""
         return {"mcp__%s__%s" % (server, t) for server, tools, _ in self.copilot_reads() for t in tools}
 
-    def read_servers(self) -> set[str]:
-        """The servers of copilot_reads' rows, each connector prefix less its "-" too (unopened)."""
-        return {s for server, _, conn in self.copilot_reads() for s in (server, conn[:-1]) if s}
+    def read_servers(self) -> set[str] | None:
+        """copilot-reads.md's servers for unopened (read_servers); None if it can't be read."""
+        return read_servers(self.plugin, self.copilot_reads())
 
     @property
     def sources(self) -> Sources:

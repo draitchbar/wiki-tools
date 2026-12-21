@@ -194,7 +194,9 @@ def test_two_instances_one_unbound(tmp_path, guard_run):
     pytest.param([], "", (True, set()), id="no-reader"),
     pytest.param(["search: mcp:cp/s @copilot", "read issue: mcp:atl/r", "read issue: mcp:atl/q"], "atl",
                  (True, {"cp", "atl"}), id="both-forms"),
-    pytest.param(["search: mcp:cp/s @copilot", "read issue: mcp:atl/r"], "", (False, {"cp"}), id="unlisted"),
+    # An unlisted plain item supplies nothing, but its server is known:
+    # its Copilot name is opened, so its other tools must stay closed (M1).
+    pytest.param(["search: mcp:cp/s @copilot", "read issue: mcp:atl/r"], "", (False, {"cp", "atl"}), id="unlisted"),
     pytest.param(["search: mcp:cp/s @copilot", "read issue: mcp:atl/r"], "atl,cp", (True, {"cp", "atl"}),
                  id="listed-twice-over"),
     pytest.param(["search: mcp:cp/s @copilot", "search: mcp__x__s"], "", (True, {"cp"}), id="alternative"),
@@ -223,3 +225,84 @@ def test_deciding_matches_main(bw):
     """decide and main agree on a pass (outcome checks it per case); a
     sanity check that the bound wiki has no broken file."""
     assert deciding(copilot("acme-get_page", {}), bw) == ""
+
+
+# --- review fixes: each only closes ------------------------------------------
+
+def test_plain_unlisted_server_known(tmp_path, guard_run):
+    """M1: a plain mcp: item of a server the marker doesn't list opens its
+    Copilot name, so its server is known and its other tools stay refused,
+    in a wiki bound for Copilot through another item."""
+    w = _wiki(tmp_path, {"a": _inst("a", ["search: mcp:notes/search", "search: mcp:cp/search @copilot"])})
+    assert outcome(guard_run, copilot("notes-search", {}), w) == "allow"
+    assert outcome(guard_run, copilot("notes-delete_page", {}), w) == "known_tool"
+    assert outcome(guard_run, copilot("acme-get_page", {}), w) == "allow"
+
+
+@pytest.mark.parametrize("item", [
+    pytest.param("read issue: mcpx:atl/r", id="other-form"),
+    pytest.param("read issue: future:thing", id="no-mcp-name"),
+    pytest.param("read issue: mcp:atl/r @future", id="newer-marker"),
+])
+def test_newer_item_not_supplied(item, tmp_path, guard_run):
+    """m2: an item of a newer form makes its operation not Copilot-supplied,
+    whatever its text, so the wiki isn't bound for Copilot."""
+    w = _wiki(tmp_path, {"a": _inst("a", ["search: mcp:cp/search @copilot", item])})
+    assert outcome(guard_run, copilot("acme-get_page", {}), w) == "known_tool"
+
+
+@pytest.mark.parametrize("cp", ["CP-delete", "Cp-delete", "GOOGLE-delete_issue", "Workiq-do_action"])
+def test_known_server_case(cp, bw, guard_run):
+    """m3: the known-server match ignores case."""
+    w = _wiki(bw.parent / ("case-" + cp), {"tracker": BOUND, "c": _inst("c", ["search: mcp:cp/search @copilot"])})
+    assert outcome(guard_run, copilot(cp, {}), w) == "known_tool"
+
+
+def _reads_plugin(tmp_path, monkeypatch, text):
+    """The plugin with copilot-reads.md replaced by text (None: removed)."""
+    import contract
+    from test_copilot_reads import _plugin
+
+    p = _plugin(tmp_path, [])
+    f = p / "sources/copilot-reads.md"
+    if text is None:
+        f.unlink()
+    else:
+        write(f, text)
+    monkeypatch.setattr(contract, "PLUGIN", posix(p))
+
+
+@pytest.mark.parametrize("rows,refused,passed", [
+    # A row that doesn't parse opens nothing, but its server stays known.
+    pytest.param(["server=workiq tools=Fetch"], ["workiq-delete_item", "workiq-fetch"], ["acme-get_page"],
+                 id="bad-tools"),
+    pytest.param(["server=workiq tools=fetch extra=1", "server=google_drive tools=search_files"],
+                 ["workiq-delete_item", "google_drive-share_file"], ["google_drive-search_files", "acme-get_page"],
+                 id="bad-tail"),
+    # Not a well-formed server=<key> prefix: nothing to know.
+    pytest.param(["server=Bad_ tools=x", "server=google_drive tools=search_files"],
+                 ["google_drive-share_file"], ["bad_-x", "acme-get_page"], id="bad-server"),
+])
+def test_bad_row_server_known(rows, refused, passed, tmp_path, bw, guard_run, monkeypatch):
+    """m1: a copilot-reads.md row that doesn't parse still makes its server
+    known when it starts with a well-formed server=<key>."""
+    _reads_plugin(tmp_path, monkeypatch, "---\nservers:\n%s---\n" % "".join("  - %s\n" % r for r in rows))
+    for cp in refused:
+        assert outcome(guard_run, copilot(cp, {}), bw) == "known_tool", cp
+    for cp in passed:
+        assert outcome(guard_run, copilot(cp, {}), bw) == "allow", cp
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param(None, id="missing"),
+    pytest.param("# no frontmatter\n", id="no-frontmatter"),
+    pytest.param("---\nservers:\n---\n", id="empty-list"),
+])
+def test_reads_file_unreadable(text, tmp_path, bw, guard_run, monkeypatch):
+    """m1: while copilot-reads.md or its list can't be read, every unopened
+    dashed name is refused, naming the file; a bound name still passes."""
+    _reads_plugin(tmp_path, monkeypatch, text)
+    assert outcome(guard_run, copilot("acme-get_page", {}), bw) == "known_tool"
+    reason = guard_verdict(guard_run(copilot("acme-get_page", {}), str(bw)))[1]
+    assert "sources/copilot-reads.md has no readable 'servers' list" in reason, reason
+    assert outcome(guard_run, copilot("google-search_issues", {}), bw) == "allow"
