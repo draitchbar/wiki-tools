@@ -45,12 +45,13 @@ Every tool is classified (kind()):
             watch, with ws and no command, runs none and is "harmless");
   write     Write, Edit (Copilot's patch too), MultiEdit, NotebookEdit;
   read      Read, Grep, Glob;
-  harmless  the built-in tools in HARMLESS, Claude's and Copilot's, which
-            neither run commands nor write or read files;
+  harmless  only a Monitor WebSocket watch (above);
   mcp       any mcp__* tool (settings rules govern them; the guard checks
             only the reader bindings' limits, docs/adr.md, 11);
-  unknown   anything else, which the guard refuses, but for a Copilot
-            MCP name <server>-<tool> a reader binding names (guard.decide).
+  unknown   anything else, unclassified: it passes unless guard's
+            known_tool names it (a built-in on DENIED, a name holding
+            github, an unopened Copilot MCP name <server>-<tool>; a
+            reader binding opens one, guard.decide).
 
 A HookCall says what the call does, whatever the tool:
   tool      the tool name as Claude Code sends it;
@@ -95,40 +96,27 @@ from __future__ import annotations
 
 import json
 
-# Built-in tools that don't run commands, write files or read files: the
-# guard lets them pass. A tool on none of the lists here is refused.
-HARMLESS = frozenset((
-    "Agent", "Artifact", "AskUserQuestion", "CronCreate", "CronDelete", "CronList",
-    "EndConversation", "EnterPlanMode", "EnterWorktree", "ExitPlanMode", "ExitWorktree",
-    "ListAgents", "ListMcpResourcesTool", "PushNotification", "ReadMcpResourceTool", "ReadNotifications",
-    "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendFeedback", "SendMessage",
-    "SendUserFile", "ShareOnboardingGuide", "Skill", "SubagentHandback", "TaskCreate", "TaskGet",
-    "TaskList", "TaskStop", "TaskUpdate", "TaskOutput", "TodoWrite", "ToolSearch",
-    "WaitForMcpServers", "WebFetch", "WebSearch", "Workflow",
-    # The same tools' names in older Claude Code versions: Agent, TaskOutput, TaskStop.
-    "Task", "BashOutput", "KillShell",
-    # Copilot CLI's names (its Agent is Claude's), each added once a recorded
-    # payload showed it (tests/fixtures/clients/).
-    "skill", "stop_bash", "task_complete", "tool_search_tool",
-    # Copilot's memory tool, from a live denial: it writes only to Copilot Memory,
-    # any scope (the owner's call), never to the wiki, its sources or git.
-    "store_memory",
-    # Copilot's session tools, from a live denial. send_session_message sends text
-    # to another session, which the guard doesn't cover there: the owner's call.
-    "list_sessions", "send_session_message",
-    # Copilot's agent tools: write_agent (text to a running agent, itself under
-    # the guard) from a live denial; read_agent and list_agents, the owner's call.
-    "write_agent", "read_agent", "list_agents",
-    # Copilot's background-shell tools (#304): read_powershell and list_powershell
-    # from a live denial, read_bash, list_bash and stop_powershell their siblings.
-    # They read, list or stop the session's own shells; write_bash and
-    # write_powershell (input to a running shell, a command) stay refused.
-    "read_powershell", "list_powershell", "stop_powershell", "read_bash", "list_bash",
-))
+# Built-in tools refused in wiki sessions, with the reason the guard gives:
+# each runs a command or writes past every check the guard has. Any other
+# tool the guard doesn't classify passes to the client's permission system.
+DENIED = {
+    "write_bash": "it types into a running shell, a command the guard never sees whole",
+    "write_powershell": "it types into a running shell, a command the guard never sees whole",
+    # Until live check S5 (1.4) shows SQLite's ATTACH and VACUUM INTO
+    # can't create files outside Copilot's session database.
+    "sql": "it may create files at any path (SQLite ATTACH, VACUUM INTO), past the write checks",
+    # Copilot's own names for the tools it sends to hooks under Claude's
+    # (docs/development.md, "Agents"); its bash, powershell, edit, grep and
+    # glob are spellings of Claude's names (other_spelling).
+    **dict.fromkeys(("view", "create", "apply_patch", "str_replace_editor"),
+                    "Copilot's own name for a tool the guard checks under Claude's name (it sends "
+                    "Claude's); refused so a client change can't skip the checks"),
+}
 
 _KINDS = {"Bash": "shell", "PowerShell": "shell", "Monitor": "shell",
           "Write": "write", "Edit": "write", "MultiEdit": "write", "NotebookEdit": "write",
           "Read": "read", "Grep": "read", "Glob": "read"}
+_KINDS_LOWER = frozenset(k.lower() for k in _KINDS)
 _SHELLS = {"Bash": "bash", "PowerShell": "powershell", "Monitor": "bash"}
 _CHECKED = ("shell", "write", "read")
 
@@ -143,12 +131,17 @@ _PATCH_HEADS = (("*** Add File: ", "A"), ("*** Update File: ", "U"), ("*** Delet
 _MOVE = "*** Move to: "
 
 
+def other_spelling(tool: str) -> bool:
+    """An unknown tool whose name is a classified tool's in another case
+    (Copilot's bash, edit): refused (guard.known_tool), so a client that
+    stops sending Claude's names can't skip the checks."""
+    return tool not in _KINDS and lower(tool) in _KINDS_LOWER
+
+
 def kind(tool: str) -> str:
     """shell, write, read, harmless, mcp or unknown."""
     if tool in _KINDS:
         return _KINDS[tool]
-    if tool in HARMLESS:
-        return "harmless"
     if tool.startswith("mcp__"):
         return "mcp"
     return "unknown"

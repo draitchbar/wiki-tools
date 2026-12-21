@@ -218,28 +218,23 @@ def test_patch_child():
 # --- tool classes ------------------------------------------------------------
 
 @pytest.mark.parametrize("tool,want", [pytest.param(t, w, id="hookjson/class-" + t) for t, w in [
-    # Copilot's tools with a recorded payload: harmless.
-    ("skill", "harmless"), ("tool_search_tool", "harmless"), ("stop_bash", "harmless"),
-    ("task_complete", "harmless"),
-    # Its memory tool, from a live denial: writes only to Copilot Memory.
-    ("store_memory", "harmless"),
-    # Its session tools, from a live denial: the owner's call.
-    ("list_sessions", "harmless"), ("send_session_message", "harmless"),
-    # Its agent tools: write_agent from a live denial, its siblings the owner's call.
-    ("write_agent", "harmless"), ("read_agent", "harmless"), ("list_agents", "harmless"),
-    # Its background-shell tools (#304): read_powershell and list_powershell from
-    # a live denial, their siblings the owner's call; write_* stays refused (below).
-    ("read_powershell", "harmless"), ("list_powershell", "harmless"), ("stop_powershell", "harmless"),
-    ("read_bash", "harmless"), ("list_bash", "harmless"),
-    # Its Agent is Claude's; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
-    ("Agent", "harmless"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
+    # Copilot's built-ins, recorded or from a live denial: unclassified
+    # (unknown), passing unless guard.known_tool names them (#311; the
+    # former HARMLESS list, the pass list of test_guard.test_unknown_passes).
+    ("skill", "unknown"), ("tool_search_tool", "unknown"), ("stop_bash", "unknown"),
+    ("task_complete", "unknown"), ("store_memory", "unknown"),
+    ("list_sessions", "unknown"), ("send_session_message", "unknown"),
+    ("write_agent", "unknown"), ("read_agent", "unknown"), ("list_agents", "unknown"),
+    ("read_powershell", "unknown"), ("list_powershell", "unknown"), ("stop_powershell", "unknown"),
+    ("read_bash", "unknown"), ("list_bash", "unknown"),
+    # Its Agent is Claude's, unknown too; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
+    ("Agent", "unknown"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),
-    # Not yet recorded, or able to run commands, write or keep state: refused.
+    # Unknown as well; write_bash, write_powershell and sql are refused by
+    # hookjson.DENIED (test_guard.test_denied_list).
     ("write_bash", "unknown"), ("write_powershell", "unknown"), ("sql", "unknown"),
     ("vote_memory", "unknown"), ("ask_user", "unknown"),
-    ("web_fetch", "unknown"), ("web_search", "unknown"),
-    # An agent tool not on the list (a made-up sibling name): still refused.
-    ("stop_agent", "unknown"),
+    ("web_fetch", "unknown"), ("web_search", "unknown"), ("stop_agent", "unknown"),
     # Copilot's MCP names (<server>-<tool>) are unknown to hookjson; the
     # guard knows those a binding names (guard.decide, J2).
     ("spikemcp-probe", "unknown"),
