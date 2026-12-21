@@ -1037,7 +1037,59 @@ def test_settings_mcp_denies(tool, want, sw_read, guard_run):
 
 
 def test_settings_known_server_message(sw_read):
-    assert "names its server, zz_srv." in decide(copilot("zz_srv-read", {}), str(sw_read))[1]
+    assert decide(copilot("zz_srv-read", {}), str(sw_read))[1] == (
+        "tool 'zz_srv-read' is not known to the wiki guard; refusing (fail closed). A Copilot MCP tool runs in "
+        "wiki sessions only when a source's reader binding or the plugin's sources/copilot-reads.md names it "
+        "exactly; a source, that file or the wiki's settings name its server, zz_srv.")
+
+
+# A * glued to a word (Bash(rm*)) has no right boundary, as in Claude
+# (Bash(ls*) matches lsof); a source deny's keeps it (notes-cli wipe*).
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param("rmdir x", "source_denies", id="glued-longer-word"),
+    pytest.param("rm x", "source_denies", id="glued-word"),
+    pytest.param("cd a && rmdir x", "source_denies", id="glued-after-chain"),
+    pytest.param("curlie https://example.com/", "source_denies", id="glued-second-rule"),
+    pytest.param("farm x", "allow", id="glued-left-boundary-kept"),
+    pytest.param("ls", "allow", id="other"),
+])
+def test_settings_glued_star(cmd, want, dw, guard_run):
+    _settings(dw, ["Bash(rm*)", "Bash(curl*)"])
+    check_case(guard_run, bash(cmd), dw, want)
+    if want != "allow":
+        assert "e.g. 'r.'" in decide(bash("rmdir x"), str(dw))[1]
+
+
+def test_source_deny_star_keeps_boundary(dw, guard_run):
+    """A source deny's trailing * keeps its right boundary (unchanged)."""
+    write(dw / INST / "w.md", "---\nkey: w\ntype: onenote\nreader_deny:\n  - Bash(notes-cli wipe*)\n---\n")
+    check_case(guard_run, bash("notes-cli wipe all"), dw, "source_denies")
+    check_case(guard_run, bash("notes-cli wipeout"), dw, "allow")
+
+
+def _claude_matches(rule, cmd):
+    """Claude Code's anchored match of a Bash(...) rule, as documented: a
+    glued * a prefix, ' *' and ':*' a prefix at a word boundary, else exact."""
+    inner = rule[len("Bash("):-1]
+    if inner.endswith((" *", ":*")):
+        return cmd == inner[:-2] or cmd.startswith(inner[:-2] + " ")
+    if inner.endswith("*"):
+        return cmd.startswith(inner[:-1])
+    return cmd == inner
+
+
+@pytest.mark.parametrize("rule", ["Bash(rm*)", "Bash(rm *)", "Bash(rm:*)", "Bash(rm)", "Bash(git push*)",
+                                  "Bash(curl *)", "Bash(npm run*)"])
+def test_settings_never_less_than_claude(rule, dw):
+    """Every command Claude's rule matches, the guard refuses too (it may
+    refuse more, never less)."""
+    _settings(dw, [rule])
+    cmds = ["rm", "rm x", "rmdir x", "rm -rf ./x", "rm  x", "git push", "git push origin main", "git pushx",
+            "curl https://example.com/", "curlie x", "curl", "npm run", "npm runner", "npm run build", "ls"]
+    hit = [c for c in cmds if _claude_matches(rule, c)]
+    assert hit
+    for c in hit:
+        assert decide(bash(c), str(dw))[0] in ("source_denies", "no_push"), (rule, c)
 
 
 def test_settings_cloud_names(dw, guard_run):
@@ -1105,16 +1157,25 @@ def test_settings_no_deny_no_change(text, dw, guard_run):
     pytest.param(b'{"permissions": {"deny": ["Bash(x *)",]}}', "it isn't UTF-8 JSON", id="trailing-comma"),
     pytest.param(b'\xef\xbb\xbf{"permissions": {"deny": []}}', "it isn't UTF-8 JSON", id="bom"),
     pytest.param(b'{"permissions": {"deny": ["\xff"]}}', "it isn't UTF-8 JSON", id="not-utf8"),
-    pytest.param(b'{"permissions": {"deny": "Bash(x *)"}}', "permissions.deny is a list of strings", id="deny-string"),
-    pytest.param(b'{"permissions": {"deny": ["Bash(x *)", 1]}}', "permissions.deny is a list of strings",
+    pytest.param(b'{"permissions": {"deny": []}, "x": NaN}', "it isn't UTF-8 JSON", id="nan"),
+    pytest.param(b'{"permissions": {"deny": [-Infinity]}}', "it isn't UTF-8 JSON", id="infinity"),
+    pytest.param(b"", "it isn't UTF-8 JSON", id="empty"),
+    pytest.param(b" \n", "it isn't UTF-8 JSON", id="whitespace-only"),
+    pytest.param(b'{"permissions": {"deny": "Bash(x *)"}}', "permissions.deny is a list of UTF-8 strings",
+                 id="deny-string"),
+    pytest.param(b'{"permissions": {"deny": ["Bash(x *)", 1]}}', "permissions.deny is a list of UTF-8 strings",
                  id="deny-non-string"),
-    pytest.param(b'{"permissions": []}', "permissions.deny is a list of strings", id="permissions-list"),
-    pytest.param(b'[]', "permissions.deny is a list of strings", id="not-object"),
+    pytest.param(b'{"permissions": {"deny": ["Read(\\ud800)"]}}', "permissions.deny is a list of UTF-8 strings",
+                 id="lone-surrogate"),
+    pytest.param(b'{"permissions": []}', "permissions.deny is a list of UTF-8 strings", id="permissions-list"),
+    pytest.param(b'[]', "permissions.deny is a list of UTF-8 strings", id="not-object"),
 ])
 def test_settings_broken(name, raw, why, dw, guard_run):
     """A settings file the guard can't use makes the wiki broken: shell
     and write calls refused, naming the file; the read-only diagnostics
-    pass, and so does Read; every unopened dashed name is refused."""
+    pass, and so does Read; every unopened dashed name is refused.
+    wiki-check's reader (wiki_settings) finds the same file broken."""
+    import wiki_settings
     path = dw / ".claude" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)
@@ -1127,6 +1188,19 @@ def test_settings_broken(name, raw, why, dw, guard_run):
     check_case(guard_run, bash("git status"), dw, "allow")
     check_case(guard_run, claude("Read", {"file_path": "/home/u/wikis/mywiki/.claude/" + name}), dw, "allow")
     check_case(guard_run, copilot("qq_srv-x", {}), dw, "known_tool")
+    bad = wiki_settings.settings_denies(str(dw))[1]
+    assert [f for f, _ in bad] == [".claude/" + name]
+    assert why.replace("permissions.deny", "`permissions.deny`") in bad[0][1]
+
+
+def test_settings_broken_valid_lines_hold(dw, guard_run):
+    """A broken file's valid deny lines still hold, as a broken instance's
+    reader_deny does."""
+    write(dw / ".claude/settings.json", '{"permissions": {"deny": ["mcp__zz__wipe", 1, "Bash(wipe-cli purge *)"]}}')
+    check_case(guard_run, mcp("mcp__zz__wipe"), dw, "source_denies")
+    check_case(guard_run, copilot("zz-wipe", {}), dw, "source_denies")
+    check_case(guard_run, bash("wipe-cli purge all"), dw, "source_denies")
+    assert decide(bash("ls"), str(dw))[0] == "broken_sources"
 
 
 def test_settings_broken_call_form_diagnostic(dw, guard_run):
@@ -1179,38 +1253,54 @@ def test_settings_bare_deny_short_cut(sw_read):
     pytest.param('{\r\n  "permissions": {\r\n    "deny": ["Bash(a \\"b\\" *)"]\r\n  }\r\n}\r\n', id="crlf-escaped-quote"),
     pytest.param('{"permissions": {"deny": ["Bash(a/b *)", "Bash(c\\\\d)"]}}', id="slash-backslash"),
     pytest.param('{"model": "x", "permissions": {"deny": []}, "env": {"A": "1"}}', id="other-keys"),
-    pytest.param('{"permissions": {"deny": ["a", "b"]}}', id="no-newline"),
+    pytest.param('{"permissions": {"deny": ["Bash(a)", "Bash(b *)"]}}', id="no-newline"),
     pytest.param('\ufeff{"permissions": {"deny": ["Bash(a *)"]}}', id="bom"),
+    pytest.param('{"permissions": {"deny": ["Bash(a *)"]}, "x": NaN}', id="nan"),
     pytest.param('{"permissions": {"deny": ["Bash(a *)",]}}', id="trailing-comma"),
     pytest.param('{"permissions": {"deny": ["Bash(a *)"]}', id="unclosed"),
     pytest.param('{"permissions": {"deny": ["Bash(a *)"] "allow": []}}', id="missing-comma"),
     pytest.param('{"permissions": {"deny": ["Bash(a\n *)"]}}', id="line-break-in-string"),
+    pytest.param("", id="empty"),
 ])
-def test_settings_parity(text, tmp_path, monkeypatch):
-    """The guard's own JSON read of a settings file gives the deny lines
+def test_settings_parity(text, tmp_path):
+    """For these texts the guard's own JSON read gives the deny lines
     sourcelib.settings_rules gives, and fails (the wiki broken) where it
-    fails, a BOM included."""
+    fails: a BOM, NaN, an empty file, a syntax error. Known divergences,
+    not cases here: sourcelib reads invalid UTF-8 (surrogateescape), takes
+    a "deny" array at any depth, skips a non-string item, keeps \\u escapes
+    as written and the lines of every duplicate key; the guard breaks on
+    invalid UTF-8, a non-string item or a lone surrogate, reads only
+    permissions.deny, decodes \\u escapes and keeps a duplicate key's last
+    value."""
     import sourcelib
     write(tmp_path / ".claude/settings.json", text)
-    got: list[str] = []
-    monkeypatch.setattr(guard.Sources, "add_deny", lambda self, r, why, mcp, forbidden=False: got.append(r))
     s = _sources()
-    s.add_settings(posix(tmp_path), ".claude/settings.json", {})
+    s.deny_patterns = {}
+    mcp_rules: dict[str, str] = {}
+    s.add_settings(posix(tmp_path), ".claude/settings.json", mcp_rules)
+    lead = "the wiki's settings (.claude/settings.json: "
+    got = [w[len(lead):-1] for w in [*s.deny_patterns.values(), *mcp_rules.values()]]
     rules, err = sourcelib.settings_rules(text)
     assert bool(s.broken) == (err is not None)
-    assert got == [r.split("\t", 1)[1] for r in rules if r.startswith("deny\t")]
+    assert sorted(got) == sorted(r.split("\t", 1)[1] for r in rules if r.startswith("deny\t"))
 
 
-@pytest.mark.parametrize("rule", SETTINGS_RULES + ["Bash()", "mcp__", "Read(mcp__a__b)", "PowerShell(x)", "bash(x *)",
-                                  "mcp:a_b/c", "Read(mcp:a/)", "x mcp:a/b"])
-def test_settings_enforced_forms_agree(rule):
+@pytest.mark.parametrize("rule", SETTINGS_RULES + [
+    "Bash()", "mcp__", "mcp____x", "mcp__s__", "mcp__a-b_c__d", "mcp__trail___t", "Read(mcp__a__b)",
+    "Bash(mcp__a__b)", "PowerShell(x)", "bash(x *)", "mcp:a_b/c", "Bash(\u00a0x)", "Bash(\u2003rm *)", "Bash(rm*)"])
+def test_settings_enforced_forms_agree(rule, tmp_path):
     """wiki-check's list of the deny lines the guard doesn't enforce
-    (wiki_settings) reads a rule as the guard's add_deny does."""
+    (wiki_settings) reads a rule as the guard's add_settings does; an MCP
+    rule only as a whole rule (not mcp__ inside Read(...))."""
     import wiki_settings
+    write(tmp_path / ".claude/settings.json", json.dumps({"permissions": {"deny": [rule]}}))
     s = _sources()
-    s.deny_patterns, s.forbidden_patterns = {}, {}
+    s.deny_patterns = {}
     mcp_rules: dict[str, str] = {}
-    s.add_deny(rule, "w", mcp_rules)
+    s.add_settings(posix(tmp_path), ".claude/settings.json", mcp_rules)
     s.add_tool_names(guard.C.PLUGIN, mcp_rules)
     held = bool(s.deny_patterns or s.deny_tools or s.deny_servers)
-    assert bool(wiki_settings._GUARD_HOLDS.match(rule)) == held
+    assert not s.broken
+    assert (rule not in wiki_settings.settings_denies(str(tmp_path))[0]) == held
+    assert held == (rule.startswith(("Bash(", "PowerShell(", "mcp__")) and rule not in (
+        "Bash()", "mcp__", "mcp____x", "Bash(\u00a0x)", "Bash(\u2003rm *)"))

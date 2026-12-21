@@ -785,10 +785,32 @@ def test_settings_local_broken(mk, cli):
     out = text(r)
     assert r.rc == 1, out
     assert ("- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't a JSON object whose "
-            "`permissions.deny` is a list of strings; until it is fixed, the guard refuses every shell command "
+            "`permissions.deny` is a list of UTF-8 strings; until it is fixed, the guard refuses every shell command "
             "and Write/Edit but a few read-only diagnostics. Fix: correct it in an editor (you, not Claude)\n") in out, out
     write(w / ".claude/settings.local.json", "{\n")
     assert "- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't UTF-8 JSON;" in text(wc(cli, w))
+    # A lone surrogate in a deny line: the file is broken, wiki-check runs on.
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Read(\\ud800)"]}}\n')
+    r = wc(cli, w)
+    assert r.rc == 1 and "can't be used by the wiki guard: it isn't a JSON object whose `permissions.deny` is a " \
+        "list of UTF-8 strings" in text(r), text(r)
+    assert "Traceback" not in text(r)
+
+
+WIDE = ("- INFO the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a command: "
+        "`Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for\n")
+
+
+@pytest.mark.checks("wiki-check/settings-denies-wide")
+def test_settings_denies_wide(mk, cli):
+    """The widening note, only for a shell deny the guard enforces beyond the
+    settings template's own (Bash(git push *))."""
+    w = mk("sd2")
+    assert WIDE not in text(wc(cli, w))
+    _deny_lines(w, "Read(./x/**)", "mcp__zz_srv__wipe")
+    assert WIDE not in text(wc(cli, w))
+    _deny_lines(w, "Bash(rm *)")
+    assert WIDE in text(wc(cli, w))
 
 
 # --- phase 1c: the guard section, the marketplace, stale rules, the root --------

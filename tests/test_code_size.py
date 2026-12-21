@@ -47,7 +47,10 @@ CEILINGS = {
     # Then up 29, past 2840, by #311: settings denies (phase 1b): Sources.add_settings reads the wiki's
     # .claude/settings.json and settings.local.json permissions.deny as source denies, a file it can't use
     # breaks the wiki (set_broken names a settings file and its fix); the guard's own JSON read (ADR 22).
-    "plugins/wiki/scripts/guard.py": 2847,
+    # Then up 18 by its review (#311: settings denies): a settings rule's glued * has no right boundary,
+    # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
+    # NaN and a lone surrogate break the file.
+    "plugins/wiki/scripts/guard.py": 2865,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

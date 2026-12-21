@@ -452,7 +452,8 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
-    the last part, as a prefix has."""
+    the last part, as a prefix has, but for an empty last part (a settings
+    rule's glued *, Sources.add_settings)."""
     rx = ""
     for i, part in enumerate(parts):
         if not part:
@@ -462,9 +463,13 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
         if not i or _WORD_START.match(part):
             rx += _DENY_AT_LEFT
         rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
-    return re.compile(rx + _DENY_AT_RIGHT)
+    return re.compile(rx + ("" if len(parts) > 1 and not parts[-1] else _DENY_AT_RIGHT))
 # sources/connectors.md: a claude.ai connector's local server name and its cloud ones.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
+# A settings deny line that is an MCP rule (Sources.add_settings): mcp__<server>,
+# mcp__<server>__<tool>, mcp__<server>__*; a server up to the first __, as add_tool_names splits it.
+_SETTINGS_MCP = re.compile(r"mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)(?:__(\*|[A-Za-z0-9_-]+)?)?\Z", re.ASCII)
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
@@ -1705,7 +1710,7 @@ class Sources:
             self.bound.update([name, *("mcp__%s__%s" % (c, tool) for c in pairs.get(server, ()))])
 
     def add_deny(self, rule: str, why: str, mcp: dict[str, str], forbidden: bool = False) -> None:
-        """A reader_deny or forbidden_tools item, or a settings deny line: a Bash(...) or
+        """A reader_deny or forbidden_tools item: a Bash(...) or
         PowerShell(...) item as a pattern (deny_pattern; deny_patterns,
         and for forbidden_tools forbidden_patterns too); every MCP tool name in it
         into mcp, for add_tool_names. Any other item (Read(...), Edit(...))
@@ -1722,25 +1727,37 @@ class Sources:
     def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
         """The permissions.deny lines of the wiki's settings file root/f, if
         it is a regular file (not a FIFO, which open would wait on), as source
-        denies (add_deny); not allow or ask. A file that isn't UTF-8 JSON (a
-        BOM too, as sourcelib.settings_rules reads it), or whose
-        permissions.deny isn't a list of strings, makes the wiki broken."""
+        denies; not allow or ask. A rule that fullmatches an MCP rule
+        (_SETTINGS_MCP) into mcp, for add_tool_names; a Bash(...) or
+        PowerShell(...) rule a pattern (deny_pattern), with no right boundary
+        when its final * is glued to a word, as in Claude (Bash(rm*): rmdir);
+        any other rule is Claude's alone. A file that isn't UTF-8 JSON (a BOM,
+        NaN, an empty file too), or whose permissions.deny isn't a list of
+        UTF-8 strings, makes the wiki broken; its valid lines still hold."""
         path = root + "/" + f
         if not os.path.isfile(path):
             return
         try:
-            with open(path, "rb") as fh:
-                data: object = json.loads(fh.read().decode("utf-8"))
+            with open(path, "rb") as fh:  # parse_constant: NaN and Infinity raise in int
+                data: object = json.loads(fh.read().decode("utf-8"), parse_constant=int)
         except (OSError, ValueError, RecursionError):
             self.set_broken(path, "it isn't UTF-8 JSON", settings=True)
             return
         perms = data.get("permissions", {}) if isinstance(data, dict) else None
         deny = perms.get("deny", []) if isinstance(perms, dict) else None
-        if not isinstance(deny, list) or not all(isinstance(r, str) for r in deny):
-            self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of strings", settings=True)
-            return
-        for r in deny:
-            self.add_deny(r, "the wiki's settings (%s: %s)" % (f, r), mcp)
+        good = [r for r in deny if isinstance(r, str) and not _SURROGATE.search(r)] if isinstance(deny, list) else []
+        for r in good:
+            why = "the wiki's settings (%s: %s)" % (f, r)
+            m = _SETTINGS_MCP.fullmatch(r)
+            if m:
+                mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
+            elif C._SHELL_RULE.match(r):
+                inner = r[r.index("(") + 1:-1]
+                glued = inner.endswith("*") and bool(inner.rstrip("*")[-1:].strip(" \t:"))
+                self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
+        if not isinstance(deny, list) or len(good) != len(deny):
+            self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
+                            settings=True)
 
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> dict[str, tuple[str, ...]]:
         """The denied MCP rules under every name a tool can have: Claude's
@@ -2018,6 +2035,7 @@ def search_hint(p: str) -> str:
     """A search pattern for the denied prefix p that doesn't hold it: its
     spaces as dots (gh.api), or for one word its last letter a dot
     (proton-driv.)."""
+    p = p.rstrip("*")  # a glued * (rm*)
     return p.replace(" ", ".") if " " in p else p[:-1] + "."
 
 

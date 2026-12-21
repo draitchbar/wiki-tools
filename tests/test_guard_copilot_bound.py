@@ -87,7 +87,7 @@ def test_bound_wiki(cp, want, bw, guard_run):
 def test_known_server_message(bw, guard_run):
     """A known server's refusal names the server."""
     reason = guard_verdict(guard_run(copilot("atl-editIssue", {}), str(bw)))[1]
-    assert reason.endswith("names it exactly; a source or that file names its server, atl."), reason
+    assert reason.endswith("names it exactly; a source, that file or the wiki's settings name its server, atl."), reason
 
 
 def test_github_message(bw, guard_run):

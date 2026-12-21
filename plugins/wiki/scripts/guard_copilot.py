@@ -174,7 +174,7 @@ def unopened(call: HookCall, ctx: Context) -> str | None:
     tool = lower(call.tool)
     srv = next((p for p in sorted(s.servers | reads) if tool.startswith(lower(p) + "-")), None)
     if srv is not None:
-        return (_UNOPENED + " exactly; a source or that file names its server, %s.") % (call.tool, srv)
+        return (_UNOPENED + " exactly; a source, that file or the wiki's settings name its server, %s.") % (call.tool, srv)
     if not s.copilot_bound:
         k = s.unbound_for_copilot[0]
         return (_UNOPENED + "; other servers' tools too, until every source is bound for Copilot: %s isn't "
