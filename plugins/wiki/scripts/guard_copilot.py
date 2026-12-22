@@ -16,10 +16,9 @@ The checks themselves run in both clients (no client switch): guard.decide
 runs these first for an unknown call.
 
 instance_servers reads one instance file through contract alone. Each
-check takes the call and
-guard's Context as arguments; this
-module imports only contract and hookjson's lower at run time (guard's
-names only for annotations), so there is no circular import, and typing only under
+check takes the call and guard's Context as arguments. At run time this
+module imports only contract and hookjson's lower (guard's names only for
+annotations), so there is no circular import; typing only under
 TYPE_CHECKING, as in every guard-side module (AGENTS.md).
 """
 

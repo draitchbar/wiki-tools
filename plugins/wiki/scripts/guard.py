@@ -1587,13 +1587,13 @@ class Sources:
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
-    holds "github"; servers: the Copilot-supplied servers and the denied
-    ones, unbound_for_copilot: the access: tools instances not bound for
+    holds "github"; servers: the known servers (every mcp: item's, the
+    denied ones), unbound_for_copilot: the access: tools instances not bound for
     Copilot, instance_servers; copilot_bound: none is), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
-    (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
-    tool in every name; deny_servers: {name prefix: what denies it} for a
+    (deny_pattern), forbidden_patterns: those of forbidden_tools;
+    deny_tools: {tool name: what denies it}, every MCP tool in every name; deny_servers: {name prefix: what denies it} for a
     rule naming a server alone; the wiki's settings denies too, after
     the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
