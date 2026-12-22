@@ -850,14 +850,14 @@ def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
     assert not (cop / "permissions-config.json").exists()
     assert cli("copilot-allows", "--write", cwd=w, env=env).rc == 0
     assert _approvals_line(w, cli, env) == ["- PASS Copilot's saved approvals (%s) have the wiki's allows"
-                                            % os.path.normpath(cop / "permissions-config.json")]
+                                            % posix(cop / "permissions-config.json")]
     before = (cop / "permissions-config.json").read_bytes()
     write(cop / "permissions-config.json", "{")
     r = wc(cli, w, env)
     assert r.rc == 0, text(r)
     got = _approvals_line(w, cli, env)
     assert len(got) == 1 and got[0].startswith("- INFO Copilot's saved approvals can't be compared with the wiki's "
-                                               "allows: %s isn't UTF-8 JSON (" % (cop / "permissions-config.json")), got
+                                               "allows: %s isn't UTF-8 JSON (" % posix(cop / "permissions-config.json")), got
     assert got[0].endswith(").") and "nothing written" not in got[0], got
     raw = json.dumps({"locations": {"/x.invalid": {"tool_approvals": [{"kind": "mcp", "serverName": [1], "toolName": "x"}]}}})
     write(cop / "permissions-config.json", raw)

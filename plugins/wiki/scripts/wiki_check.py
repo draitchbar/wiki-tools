@@ -504,7 +504,7 @@ class Check:
 
         # 5c. Cloud sessions: the `cloud` section of HEAD's settings file;
         # 5d. the wiki's allows in Copilot's saved approvals (INFO at most).
-        for lvl, text, fix in wiki_settings.report(root) + copilot_allows.report(root, self.plugin):
+        for lvl, text, fix in wiki_settings.report(root) + copilot_allows.report(root, self.plugin, self.plugin_shown):
             if lvl == "FAIL":
                 self.fail(text, fix)
             else:

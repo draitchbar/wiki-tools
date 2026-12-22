@@ -399,8 +399,18 @@ def run(root: str, plugin: str, do_write: bool) -> int:
     return 0
 
 
-def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
-    """wiki-check's line, (level OK/INFO, text, ""), as wiki_settings.report:
+def terminal_line(shown: str) -> str:
+    """The copilot-allows --write line for the plugin folder as given
+    (shown: a Git Bash /c/... too), as the session context's {wiki} line
+    names it (save.call_root: C:/... on Windows)."""
+    croot, bad = save.call_root(shown)
+    return ("`%s copilot-allows --write`" % save.wiki_call(croot) if not bad else
+            "the plugin's `scripts/wiki.py copilot-allows --write` (its path %s, so no line is given)" % bad)
+
+
+def report(root: str, plugin: str, shown: str | None = None) -> list[tuple[str, str, str]]:
+    """wiki-check's line, (level OK/INFO, text, ""), as wiki_settings.report,
+    for the plugin at plugin (native) shown as shown (default: plugin):
     none without a Copilot folder (a machine without Copilot), or without
     its file when there is nothing to add; OK when the
     wiki's location has every approval the command would add; else INFO,
@@ -421,9 +431,7 @@ def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
         return [("INFO", "Copilot's saved approvals can't be compared with the wiki's allows: %s" % why, "")]
     if not ids and not ms:
         return [("OK", "Copilot's saved approvals (%s) have the wiki's allows" % path, "")]
-    croot, bad = save.call_root(plugin)
-    line = ("`%s copilot-allows --write`" % save.wiki_call(croot) if not bad else
-            "the plugin's `scripts/wiki.py copilot-allows --write` (its path %s, so no line is given)" % bad)
+    line = terminal_line(plugin if shown is None else shown)
     n = len(ids) + len(ms)
     return [("INFO", "Copilot's saved approvals lack %d approval%s the wiki's allows and bindings give; Copilot will "
              "ask for them. Run in a terminal outside the session, from inside the wiki: %s"

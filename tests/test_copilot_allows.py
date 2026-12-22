@@ -584,7 +584,8 @@ def test_report_levels(w):
     assert text.endswith("copilot-allows --write`") and "scripts/wiki.py' copilot-allows" in text, text
     assert not f.exists()
     assert ca(d, env, "--write").rc == 0
-    assert _report(d, env) == [("OK", "Copilot's saved approvals (%s) have the wiki's allows" % os.path.normpath(f), "")]
+    # The path with forward slashes, as COPILOT_HOME and home are given (contract.expand), on Windows too.
+    assert _report(d, env) == [("OK", "Copilot's saved approvals (%s) have the wiki's allows" % posix(f), "")]
 
 
 @pytest.mark.parametrize("extra", [
@@ -692,3 +693,18 @@ def test_bad_user_settings(w):
     assert r.rc == 2 and b"settings.json isn't valid JSON" in r.err and not f.exists(), r
     (lvl, text, _), = _report(d, env)
     assert lvl == "INFO" and "settings.json isn't valid JSON" in text, text
+
+
+@pytest.mark.parametrize("shown,nt,want", [
+    pytest.param("/d/a/wt/plugins/wiki", True, "`py -3 -I -S -X utf8 'D:/a/wt/plugins/wiki/scripts/wiki.py' copilot-allows "
+                 "--write`", id="copilot-allows/line-git-bash-path"),
+    pytest.param("D:\\a\\wt\\plugins\\wiki", True, "`py -3 -I -S -X utf8 'D:/a/wt/plugins/wiki/scripts/wiki.py' "
+                 "copilot-allows --write`", id="copilot-allows/line-windows-path"),
+    pytest.param("/x.invalid/plugins/wiki", False, "`python3 -I -S -X utf8 '/x.invalid/plugins/wiki/scripts/wiki.py' "
+                 "copilot-allows --write`", id="copilot-allows/line-posix-path"),
+])
+def test_terminal_line(shown, nt, want, monkeypatch):
+    """The line names the plugin as the session context's {wiki} line does:
+    a Git Bash /d/... as D:/..., never as Python on Windows can't run it."""
+    monkeypatch.setattr(os, "name", "nt" if nt else "posix")
+    assert CA.terminal_line(shown) == want
