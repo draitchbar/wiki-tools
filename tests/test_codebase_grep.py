@@ -259,3 +259,25 @@ def test_head_reports_the_fatal_line_not_a_warning(monkeypatch):
     repo.exe, repo.top, repo.env = "git", ".", None
     with pytest.raises(gitrepo.Refused, match=r"^git grep failed: fatal: bad regex$"):
         repo.head(5, "grep", "x", ok=(0, 1))
+
+
+def test_head_stops_a_slow_git(monkeypatch, capsys):
+    """A git that runs past HEAD_TIMEOUT (#315) is killed and reaped while
+    its output blocks, and the call is refused (exit 1) with the subcommand
+    and the limit, not left running."""
+    import time
+    import wrapperlib
+    from codebase_story import gitrepo
+    script = "import sys, time; print('a:1: x', flush=True); time.sleep(20)"
+    real, kids = gitrepo.subprocess.Popen, []
+    monkeypatch.setattr(gitrepo.subprocess, "Popen",
+                        lambda argv, **kw: kids.append(real([sys.executable, "-c", script], **kw)) or kids[-1])
+    monkeypatch.setattr(gitrepo, "HEAD_TIMEOUT", 0.5)
+    repo = object.__new__(gitrepo.Repo)
+    repo.exe, repo.top, repo.env = "git", ".", None
+    start = time.monotonic()
+    rc = wrapperlib.main("codebase", lambda _: repo.head(5, "grep", "x", ok=(0, 1)) and 0, [])
+    took = time.monotonic() - start
+    assert rc == 1 and took < 10, (rc, took)
+    assert capsys.readouterr().err == "codebase: git grep stopped after 0.5 s; narrow the pathspec or the regex.\n"
+    assert len(kids) == 1 and kids[0].returncode is not None
