@@ -2,8 +2,10 @@
 
 Pure functions: text in, text and the rule's name out; no git, no I/O, no
 printing. Save's merge (save_merge.py) passes in the working-tree file as git
-left it, and for raw/sync-log.md both whole sides (index stages :2: and :3:),
-and writes back what `resolve` returns. None from `resolve` means: leave the
+left it and both whole sides (index stages :2: and :3:), and writes back
+what `resolve` returns. A side holding a line the parser would read as a
+start, end or base marker (or a malformed one) leaves the file: its hunks
+can't be told from git's. None from `resolve` means: leave the
 file exactly as git left it. Every hunk a rule below doesn't decide is left
 for the model, re-emitted as git wrote it (base section included).
 
@@ -22,18 +24,25 @@ Rules, by path (the rule names are what save prints in
 `resolved: <path>: <rule>`):
 
 - raw/sync-log.md (RULE_SYNC_LOG). Known keys come from both whole sides:
-  the key cell of each history row (`| YYYY-MM-DD | <key> | ... |`) and the
-  <key> of each `last_checked_<key>:` line. A hunk resolves when every line
+  the key cell of each history row (`| YYYY-MM-DD | <key> | ... |`, the key
+  a plain `[A-Za-z0-9_.-]+` token) and the <key> of each
+  `last_checked_<key>:` line. If either side has a table-like line (one
+  starting with `|`, or holding a `|` and a date) with a date that isn't
+  such a row, no hunk of the file resolves: its dates can't be read. A hunk
+  resolves when every line
   on both sides is a state line (`<field>_<key>: <value>`, the key the
   longest known key it ends with) or a history row, and each side has its
   state lines before its rows. Per key the winner is the side whose newest
-  history row for it (whole side) is later; same date, or no row on either
-  side: theirs. State lines keep theirs' order, each taken from the winner,
+  history row for it (whole side) is later; same date: theirs; no row on
+  either side: theirs, unless a table-like line of either side names the key
+  (then the hunk is left). State lines keep theirs' order, each taken from the winner,
   then the names only ours has; a name the winner lacks while the loser has
   it, a name twice on a side, or a line of an unknown key leaves the hunk.
   History rows: both sides', one copy of a row on both, merged by date
   (ascending, as the file is appended; ties theirs first), each side's order
-  kept; rows newest-first on both sides leave the hunk.
+  kept. A hunk with rows is left unless both whole sides' rows are oldest
+  first (non-decreasing dates), and when a row of the same date and key
+  differs between the sides (both edited it).
 - wiki/index.md (RULE_INDEX). A hunk resolves when every line on both sides
   is a row `| [[link]] | summary | YYYY-MM-DD |` (a header or separator row
   leaves it). Pages are compared as lint compares links. A page on one side
@@ -77,6 +86,8 @@ _ROW = re.compile(r"\| *(%s) *\| *([^|]*?) *\|.*\|" % _DATE, re.ASCII)
 _STATE = re.compile(r"([A-Za-z0-9_.-]+):(?: (.*))?", re.ASCII)
 _CHECKED = re.compile(r"last_checked_([A-Za-z0-9_.-]+):(?: .*)?", re.ASCII)
 _INDEX_ROW = re.compile(r"\| *(\[\[[^\]]*\]\]) *\| *(.*?) *\| *(%s) *\|" % _DATE, re.ASCII)
+_ANY_DATE = re.compile(_DATE, re.ASCII)
+_KEY = re.compile(r"[A-Za-z0-9_.-]+", re.ASCII)
 _FM_DATE = re.compile(r"(updated|status_as_of): (%s)" % _DATE, re.ASCII)
 
 # The parser's states, and what each kind of line moves it to (a missing
@@ -118,25 +129,28 @@ def rule_for(path: str) -> str | None:
 
 
 def needs_sides(path: str) -> bool:
-    """True for raw/sync-log.md: its rule needs the whole of each side (:2: and :3:)."""
-    return path == SYNC_LOG
+    """True for every path with a rule: resolve needs the whole of each side
+    (index stages :2: and :3:), to check that neither holds a line the parser
+    would read as a marker, and for raw/sync-log.md its keys and dates."""
+    return rule_for(path) is not None
 
 
-def resolve(path: str, data: bytes, ours: bytes | None = None,
-            theirs: bytes | None = None) -> Resolved | None:
+def resolve(path: str, data: bytes, ours: bytes | None,
+            theirs: bytes | None) -> Resolved | None:
     """The working-tree file (data, as git left it) with its rule-shaped hunks
-    resolved. None: no rule for the path; data not UTF-8, holding \\0 or \\r;
-    markers irregular; no hunk; no hunk resolved; or (sync-log) a side missing
-    or not UTF-8. None means: leave the file exactly as git left it."""
+    resolved, given both whole sides (ours, theirs: index stages :2: and :3:).
+    None: no rule for the path; data or a side missing, not UTF-8, or holding
+    \\0 or \\r; a side holding a marker-like line; markers irregular; no
+    hunk; no hunk resolved. None means: leave the file exactly as git left it."""
     rule = rule_for(path)
-    text = _decode(data)
-    if rule is None or text is None:
+    text, o, t = _decode(data), _decode(ours), _decode(theirs)
+    if rule is None or text is None or o is None or t is None or _marked(o) or _marked(t):
         return None
     parts = parse(text)
     if parts is None:
         return None
     if rule == RULE_SYNC_LOG:
-        done = _sync_log(parts, _decode(ours), _decode(theirs))
+        done = _sync_log(parts, o, t)
     elif rule == RULE_INDEX:
         done = {i: index_hunk(p) for i, p in enumerate(parts) if isinstance(p, Hunk)}
     else:
@@ -151,6 +165,13 @@ def resolve(path: str, data: bytes, ours: bytes | None = None,
         out.append(p if r is None else r)
     left = sum(1 for v in done.values() if v is None)
     return Resolved(render(out).encode("utf-8"), rule, left)
+
+
+def _marked(text: str) -> bool:
+    """A line of text the parser would take for a conflict marker (a start,
+    end or base marker, or a malformed one): a hunk's lines can't be told
+    from git's markers."""
+    return any(_kind(line) in ("start", "end", "base", "bad") for line in text.split("\n"))
 
 
 def _decode(data: bytes | None) -> str | None:
@@ -226,31 +247,70 @@ def render(parts: list[str | Hunk | list[str]]) -> str:
 
 # --- raw/sync-log.md -------------------------------------------------------
 
-def side_keys(text: str) -> tuple[set[str], dict[str, str]]:
-    """One whole side's known keys, and each key's newest history row date."""
+class SideInfo(NamedTuple):
+    """What one whole side of raw/sync-log.md tells the rule."""
+    ok: bool                 # every table-like line is a history row with a plain key
+    ascending: bool          # its history rows are non-decreasing by date
+    keys: set[str]           # keys of its history rows and last_checked_ lines
+    newest: dict[str, str]   # key -> its newest history row's date
+    tables: list[str]        # its table-like lines, lowercased (key mentions)
+
+
+def side_info(text: str) -> SideInfo:
+    """One whole side's keys, newest row dates and table shape. A line is
+    table-like when it starts with `|` (after spaces) or holds a `|` and a
+    date; one holding a date must be a history row (`_ROW`) whose key is a
+    plain `[A-Za-z0-9_.-]+` token, else the side isn't ok."""
     keys: set[str] = set()
     newest: dict[str, str] = {}
+    tables: list[str] = []
+    dates: list[str] = []
+    ok = True
     for line in text.split("\n"):
-        m = _ROW.fullmatch(line)
-        if m and m.group(2):
-            k, d = m.group(2), m.group(1)
-            keys.add(k)
-            newest[k] = max(d, newest.get(k, d))
-            continue
         c = _CHECKED.fullmatch(line)
         if c:
             keys.add(c.group(1))
-    return keys, newest
+        dated = "|" in line and _ANY_DATE.search(line) is not None
+        if not (dated or line.lstrip(" ").startswith("|")):
+            continue
+        tables.append(line.lower())
+        if not dated:
+            continue  # a header or separator row
+        m = _ROW.fullmatch(line)
+        if m is None or not _KEY.fullmatch(m.group(2)):
+            ok = False
+            continue
+        k, d = m.group(2), m.group(1)
+        keys.add(k)
+        newest[k] = max(d, newest.get(k, d))
+        dates.append(d)
+    ascending = all(x <= y for x, y in zip(dates, dates[1:], strict=False))
+    return SideInfo(ok, ascending, keys, newest, tables)
 
 
-def _sync_log(parts: list[Part], ours: str | None,
-              theirs: str | None) -> dict[int, list[str] | None]:
-    if ours is None or theirs is None:
-        return {}
-    ok, on = side_keys(ours)
-    tk, tn = side_keys(theirs)
-    keys = ok | tk
-    return {i: sync_log_hunk(p, keys, on, tn) for i, p in enumerate(parts) if isinstance(p, Hunk)}
+class SyncContext(NamedTuple):
+    """Both whole sides, as sync_log_hunk needs them."""
+    keys: set[str]
+    ours_new: dict[str, str]
+    theirs_new: dict[str, str]
+    ascending: bool          # both sides' tables are oldest first
+    tables: list[str]        # both sides' table-like lines, lowercased
+
+    def mentioned(self, key: str) -> bool:
+        """A table-like line of either side names key (any case)."""
+        pat = re.compile(r"(?<![A-Za-z0-9_.-])%s(?![A-Za-z0-9_.-])" % re.escape(key.lower()))
+        return any(pat.search(t) for t in self.tables)
+
+
+def _sync_log(parts: list[Part], ours: str,
+              theirs: str) -> dict[int, list[str] | None]:
+    o, t = side_info(ours), side_info(theirs)
+    hunks = [i for i, p in enumerate(parts) if isinstance(p, Hunk)]
+    if not (o.ok and t.ok):
+        return dict.fromkeys(hunks)
+    ctx = SyncContext(o.keys | t.keys, o.newest, t.newest, o.ascending and t.ascending,
+                      o.tables + t.tables)
+    return {i: sync_log_hunk(p, ctx) for i, p in enumerate(parts) if isinstance(p, Hunk)}
 
 
 def _state_key(name: str, keys: set[str]) -> str | None:
@@ -261,17 +321,17 @@ def _state_key(name: str, keys: set[str]) -> str | None:
 
 class _Side(NamedTuple):
     states: dict[str, tuple[str, str]]  # name -> (key, line), in the side's order
-    rows: list[tuple[str, str]]         # (date, line)
+    rows: list[tuple[str, str, str]]    # (date, key, line)
 
 
 def _sync_side(lines: list[str], keys: set[str]) -> _Side | None:
     """A hunk side as state lines then history rows, or None when it isn't."""
     states: dict[str, tuple[str, str]] = {}
-    rows: list[tuple[str, str]] = []
+    rows: list[tuple[str, str, str]] = []
     for line in lines:
         r = _ROW.fullmatch(line)
-        if r and r.group(2):
-            rows.append((r.group(1), line))
+        if r and _KEY.fullmatch(r.group(2)):
+            rows.append((r.group(1), r.group(2), line))
             continue
         s = _STATE.fullmatch(line)
         key = _state_key(s.group(1), keys) if s else None
@@ -281,21 +341,24 @@ def _sync_side(lines: list[str], keys: set[str]) -> _Side | None:
     return _Side(states, rows)
 
 
-def _newest_first(rows: list[tuple[str, str]]) -> bool:
-    return len(rows) >= 2 and all(a[0] > b[0] for a, b in zip(rows, rows[1:], strict=False))
+def _winner(key: str, ctx: SyncContext) -> str | None:
+    """'ours' or 'theirs' for key, or None when neither side has a row for
+    it while a table line names it (the default would be a guess)."""
+    on, tn = ctx.ours_new.get(key), ctx.theirs_new.get(key)
+    if on is None and tn is None and ctx.mentioned(key):
+        return None
+    return "ours" if on is not None and (tn is None or on > tn) else "theirs"
 
 
-def _merged_states(o: _Side, t: _Side, ours_new: dict[str, str],
-                   theirs_new: dict[str, str]) -> list[str] | None:
+def _merged_states(o: _Side, t: _Side, ctx: SyncContext) -> list[str] | None:
     """The state lines, each from its key's winner; None when the winner
-    lacks a name the loser has."""
-    def ours_wins(key: str) -> bool:
-        on, tn = ours_new.get(key), theirs_new.get(key)
-        return on is not None and (tn is None or on > tn)
-
+    lacks a name the loser has, or a key's winner is unclear."""
+    win = {key: _winner(key, ctx) for key, _ in [*t.states.values(), *o.states.values()]}
+    if None in win.values():
+        return None
     out: list[str] = []
     for name, (key, line) in t.states.items():
-        if not ours_wins(key):
+        if win[key] == "theirs":
             out.append(line)
         elif name in o.states:
             out.append(o.states[name][1])
@@ -304,29 +367,37 @@ def _merged_states(o: _Side, t: _Side, ours_new: dict[str, str],
     for name, (key, line) in o.states.items():
         if name in t.states:
             continue
-        if not ours_wins(key):
+        if win[key] == "theirs":
             return None
         out.append(line)
     return out
 
 
-def sync_log_hunk(h: Hunk, keys: set[str], ours_new: dict[str, str],
-                  theirs_new: dict[str, str]) -> list[str] | None:
-    """The lines a sync-log hunk resolves to, or None to leave it."""
-    o, t = _sync_side(h.ours, keys), _sync_side(h.theirs, keys)
-    if o is None or t is None or (_newest_first(o.rows) and _newest_first(t.rows)):
-        return None
-    states = _merged_states(o, t, ours_new, theirs_new)
-    if states is None:
-        return None
-    seen = Counter(line for _, line in t.rows)
-    mine: list[tuple[str, str]] = []
+def _merged_rows(o: _Side, t: _Side) -> list[str] | None:
+    """Both sides' rows by date, one copy of a row on both; None when a row
+    of the same date and key differs between the sides (both edited it)."""
+    seen = Counter(line for _, _, line in t.rows)
+    mine: list[tuple[str, str, str]] = []
     for row in o.rows:
-        if seen[row[1]]:
-            seen[row[1]] -= 1
+        if seen[row[2]]:
+            seen[row[2]] -= 1
         else:
             mine.append(row)
-    rows = [line for _, line in heapq.merge(t.rows, mine, key=lambda r: r[0])]
+    theirs_left = {(d, k) for d, k, line in t.rows if seen[line]}
+    if any((d, k) in theirs_left for d, k, _ in mine):
+        return None
+    return [line for _, _, line in heapq.merge(t.rows, mine, key=lambda r: r[0])]
+
+
+def sync_log_hunk(h: Hunk, ctx: SyncContext) -> list[str] | None:
+    """The lines a sync-log hunk resolves to, or None to leave it."""
+    o, t = _sync_side(h.ours, ctx.keys), _sync_side(h.theirs, ctx.keys)
+    if o is None or t is None or ((o.rows or t.rows) and not ctx.ascending):
+        return None
+    states = _merged_states(o, t, ctx)
+    rows = _merged_rows(o, t)
+    if states is None or rows is None:
+        return None
     return states + rows
 
 

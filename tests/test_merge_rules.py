@@ -28,6 +28,34 @@ def b(s):
     return s.encode("utf-8")
 
 
+def sides_of(data):
+    """(ours, theirs): the whole sides of a two-way or diff3 conflicted file,
+    as index stages :2: and :3: hold them; (b"", b"") when it doesn't split."""
+    ours, theirs, state = [], [], "out"
+    for line in data.decode("utf-8", "replace").split("\n"):
+        if state == "out" and line.startswith("<<<<<<< "):
+            state = "ours"
+        elif state == "ours" and line.startswith("|||||||"):
+            state = "base"
+        elif state in ("ours", "base") and line == "=======":
+            state = "theirs"
+        elif state == "theirs" and line.startswith(">>>>>>> "):
+            state = "out"
+        else:
+            if state in ("out", "ours"):
+                ours.append(line)
+            if state in ("out", "theirs"):
+                theirs.append(line)
+    if state != "out":
+        return b"", b""
+    return b("\n".join(ours)), b("\n".join(theirs))
+
+
+def res(path, data, *sides):
+    """mr.resolve with the given sides, or the sides the file splits into."""
+    return mr.resolve(path, data, *(sides or sides_of(data)))
+
+
 def no_markers(data):
     return not re.search(rb"^(<{7}|>{7}|\|{7}|={7}$)", data, re.M)
 
@@ -46,9 +74,9 @@ def no_markers(data):
 ])
 def test_dispatch(path, rule, sides):
     assert mr.rule_for(path) == rule
-    assert mr.needs_sides(path) is sides
+    assert mr.needs_sides(path) is (rule is not None)
     if rule is None:
-        assert mr.resolve(path, b(text(hunk(["a"], ["b"])))) is None
+        assert res(path, b(text(hunk(["a"], ["b"])))) is None
 
 
 # --- parsing -----------------------------------------------------------------
@@ -132,7 +160,7 @@ def test_parse_round_trip_no_final_newline():
 ])
 def test_parse_irregular(t):
     assert mr.parse(t) is None
-    assert mr.resolve("wiki/a.md", b(t)) is None
+    assert res("wiki/a.md", b(t)) is None
 
 
 @pytest.mark.parametrize("data", [
@@ -144,7 +172,7 @@ def test_parse_irregular(t):
                  id="merge-rules/bytes-not-utf8"),
 ])
 def test_bad_bytes(data):
-    assert mr.resolve("wiki/a.md", data) is None
+    assert res("wiki/a.md", data) is None
 
 
 # --- raw/sync-log.md ---------------------------------------------------------
@@ -186,7 +214,7 @@ def test_sync_log_common_case():
     wt, o, t = sync(o_st, t_st, ours_rows=[row("2026-03-05", "mail", "ours")],
                     theirs_rows=[row("2026-03-02", "mail", "theirs"), row("2026-03-04", "raw")],
                     common_rows=common)
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     assert r.rule == RULE_SYNC_LOG and r.left == 0 and no_markers(r.data)
     assert r.data.decode("utf-8") == text(
         *HEAD, "last_checked_raw: 2026-03-04", "last_checked_mail: 2026-03-05", "cursor_mail: 9", "",
@@ -202,8 +230,9 @@ def test_sync_log_common_case():
 def test_sync_log_winner(o_date, t_date, winner):
     wt, o, t = sync(["cursor_mail: ours"], ["cursor_mail: theirs"],
                     ours_rows=[row(o_date, "mail", "o")], theirs_rows=[row(t_date, "mail", "t")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
-    assert r.left == 0
+    r = res("raw/sync-log.md", wt, o, t)
+    # same date and key on both sides, different rows: the rows hunk is left
+    assert r.left == (1 if o_date == t_date else 0)
     assert "cursor_mail: " + winner in resolved_lines(r)
 
 
@@ -212,7 +241,7 @@ def test_sync_log_no_row_theirs():
     """A key known only from its last_checked_ line: no row on either side, theirs."""
     wt, o, t = sync(["last_checked_mail: never", "cursor_mail: a"],
                     ["last_checked_mail: never", "cursor_mail: b"])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     assert r.left == 0 and "cursor_mail: b" in resolved_lines(r)
 
 
@@ -221,7 +250,7 @@ def test_sync_log_row_only_ours():
     wt, o, t = sync(["last_checked_mail: 2026-02-01"], ["last_checked_mail: never"],
                     ours_rows=[row("2026-02-01", "mail")], theirs_rows=[row("2026-01-05", "raw")],
                     common_rows=[row("2026-01-01", "raw")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     assert r.left == 0
     lines = resolved_lines(r)
     assert "last_checked_mail: 2026-02-01" in lines
@@ -234,7 +263,7 @@ def test_sync_log_longest_key():
     wt, o, t = sync(["cursor_mail: o", "cursor_work_mail: o"], ["cursor_mail: t", "cursor_work_mail: t"],
                     ours_rows=[row("2026-03-05", "mail")], theirs_rows=[row("2026-03-06", "work_mail")],
                     common_rows=[row("2026-01-01", "mail"), row("2026-01-01", "work_mail")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     lines = resolved_lines(r)
     assert "cursor_mail: o" in lines and "cursor_work_mail: t" in lines
 
@@ -247,7 +276,7 @@ def test_sync_log_last_checked_key():
     t_st = ["last_checked_mail: 2026-01-01", "last_checked_work_mail: 2026-03-01"]
     wt, o, t = sync(o_st, t_st, ours_rows=[row("2026-03-05", "mail")],
                     common_rows=[row("2026-01-01", "mail")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     lines = resolved_lines(r)
     assert "last_checked_mail: 2026-03-05" in lines
     assert "last_checked_work_mail: 2026-03-01" in lines
@@ -273,7 +302,7 @@ def test_sync_log_left(ours, theirs):
     wt = b(text(*HEAD, hunk(ours, theirs), "", *TABLE, row("2026-01-01", "mail")))
     o = b(side(["last_checked_mail: 2026-02-01"], [row("2026-02-01", "mail")]))
     t = b(side(["last_checked_mail: 2026-01-01"], [row("2026-01-01", "mail")]))
-    assert mr.resolve("raw/sync-log.md", wt, o, t) is None
+    assert res("raw/sync-log.md", wt, o, t) is None
 
 
 @pytest.mark.checks("merge-rules/sync-log-loser-lacks-name")
@@ -281,7 +310,7 @@ def test_sync_log_winner_lacks_name_ours():
     """Theirs wins and lacks a name only ours has: left (no state line dropped)."""
     wt, o, t = sync(["cursor_mail: 1", "page_mail: 4"], ["cursor_mail: 2"],
                     ours_rows=[row("2026-01-01", "mail")], theirs_rows=[row("2026-01-02", "mail")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     assert r.left == 1  # the rows hunk resolved, the state hunk left
     assert r.data.decode("utf-8").count("<<<<<<< ") == 1
 
@@ -291,9 +320,13 @@ def test_sync_log_state_order():
     """Theirs' order, each from the winner, then names only ours has (ours wins)."""
     wt, o, t = sync(["page_mail: o", "new_mail: o", "cursor_mail: o"], ["cursor_mail: t", "page_mail: t"],
                     ours_rows=[row("2026-03-02", "mail")], theirs_rows=[row("2026-03-01", "mail", "t")])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     lines = resolved_lines(r)
     assert lines[2:5] == ["cursor_mail: o", "page_mail: o", "new_mail: o"]
+
+
+def ctx(keys, ascending=True):
+    return mr.SyncContext(set(keys), {}, {}, ascending, [])
 
 
 @pytest.mark.checks("merge-rules/sync-log-rows-merged")
@@ -303,8 +336,7 @@ def test_sync_log_rows_merged():
     ours = [row("2026-02-03", "mail", "o1"), row("2026-02-02", "mail", "o2"), same, row("2026-02-05", "mail", "o3")]
     theirs = [same, row("2026-02-03", "raw", "t1"), row("2026-02-04", "raw", "t2")]
     h = mr.Hunk(ours, None, theirs, [])
-    keys = {"mail", "raw"}
-    assert mr.sync_log_hunk(h, keys, {}, {}) == [
+    assert mr.sync_log_hunk(h, ctx({"mail", "raw"})) == [
         same, row("2026-02-03", "raw", "t1"), row("2026-02-03", "mail", "o1"),
         row("2026-02-02", "mail", "o2"), row("2026-02-04", "raw", "t2"), row("2026-02-05", "mail", "o3")]
 
@@ -314,16 +346,103 @@ def test_sync_log_same_row_counts():
     """One copy per match: a row twice on ours and once on theirs stays twice."""
     r1 = row("2026-02-01", "raw")
     h = mr.Hunk([r1, r1], None, [r1], [])
-    assert mr.sync_log_hunk(h, {"raw"}, {}, {}) == [r1, r1]
+    assert mr.sync_log_hunk(h, ctx({"raw"})) == [r1, r1]
 
 
-@pytest.mark.checks("merge-rules/sync-log-newest-first")
-def test_sync_log_newest_first_left():
-    ours = [row("2026-02-03", "mail"), row("2026-02-01", "mail")]
-    theirs = [row("2026-02-04", "raw"), row("2026-02-02", "raw")]
-    assert mr.sync_log_hunk(mr.Hunk(ours, None, theirs, []), {"mail", "raw"}, {}, {}) is None
-    # newest-first on one side only: merged
-    assert mr.sync_log_hunk(mr.Hunk(ours, None, theirs[:1], []), {"mail", "raw"}, {}, {}) is not None
+@pytest.mark.checks("merge-rules/sync-log-not-ascending-ctx")
+def test_sync_log_not_ascending_ctx():
+    """A rows hunk is left when the whole tables aren't oldest first; a
+    state-only hunk still resolves."""
+    h = mr.Hunk([row("2026-02-03", "mail")], None, [row("2026-02-04", "raw")], [])
+    assert mr.sync_log_hunk(h, ctx({"mail", "raw"}, ascending=False)) is None
+    assert mr.sync_log_hunk(h, ctx({"mail", "raw"})) is not None
+    st = mr.Hunk(["cursor_mail: 1"], None, ["cursor_mail: 2"], [])
+    assert mr.sync_log_hunk(st, ctx({"mail"}, ascending=False)) == ["cursor_mail: 2"]
+
+
+def newest_first_file(ours_rows, theirs_rows, common):
+    """A newest-first table: each side's new rows above the common ones."""
+    wt = b(text(*HEAD, "last_checked_mail: 2026-01-01", "", *TABLE,
+                hunk(ours_rows, theirs_rows), *common))
+    o = b(side(["last_checked_mail: 2026-01-01"], [*ours_rows, *common]))
+    t = b(side(["last_checked_mail: 2026-01-01"], [*theirs_rows, *common]))
+    return wt, o, t
+
+
+@pytest.mark.parametrize("ours_rows, theirs_rows", [
+    pytest.param([row("2026-02-07", "mail", "o")], [row("2026-02-05", "mail", "t2"), row("2026-02-03", "mail", "t1")],
+                 id="merge-rules/sync-log-newest-first-one-side"),
+    pytest.param([row("2026-02-07", "mail", "o2"), row("2026-02-06", "mail", "o1")],
+                 [row("2026-02-05", "mail", "t2"), row("2026-02-03", "mail", "t1")],
+                 id="merge-rules/sync-log-newest-first-both"),
+    pytest.param([row("2026-02-07", "mail", "o")], [row("2026-02-05", "mail", "t")],
+                 id="merge-rules/sync-log-newest-first-one-row-each"),
+])
+def test_sync_log_newest_first_left(ours_rows, theirs_rows):
+    """The whole tables run newest first: their order is the model's."""
+    wt, o, t = newest_first_file(ours_rows, theirs_rows, [row("2026-01-01", "mail", "first")])
+    assert res("raw/sync-log.md", wt, o, t) is None
+
+
+@pytest.mark.checks("merge-rules/sync-log-row-edited-both")
+def test_sync_log_row_edited_on_both():
+    """A row both sides edited (same date and key, different text): left."""
+    o_row, t_row = row("2026-01-01", "mail", "first (ours note)"), row("2026-01-01", "mail", "first (their note)")
+    st = ["last_checked_mail: 2026-01-01"]
+    wt = b(text(*HEAD, *st, "", *TABLE, hunk([o_row], [t_row])))
+    assert res("raw/sync-log.md", wt, b(side(st, [o_row])), b(side(st, [t_row]))) is None
+
+
+def two_keys(fmt):
+    """Ours ingested mail (its cursor moved), theirs work; history rows in
+    the format fmt(date, key, note) -> line."""
+    base_st = ["last_checked_raw: never", "last_checked_mail: 2026-01-01", "cursor_mail: 10",
+               "last_checked_work: 2026-01-01"]
+    o_st = ["last_checked_raw: never", "last_checked_mail: 2026-02-05", "cursor_mail: 25",
+            "last_checked_work: 2026-01-01"]
+    t_st = ["last_checked_raw: never", "last_checked_mail: 2026-01-01", "cursor_mail: 10",
+            "last_checked_work: 2026-02-03"]
+    common = [fmt("2026-01-01", "mail", "first"), fmt("2026-01-01", "work", "first")]
+    o_rows, t_rows = [fmt("2026-02-05", "mail", "o")], [fmt("2026-02-03", "work", "t")]
+    wt = b(text(*HEAD, hunk(o_st, t_st, base=base_st), "",
+                *TABLE, *common, hunk(o_rows, t_rows)))
+    return wt, b(side(o_st, common + o_rows)), b(side(t_st, common + t_rows))
+
+
+@pytest.mark.parametrize("fmt", [
+    pytest.param(lambda d, k, n: "| %s | `%s` | 1 | %s |" % (d, k, n), id="merge-rules/sync-log-row-backtick-key"),
+    pytest.param(lambda d, k, n: "| %s | %s | 1 | %s" % (d, k, n), id="merge-rules/sync-log-row-no-trailing-pipe"),
+    pytest.param(lambda d, k, n: "| %s | %s | 1 | %s | " % (d, k, n), id="merge-rules/sync-log-row-trailing-space"),
+    pytest.param(lambda d, k, n: "%s | %s | 1 | %s" % (d, k, n), id="merge-rules/sync-log-row-no-leading-pipe"),
+    pytest.param(lambda d, k, n: "| %s | [[%s]] | 1 | %s |" % (d, k, n), id="merge-rules/sync-log-row-link-key"),
+    pytest.param(lambda d, k, n: "| **%s** | %s | 1 | %s |" % (d, k, n), id="merge-rules/sync-log-row-bold-date"),
+    pytest.param(lambda d, k, n: "|\t%s\t|\t%s\t| 1 | %s |" % (d, k, n), id="merge-rules/sync-log-row-tabs"),
+    pytest.param(lambda d, k, n: "| %s | %s |" % (d, k), id="merge-rules/sync-log-row-two-cells"),
+])
+def test_sync_log_unreadable_rows(fmt):
+    """Rows the rule can't read: no hunk of the file resolves (ours' newer
+    cursor is never lost to the no-row default)."""
+    assert res("raw/sync-log.md", *two_keys(fmt)) is None
+
+
+@pytest.mark.checks("merge-rules/sync-log-row-other-case")
+def test_sync_log_row_other_case():
+    """Rows name `Mail`, state lines `mail`: mail has no row but a table line
+    names it, so the state hunk is left (not theirs by default)."""
+    wt, o, t = two_keys(lambda d, k, n: "| %s | %s | 1 | %s |" % (d, k.capitalize(), n))
+    r = res("raw/sync-log.md", wt, o, t)
+    assert r is None or r.left >= 1
+    if r is not None:
+        assert "cursor_mail: 25" in resolved_lines(r) and "<<<<<<< " in r.data.decode("utf-8")
+
+
+@pytest.mark.checks("merge-rules/sync-log-readable-rows")
+def test_sync_log_readable_rows():
+    """The same merge with readable rows resolves: each key from its side."""
+    r = res("raw/sync-log.md", *two_keys(row))
+    assert r.left == 0
+    lines = resolved_lines(r)
+    assert "cursor_mail: 25" in lines and "last_checked_work: 2026-02-03" in lines
 
 
 @pytest.mark.parametrize("o, t", [
@@ -332,15 +451,16 @@ def test_sync_log_newest_first_left():
     pytest.param(b"\xff", b"x", id="merge-rules/sync-log-side-not-utf8"),
 ])
 def test_sync_log_side_missing(o, t):
+    """Also for the other rules: no sides, no resolution."""
     wt, _, _ = sync(["cursor_mail: 1"], ["cursor_mail: 2"])
-    assert mr.resolve("raw/sync-log.md", wt, o, t) is None
+    assert res("raw/sync-log.md", wt, o, t) is None
 
 
 @pytest.mark.checks("merge-rules/sync-log-diff3")
 def test_sync_log_diff3_base():
     wt, o, t = sync(["last_checked_mail: never"], ["last_checked_mail: 2026-01-01"],
                     theirs_rows=[row("2026-01-01", "mail")], base=["last_checked_mail: old"])
-    r = mr.resolve("raw/sync-log.md", wt, o, t)
+    r = res("raw/sync-log.md", wt, o, t)
     assert r.left == 0 and no_markers(r.data)
 
 
@@ -364,7 +484,7 @@ def index_out(r):
 
 @pytest.mark.checks("merge-rules/index-one-side-rows")
 def test_index_one_side_rows():
-    r = mr.resolve("wiki/index.md", index_file([irow("[[b]]", "B", "2026-01-02")],
+    r = res("wiki/index.md", index_file([irow("[[b]]", "B", "2026-01-02")],
                                                [irow("[[a]]", "A", "2026-01-03")]))
     assert r.rule == RULE_INDEX and r.left == 0 and no_markers(r.data)
     assert index_out(r) == [irow("[[a]]", "A", "2026-01-03"), irow("[[b]]", "B", "2026-01-02")]
@@ -378,7 +498,7 @@ def test_index_one_side_rows():
 def test_index_same_page(o_date, t_date, winner):
     # cells are trimmed: theirs' padded cells are the same link and summary
     o, t = irow("[[a]]", "A", o_date), "|  [[a]] | A  | %s |" % t_date
-    r = mr.resolve("wiki/index.md", index_file([o], [t]))
+    r = res("wiki/index.md", index_file([o], [t]))
     assert index_out(r) == [o if winner == "o" else t]
 
 
@@ -399,14 +519,14 @@ def test_index_same_page(o_date, t_date, winner):
                  id="merge-rules/index-empty-link"),
 ])
 def test_index_left(ours, theirs):
-    assert mr.resolve("wiki/index.md", index_file(ours, theirs)) is None
+    assert res("wiki/index.md", index_file(ours, theirs)) is None
 
 
 @pytest.mark.checks("merge-rules/index-sorted")
 def test_index_sorted():
     ours = [irow("[[b]]", "B", "2026-01-02"), irow("[[d]]", "D", "2026-01-02")]
     theirs = [irow("[[a]]", "A", "2026-01-03"), irow("[[c]]", "C", "2026-01-03")]
-    r = mr.resolve("wiki/index.md", index_file(ours, theirs))
+    r = res("wiki/index.md", index_file(ours, theirs))
     assert index_out(r) == [theirs[0], ours[0], theirs[1], ours[1]]
 
 
@@ -414,14 +534,14 @@ def test_index_sorted():
 def test_index_unsorted():
     ours = [irow("[[d]]", "D", "2026-01-02"), irow("[[b]]", "B", "2026-01-02")]
     theirs = [irow("[[c]]", "C", "2026-01-03"), irow("[[a]]", "A", "2026-01-03")]
-    r = mr.resolve("wiki/index.md", index_file(ours, theirs))
+    r = res("wiki/index.md", index_file(ours, theirs))
     assert index_out(r) == theirs + ours
 
 
 @pytest.mark.checks("merge-rules/index-alias")
 def test_index_alias_both_sides():
     o, t = irow("[[a|A page]]", "A", "2026-01-04"), irow("[[a|A page]]", "A", "2026-01-03")
-    r = mr.resolve("wiki/index.md", index_file([o, irow("[[b]]", "B", "2026-01-01")], [t]))
+    r = res("wiki/index.md", index_file([o, irow("[[b]]", "B", "2026-01-01")], [t]))
     assert index_out(r) == [o, irow("[[b]]", "B", "2026-01-01")]
 
 
@@ -441,7 +561,7 @@ def page(*chunks):
 ])
 def test_page_dates(ours, theirs, want):
     data = page("---", "title: T", hunk([ours], [theirs]), "---", "", "Body.")
-    r = mr.resolve("wiki/a/b.md", data)
+    r = res("wiki/a/b.md", data)
     assert r.rule == RULE_DATES and r.left == 0 and no_markers(r.data)
     assert r.data.decode("utf-8") == text("---", "title: T", want, "---", "", "Body.")
 
@@ -450,7 +570,7 @@ def test_page_dates(ours, theirs, want):
 def test_page_two_dates_one_hunk():
     data = page("---", hunk(["updated: 2026-02-02", "type: x", "status_as_of: 2026-01-01"],
                             ["updated: 2026-02-01", "type: x", "status_as_of: 2026-01-05"]), "---")
-    r = mr.resolve("wiki/a.md", data)
+    r = res("wiki/a.md", data)
     assert r.data.decode("utf-8") == text("---", "updated: 2026-02-02", "type: x",
                                           "status_as_of: 2026-01-05", "---")
 
@@ -466,7 +586,7 @@ def test_page_two_dates_one_hunk():
     pytest.param(["updated: 2026-02-02 "], ["updated: 2026-02-01"], id="merge-rules/page-trailing-space"),
 ])
 def test_page_left(ours, theirs):
-    assert mr.resolve("wiki/a.md", page("---", hunk(ours, theirs), "---", "Body")) is None
+    assert res("wiki/a.md", page("---", hunk(ours, theirs), "---", "Body")) is None
 
 
 @pytest.mark.checks("merge-rules/page-body-left")
@@ -474,7 +594,7 @@ def test_page_body_hunk_left():
     body = hunk(["ours text"], ["theirs text"], base=["old text"])
     data = page("---", hunk(["updated: 2026-02-02"], ["updated: 2026-02-01"], base=["updated: 2026-01-01"]),
                 "---", "", body, "tail")
-    r = mr.resolve("wiki/p.md", data)
+    r = res("wiki/p.md", data)
     assert r.left == 1
     assert r.data.decode("utf-8") == text("---", "updated: 2026-02-02", "---", "", body, "tail")
 
@@ -485,9 +605,9 @@ def test_page_fence_inside_hunk():
     is unclear, no hunk resolves."""
     data = page("---", hunk(["updated: 2026-02-02"], ["updated: 2026-02-01"]), "x: 1",
                 hunk(["---", "a"], ["b"]), "---")
-    assert mr.resolve("wiki/a.md", data) is None
+    assert res("wiki/a.md", data) is None
     data = page("---", hunk(["updated: 2026-02-02"], ["updated: 2026-02-01"], base=["---"]), "---")
-    assert mr.resolve("wiki/a.md", data) is None
+    assert res("wiki/a.md", data) is None
 
 
 @pytest.mark.parametrize("data", [
@@ -501,7 +621,7 @@ def test_page_fence_inside_hunk():
                  id="merge-rules/page-date-in-body"),
 ])
 def test_page_nothing(data):
-    assert mr.resolve("wiki/a.md", data) is None
+    assert res("wiki/a.md", data) is None
 
 
 # --- partial and whole results -----------------------------------------------
@@ -511,7 +631,7 @@ def test_partial_left_count():
     rows = [irow("[[a]]", "A", "2026-01-01")]
     data = b(text(*IDX_HEAD, hunk(rows, [irow("[[b]]", "B", "2026-01-01")]), "text",
                   hunk(["prose"], ["other prose"]), hunk(["x"], ["y"])))
-    r = mr.resolve("wiki/index.md", data)
+    r = res("wiki/index.md", data)
     assert r.left == 2
     out = r.data.decode("utf-8")
     assert out.count("<<<<<<< ") == 2 and out.count(">>>>>>> ") == 2
@@ -522,7 +642,7 @@ def test_partial_left_count():
 def test_whole_utf8_lf():
     data = page("---", "title: Æblegrød – ünïcode", hunk(["updated: 2026-02-02"], ["updated: 2026-02-01"]),
                 "---", "Body ✓")
-    r = mr.resolve("wiki/a.md", data)
+    r = res("wiki/a.md", data)
     assert r.left == 0 and no_markers(r.data) and b"\r" not in r.data
     assert r.data.decode("utf-8").endswith("Body ✓\n")
     assert not re.search(rb"^(<{7} |>{7} )", r.data, re.M)
@@ -530,4 +650,37 @@ def test_whole_utf8_lf():
 
 @pytest.mark.checks("merge-rules/no-hunk-resolved")
 def test_no_hunk_resolved():
-    assert mr.resolve("wiki/a.md", page("---", "t: 1", "---", hunk(["a"], ["b"]))) is None
+    assert res("wiki/a.md", page("---", "t: 1", "---", hunk(["a"], ["b"]))) is None
+
+
+# --- the whole sides ----------------------------------------------------------
+
+@pytest.mark.parametrize("path, data", [
+    pytest.param("wiki/index.md", index_file([irow("[[b]]", "B", "2026-01-02")], [irow("[[a]]", "A", "2026-01-03")]),
+                 id="merge-rules/sides-missing-index"),
+    pytest.param("wiki/a.md", page("---", hunk(["updated: 2026-02-02"], ["updated: 2026-02-01"]), "---"),
+                 id="merge-rules/sides-missing-page"),
+])
+def test_sides_missing(path, data):
+    assert res(path, data) is not None
+    assert mr.resolve(path, data, None, b"x") is None
+    assert mr.resolve(path, data, b"x", None) is None
+
+
+@pytest.mark.parametrize("line", [
+    pytest.param("|||||||", id="merge-rules/sides-fake-base"),
+    pytest.param("||||||| x", id="merge-rules/sides-fake-base-label"),
+    pytest.param("<<<<<<< x", id="merge-rules/sides-fake-start"),
+    pytest.param(">>>>>>> x", id="merge-rules/sides-fake-end"),
+    pytest.param("<<<<<<<<", id="merge-rules/sides-malformed-marker"),
+])
+def test_side_with_marker_line(line):
+    """A content line on a side that reads as a marker: in a two-way hunk
+    `|||||||` would be taken for a base marker and drop ours' lines."""
+    ours = [irow("[[bob]]", "B", "2026-02-05"), line, irow("[[carol]]", "C", "2026-02-05")]
+    theirs = [irow("[[dave]]", "D", "2026-02-03")]
+    data = index_file(ours, theirs)
+    o = b(text(*IDX_HEAD, *ours, irow("[[zeta]]", "z", "2026-01-01")))
+    t = b(text(*IDX_HEAD, *theirs, irow("[[zeta]]", "z", "2026-01-01")))
+    assert mr.resolve("wiki/index.md", data, o, t) is None
+    assert mr.resolve("wiki/index.md", data, t, o) is None
