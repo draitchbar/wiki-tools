@@ -141,6 +141,10 @@ UNBOUND = [
     pytest.param(["search: mcp:cp/search @copilot", "read issue: mcp:atl/getIssue"], "", id="one-op-unbound"),
     # The marker lists another server than the item's.
     pytest.param(["search: mcp:cp/search @copilot", "read issue: mcp:atl/getIssue"], "cp", id="marker-other"),
+    # Added, not yet bound (no reader, no reader_deny): its server's write
+    # tools must not reach Copilot's prompt before bind-reader installs the
+    # binding (ADR 11, install first).
+    pytest.param([], "", id="not-bound-yet"),
 ]
 
 
@@ -191,7 +195,8 @@ def test_two_instances_one_unbound(tmp_path, guard_run):
 
 
 @pytest.mark.parametrize("reader,marker,want", [
-    pytest.param([], "", (True, set()), id="no-reader"),
+    # Not bound yet: its server's tools stay closed in Copilot (ADR 11, install first).
+    pytest.param([], "", (False, set()), id="no-reader"),
     pytest.param(["search: mcp:cp/s @copilot", "read issue: mcp:atl/r", "read issue: mcp:atl/q"], "atl",
                  (True, {"cp", "atl"}), id="both-forms"),
     # An unlisted plain item supplies nothing, but its server is known:

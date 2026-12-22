@@ -111,11 +111,13 @@ def instance_servers(f: str) -> tuple[bool, set[str]]:
     newer-form item supplies none (fail closed). The servers: of every mcp:
     item, supplied or not, since its Copilot name is opened (they only
     close). Items that don't parse are skipped: they make the wiki broken
-    (Sources.add_reader)."""
+    (Sources.add_reader). Neither reader nor reader_deny yet (bind-reader
+    not run): not bound, so its server's tools stay closed until a binding names them."""
     listed = set(C.field(f, "copilot_names").split(","))
     ops: dict[str, bool] = {}
     servers: set[str] = set()
-    for it in C.list_(f, "reader"):
+    items = C.list_(f, "reader")
+    for it in items:
         e = C.reader_entry(it)
         if isinstance(e, str):
             continue
@@ -126,7 +128,7 @@ def instance_servers(f: str) -> tuple[bool, set[str]]:
         given = kind == C.MCP and (mark == "copilot" or server in listed)
         ops[op] = ops.get(op, False) or given
         servers |= {server} if kind == C.MCP else set()
-    return all(ops.values()), servers
+    return bool(items or C.list_(f, "reader_deny")) and all(ops.values()), servers
 
 
 # A row's server, when the item starts with a well-formed server=<key>,

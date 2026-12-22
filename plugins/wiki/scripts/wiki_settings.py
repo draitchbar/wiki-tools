@@ -217,7 +217,7 @@ def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, s
         lines.append(("INFO", "no source runs in this session: cloud sessions are off for this wiki", ""))
     free, bad, wide = settings_denies(root)
     lines += [("FAIL", "`%s` can't be used by the wiki guard: %s; until it is fixed, the guard refuses every "
-               "shell command and Write/Edit but a few read-only diagnostics" % b,
+               "shell command and Write/Edit but a few read-only diagnostics, and Copilot MCP tools no binding opens" % b,
                "correct it in an editor (you, not Claude)") for b in bad]
     if free:
         lines.append(("INFO", "deny rules in the wiki's settings that only Claude Code holds (the wiki guard "
