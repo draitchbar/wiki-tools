@@ -1,6 +1,6 @@
 # Built-in tools opt-out, and the wiki's allows for Copilot
 
-Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); phases 1, 1a and 1b built (#311's first pull request), their decisions in `docs/adr.md`; live check S5, the spike and phases 2a and 2b open. This file is deleted when the rest is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
+Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); phases 1, 1a and 1b built (#311's first pull request), their decisions in `docs/adr.md`; live check S5 done 2026-12-22 (`tests/live/results.md`, its follow-ups open); the spike and phases 2a and 2b open. This file is deleted when the rest is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
 
 ## As built (phases 1, 1a, 1b), where it differs from the text below
 The text below is the design; `docs/adr.md` 3, 11, 22 and 23 and `docs/guard.md` describe what was built. The differences:
