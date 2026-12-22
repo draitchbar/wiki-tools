@@ -57,8 +57,12 @@ Output: stdout's first line on success is one of
   checked: would push <short sha> to <base>
   updated <base>: ff | merge | up to date
 A refusal is one `save: refused: <reason>` line on stderr plus details,
-exit 1. A merge conflict is left in progress, its files listed on stdout as
-`conflict: <path>` lines, exit 3.
+exit 1; where it prints a `look:` line, `commit: <short sha> <subject>` lines
+follow it, the commits changing the paths it names (save_merge.py). A merge
+conflict is left in progress, exit 3: save first resolves the rule-shaped
+hunks (merge_rules.py) and stages each file it fully resolved, listed on
+stdout as `resolved: <path>: <rule>` lines, then the files left as
+`conflict: <path>` lines; never a commit of the merge.
 
 Test seam (tests only): WIKI_SAVE_TEST_FILE_URLS=1 (exactly "1", which no
 wiki session sets) accepts a local file:///path url in the config, so the
@@ -145,11 +149,12 @@ class Refused(Exception):
 
 
 class Conflict(Exception):
-    """A merge left in progress with these files unmerged: exit 3."""
+    """A merge left in progress with these files unmerged (and these
+    (path, rule) resolved by save): exit 3."""
 
-    def __init__(self, base: str, files: list[str]) -> None:
+    def __init__(self, base: str, files: list[str], resolved: list[tuple[str, str]] | None = None) -> None:
         super().__init__(base)
-        self.base, self.files = base, files
+        self.base, self.files, self.resolved = base, files, resolved or []
 
 
 def _put(stream: TextIO, s: str) -> None:
@@ -632,7 +637,10 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
         return "merge"
     if os.path.exists(g.merge_head):
         out = g.out("diff", "--name-only", "--diff-filter=U", "-z") or ""
-        raise Conflict(base, sorted({f for f in out.split("\0") if f}))
+        import save_merge
+        resolved, left, warns = save_merge.resolve_rules(g, sorted({f for f in out.split("\0") if f}))
+        _later.extend(warns)
+        raise Conflict(base, left, resolved)
     raise Refused("can't merge %s from the wiki's remote" % base, *_lines(r.stderr + r.stdout))
 
 
@@ -995,15 +1003,16 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
                       "Remove them from the commits (you decide how), then save again.")
     short = g.short(sha)
 
-    def look() -> str:
-        return look_line(g.short(frm), short, perm)
+    def look() -> list[str]:
+        import save_merge
+        return [look_line(g.short(frm), short, perm), *save_merge.commit_lines(g, frm, sha, perm)]
     if form == "allow" and set(allow) != set(perm):
         if not perm:
             raise Refused("no path needs permission", call(plugin, []))
         raise Refused("the --allow list isn't the set of paths that need permission",
-                      "need permission: %s" % " ".join(perm), look(), call(plugin, perm))
+                      "need permission: %s" % " ".join(perm), *look(), call(plugin, perm))
     if perm and form in ("save", "check"):
-        raise Refused("these changes need your permission: %s" % " ".join(perm), look(),
+        raise Refused("these changes need your permission: %s" % " ".join(perm), *look(),
                       call(plugin, perm))
 
     dirty_warning(g)
@@ -1052,11 +1061,7 @@ def main(argv: list[str]) -> int:
         _put(sys.stderr, "save: refused: %s\n" % e.reason + "".join(d + "\n" for d in e.details))
         rc = 1
     except Conflict as e:
-        for f in e.files:
-            _say("conflict: %s" % f)
-        _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; resolve "
-              "the files listed, commit the merge, then save again" % e.base)
-        rc = 3
+        rc = _report_conflict(e)
     except Exception as e:  # an internal error is never a save
         sys.stdout.flush()
         if _pushed:
@@ -1066,6 +1071,23 @@ def main(argv: list[str]) -> int:
         rc = 1
     sys.stdout.flush()
     return rc
+
+
+def _report_conflict(e: Conflict) -> int:
+    """stdout: a `resolved: <path>: <rule>` line per resolved file, then a
+    `conflict: <path>` line per file left; stderr: the merge-conflict
+    warning, then the _later warnings; 3."""
+    for f, rule in e.resolved:
+        _say("resolved: %s: %s" % (f, rule))
+    for f in e.files:
+        _say("conflict: %s" % f)
+    todo = ("resolve the files listed, commit the merge" if e.files else
+            "save resolved every file by its rules (the resolved: lines): log the merge, commit it")
+    _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; %s, then save "
+          "again" % (e.base, todo))
+    for w in _later:
+        _warn(w)
+    return 3
 
 
 if __name__ == "__main__":

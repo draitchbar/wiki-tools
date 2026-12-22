@@ -12,7 +12,7 @@ import hookjson
 import pytest
 import save
 
-from conftest import PLUGIN_P, git, guard_verdict, posix, write
+from conftest import IS_WIN, PLUGIN_P, git, guard_verdict, posix, write
 from test_guard import gbash, gw  # noqa: F401
 import save_wiki
 from save_wiki import CALL, Wiki, call_in, check, counted, file_url, names, out, refused, se, so
@@ -34,11 +34,13 @@ def test_permission_refused(wk, calls):
     assert se(r) == (
         "save: refused: these changes need your permission: .gitattributes CLAUDE.md\n"
         "look: git diff %s %s -- .gitattributes CLAUDE.md\n"
-        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), CALL))
+        "commit: %s rules\n"
+        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), wk.short(), CALL))
     assert wk.remote() == before
     r, got = counted(wk, calls, "--check")
     refused(r, "these changes need your permission: .gitattributes CLAUDE.md")
-    check(got, 14)
+    # 15: the refusal's commit: lines (one rev-list).
+    check(got, 15)
 
 
 @pytest.mark.checks("save/allow")
@@ -65,7 +67,8 @@ def test_allow_wrong_set(allow, wk):
         "save: refused: the --allow list isn't the set of paths that need permission\n"
         "need permission: .gitattributes CLAUDE.md\n"
         "look: git diff %s %s -- .gitattributes CLAUDE.md\n"
-        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), CALL))
+        "commit: %s rules\n"
+        "run: %s --allow '.gitattributes' 'CLAUDE.md'\n" % (wk.short(before), wk.short(), wk.short(), CALL))
     assert wk.remote() == before
 
 
@@ -430,9 +433,88 @@ def test_look_line_printed(wk):
     assert se(r) == (
         "save: refused: these changes need your permission: .claude/sources/instances/k.md\n"
         "look: git diff %s %s -- .claude\n"
-        "run: %s --allow '.claude/sources/instances/k.md'\n" % (wk.short(before), wk.short(), CALL))
+        "commit: %s bind\n"
+        "run: %s --allow '.claude/sources/instances/k.md'\n" % (wk.short(before), wk.short(), wk.short(), CALL))
     assert wk.save("--allow", ".claude/sources/instances/k.md").rc == 0
     assert wk.remote() == wk.head()
+
+
+def _commit_lines(r):
+    return [ln for ln in se(r).split("\n") if ln.startswith("commit: ")]
+
+
+def _between(r):
+    """The commit: lines sit between look: and the last line (run: or the way out)."""
+    lines = se(r).rstrip("\n").split("\n")
+    i = [n for n, ln in enumerate(lines) if ln.startswith("look: ")][0]
+    return lines[i + 1:-1]
+
+
+@pytest.mark.checks("save/commit-lines-capped")
+def test_commit_lines_capped(wk):
+    """More than 20 commits: 20 lines, oldest first, then the rest counted."""
+    for n in range(22):
+        wk.commit("rule %02d" % n, "CLAUDE.md")
+    r = wk.save("--check")
+    refused(r, "these changes need your permission: CLAUDE.md")
+    got = _between(r)
+    assert got == _commit_lines(r)
+    assert [ln.split(" ", 2)[2] for ln in got[:20]] == ["rule %02d" % n for n in range(20)]
+    assert got[20:] == ["commit: ... and 2 more"]
+
+
+@pytest.mark.checks("save/commit-lines-subject")
+def test_commit_lines_subject(wk):
+    """A control character in a subject is ?; a latin1 log encoding in the
+    wiki's config still gives UTF-8."""
+    git(wk.w, "config", "i18n.logOutputEncoding", "latin1")
+    write(wk.w / "CLAUDE.md", "x\n")
+    git(wk.w, "add", "-A")
+    git(wk.w, "commit", "-qm", "caf\u00e9 \x1b[31mred")
+    r = wk.save()
+    refused(r, "these changes need your permission: CLAUDE.md")
+    assert _between(r) == ["commit: %s caf\u00e9 ?[31mred" % wk.short()]
+
+
+@pytest.mark.checks("save/commit-lines-local-only")
+def test_commit_lines_local_only(wk):
+    """After the merge only the local commits that change the paths are
+    listed: not the remote's, not the merge, not a content commit."""
+    wk.other_push("theirs", "wiki/theirs.md")
+    wk.commit("rules", "CLAUDE.md")
+    rules = wk.short()
+    wk.commit("page", "wiki/page.md")
+    r = wk.save()
+    refused(r, "these changes need your permission: CLAUDE.md")
+    assert _between(r) == ["commit: %s rules" % rules]
+
+
+@pytest.mark.checks("save/commit-lines-literal")
+def test_commit_lines_literal(wk):
+    """Literal pathspecs: notes/[ab].md doesn't match notes/a.md (changed
+    and changed back, so it needs no permission itself)."""
+    wk.commit("a", "notes/a.md")
+    git(wk.w, "rm", "-q", "notes/a.md")
+    git(wk.w, "commit", "-qm", "a gone")
+    wk.commit("glob", "notes/[ab].md")
+    r = wk.save()
+    refused(r, "these changes need your permission: notes/[ab].md")
+    assert _between(r) == ["commit: %s glob" % wk.short()]
+
+
+@pytest.mark.skipif(IS_WIN, reason="a newline in a file name needs a POSIX file system")
+@pytest.mark.checks("save/commit-lines-newline-path")
+def test_commit_lines_newline_path(wk):
+    """A path holding a newline: no commit: lines, the refusal otherwise as before."""
+    wk.commit("nl", "notes/a\nb.md")
+    r = wk.save()
+    refused(r, "these changes need your permission: notes/a")
+    assert _commit_lines(r) == []
+    assert se(r) == (
+        "save: refused: these changes need your permission: notes/a\nb.md\n"
+        "look: git diff %s %s -- 'notes/a\nb.md'\n"
+        "can't be allowed by --allow: 'notes/a\nb.md'. Rename it, or save with --unattended (a holding "
+        "branch for you to merge)\n" % (wk.short("HEAD~1"), wk.short()))
 
 
 def _index_entry(wk, mode, sha, path):

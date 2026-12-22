@@ -69,7 +69,9 @@ CEILINGS = {
     # Raised to 1050 by issue #288: the look: line names the folder the guard runs (look_folder).
     # Raised to 1072 by issue #168: parse_raw, printable and is_control, shared with sync_status and save_merge;
     # origin/<base> tracked before the merge, so a save that stops after it leaves no false `unsaved:` line.
-    "plugins/wiki/scripts/save.py": 1072,
+    # Raised to 1094 by issue #168: the merge's rule-shaped resolution and the refusal's commit lines
+    # are called from here (save_merge.py); Conflict's resolved files and _report_conflict.
+    "plugins/wiki/scripts/save.py": 1094,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
     # what cloud_blocked blocks, before any reader call. Raised from 741 by issue #248

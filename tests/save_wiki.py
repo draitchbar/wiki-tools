@@ -16,9 +16,10 @@ clone's origin name that folder, so a copy needs no rewiring.
 `Wiki.save` runs save.py in-process, also with --e2e (a process start
 is slow on Windows, #123); only `save(..., launcher=True)` goes through
 `cli`, so --e2e runs it in the call form: a save (test_push), a refusal
-(test_permission_refused, one unknown-arguments case) and a conflict,
-exit 3 (test_non_ff_conflict). test_call_form and test_non_utf8_path
-always run the call form.
+(test_permission_refused, one unknown-arguments case), a conflict,
+exit 3 (test_non_ff_conflict), and one that save resolved, exit 3
+(test_save_merge's test_resolved_call_form). test_call_form and
+test_non_utf8_path always run the call form.
 
 save.py's git calls are counted in the behaviour tests that run each form
 (`calls`, `check`; the check names save/git-calls-*): none repeated in a
@@ -237,6 +238,12 @@ def names(got):
 
 # save.py's first git call (then its HEAD part), as Git() makes it.
 START = ("rev-parse", "--show-toplevel", "--git-path", "MERGE_HEAD", "--git-path", "FETCH_HEAD")
+
+
+def conflict_style(w, style):
+    """merge.conflictStyle in the wiki's own config (merge, diff3, zdiff3):
+    a case reading exact markers sets it, so a global setting can't change them."""
+    git(w.w, "config", "merge.conflictStyle", style)
 
 
 def fake_run(monkeypatch, want, fake):
