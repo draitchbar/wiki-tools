@@ -206,7 +206,29 @@ def story(ctx):
     call_form_core(c)
     shallow(c)
     no_cache_folder(c)
+    contains_filter(c)
     return c.st
+
+
+def contains_filter(c):
+    """contains lists at most 50 branches: it says how many it left out, and
+    takes a plain text that keeps only the branches holding it. Last in the
+    story: it adds remote branches to the clone."""
+    has, eq, out, cbn, clone, c1 = c.has, c.eq, c.out, c.cbn, c.clone, c.c1
+    names = ["feature/b%02d" % i for i in range(52)] + ["release/1.0", "release/2.0"]
+    for n in names:
+        git(clone, "update-ref", "refs/remotes/origin/" + n, c1)
+    every = ["origin/" + n for n in names] + ["origin/main"]  # as git sorts them
+    o = out("code", "contains", c1)
+    eq("codebase/contains-cut", every[:50] + ["(5 more; give a filter)"], o.splitlines())
+    eq("codebase/contains-filter", "origin/release/1.0\norigin/release/2.0\n",
+       out("code", "contains", c1, "release/"))
+    has("codebase/contains-filter-cut", out("code", "contains", c1, "feature/"), "\n(2 more; give a filter)\n")
+    # No branch with the text holds it: that is not "unpushed".
+    eq("codebase/contains-filter-none", "|0", "%s|%d" % cbn("code", "contains", c1, "nosuch"))
+    has("codebase/contains-filter-unpushed", out("code", "contains", "local-work", "release/"), "unpushed:")
+    eq("codebase/contains-filter-refused", "codebase: the filter is a plain text (letters, digits, . _ / -).\n|1",
+       "%s|%d" % cbn("code", "contains", c1, "release/*"))
 
 
 def no_cache_folder(c):
