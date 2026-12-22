@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import wrapperlib
@@ -21,6 +22,7 @@ from wrapperlib import Instance, Refused, out
 
 LINE_CAP = 300
 FETCH_MAX_AGE = 7200  # seconds; a fetch-running marker older than this is stale
+HEAD_TIMEOUT = 90    # seconds Repo.head lets git run: under a client's 2-minute tool limit (#315)
 
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", re.ASCII)
 _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
@@ -225,7 +227,9 @@ class Repo:
         git is stopped once it prints line n + 1. When git ends by itself
         with an exit code not in ok (git grep: 1 is no match, above it an
         error such as a regex it can't compile), Refused with its first
-        fatal: or error: line, else its first line."""
+        fatal: or error: line, else its first line. A git still running
+        after HEAD_TIMEOUT seconds is killed and Refused: a call that
+        outlives the client's tool limit would go on in the background."""
         argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
         got: list[str] = []
         with tempfile.TemporaryFile() as errs:  # a file: a full pipe would block git
@@ -234,12 +238,25 @@ class Repo:
                                      stderr=errs)
             except OSError as e:
                 raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
-            with p:
-                for raw in p.stdout or ():
-                    if len(got) == n:
-                        p.kill()
-                        return got, True
-                    got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
+            late: list[bool] = []
+
+            def stop() -> None:  # on the timer's thread, while the loop below blocks on git's output
+                if p.poll() is None:
+                    late.append(True)
+                    p.kill()
+            timer = threading.Timer(HEAD_TIMEOUT, stop)
+            with p:  # its exit waits for git: killed or not, git is gone when head returns
+                timer.start()
+                try:
+                    for raw in p.stdout or ():
+                        if len(got) == n:
+                            p.kill()
+                            return got, True
+                        got.append(text(raw[:-1] if raw.endswith(b"\n") else raw))
+                finally:
+                    timer.cancel()
+            if late:
+                raise Refused("git %s stopped after %s s; narrow the pathspec or the regex." % (args[0], HEAD_TIMEOUT))
             if p.returncode not in ok:
                 errs.seek(0)
                 raise Refused("git %s failed: %s" % (args[0], said(errs.read()) or "exit code %d" % p.returncode))
