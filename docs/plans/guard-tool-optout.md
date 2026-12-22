@@ -1,6 +1,6 @@
 # Built-in tools opt-out, and the wiki's allows for Copilot
 
-Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); not started. This file is deleted when the work is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
+Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); phases 1, 1a and 1b built (#311's first pull request), their decisions in `docs/adr.md`; live check S5, the spike and phases 2a and 2b open. This file is deleted when the rest is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
 
 ## Goal and requirements
 - **Unknown tools pass.** The guard refuses every tool it doesn't classify (`hookjson.kind()` returns `unknown`, `known_tool` refuses it: `hookjson.py:146-154`, `guard.py:2016-2020`), so each new Claude or Copilot built-in is blocked until a release adds it to `HARMLESS` (#281, #282, #304, Copilot's `fetch_copilot_cli_documentation`). New default: the guard checks what it opts into (shell, write, read, MCP, a short named deny list of dangerous built-ins) and leaves every other tool to the client's own permission system. The same in both clients, no client switch (ADR 23).
