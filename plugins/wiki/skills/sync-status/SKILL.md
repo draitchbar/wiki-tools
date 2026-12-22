@@ -9,7 +9,7 @@ Run `{wiki} sync-status`.
 
 Run `{wiki} sources list`.
 
-An `unsaved: …` line in the sync-status block means local commits change paths that only a save with the user's permission sends to the wiki's remote. Show it word for word and suggest `/wiki:save`, which shows the diff and asks. Never save from this skill.
+An `unsaved: …` line in the sync-status block means local commits change paths that only a save with the user's permission sends to the wiki's remote. Show it word for word and suggest `/wiki:save`, which shows the diff and asks. If an unattended run held these changes on a holding branch (`claude/wiki-…`), the way is to merge that branch instead; the line goes once the wiki is updated. Never save from this skill.
 
 If the sync-status block above has no source lines (it is empty, or holds only a Note or the `unsaved:` line), this wiki has no `raw/sync-log.md`: show the Note and the `unsaved:` line if there are any, say so and stop.
 

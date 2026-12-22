@@ -156,7 +156,7 @@ What a save does with each path, and how you give permission:
 - **Symlinks and submodules:** never saved.
 - **Source state in the repo:** a source type that keeps its state in the repo (`onenote`, `google-drive`) has a file `raw/state/<key>.tsv`: URIs, paths and hashes or modified times, no text. It is committed content written by scripts (`{wiki} file-snapshot`), never by hand; a save pushes it like the rest of `raw/`. Keep it out of `.gitignore` (`docs/sources.md`, "Moving to repo state").
 
-Conflicts are merged, never rebased: save resolves the parts fixed rules decide, Claude resolves the rest by the same rules and logs each merge in `wiki/log.md` (`docs/skills.md`, "Saving"). A session start (and `/wiki:sync-status`) shows an `unsaved:` line when local commits change paths that need your permission and aren't in the remote's branch as last fetched. Personal data in the pushed content is an accepted risk (the wiki is private); lint and wiki-check findings never block a save.
+Conflicts are merged, never rebased: save resolves the parts fixed rules decide, Claude resolves the rest by the same rules and logs each merge in `wiki/log.md` (`docs/skills.md`, "Saving"). A session start (and `/wiki:sync-status`) shows an `unsaved:` line when local commits change paths that need your permission and aren't in the remote's branch as last fetched. Changes an unattended run held on a holding branch show there too until you merge that branch and the wiki is updated. Personal data in the pushed content is an accepted risk (the wiki is private); lint and wiki-check findings never block a save.
 
 ## Google's MCP servers
 
