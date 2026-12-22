@@ -34,7 +34,8 @@ the same path (normcase, normpath) is used as written. Without --write:
 exit 0 up to date, 1 something to add. --write: adds it (old bytes in
 permissions-config.json.bak, a temp file, os.replace), exit 0; nothing
 written when up to date; the replaced file and the .bak keep the old
-file's mode. Refusals, nothing written (a file or key holding a lone
+file's mode. Refusals, nothing written (a wiki or user settings file
+that isn't valid JSON, a file or key holding a lone
 surrogate, a write the system refuses, too): exit 2, on stderr.
 report is wiki-check's line: what is missing from the location, or why
 it can't be compared; never a FAIL, never a write.
@@ -67,12 +68,15 @@ UNASKED = frozenset({"git status", "git log", "git diff", "git branch"})
 # Commands that run another command (a wrapper, a shell, a launcher):
 # "<w>:*" for one would approve whatever it runs, denied or not.
 # Interpreters too (and _INTERPRETER): "python:*" would approve any code it is given.
+# Also every word of the guard's _CMD_WRAPPERS, shell keywords included (a test keeps it so).
 RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo", "doas", "su", "runas", "bash", "sh",
                      "zsh", "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx",
                      "deno", "bun", "uv", "watch", "flock", "wsl", "ssh", "find", "make", "iex", "invoke-expression",
-                     "start-process", "invoke-command"})
+                     "start-process", "invoke-command", "stdbuf", "setsid", "coproc", "trap", "then", "do",
+                     "else", "if", "elif", "while", "until", "return", "busybox", "nodejs", "tsx", "ts-node",
+                     "osascript", "cscript", "wscript", "mshta"})
 # An interpreter by its stem, a version and Windows' "w" form allowed (python3.12, pythonw).
-_INTERPRETER = re.compile(r"(python|pypy|py|node|perl|ruby|php|rscript|java|dotnet)[0-9.]*w?\Z")
+_INTERPRETER = re.compile(r"(python|pypy|py|node|perl|ruby|php|lua|rscript|java|dotnet)[0-9.]*w?\Z")
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
@@ -117,16 +121,24 @@ def map_allow(rule: str) -> tuple[str | None, str]:
     return None, "no Copilot counterpart"
 
 
+def _unquoted(s: str) -> str:
+    """s without one pair of matching quotes around it (guard._unquoted)."""
+    return s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'" else s
+
+
 def _glob(pat: str) -> re.Pattern[str]:
     return re.compile(".*".join(map(re.escape, pat.split("*"))) + r"\Z", re.S)
 
 
 def covered_deny(ident: str, denies: list[str]) -> str | None:
     """The first deny rule a Copilot approval of ident would also approve
-    (some of the commands it denies), comparing word by word from the start
-    as far as both go, ignoring case, a * a wildcard; a bare Bash or
-    PowerShell deny covers all."""
+    (some of the commands it denies), ignoring case: word by word from the
+    start as far as both go, a * a wildcard; or the deny's text up to its
+    first * (which in Claude also crosses spaces) and ident's words agreeing
+    as far as the shorter goes, so a deny starting with * covers every
+    ident; a bare Bash or PowerShell deny covers all."""
     iw = ident[:-2].split(" ") if ident.endswith(":*") else ident.split(" ")
+    text = lower(" ".join(iw))
     for d in denies:
         if d in ("Bash", "PowerShell"):
             return d
@@ -135,7 +147,9 @@ def covered_deny(ident: str, denies: list[str]) -> str | None:
             continue
         dw = m.group(2).split()
         dw = dw[:-1] + [dw[-1][:-2]] if dw and dw[-1].endswith(":*") else dw
-        if all(_glob(lower(p)).match(lower(w)) for p, w in zip(dw, iw, strict=False)):
+        pre = re.sub(r"\s+", " ", lower(m.group(2)).partition("*")[0]).lstrip()
+        n = min(len(pre), len(text))
+        if pre[:n] == text[:n] or all(_glob(lower(p)).match(lower(w)) for p, w in zip(dw, iw, strict=False)):
             return d
     return None
 
@@ -148,8 +162,11 @@ def mcp_items(root: str, plugin: str, denies: list[str] | None = None) -> tuple[
     res: list[tuple[str, str]] = []
     skips: list[tuple[str, str]] = []
     insts = sourcelib.tools_instances(root, plugin)
-    denied = {e[1]: k for k, f in insts for e in map(C.deny_entry, C.list_(f, "reader_deny"))
-              if not isinstance(e, str)}
+    # Every instance's reader_deny, as the guard reads them (type resolved or
+    # not, one pair of quotes off).
+    every = ["%s/%s.md" % (C.instance_dir(root), k) for k in C.instances(root)]
+    denied = {e[1]: os.path.basename(f)[:-3] for f in every for e in map(C.deny_entry, map(_unquoted, C.list_(
+        f, "reader_deny"))) if not isinstance(e, str)}
     for _, f in insts:
         for e in map(C.reader_entry, C.list_(f, "reader")):
             if isinstance(e, str) or e[1] != C.MCP:
@@ -194,7 +211,9 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
         need = sourcelib.needed_rules(root, plugin, reader)
     except (sourcelib.BindingMixError, sourcelib.ConnectorsError) as e:
         raise Die(str(e)) from None
-    user = sourcelib.user_rules()
+    # As sourcelib.user_rules reads it, but a file that isn't valid is refused:
+    # its denies would be lost.
+    user = _settings(sourcelib.native(C._home() + "/.claude/settings.json"))
     denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")] + _of(user, "deny")
     # A binding's allow met only in the user's settings (check-settings counts it met).
     allows += [r for ln in need if ln in reader and ln.startswith("allow\t") for r in [ln.split("\t")[1]]

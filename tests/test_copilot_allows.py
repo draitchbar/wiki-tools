@@ -129,6 +129,13 @@ def test_skipped(rule, why):
     pytest.param("git add", "Bash(rm *)", False, id="copilot-allows/cover-unrelated"),
     pytest.param("git:*", "PowerShell(Git Push *)", True, id="copilot-allows/cover-case"),
     pytest.param("git add", "mcp__acme__write_issue", False, id="copilot-allows/cover-mcp"),
+    # Claude's * crosses spaces: the deny's text up to its first *.
+    pytest.param("git:*", "Bash(*rm *)", True, id="copilot-allows/cover-leading-star"),
+    pytest.param("git commit", "Bash(*--amend*)", True, id="copilot-allows/cover-leading-star-option"),
+    pytest.param("git commit", "Bash(git c*)", True, id="copilot-allows/cover-star-in-word"),
+    pytest.param("git commit", "PowerShell(git   COMMIT  -a*)", True, id="copilot-allows/cover-spaces"),
+    pytest.param("git add", "Bash(rm *)", False, id="copilot-allows/cover-rm-not-add"),
+    pytest.param("pdftotext:*", "Bash(git *)", False, id="copilot-allows/cover-other-command"),
 ])
 def test_covered_deny(ident, deny, hit):
     assert CA.covered_deny(ident, [deny]) == (deny if hit else None)
@@ -555,7 +562,7 @@ def test_copilot_home_realpath(w, tmp_path):
     assert r.rc == 2 and b"isn't a folder the wiki guard protects" in r.err, r
 
 
-# --- report: wiki-check's line (phase 2b); wiki-check's own cases are in test_wiki_check.py
+# --- report: wiki-check's line (#311); wiki-check's own cases are in test_wiki_check.py
 
 def _report(d, env):
     got = []
@@ -645,3 +652,43 @@ def test_git_bash_copilot_home(w, monkeypatch):
     (lvl, text, _), = _report(d, env)
     assert lvl == "INFO" and "is a Git Bash path" in text, text
     assert not f.exists()
+
+
+@pytest.mark.checks("copilot-allows/runners-cover-guard-wrappers")
+def test_runners_cover_guard_wrappers():
+    """Every word the guard's _CMD_WRAPPERS takes as a command wrapper is a
+    runner here (a trailing .exe dropped)."""
+    import re
+    names = {n.replace("\\.exe", "") for n in re.findall(r"(?<=\|)([a-z][a-z0-9-]*(?:\\\.exe)?)(?=[|)])",
+                                                           guard._CMD_WRAPPERS)}
+    assert {"env", "stdbuf", "setsid", "watch", "invoke-expression", "cmd"} <= names, names
+    assert names - CA.RUNNERS == set()
+    for r in ("Bash(stdbuf *)", "Bash(busybox *)", "Bash(nodejs *)", "Bash(lua5.4 *)", "Bash(ts-node *)",
+              "PowerShell(mshta *)", "PowerShell(cscript.exe *)"):
+        assert CA.map_allow(r) == (None, "runs another command: Copilot asks"), r
+
+
+@pytest.mark.checks("copilot-allows/reader-deny-unresolved-type")
+def test_reader_deny_unresolved_type(w):
+    """A reader_deny counts from every instance, also one whose type doesn't
+    resolve, and with one pair of quotes off, as the guard reads it."""
+    d, env, _ = w
+    write(d / (INST + "tracker.md"), TRACKER)
+    write(d / (INST + "ghost.md"), "---\nkey: ghost\ntype: no-such-type\nreader_deny:\n"
+          "  - mcp:acme/search_issues\n  - 'mcp:acme/run_read'\n---\n")
+    out = ca(d, env).out.decode()
+    assert "Skip: mcp:acme/search_issues (in the reader_deny of instance ghost)" in out, out
+    assert "Skip: mcp:acme/run_read (in the reader_deny of instance ghost)" in out, out
+
+
+@pytest.mark.checks("copilot-allows/bad-user-settings")
+def test_bad_user_settings(w):
+    """An invalid ~/.claude/settings.json is refused (its denies would be
+    lost): exit 2, nothing written; the report says so."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git *)"]))
+    write(d.parent / "home/.claude/settings.json", '{"permissions": {"deny": ["Bash(git push *)"]}')
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"settings.json isn't valid JSON" in r.err and not f.exists(), r
+    (lvl, text, _), = _report(d, env)
+    assert lvl == "INFO" and "settings.json isn't valid JSON" in text, text

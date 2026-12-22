@@ -44,14 +44,14 @@ CEILINGS = {
     # filled in add_reader and add_tool_names, copilot_bound, Context.read_servers.
     # Then up 1 by its review fixes (known servers from every mcp: item and broken rows; an unreadable
     # copilot-reads.md refuses every unopened dashed name).
-    # Then up 29, past 2840, by #311: settings denies (phase 1b): Sources.add_settings reads the wiki's
+    # Then up 29, past 2840, by #311: settings denies: Sources.add_settings reads the wiki's
     # .claude/settings.json and settings.local.json permissions.deny as source denies, a file it can't use
     # breaks the wiki (set_broken names a settings file and its fix); the guard's own JSON read (ADR 22).
     # Then up 18 by its review (#311: settings denies): a settings rule's glued * has no right boundary,
     # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
     # NaN and a lone surrogate break the file; then up 1: the glued check reads whitespace as deny_pattern does.
     # Then up 1 by #322: form_hint names the call form's regex swaps (merged beside #311, each under alone).
-    # Then up 1 by #311 (phase 2a): copilot-allows refused from a tool call by name (_NOT_CALLABLE).
+    # Then up 1 by #311: copilot-allows refused from a tool call by name (_NOT_CALLABLE).
     "plugins/wiki/scripts/guard.py": 2868,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the

@@ -49,7 +49,7 @@ Keep the name `google_gmail`: the wiki knows the server by it. `tools` lists wha
 ```text
 Use google_gmail to list my Gmail labels. Answer here only.
 ```
-Answer "always allow" when Copilot asks about the tool. You should get your labels.
+Choose "Yes, and don't ask again" when Copilot asks about this read tool (never for a write tool). You should get your labels.
 
 ## 3. Claude Code
 **Add the server.** Put your client ID in this command and run it in a terminal (on Windows in Git Bash). It asks for the client secret.
