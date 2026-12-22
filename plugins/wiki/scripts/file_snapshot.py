@@ -3,8 +3,9 @@
 Compare a folder walk with the previous one, and keep it for the next
 run. For a tool-neutral source (access: tools) whose reader lists a
 folder without modified times, or writes a version token per item, this
-is how new and changed items are found; a reader that gives modified
-times doesn't need it.
+is how new and changed items are found; and also for one whose dates
+miss added files (a file copied into a folder that keeps its old
+modified time; the time is then the token, kept in the repo state).
 
   wiki.py file-snapshot <key> compare|save|clear [--merge]
 
