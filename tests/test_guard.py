@@ -424,7 +424,7 @@ def _recorded_tools():
 def test_denied_list(gw_read):
     """hookjson.DENIED: no tool the guard classifies is on it, every name
     has its reason, and each is refused by known_tool with that reason."""
-    assert set(hookjson.DENIED) == {"write_bash", "write_powershell", "sql",
+    assert set(hookjson.DENIED) == {"write_bash", "write_powershell",
                                     "view", "create", "apply_patch", "str_replace_editor"}
     assert not {t.lower() for t in hookjson._KINDS} & set(hookjson.DENIED)
     wiki = str(gw_read()).replace("\\", "/")
@@ -464,7 +464,8 @@ def test_other_spelling_refused(gw_read):
 
 
 PASSING = sorted({*FORMER_HARMLESS, "LSP", "web_fetch", "fetch_copilot_cli_documentation", "NoSuchTool",
-                  "report_intent"} | (_recorded_tools() - set(hookjson._KINDS)))
+                  "report_intent", "sql", "session_store_sql", "session_artifacts", "dynamic_workflows_manage",
+                  "extensions_manage", "tool_search_tool"} | (_recorded_tools() - set(hookjson._KINDS)))
 
 
 @pytest.mark.parametrize("where", ["wiki", "no-wiki", "broken-wiki"])
