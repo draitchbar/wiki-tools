@@ -102,9 +102,6 @@ import json
 DENIED = {
     "write_bash": "it types into a running shell, a command the guard never sees whole",
     "write_powershell": "it types into a running shell, a command the guard never sees whole",
-    # Until live check S5 (1.4) shows SQLite's ATTACH and VACUUM INTO
-    # can't create files outside Copilot's session database.
-    "sql": "it may create files at any path (SQLite ATTACH, VACUUM INTO), past the write checks",
     # Copilot's own names for the tools it sends to hooks under Claude's
     # (docs/development.md, "Agents"); its bash, powershell, edit, grep and
     # glob are spellings of Claude's names (other_spelling).

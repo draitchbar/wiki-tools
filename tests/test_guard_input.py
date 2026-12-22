@@ -230,8 +230,8 @@ def test_patch_child():
     # Its Agent is Claude's, unknown too; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
     ("Agent", "unknown"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),
-    # Unknown as well; write_bash, write_powershell and sql are refused by
-    # hookjson.DENIED (test_guard.test_denied_list).
+    # Unknown as well; write_bash and write_powershell are refused by
+    # hookjson.DENIED (test_guard.test_denied_list); sql passes (live check S5).
     ("write_bash", "unknown"), ("write_powershell", "unknown"), ("sql", "unknown"),
     ("vote_memory", "unknown"), ("ask_user", "unknown"),
     ("web_fetch", "unknown"), ("web_search", "unknown"), ("stop_agent", "unknown"),

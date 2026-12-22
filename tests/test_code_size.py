@@ -50,7 +50,8 @@ CEILINGS = {
     # Then up 18 by its review (#311: settings denies): a settings rule's glued * has no right boundary,
     # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
     # NaN and a lone surrogate break the file; then up 1: the glued check reads whitespace as deny_pattern does.
-    "plugins/wiki/scripts/guard.py": 2866,
+    # Then up 1 by #322: form_hint names the call form's regex swaps (merged beside #311, each under alone).
+    "plugins/wiki/scripts/guard.py": 2867,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
