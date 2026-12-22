@@ -31,7 +31,7 @@ from wrapperlib import Refused, out
 
 CITE_MAX = 300
 WIDE = 60  # lines; a longer cited range is noted as wide
-_CITE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*#L[0-9]{1,7}(?:-L[0-9]{1,7})? @[0-9a-f]{7,40}", re.ASCII)
+_CITE = re.compile(r"(?:\.(?=[A-Za-z0-9_]))?[A-Za-z0-9_][A-Za-z0-9_./-]*#L[0-9]{1,7}(?:-L[0-9]{1,7})? @[0-9a-f]{7,40}", re.ASCII)
 _FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/ -]*", re.ASCII)
 _HEAD = re.compile(rb"([0-9a-f]+) ([a-z]+) ([0-9]+)")
 _NONE = ("", "", 0)
