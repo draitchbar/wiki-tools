@@ -502,6 +502,34 @@ def test_commit_lines_literal(wk):
     assert _between(r) == ["commit: %s glob" % wk.short()]
 
 
+@pytest.mark.checks("save/commit-lines-subject-cut")
+def test_commit_lines_subject_cut(wk):
+    """A long subject is cut to 200 characters, the last one an ellipsis."""
+    write(wk.w / "CLAUDE.md", "x\n")
+    git(wk.w, "add", "-A")
+    git(wk.w, "commit", "-qm", "x" * 5000 + "\nmore of the paragraph\n\nbody")
+    r = wk.save()
+    refused(r, "these changes need your permission: CLAUDE.md")
+    got = _between(r)
+    assert got == ["commit: %s %s\u2026" % (wk.short(), "x" * 199)]
+
+
+@pytest.mark.parametrize("fake", [
+    pytest.param(lambda r: subprocess.CompletedProcess(r.args, 128, b"", b"fatal: bad\n"),
+                 id="save/commit-lines-git-fails"),
+    pytest.param(lambda r: subprocess.CompletedProcess(r.args, 0, b"not a commit header\n", b""),
+                 id="save/commit-lines-bad-output"),
+])
+def test_commit_lines_none(fake, wk, monkeypatch):
+    """rev-list failing or printing something else: no commit: lines, the
+    refusal otherwise as before."""
+    wk.commit("rules", "CLAUDE.md")
+    save_wiki.fake_run(monkeypatch, ("--literal-pathspecs", "rev-list"), fake)
+    r = wk.save()
+    refused(r, "these changes need your permission: CLAUDE.md")
+    assert _between(r) == []
+
+
 @pytest.mark.skipif(IS_WIN, reason="a newline in a file name needs a POSIX file system")
 @pytest.mark.checks("save/commit-lines-newline-path")
 def test_commit_lines_newline_path(wk):

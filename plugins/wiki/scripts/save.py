@@ -1081,7 +1081,7 @@ def _report_conflict(e: Conflict) -> int:
         _say("resolved: %s: %s" % (f, rule))
     for f in e.files:
         _say("conflict: %s" % f)
-    todo = ("resolve the files listed, commit the merge" if e.files else
+    todo = ("resolve the files listed, commit the merge" if e.files or not e.resolved else
             "save resolved every file by its rules (the resolved: lines): log the merge, commit it")
     _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; %s, then save "
           "again" % (e.base, todo))

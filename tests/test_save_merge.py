@@ -11,7 +11,8 @@ import subprocess
 import merge_rules
 import pytest
 
-from conftest import IS_WIN, git, write
+import save
+from conftest import IS_WIN, call_main, git, write
 import save_wiki
 from save_wiki import check, conflict_style, counted, fake_run, out, se, so
 
@@ -60,8 +61,7 @@ def setup(wk, base, theirs, ours, style="merge"):
 
 def resolver_calls(got):
     """The resolver's git calls: the index stages read, the add."""
-    return [c for c in got if c[0] == "--literal-pathspecs" or c[:2] == ("cat-file", "blob")
-            and c[2].startswith((":2:", ":3:"))]
+    return [c for c in got if c[0] == "--literal-pathspecs" or c == ("cat-file", "--batch")]
 
 
 def unmerged(wk):
@@ -79,7 +79,7 @@ def model_commits(wk):
 def test_sync_log_resolved(wk, calls):
     """Both sides' state lines and appended rows: resolved and staged, exit
     3, the all-resolved warning; the model logs and commits, then save
-    saves. The conflict's git calls: two cat-file and one add more."""
+    saves. The conflict's git calls: one cat-file --batch and one add more."""
     setup(wk, {"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS},
           {"raw/sync-log.md": SYNC_OURS})
     r, got = counted(wk, calls)
@@ -90,9 +90,9 @@ def test_sync_log_resolved(wk, calls):
     assert (wk.w / "raw/sync-log.md").read_bytes() == SYNC_DONE.encode()
     assert (wk.w / ".git/MERGE_HEAD").exists()
     new = resolver_calls(got)
-    assert new == [("cat-file", "blob", ":2:raw/sync-log.md"), ("cat-file", "blob", ":3:raw/sync-log.md"),
-                   ("--literal-pathspecs", "add", "--", "raw/sync-log.md")]
-    check(got, 16)  # 13 to the conflict, then the three above
+    assert new == [("cat-file", "--batch"),
+                   ("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul")]
+    check(got, 15)  # 13 to the conflict, then the two above
     model_commits(wk)
     r = wk.save()
     assert r.rc == 0, r
@@ -147,10 +147,10 @@ def _base_label(text):
 
 
 @pytest.mark.checks("save/resolve-left-untouched")
-def test_left_untouched(wk):
+def test_left_untouched(wk, calls):
     """A CRLF index, wiki/log.md, a control file under wiki/ with only a
-    date conflict: each left exactly as git left it, unmerged; the control
-    file's sides never read."""
+    date conflict: each left exactly as git left it, unmerged; no side
+    read (the CRLF file is skipped before any git call)."""
     page = "---\nupdated: %s\n---\nbody\n"
     setup(wk, {"wiki/index.md": INDEX_HEAD.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nbase\n",
                "wiki/claude.md": page % "2026-01-01"},
@@ -159,8 +159,9 @@ def test_left_untouched(wk):
           {"wiki/index.md": INDEX_OURS.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nours\n",
            "wiki/claude.md": page % "2026-01-03"})
     rs = wk.remote()
-    r = wk.save()
+    r, got = counted(wk, calls)
     assert r.rc == 3, r
+    assert not resolver_calls(got)
     assert so(r) == "conflict: wiki/claude.md\nconflict: wiki/index.md\nconflict: wiki/log.md\n"
     assert se(r) == SOME_LEFT
     assert (wk.w / "wiki/log.md").read_bytes() == (
@@ -318,3 +319,84 @@ def test_keeps_mode(wk):
     assert so(r) == "resolved: wiki/p.md: %s\n" % merge_rules.RULE_DATES
     assert os.stat(str(wk.w / "wiki/p.md")).st_mode & 0o111
     assert out("ls-files", "-s", "--", "wiki/p.md", cwd=wk.w).startswith("100755 ")
+
+
+@pytest.mark.checks("save/resolve-rule-fails")
+def test_rule_fails(wk, monkeypatch):
+    """A rule that raises leaves its file as git left it, with a warning;
+    the other files are still resolved, exit 3."""
+    setup(wk, {"wiki/index.md": INDEX_HEAD, "wiki/p.md": PAGE % ("2026-01-01", "five")},
+          {"wiki/index.md": INDEX_THEIRS, "wiki/p.md": PAGE % ("2026-01-02", "five")},
+          {"wiki/index.md": INDEX_OURS, "wiki/p.md": PAGE % ("2026-01-03", "five")})
+    real = merge_rules.resolve
+
+    def boom(path, *a):
+        if path == "wiki/p.md":
+            raise IndexError("list index out of range")
+        return real(path, *a)
+    monkeypatch.setattr(merge_rules, "resolve", boom)
+    r = wk.save()
+    assert r.rc == 3, r
+    assert so(r) == "resolved: wiki/index.md: %s\nconflict: wiki/p.md\n" % merge_rules.RULE_INDEX
+    assert se(r) == SOME_LEFT + ("save: warning: couldn't apply the merge rules to wiki/p.md (IndexError); "
+                                 "resolve it by hand\n")
+    assert "<<<<<<< HEAD\n" in (wk.w / "wiki/p.md").read_text()
+    assert [ln.split("\t")[1] for ln in unmerged(wk).split("\n")] == ["wiki/p.md"] * 3
+
+
+@pytest.mark.checks("save/resolve-stage-not-started")
+def test_stage_not_started(wk, monkeypatch):
+    """git add that can't be started (a Refused) is a failed stage: every
+    resolved file back to conflict:, the warning, exit 3."""
+    setup(wk, {"raw/sync-log.md": SYNC_BASE, "wiki/index.md": INDEX_HEAD},
+          {"raw/sync-log.md": SYNC_THEIRS, "wiki/index.md": INDEX_THEIRS},
+          {"raw/sync-log.md": SYNC_OURS, "wiki/index.md": INDEX_OURS})
+    real = save.Git.run
+
+    def run(self, *args, input=b""):
+        if args[:2] == ("--literal-pathspecs", "add"):
+            raise save.Refused("git can't be started: too long")
+        return real(self, *args, input=input)
+    monkeypatch.setattr(save.Git, "run", run)
+    r = wk.save()
+    assert r.rc == 3, r
+    assert so(r) == "conflict: raw/sync-log.md\nconflict: wiki/index.md\n"
+    assert se(r) == SOME_LEFT + ("save: warning: couldn't stage raw/sync-log.md wiki/index.md (git can't be "
+                                 "started: too long); stage them with the merge\n")
+
+
+@pytest.mark.checks("save/resolve-stage-literal")
+def test_stage_literal(wk):
+    """The add takes its paths literally: wiki/[ab].md staged, wiki/a.md
+    (a body conflict, left) not."""
+    setup(wk, {"wiki/[ab].md": PAGE % ("2026-01-01", "five"), "wiki/a.md": PAGE % ("2026-01-01", "five")},
+          {"wiki/[ab].md": PAGE % ("2026-01-02", "five"), "wiki/a.md": PAGE % ("2026-01-01", "theirs")},
+          {"wiki/[ab].md": PAGE % ("2026-01-03", "five"), "wiki/a.md": PAGE % ("2026-01-01", "ours")})
+    r = wk.save()
+    assert r.rc == 3, r
+    assert so(r) == "resolved: wiki/[ab].md: %s\nconflict: wiki/a.md\n" % merge_rules.RULE_DATES
+    assert [ln.split("\t")[1] for ln in unmerged(wk).split("\n")] == ["wiki/a.md"] * 3
+
+
+@pytest.mark.skipif(IS_WIN, reason="a tab in a file name needs a POSIX file system")
+@pytest.mark.checks("save/resolve-unprintable-path")
+def test_unprintable_path(wk, calls):
+    """A path holding a control character is never resolved, nor read."""
+    p = "wiki/a\tb.md"
+    setup(wk, {p: PAGE % ("2026-01-01", "five")}, {p: PAGE % ("2026-01-02", "five")},
+          {p: PAGE % ("2026-01-03", "five")})
+    r, got = counted(wk, calls)
+    assert r.rc == 3, r
+    assert so(r) == "conflict: %s\n" % p
+    assert not resolver_calls(got)
+
+
+@pytest.mark.parametrize("resolved, want", [
+    pytest.param([], SOME_LEFT, id="save/conflict-nothing-listed"),
+    pytest.param([("wiki/index.md", "r")], ALL_DONE, id="save/conflict-all-resolved"),
+])
+def test_report_wording(resolved, want):
+    """The all-resolved wording only when save resolved files and none is left."""
+    r = call_main(lambda: save._report_conflict(save.Conflict("main", [], resolved)), None)
+    assert r.rc == 3
+    assert se(r) == want
