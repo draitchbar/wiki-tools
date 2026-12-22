@@ -522,8 +522,9 @@ def bad_root_char(root: str) -> bool:
 def form_hint(c: str, t: str) -> str:
     """Where the form for an argument a call can't carry is, from type t's contract c (neutral)."""
     if any("pattern file" in ln.lower() for ln in C._lines(c)):
-        return (" For an argument that needs one (e.g. a regex): one -e per alternative, else a "
-                "pattern file, as %s's SOURCE.md says." % t)
+        return (" For an argument that needs one (e.g. a regex): one -e per alternative for a | or a group, "
+                "the case-insensitive flag for (?i), a pathspec or exclude for a regex on the path (no "
+                "leading /), else (an end anchor $, anything else) a pattern file, as %s's SOURCE.md says." % t)
     return " For an argument that needs one, see %s's SOURCE.md." % t
 
 

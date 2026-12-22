@@ -477,8 +477,10 @@ def test_bare_path_refused(arg, part, gw):  # noqa: F811
     assert part in why, why
 
 
-_PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern "
-            "file, as codebase's SOURCE.md says.")
+_PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative for a | or a "
+            "group, the case-insensitive flag for (?i), a pathspec or exclude for a regex on the path "
+            "(no leading /), else (an end anchor $, anything else) a pattern file, as codebase's "
+            "SOURCE.md says.")
 
 
 @pytest.mark.parametrize("args,hint", [
@@ -508,6 +510,23 @@ def test_text_form(args, hint, gw):  # noqa: F811
     refusals keep their text."""
     d, why = _guard(gw, _cf_root(PLUGIN_P, args))
     assert d == "deny" and why.endswith(hint), why
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("'\\.(md|sql)'", id="group"), pytest.param("'(?i)foo'", id="inline-flag"),
+    pytest.param("'Foo$'", id="end-anchor"), pytest.param("'*dir*/x'", id="path-regex"),
+    pytest.param("'/doc/'", id="leading-slash"), pytest.param("'a;b'", id="semicolon"),
+    pytest.param("'say\"x'", id="double-quote")])
+def test_text_form_names_swaps(text, gw):  # noqa: F811
+    """The refused regex forms of step K's replay (issue #322) get the
+    swaps the wrapper already has: -e per alternative, the case-insensitive
+    flag, a pathspec or exclude, else a pattern file."""
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref " + text), agent="a1")
+    assert d == "deny" and "not in the call form" in why, (text, why)
+    for swap in ("one -e per alternative for a | or a group", "the case-insensitive flag for (?i)",
+                 "a pathspec or exclude for a regex on the path (no leading /)",
+                 "else (an end anchor $, anything else) a pattern file, as codebase's SOURCE.md says."):
+        assert swap in why, (text, why)
 
 
 _REGEX_FORMS = doc_regex_forms()

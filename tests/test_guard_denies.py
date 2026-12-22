@@ -414,7 +414,9 @@ def test_igrep_pipe_beside_signin_deny(shape, dw_read, guard_run):
     check_case(guard_run, data, dw_read, "wiki_form")
     check, reason = decide(data, str(dw_read))
     assert "holds '|'" in reason, reason
-    assert "one -e per alternative, else a pattern file, as codebase's SOURCE.md says" in reason, reason
+    assert ("one -e per alternative for a | or a group, the case-insensitive flag for (?i), a "
+            "pathspec or exclude for a regex on the path (no leading /), else (an end anchor $, "
+            "anything else) a pattern file, as codebase's SOURCE.md says") in reason, reason
     assert "signin" not in reason, reason
 
 
