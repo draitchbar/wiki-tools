@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+import copilot_allows
 import decode_download
 import expand_saved
 import file_snapshot
@@ -169,7 +170,8 @@ def test_guard_copilot_imports():
 @pytest.mark.checks("shared/die-bound")
 def test_die_bound():
     """Each script binds the one Die, so lint.Die and the others resolve."""
-    for mod in (lint, install_source, wiki_check, sources, file_snapshot, ocr, decode_download, expand_saved):
+    for mod in (lint, install_source, wiki_check, sources, file_snapshot, ocr, decode_download, expand_saved,
+                copilot_allows):
         assert mod.Die is sourcelib.Die, mod.__name__
 
 

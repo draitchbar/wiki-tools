@@ -18,7 +18,7 @@ Contribution rules:
 - Sources: the core (skills, schema, scripts, guard, templates) is source- and reader-neutral; a type's or reader's details go in its `SOURCE.md` (`docs/adr.md`, 2). New standard types: `/new-source-type`.
 - Test plans for a wiki session: Claude can't start a skill with `disable-model-invocation` (`init`, `add-source`, `ingest`, `clarify`, `lint`, `audit`, `commit-themes`): mark such a step as the user's; for `/wiki:init`'s check mode, Claude can run `{wiki} wiki-check`.
 - `bash scripts/dev-lint.sh` (ruff, mypy, shellcheck, LF) must be clean to commit.
-- Once per clone or worktree, and whenever a script says `.venv` is missing or stale: `uv sync --locked`. Never `uv run`.
+- Once per clone or worktree, and whenever a script says `.venv` is missing or out of date: `uv sync --locked`. Never `uv run`.
 
 ## Agents
 - If the push hook, a guard or the push itself is blocked or fails, stop and report it; never get around it (another remote URL, `git -c`, the GitHub API or web UI). Switch the hook on in every clone before its first push, cloud sessions included.
@@ -28,4 +28,4 @@ Contribution rules:
 - Copilot CLI refuses a manual-only skill (`disable-model-invocation`) at its `skill` tool, but a model can read and follow the file, so such a skill starts its body with: Run only when the user typed `/<name>`; if you loaded this skill yourself, stop and ask whether to start it.
 
 ## Plans
-`docs/roadmap.md` lists every plan: in progress, planned and parked. A detailed plan gets its own file, `docs/plans/<slug>.md`, linked from its roadmap item, and is deleted when the work is done. `docs/adr.md` records the decisions behind what is built; a new decision goes there when its work is done. Small fixes go to GitHub issues; one needing a plan stays open with a roadmap item for it.
+`docs/roadmap.md` lists every plan: in progress, planned and parked. A detailed plan gets its own file, `docs/plans/<slug>.md`, linked from its roadmap item, and is deleted when the work is done. `docs/adr.md` records the decisions behind what is built; a new decision goes there when its work is done. Small fixes go to GitHub issues; one needing a plan stays open with a roadmap item.

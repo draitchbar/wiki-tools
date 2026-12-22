@@ -12,15 +12,19 @@ rule it comes from:
   counts them): Bash(<w1> <w2> *) for a tool Copilot keys by its first
   subcommand gives the identifier "<w1> <w2>", Bash(<w1> *) "<w1>:*"
   (PowerShell(...) and the :* forms alike); every other rule is skipped
-  with why: read-only git (Copilot runs it unasked), a deeper or exact
-  rule, a path, glob or quote, a match that covers a deny of the wiki's
-  settings, mcp__ lines (MCP comes from the bindings), Read (never
+  with why: read-only git (Copilot runs it unasked), a command runner
+  (RUNNERS), a deeper or exact rule, a path, glob or quote, a match that
+  covers a deny of the wiki's or the user's settings, mcp__ lines (MCP comes from the bindings), Read (never
   mapped), Edit and Write (Copilot has only a write approval for every
   file), anything else;
-- mcp, from every bound mcp:<server>/<tool> reader item but reader_deny's:
-  the names the guard opens in Copilot (Sources.copilot_open), so none
-  whose server part holds "github".
+- mcp, from every bound mcp:<server>/<tool> reader item: the names the
+  guard opens in Copilot (Sources.copilot_open), so none whose server part
+  holds "github", and none any instance's reader_deny or a settings MCP
+  deny (mcp__<server>__<tool>, mcp__<server>, mcp__<server>__*) names.
 Denies stay in the guard: Copilot reads none from that file.
+The format is checked only in part: the spike recorded `commands` and
+`write` entries saved by Copilot, never an `mcp` one or a `<w>:*`
+identifier; those shapes follow `copilot help permissions`.
 
 The file: $COPILOT_HOME/permissions-config.json (COPILOT_HOME as the guard
 takes it), else ~/.copilot/; the folder must exist. The key: the main
@@ -28,7 +32,9 @@ worktree's root, so linked worktrees share it; an existing key that is
 the same path (normcase, normpath) is used as written. Without --write:
 exit 0 up to date, 1 something to add. --write: adds it (old bytes in
 permissions-config.json.bak, a temp file, os.replace), exit 0; nothing
-written when up to date. Refusals, nothing written: exit 2, on stderr.
+written when up to date; the replaced file and the .bak keep the old
+file's mode. Refusals, nothing written (a file or key holding a lone
+surrogate, a write the system refuses, too): exit 2, on stderr.
 """
 
 from __future__ import annotations
@@ -54,6 +60,11 @@ FILE = "permissions-config.json"
 SUBCOMMAND_KEYED = frozenset({"git", "gh", "npm"})
 # Read-only, run without a prompt in Copilot (tests/live/results.md, Spike S, S1).
 UNASKED = frozenset({"git status", "git log", "git diff", "git branch"})
+# Commands that run another command (a wrapper, a shell, a launcher):
+# "<w>:*" for one would approve whatever it runs, denied or not.
+RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo", "doas", "bash", "sh", "zsh",
+                     "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx"})
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
 _ASKS = "Copilot asks"
@@ -71,6 +82,8 @@ def command_ident(rule: str) -> tuple[str | None, str]:
         words = words[:-1] + ([tail[:-2]] if tail != "*" else [])
     if not words or not all(_WORD.match(w) for w in words):
         return None, _ASKS + ": a path, glob, quote, variable or option Copilot's identifier can't hold"
+    if lower(words[0]) in RUNNERS:
+        return None, "runs another command: " + _ASKS
     if " ".join(words[:2]) in UNASKED:
         return None, "read-only: Copilot runs it without asking"
     if tail != "*" and not tail.endswith(":*"):
@@ -116,20 +129,27 @@ def covered_deny(ident: str, denies: list[str]) -> str | None:
     return None
 
 
-def mcp_items(root: str, plugin: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+def mcp_items(root: str, plugin: str, denies: list[str] | None = None) -> tuple[
+        list[tuple[str, str]], list[tuple[str, str]]]:
     """([(server, tool)] of every bound mcp: reader item the guard opens in
-    Copilot, [(item, why skipped)]), no repeats, in instance order."""
+    Copilot that no reader_deny of any instance and no settings deny in
+    denies names, [(item, why skipped)]), no repeats, in instance order."""
     res: list[tuple[str, str]] = []
     skips: list[tuple[str, str]] = []
-    for k, f in sourcelib.tools_instances(root, plugin):
-        denied = {e[1] for e in map(C.deny_entry, C.list_(f, "reader_deny")) if not isinstance(e, str)}
+    insts = sourcelib.tools_instances(root, plugin)
+    denied = {e[1]: k for k, f in insts for e in map(C.deny_entry, C.list_(f, "reader_deny"))
+              if not isinstance(e, str)}
+    for _, f in insts:
         for e in map(C.reader_entry, C.list_(f, "reader")):
             if isinstance(e, str) or e[1] != C.MCP:
                 continue
             server, _, tool = e[2][len("mcp__"):].partition("__")
             item = "mcp:%s/%s" % (server, tool)
+            rule = next((d for d in denies or [] if d in (e[2], "mcp__" + server, "mcp__%s__*" % server)), None)
             if e[2] in denied:
-                skips.append((item, "in the reader_deny of instance %s" % k))
+                skips.append((item, "in the reader_deny of instance %s" % denied[e[2]]))
+            elif rule:
+                skips.append((item, "denied in the settings: %s" % rule))
             elif "github" in lower(("%s-%s" % (server, tool)).rpartition("-")[0]):
                 skips.append((item, "the guard never opens it in Copilot: github in its name"))
             elif (server, tool) not in res:
@@ -157,13 +177,13 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
     skipped)]) the wiki's allows and bindings give: the seam for a report."""
     have = _settings(root + "/.claude/settings.json")
     allows = _of(have, "allow")
-    denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")]
     reader: set[str] = set()
     try:
         need = sourcelib.needed_rules(root, plugin, reader)
     except sourcelib.BindingMixError as e:
         raise Die(str(e)) from None
     user = sourcelib.user_rules()
+    denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")] + _of(user, "deny")
     # A binding's allow met only in the user's settings (check-settings counts it met).
     allows += [r for ln in need if ln in reader and ln.startswith("allow\t") for r in [ln.split("\t")[1]]
                if r not in allows and sourcelib.missing_rules([ln], have) and not sourcelib.missing_rules([ln], user)]
@@ -178,7 +198,7 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
             skips.append((r, why))
         elif ident not in idents:
             idents.append(ident)
-    items, mskips = mcp_items(root, plugin)
+    items, mskips = mcp_items(root, plugin, denies)
     return idents, [{"kind": "mcp", "serverName": s, "toolName": t} for s, t in items], skips + mskips
 
 
@@ -192,7 +212,8 @@ def copilot_dir(root: str) -> str:
         return home() + "/.copilot"
     x = C.expand(v)
     n = lower(x)
-    above = [lower(C.expand(a)) for a in (home(), root)]
+    # As the guard's safe_folder: home and the wiki, each also as its realpath.
+    above = [lower(C.expand(b)) for a in (home(), root) for b in (a, os.path.realpath(sourcelib.native(a)))]
     if (not C.is_abs(x) or C.has_dots(x) or re.fullmatch(r"/|/[a-z]|[a-z]:", n)
             or any(a.startswith(n) and not _NAME_GOES_ON.match(a[len(n):len(n) + 1]) for a in above)):
         raise Die("COPILOT_HOME '%s' isn't a folder the wiki guard protects (absolute, without '.' or '..', "
@@ -210,10 +231,14 @@ def location_key(root: str) -> str:
             raise Die("git can't be run: %s" % e) from None
         if r.returncode != 0:
             raise Die("git can't find the wiki's repository: %s" % r.stderr.decode("utf-8", "replace").strip())
-        return r.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+        o = r.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+        if _SURROGATE.search(o):
+            raise Die("the wiki's path isn't UTF-8; Copilot's file can't hold it as its key.")
+        return o
     d = git("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("/\\")
     top = os.path.dirname(d) if os.path.basename(d) == ".git" else git("rev-parse", "--show-toplevel")
-    return os.path.normpath(top)
+    # Copilot keys the long form (spike S3): resolve 8.3 names on Windows.
+    return os.path.normpath(os.path.realpath(top) if os.name == "nt" else top)
 
 
 def find_key(locations: dict[str, Any], key: str, path: ModuleType = os.path) -> str:
@@ -251,6 +276,9 @@ def load(path: str) -> tuple[bytes | None, dict[str, Any]]:
         bad = bad or not isinstance(apps, list) or not all(isinstance(a, dict) for a in apps) or any(
             a.get("kind") == "commands" and not (isinstance(a.get("commandIdentifiers"), list) and all(
                 isinstance(i, str) for i in a["commandIdentifiers"])) for a in apps)
+    if not bad and _SURROGATE.search(json.dumps(data, ensure_ascii=False)):
+        raise Die("%s holds a lone surrogate (\\ud800-\\udfff), which can't be written back as UTF-8; "
+                  "nothing written." % path)
     if bad:
         raise Die("%s isn't the shape Copilot writes (locations.<path>.tool_approvals, a list of objects); "
                   "nothing written." % path)
@@ -269,26 +297,37 @@ def missing(data: dict[str, Any], key: str, idents: list[str],
     k = find_key(locs, key)
     apps = locs.get(k, {}).get("tool_approvals", [])
     have = {i for a in apps if a.get("kind") == "commands" for i in a["commandIdentifiers"]}
-    return k, [i for i in idents if i not in have], [m for m in mcps if m not in apps]
+    got = {(a.get("kind"), a.get("serverName"), a.get("toolName")) for a in apps}
+    return k, [i for i in idents if i not in have], [
+        m for m in mcps if (m["kind"], m["serverName"], m["toolName"]) not in got]
 
 
 def write(path: str, old: bytes | None, data: dict[str, Any]) -> None:
-    """data to path atomically, the old bytes kept in <path>.bak."""
-    folder = os.path.dirname(path)
-    if old is not None:
-        with open(path + ".bak", "wb") as fh:
-            fh.write(old)
-    fd, tmp = tempfile.mkstemp(prefix=FILE + ".", suffix=".tmp", dir=folder)
+    """data to path atomically, the old bytes kept in <path>.bak, both with
+    the old file's mode (a new file: mkstemp's, owner only); Die naming the
+    file when the system refuses a step, the temp file removed."""
+    tmp = ""
     try:
+        mode: int | None = None
+        if old is not None:
+            mode = os.stat(path).st_mode & 0o7777
+            with open(path + ".bak", "wb") as fh:
+                fh.write(old)
+            os.chmod(path + ".bak", mode)
+        fd, tmp = tempfile.mkstemp(prefix=FILE + ".", suffix=".tmp", dir=os.path.dirname(path))
         # Copilot's own layout isn't recorded (values hidden): two-space
         # indent and a final newline, which json.loads reads the same.
         with os.fdopen(fd, "wb") as fh:
-            fh.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass"))
+            fh.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
+    except OSError as e:
+        raise Die("can't write %s (%s); it is unchanged. Is Copilot holding it, or the folder read-only?"
+                  % (path, e.strerror or e)) from None
+    finally:
+        if tmp and os.path.exists(tmp):
             os.unlink(tmp)
-        raise
 
 
 def run(root: str, plugin: str, do_write: bool) -> int:

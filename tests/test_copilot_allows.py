@@ -395,3 +395,141 @@ def test_call_form(w, run):
     r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "copilot-allows"], cwd=d,
             env=dict(env, CLAUDECODE=None, COPILOT_CLI=None))
     assert r.rc == 1 and b"Add: commands git add" in r.out and not f.exists(), r
+
+
+# --- review fixes: denies, surrogates, runners, write failures, modes --------------
+
+@pytest.mark.checks("copilot-allows/user-deny-covers")
+def test_user_deny_covers(w):
+    """A deny in ~/.claude/settings.json covers too."""
+    d, env, _ = w
+    write(d / ".claude/settings.json", settings(["Bash(git *)"]))
+    write(d.parent / "home/.claude/settings.json", settings(deny=["Bash(git push *)"]))
+    r = ca(d, env)
+    assert r.rc == 0 and "`git:*` would also approve the deny Bash(git push *)" in r.out.decode(), r
+
+
+@pytest.mark.parametrize("rule", [
+    pytest.param(r, id="copilot-allows/runner-" + r.split("(")[1].split(" ")[0])
+    for r in ("Bash(timeout *)", "Bash(sudo *)", "Bash(env:*)", "PowerShell(pwsh *)", "Bash(npx *)", "Bash(xargs *)",
+              "PowerShell(CMD *)")])
+def test_runner_skipped(rule):
+    assert CA.map_allow(rule) == (None, "runs another command: Copilot asks")
+
+
+@pytest.mark.checks("copilot-allows/mcp-denied")
+def test_mcp_denied(w):
+    """An mcp item another instance's reader_deny names, or a settings MCP
+    deny (exact, server alone, server's every tool; the wiki's or the
+    user's), gives no approval."""
+    d, env, _ = w
+    write(d / (INST + "tracker.md"), TRACKER)
+    write(d / (INST + "other.md"), TRACKER.replace("key: tracker", "key: other").replace(
+        "  - mcp:acme/write_issue\n", "  - mcp:acme/run_read\n"))
+    write(d / ".claude/settings.json", settings(deny=["mcp__cp_only"]))
+    write(d / ".claude/settings.local.json", settings(deny=["mcp__atl-rovo__*"]))
+    write(d.parent / "home/.claude/settings.json", settings(deny=["mcp__acme__search_issues"]))
+    r = ca(d, env)
+    out = r.out.decode()
+    assert r.rc == 0 and "Add: mcp" not in out, r
+    for line in ("Skip: mcp:acme/run_read (in the reader_deny of instance other)",
+                 "Skip: mcp:cp_only/list_projects (denied in the settings: mcp__cp_only)",
+                 "Skip: mcp:atl-rovo/links (denied in the settings: mcp__atl-rovo__*)",
+                 "Skip: mcp:acme/search_issues (denied in the settings: mcp__acme__search_issues)"):
+        assert line in out, out
+
+
+@pytest.mark.checks("copilot-allows/mcp-extra-key")
+def test_mcp_extra_key(w):
+    """An mcp entry with a key of its own is the same approval."""
+    d, env, f = w
+    write(d / (INST + "tracker.md"), TRACKER)
+    have = [{"kind": "mcp", "serverName": s, "toolName": t, "extra": 1} for s, t in MCPS]
+    f.write_text(json.dumps({"locations": {key(d): {"tool_approvals": have}}}), encoding="utf-8")
+    r = ca(d, env, "--write")
+    assert r.rc == 0 and "Up to date" in r.out.decode(), r
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(b'{"locations": {}, "x": "\\ud800"}', id="copilot-allows/surrogate-value"),
+    pytest.param(b'{"locations": {"/x\\udc80.invalid": {"tool_approvals": []}}}', id="copilot-allows/surrogate-key"),
+])
+def test_surrogate_refused(raw, w):
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    f.write_bytes(raw)
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"lone surrogate" in r.err, r
+    assert f.read_bytes() == raw and [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]
+
+
+@pytest.mark.checks("copilot-allows/surrogate-path")
+@pytest.mark.skipif(IS_WIN or sys.platform == "darwin", reason="a folder name that isn't UTF-8 needs Linux")
+def test_surrogate_path(tmp_path):
+    """A wiki path that isn't UTF-8 can't be a key."""
+    raw = os.path.join(os.fsencode(tmp_path), b"w\xff")
+    os.mkdir(raw)
+    git(os.fsdecode(raw), "init", "-q")
+    with pytest.raises(CA.Die, match="isn't UTF-8"):
+        CA.location_key(os.fsdecode(raw))
+
+
+def _posix_chmod():
+    return not IS_WIN and os.geteuid() != 0
+
+
+@pytest.mark.checks("copilot-allows/write-refused")
+@pytest.mark.skipif(not _posix_chmod(), reason="chmod has no effect (Windows, or root)")
+def test_write_refused(w):
+    """A read-only Copilot folder: exit 2 naming the file, nothing changed."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    f.write_bytes(b'{"locations": {}}')
+    os.chmod(f.parent, 0o500)
+    try:
+        r = ca(d, env, "--write")
+    finally:
+        os.chmod(f.parent, 0o700)
+    assert r.rc == 2 and b"can't write " in r.err and b"permissions-config.json" in r.err, r
+    assert f.read_bytes() == b'{"locations": {}}' and [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]
+
+
+@pytest.mark.checks("copilot-allows/replace-refused")
+def test_replace_refused(w, monkeypatch):
+    """os.replace refused (Windows, while Copilot holds the file): exit 2,
+    the file unchanged, the temp file gone."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    f.write_bytes(b'{"locations": {}}')
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(CA.os, "replace", refuse)
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"can't write " in r.err and b"it is unchanged" in r.err, r
+    assert f.read_bytes() == b'{"locations": {}}'
+    assert sorted(p.name for p in f.parent.iterdir()) == ["permissions-config.json", "permissions-config.json.bak"]
+
+
+@pytest.mark.checks("copilot-allows/mode-kept")
+@pytest.mark.skipif(IS_WIN, reason="POSIX modes")
+def test_mode_kept(w):
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    f.write_bytes(b'{"locations": {}}')
+    os.chmod(f, 0o640)
+    assert ca(d, env, "--write").rc == 0
+    assert f.stat().st_mode & 0o7777 == 0o640
+    assert (f.parent / "permissions-config.json.bak").stat().st_mode & 0o7777 == 0o640
+
+
+@pytest.mark.checks("copilot-allows/copilot-home-realpath")
+@pytest.mark.skipif(IS_WIN, reason="a symlink needs privileges on Windows")
+def test_copilot_home_realpath(w, tmp_path):
+    """Home through a symlink: COPILOT_HOME at home's real folder is home."""
+    d, env, _ = w
+    (tmp_path / "real-home").mkdir()
+    os.symlink(tmp_path / "real-home", tmp_path / "link-home")
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    r = ca(d, env, extra={"HOME": posix(tmp_path / "link-home"), "COPILOT_HOME": posix(tmp_path / "real-home")})
+    assert r.rc == 2 and b"isn't a folder the wiki guard protects" in r.err, r
