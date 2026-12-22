@@ -49,8 +49,8 @@ CEILINGS = {
     # breaks the wiki (set_broken names a settings file and its fix); the guard's own JSON read (ADR 22).
     # Then up 18 by its review (#311: settings denies): a settings rule's glued * has no right boundary,
     # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
-    # NaN and a lone surrogate break the file.
-    "plugins/wiki/scripts/guard.py": 2865,
+    # NaN and a lone surrogate break the file; then up 1: the glued check reads whitespace as deny_pattern does.
+    "plugins/wiki/scripts/guard.py": 2866,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

@@ -1060,11 +1060,27 @@ def test_settings_glued_star(cmd, want, dw, guard_run):
         assert "e.g. 'r.'" in decide(bash("rmdir x"), str(dw))[1]
 
 
-def test_source_deny_star_keeps_boundary(dw, guard_run):
-    """A source deny's trailing * keeps its right boundary (unchanged)."""
+def test_source_deny_star_boundary_and_settings_copy(dw, guard_run):
+    """A source deny's trailing * keeps its right boundary (unchanged); once
+    sources settings has copied it into the settings, the copy matches as
+    Claude does, glued, so wider, with the settings message."""
     write(dw / INST / "w.md", "---\nkey: w\ntype: onenote\nreader_deny:\n  - Bash(notes-cli wipe*)\n---\n")
     check_case(guard_run, bash("notes-cli wipe all"), dw, "source_denies")
     check_case(guard_run, bash("notes-cli wipeout"), dw, "allow")
+    _settings(dw, ["Bash(notes-cli wipe*)"])
+    check_case(guard_run, bash("notes-cli wipeout"), dw, "source_denies")
+    assert "denied by the wiki's settings (.claude/settings.json: Bash(notes-cli wipe*))" in decide(
+        bash("notes-cli wipeout"), str(dw))[1]
+    assert "in the reader_deny of instance w" in decide(bash("notes-cli wipe all"), str(dw))[1]
+
+
+@pytest.mark.parametrize("rule", ["Bash(rm\t*)", "Bash(rm\n*)", "Bash(rm\f*)", "Bash(rm :*)"])
+def test_settings_star_after_whitespace_not_glued(rule, dw, guard_run):
+    """A final * after whitespace (as deny_pattern normalises it: WS) or a
+    : is not glued: the prefix keeps its right boundary."""
+    _settings(dw, [rule])
+    check_case(guard_run, bash("rm x"), dw, "source_denies")
+    check_case(guard_run, bash("rmdir x"), dw, "allow")
 
 
 def _claude_matches(rule, cmd):

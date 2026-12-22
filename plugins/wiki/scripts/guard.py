@@ -1753,7 +1753,8 @@ class Sources:
                 mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
             elif C._SHELL_RULE.match(r):
                 inner = r[r.index("(") + 1:-1]
-                glued = inner.endswith("*") and bool(inner.rstrip("*")[-1:].strip(" \t:"))
+                last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
+                glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
                 self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
         if not isinstance(deny, list) or len(good) != len(deny):
             self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
