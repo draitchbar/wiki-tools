@@ -495,6 +495,8 @@ def _main(argv: list[str]) -> int:
     inst = wrapperlib.instance(key, "codebase")
     pinned = op not in ("status", "fetch", "branches") and not op.endswith("-all") and _SHA.fullmatch(args[0])
     r = Repo(inst, args[0] if pinned else None)
+    if op not in ("status", "fetch", "branches", "resolve") and not op.endswith("-all"):
+        r.op = op  # args[0] is <rev>: a refused one says where it goes (Repo.no_rev)
     return _ops(opts)[op](r, args)
 
 
