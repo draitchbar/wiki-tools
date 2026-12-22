@@ -526,7 +526,7 @@ _MODULES = {"lint": "lint", "wiki-check": "wiki_check", "sync-status": "sync_sta
 
 
 @pytest.fixture(scope="session")
-def cli(request, run, hook_python):
+def cli(request, run, hook_python, tmp_path_factory):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
     the command `name` (lint, wiki-check, ...) in-process through wiki.main
     (sourcelib: its own main), in both modes; launcher=True in the call form
@@ -536,8 +536,11 @@ def cli(request, run, hook_python):
     as in a boundary marker's run; launcher="e2e" so only with --e2e (save's
     and sources' chosen cases). wiki-check probes the hooks' Python on PATH
     (check 10): it gets hook_python's PATH unless env sets PATH, so its
-    report doesn't depend on the machine's `py -3` / `python3`."""
+    report doesn't depend on the machine's `py -3` / `python3`; and a
+    COPILOT_HOME with no folder unless env sets one, so its report doesn't
+    read the machine's Copilot folder (copilot_allows.report)."""
     e2e = request.config.getoption("--e2e")
+    no_copilot = posix(tmp_path_factory.mktemp("no-copilot") / "none")
 
     def _cli(name, *args, cwd, env=None, input=b"", both=False, launcher=False):
         """both: separate streams and the real merged order (the call
@@ -545,6 +548,8 @@ def cli(request, run, hook_python):
         empty the merged order is the other stream)."""
         if name == "wiki-check" and "PATH" not in (env or {}):
             env = dict(env or {}, **hook_python.env())
+        if name == "wiki-check" and "COPILOT_HOME" not in (env or {}):
+            env = dict(env or {}, COPILOT_HOME=no_copilot)
         if name != "sourcelib" and (
                 launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e)):
             argv = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", name] + list(args)
