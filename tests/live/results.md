@@ -593,6 +593,18 @@ The plugin with #270 merged (`31ed2aa` or later). A personal wiki whose `gmail` 
 
 **Not seen:** an attachment, an HTML-only mail, the connector under the changed contract, Windows.
 
+### Copilot CLI on Windows, an ingest that fetches mail (2026-12-22, Copilot CLI 1.0.129)
+A work wiki with `gmail` bound to Google's server, the plugin at `d59cad9`. The owner typed the ingest; another Copilot session drove the checks. Wiki, account, thread and page names left out.
+
+**Passed.**
+- **Check and select:** five read operations bound; the label probe matched the instance's label exactly (121 threads, 120 at the previous check).
+- **Ingest:** continued from the same day's `last_checked`; 9 threads listed on one page, 8 left out by the history rows and the date, 1 fetched (one message) and taken in once; one page updated, one thread ID added to the history row.
+- **Attachments:** 2 listed, none downloaded (Copilot has no attachment download; the user saves one to `raw/`).
+- **Audit:** the new citation checked against the fetched message.
+- **Denies:** Gmail's write tools not exposed (tool filter), the contract's pass; `guard-canary` refused.
+
+**Not seen:** an HTML-only mail and a thread saved to a file (the mail came back inline as plain text); a full-page audit (the page cites over 100 sources).
+
 ## Copilot plugin per wiki (2026-12-20, Copilot CLI on Linux)
 The owner ran it interactively; the Copilot CLI version was not recorded. `wiki@wiki-tools` was installed for the user and disabled, in a wiki whose `.claude/settings.json` enables it (`templates/project-settings.json`), with no `.github/copilot/settings.json`.
 
@@ -629,3 +641,16 @@ The guard opt-out plan's spike S1-S4 (`docs/plans/guard-tool-optout.md`, 5), for
 - **S4, outside edits.** An entry added by hand with Copilot closed (`git tag`) held in the next session (`git tag v1` unasked). An entry added by hand while a session ran (`git stash`) was still there after that session saved `git mv`: Copilot rereads the file before it writes.
 
 **For phase 2a:** `Bash(<w1> <w2> *)` for a subcommand-keyed tool and `Bash(<w1> *)` for another map to one entry each; `Bash(git *)` to `git:*`, as wide as the rule; read-only git rules are skipped (no prompt to spare). `Edit(…)` and `Write(…)` are skipped (only a bare `write` exists). `Read(<dir>/**)`: `allowed_directories` spares reads and the path prompt of writes and commands there, not the write or command prompt itself; wider than the rule only where the location also holds a bare `write`; the owner's decision: never mapped. The key is the main root; no warning to close Copilot is needed.
+
+## Step J: an ingest in Copilot that fetches issues (2026-12-22, Copilot CLI 1.0.129 on Windows)
+Step J's deferred check, in a real Jira wiki on Rovo `/v2/mcp`, the plugin at `d59cad9`. The owner typed each ingest; another Copilot session drove the checks. Wiki, site, issue and page names left out.
+
+**Passed.**
+- **First try:** `atlassian-rovo`'s tools weren't loaded in the session, so `sources select jira` exited 4; after the owner fixed the server's connection, all bound operations were selected.
+- **The probe:** the user's own agent instructions forbade the `site access` call (`getAccessibleAtlassianResources`), so the session stopped the ingest at the probe instead of skipping reader selection. The owner rebound the `@copilot` items without `site access`; `sources select` then picked the scoped search as the probe, six operations, the settings check clean, and the read tests passed with no write.
+- **Ingest that fetches:** the scoped search listed 10 in-scope issues changed since the cursor and no strays; all 10 read (`view: full`), 7 with visible changes, 3 unchanged; five pages, the index and the log updated; the minute-precision cursor moved from the day before to the ingest's time.
+- **Second ingest from the cursor:** the inclusive query returned only the issue at the cursor's minute, already read and left out by the history; nothing fetched, no page changed, a nothing-new history row.
+- **Audit:** the smallest of the five changed pages read in full; its 19 dated Jira citations resolve (12 issues fetched); the 12 entries that cite the issues' current state match, including the 3 from this ingest; the 7 that cite older states agree with what the issues show now, but a live read can't confirm every superseded value.
+- **Deny:** `atlassian-rovo-executeWrite` with `{}` refused by the guard, naming the instance's `reader_deny`; no prompt shown.
+
+**Found:** an instruction outside the wiki that forbids a contract's probe stops the ingest; the binding without `site access` is the workaround, and the instruction was narrowed so a wiki's probe runs.
