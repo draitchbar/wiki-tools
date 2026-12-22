@@ -1,6 +1,6 @@
 # Built-in tools opt-out, and the wiki's allows for Copilot
 
-Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); phases 1, 1a and 1b built (#311's first pull request), their decisions in `docs/adr.md`; live check S5 done 2026-12-22 (`tests/live/results.md`) with its follow-ups; the spike and phases 2a and 2b open. This file is deleted when the rest is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
+Slug `guard-tool-optout`. Issue #311. Status: designed 2026-12-21 (two competing designs, distilled, six review rounds, the owner's decisions taken); phases 1, 1a and 1b built (#311's first pull request), their decisions in `docs/adr.md`; live check S5 done 2026-12-22 (`tests/live/results.md`) with its follow-ups; the spike done 2026-12-22 (`tests/live/results.md`, "Spike S"; Windows); phases 2a and 2b open. This file is deleted when the rest is built, the decisions going to `docs/adr.md` 3, 11, 22 and 23.
 
 ## As built (phases 1, 1a, 1b), where it differs from the text below
 The text below is the design; `docs/adr.md` 3, 11, 22 and 23 and `docs/guard.md` describe what was built. The differences:
@@ -9,6 +9,11 @@ The text below is the design; `docs/adr.md` 3, 11, 22 and 23 and `docs/guard.md`
 - The prefix false positive: a known `google` also covers `google-x-…` (a server `google-x`), not `google_x-…`.
 - Settings denies: a `*` glued to a word (`Bash(rm*)`) has no right boundary, as in Claude; a line is an MCP deny only when the whole rule is one; a broken file's valid lines still hold; NaN, an empty file or a lone surrogate break the file. `wiki_settings` reads the files again for `wiki-check`, with tests that keep the two readers equal.
 - Size: `guard.py` grew instead of shrinking (2839 on main, 2866 built; ceiling 2866): the move took out 62 lines, the review fixes and 1b added more than planned. `guard_copilot.py` is about 180 lines.
+
+## Spike S (2026-12-22, Windows), where it settles the text below
+Results in `tests/live/results.md`, "Spike S".
+- 2.3: identifiers are as the rows guess (`git add`, `git commit`, `pdftotext`; one entry per identifier); `Bash(git *)` maps to `git:*` (as wide as the rule, `copilot help permissions`); `git status/log/diff/branch` are unasked, so skipped. No path-scoped `read` or `write` approval exists: `Edit(…)`, `Write(…)` skipped. `allowed_directories` spares reads and the path prompt only, a write or command there still meets its own prompt; it is wider than `Read(<dir>/**)` only where the location holds a bare `{"kind":"write"}`. Whether to map `Read(<dir>/**)` (always, only without a bare `write`, or never) is the owner's open decision.
+- 2.4: the key is the main worktree's root in Copilot's long spelling; a linked worktree uses it. Copilot rereads the file before it writes and keeps outside edits (S4): the "close Copilot first" warning is not needed; the `.bak` and atomic write stay.
 
 ## Goal and requirements
 - **Unknown tools pass.** The guard refuses every tool it doesn't classify (`hookjson.kind()` returns `unknown`, `known_tool` refuses it: `hookjson.py:146-154`, `guard.py:2016-2020`), so each new Claude or Copilot built-in is blocked until a release adds it to `HARMLESS` (#281, #282, #304, Copilot's `fetch_copilot_cli_documentation`). New default: the guard checks what it opts into (shell, write, read, MCP, a short named deny list of dangerous built-ins) and leaves every other tool to the client's own permission system. The same in both clients, no client switch (ADR 23).
