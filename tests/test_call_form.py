@@ -478,9 +478,9 @@ def test_bare_path_refused(arg, part, gw):  # noqa: F811
 
 
 _PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative for a | or a "
-            "group, the case-insensitive flag for (?i), a pathspec or exclude for a regex on the path "
-            "(no leading /), else (an end anchor $, anything else) a pattern file, as codebase's "
-            "SOURCE.md says.")
+            "group, the source's case-insensitive flag for (?i) or its path filter for a regex on the "
+            "path (no leading /) if it has them, else (an end anchor $, anything else) a pattern file, "
+            "as codebase's SOURCE.md says.")
 
 
 @pytest.mark.parametrize("args,hint", [
@@ -519,12 +519,12 @@ def test_text_form(args, hint, gw):  # noqa: F811
     pytest.param("'say\"x'", id="double-quote")])
 def test_text_form_names_swaps(text, gw):  # noqa: F811
     """The refused regex forms of step K's replay (issue #322) get the
-    swaps the wrapper already has: -e per alternative, the case-insensitive
-    flag, a pathspec or exclude, else a pattern file."""
+    swaps, source-neutrally: -e per alternative, the source's case-insensitive
+    flag or path filter if it has them, else a pattern file."""
     d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref " + text), agent="a1")
     assert d == "deny" and "not in the call form" in why, (text, why)
-    for swap in ("one -e per alternative for a | or a group", "the case-insensitive flag for (?i)",
-                 "a pathspec or exclude for a regex on the path (no leading /)",
+    for swap in ("one -e per alternative for a | or a group", "the source's case-insensitive flag for (?i)",
+                 "its path filter for a regex on the path (no leading /) if it has them",
                  "else (an end anchor $, anything else) a pattern file, as codebase's SOURCE.md says."):
         assert swap in why, (text, why)
 
