@@ -12,7 +12,7 @@ The text below is the design; `docs/adr.md` 3, 11, 22 and 23 and `docs/guard.md`
 
 ## Spike S (2026-12-22, Windows), where it settles the text below
 Results in `tests/live/results.md`, "Spike S".
-- 2.3: identifiers are as the rows guess (`git add`, `git commit`, `pdftotext`; one entry per identifier); `Bash(git *)` maps to `git:*` (as wide as the rule, `copilot help permissions`); `git status/log/diff/branch` are unasked, so skipped. No path-scoped `read` or `write` approval exists: `Edit(…)`, `Write(…)` skipped. `allowed_directories` spares reads and the path prompt only, a write or command there still meets its own prompt; it is wider than `Read(<dir>/**)` only where the location holds a bare `{"kind":"write"}`. Whether to map `Read(<dir>/**)` (always, only without a bare `write`, or never) is the owner's open decision.
+- 2.3: identifiers are as the rows guess (`git add`, `git commit`, `pdftotext`; one entry per identifier); `Bash(git *)` maps to `git:*` (as wide as the rule, `copilot help permissions`); `git status/log/diff/branch` are unasked, so skipped. No path-scoped `read` or `write` approval exists: `Edit(…)`, `Write(…)` skipped. `allowed_directories` spares reads and the path prompt only, a write or command there still meets its own prompt; it is wider than `Read(<dir>/**)` only where the location holds a bare `{"kind":"write"}`. `Read(<dir>/**)` is never mapped (the owner's decision, 2026-12-22): skipped, "Copilot asks". A wiki soon holds a bare `write` (Copilot offers it at every write prompt), which would make a saved folder wider than the rule; the price is one prompt per session ("read files in the listed directory for this session").
 - 2.4: the key is the main worktree's root in Copilot's long spelling; a linked worktree uses it. Copilot rereads the file before it writes and keeps outside edits (S4): the "close Copilot first" warning is not needed; the `.bak` and atomic write stay.
 
 ## Goal and requirements
@@ -161,7 +161,7 @@ Two sources, split by kind:
 | An allow whose Copilot match covers a `permissions.deny` rule | skipped, naming the deny | Copilot holds no deny |
 | A bound `mcp:<s>/<t>` item (2.2) | `{"kind":"mcp","serverName":"<s>","toolName":"<t>"}` | the guard's own test (no `github` in the Copilot name before its last `-`, `guard.py:1816-1817`), so no approval is written for a name the guard never opens; a tool bound with limits keeps them in the guard |
 | `mcp__…` lines in settings.json | skipped | MCP comes from the bindings |
-| `Read(<dir>/**)` | a path-scoped `read` approval if S2 finds one; `<dir>` into `allowed_directories` only if S2 shows an entry there spares reads alone; else skipped | an allowed directory may be path access for every file tool, wider than the rule |
+| `Read(<dir>/**)` | skipped, "Copilot asks" (spike S2: no path-scoped `read`; `allowed_directories` not used, the owner's decision 2026-12-22) | an allowed directory may be path access for every file tool, wider than the rule |
 | `Edit(…)`, `Write(…)` | skipped unless S2 finds a path-scoped `write` | a bare `{"kind":"write"}` approves every write in the location |
 | Cloud names, `WebFetch(…)`, anything else | skipped | no Copilot counterpart |
 
