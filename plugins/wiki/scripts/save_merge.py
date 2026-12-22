@@ -162,8 +162,8 @@ def stage(g: save.Git, paths: list[str]) -> str | None:
     nul = "".join(p + "\0" for p in paths).encode("utf-8", "surrogateescape")
     try:
         r = g.run("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul", input=nul)
-    except save.Refused as e:  # git couldn't be started
-        why = e.reason
+    except Exception as e:  # git couldn't be started (a Refused, maybe of a second copy of save)
+        why = str(getattr(e, "reason", "") or "%s: %s" % (type(e).__name__, e))
     else:
         if r.returncode == 0:
             return None

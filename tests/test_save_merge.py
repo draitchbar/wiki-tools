@@ -365,6 +365,30 @@ def test_stage_not_started(wk, monkeypatch):
                                  "started: too long); stage them with the merge\n")
 
 
+@pytest.mark.checks("save/resolve-stage-other-refused")
+def test_stage_other_refused(wk, monkeypatch):
+    """A Refused of another copy of save (save.py run as __main__ while
+    save_merge imports save) is a failed stage too, not a refusal."""
+    setup(wk, {"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS}, {"raw/sync-log.md": SYNC_OURS})
+    real = save.Git.run
+
+    class Refused(Exception):
+        def __init__(self, reason):
+            super().__init__(reason)
+            self.reason = reason
+
+    def run(self, *args, input=b""):
+        if args[:2] == ("--literal-pathspecs", "add"):
+            raise Refused("git can't be started: gone")
+        return real(self, *args, input=input)
+    monkeypatch.setattr(save.Git, "run", run)
+    r = wk.save()
+    assert r.rc == 3, r
+    assert so(r) == "conflict: raw/sync-log.md\n"
+    assert se(r) == SOME_LEFT + ("save: warning: couldn't stage raw/sync-log.md (git can't be started: gone); "
+                                 "stage them with the merge\n")
+
+
 @pytest.mark.checks("save/resolve-stage-literal")
 def test_stage_literal(wk):
     """The add takes its paths literally: wiki/[ab].md staged, wiki/a.md
