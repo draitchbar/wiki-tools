@@ -829,7 +829,8 @@ def _approvals_line(w, cli, env):
 
 @pytest.mark.checks("wiki-check/copilot-approvals-no-folder", "wiki-check/copilot-approvals-missing",
                     "wiki-check/copilot-approvals-complete", "wiki-check/copilot-approvals-unreadable",
-                    "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-git-call")
+                    "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-git-call",
+                    "wiki-check/copilot-approvals-malformed-approval")
 def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
     """No Copilot folder: no line. Approvals missing: INFO with the terminal
     line, also inside a session (read-only: only the write command refuses
@@ -841,8 +842,8 @@ def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
     assert _approvals_line(w, cli, env) == []
     cop.mkdir()
     line = "%s copilot-allows --write" % save.wiki_call(save.call_root(posix(PLUGIN))[0])
-    want = ["- INFO 3 of the wiki's allows aren't in Copilot's saved approvals; Copilot will ask for them. Run in a "
-            "terminal outside the session, from inside the wiki: `%s`" % line]
+    want = ["- INFO Copilot's saved approvals lack 3 approvals the wiki's allows and bindings give; Copilot will ask "
+            "for them. Run in a terminal outside the session, from inside the wiki: `%s`" % line]
     assert _approvals_line(w, cli, env) == want
     r = wc(cli, w, dict(env, CLAUDECODE="1"))
     assert r.rc == 0 and want[0] + "\n" in text(r), text(r)
@@ -858,6 +859,12 @@ def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
     assert len(got) == 1 and got[0].startswith("- INFO Copilot's saved approvals can't be compared with the wiki's "
                                                "allows: %s isn't UTF-8 JSON (" % (cop / "permissions-config.json")), got
     assert got[0].endswith(").") and "nothing written" not in got[0], got
+    raw = json.dumps({"locations": {"/x.invalid": {"tool_approvals": [{"kind": "mcp", "serverName": [1], "toolName": "x"}]}}})
+    write(cop / "permissions-config.json", raw)
+    r = wc(cli, w, env)
+    got = _approvals_line(w, cli, env)
+    assert r.rc == 0 and "internal error" not in text(r) and len(got) == 1, text(r)
+    assert got[0].startswith("- INFO Copilot's saved approvals can't be compared") and "isn't the shape Copilot writes" in got[0], got
     write(cop / "permissions-config.json", before.decode())
     _, calls = _counted(cli, w, monkeypatch, env)
     assert len([c for c in calls if not c[1].startswith("--git-dir=")]) == GIT_CALLS + 1, calls

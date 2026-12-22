@@ -66,10 +66,13 @@ SUBCOMMAND_KEYED = frozenset({"git", "gh", "npm"})
 UNASKED = frozenset({"git status", "git log", "git diff", "git branch"})
 # Commands that run another command (a wrapper, a shell, a launcher):
 # "<w>:*" for one would approve whatever it runs, denied or not.
-# Interpreters too: "python:*" would approve any code it is given.
-RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo", "doas", "bash", "sh", "zsh",
-                     "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx",
-                     "python", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php", "uv"})
+# Interpreters too (and _INTERPRETER): "python:*" would approve any code it is given.
+RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo", "doas", "su", "runas", "bash", "sh",
+                     "zsh", "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx",
+                     "deno", "bun", "uv", "watch", "flock", "wsl", "ssh", "find", "make", "iex", "invoke-expression",
+                     "start-process", "invoke-command"})
+# An interpreter by its stem, a version and Windows' "w" form allowed (python3.12, pythonw).
+_INTERPRETER = re.compile(r"(python|pypy|py|node|perl|ruby|php|rscript|java|dotnet)[0-9.]*w?\Z")
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
@@ -88,7 +91,9 @@ def command_ident(rule: str) -> tuple[str | None, str]:
         words = words[:-1] + ([tail[:-2]] if tail != "*" else [])
     if not words or not all(_WORD.match(w) for w in words):
         return None, _ASKS + ": a path, glob, quote, variable or option Copilot's identifier can't hold"
-    if lower(words[0]) in RUNNERS:
+    w1 = lower(words[0])
+    w1 = w1[:-4] if w1.endswith(".exe") else w1
+    if w1 in RUNNERS or _INTERPRETER.match(w1):
         return None, "runs another command: " + _ASKS
     if " ".join(words[:2]) in UNASKED:
         return None, "read-only: Copilot runs it without asking"
@@ -213,7 +218,17 @@ def copilot_dir(root: str) -> str:
     """Copilot's folder, as the guard protects it: COPILOT_HOME when set
     (absolute, no '.' or '..', not a filesystem root, home, the wiki or a
     folder above either), else ~/.copilot. Die on a COPILOT_HOME the guard
-    wouldn't protect."""
+    wouldn't protect, and on a folder Python can't open (on Windows a
+    drive-less /x, sourcelib.native)."""
+    try:
+        d = _folder(root)
+        sourcelib.native(d)
+    except sourcelib.GitBashPath as e:
+        raise Die("%s; fix COPILOT_HOME or HOME first." % e) from None
+    return d
+
+
+def _folder(root: str) -> str:
     v = os.environ.get("COPILOT_HOME", "")
     if not v:
         return home() + "/.copilot"
@@ -282,7 +297,8 @@ def load(path: str) -> tuple[bytes | None, dict[str, Any]]:
         apps = entry.get("tool_approvals", []) if isinstance(entry, dict) else None
         bad = bad or not isinstance(apps, list) or not all(isinstance(a, dict) for a in apps) or any(
             a.get("kind") == "commands" and not (isinstance(a.get("commandIdentifiers"), list) and all(
-                isinstance(i, str) for i in a["commandIdentifiers"])) for a in apps)
+                isinstance(i, str) for i in a["commandIdentifiers"])) for a in apps) or any(
+            not isinstance(a.get(f, ""), str) for a in apps for f in ("kind", "serverName", "toolName"))
     if not bad and _SURROGATE.search(json.dumps(data, ensure_ascii=False)):
         raise Die("%s holds a lone surrogate (\\ud800-\\udfff), which can't be written back as UTF-8; "
                   "nothing written." % path)
@@ -366,7 +382,8 @@ def run(root: str, plugin: str, do_write: bool) -> int:
 
 def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
     """wiki-check's line, (level OK/INFO, text, ""), as wiki_settings.report:
-    none without a Copilot folder (a machine without Copilot); OK when the
+    none without a Copilot folder (a machine without Copilot), or without
+    its file when there is nothing to add; OK when the
     wiki's location has every approval the command would add; else INFO,
     with the terminal line, or why the file can't be compared (a refusal of
     the command's). Read-only, so it also runs inside a session."""
@@ -375,8 +392,10 @@ def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
         if not os.path.isdir(sourcelib.native(folder)):
             return []
         path = sourcelib.native(folder + "/" + FILE)
-        data = load(path)[1]
+        old, data = load(path)
         idents, mcps, _ = wanted(root, plugin)
+        if old is None and not idents and not mcps:
+            return []  # no file, and nothing to add to one
         _, ids, ms = missing(data, location_key(root), idents, mcps)
     except Die as e:
         why = re.sub(r"; nothing written\.\Z", ".", str(e))
@@ -386,8 +405,10 @@ def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
     croot, bad = save.call_root(plugin)
     line = ("`%s copilot-allows --write`" % save.wiki_call(croot) if not bad else
             "the plugin's `scripts/wiki.py copilot-allows --write` (its path %s, so no line is given)" % bad)
-    return [("INFO", "%d of the wiki's allows aren't in Copilot's saved approvals; Copilot will ask for them. "
-             "Run in a terminal outside the session, from inside the wiki: %s" % (len(ids) + len(ms), line), "")]
+    n = len(ids) + len(ms)
+    return [("INFO", "Copilot's saved approvals lack %d approval%s the wiki's allows and bindings give; Copilot will "
+             "ask for them. Run in a terminal outside the session, from inside the wiki: %s"
+             % (n, "" if n == 1 else "s", line), "")]
 
 
 def _main(argv: list[str]) -> int:

@@ -278,6 +278,11 @@ def test_home_copilot(w):
     pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": "commands", "commandIdentifiers": "git"}]}}}',
                  id="copilot-allows/malformed-identifiers"),
     pytest.param(b'{"locations": {}, "locations": {}}', id="copilot-allows/malformed-duplicate-key"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": "mcp", "serverName": [1], "toolName": "x"}]}}}',
+                 id="copilot-allows/malformed-server-name"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": "mcp", "serverName": "a", "toolName": null}]}}}',
+                 id="copilot-allows/malformed-tool-name"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": {"k": 1}}]}}}', id="copilot-allows/malformed-kind"),
     pytest.param(b'{"locations": {}, "n": NaN}', id="copilot-allows/malformed-nan"),
 ])
 def test_malformed_untouched(raw, w):
@@ -413,7 +418,9 @@ def test_user_deny_covers(w):
     pytest.param(r, id="copilot-allows/runner-" + r.split("(")[1].split(" ")[0])
     for r in ("Bash(timeout *)", "Bash(sudo *)", "Bash(env:*)", "PowerShell(pwsh *)", "Bash(npx *)", "Bash(xargs *)",
               "PowerShell(CMD *)", "Bash(python3 *)", "Bash(py:*)", "PowerShell(node *)", "Bash(uv *)",
-              "Bash(perl *)")])
+              "Bash(perl *)", "Bash(python3.12 *)", "Bash(pythonw *)", "PowerShell(Python.EXE *)", "Bash(node22 *)",
+              "PowerShell(Invoke-Expression *)", "PowerShell(iex *)", "Bash(ssh *)", "Bash(find *)", "Bash(make *)",
+              "Bash(wsl *)", "Bash(java *)")])
 def test_runner_skipped(rule):
     assert CA.map_allow(rule) == (None, "runs another command: Copilot asks")
 
@@ -565,8 +572,8 @@ def test_report_levels(w):
     write(d / (INST + "tracker.md"), TRACKER)
     assert _report(d, dict(env, COPILOT_HOME=posix(d.parent / "none"))) == []
     (lvl, text, fix), = _report(d, dict(env, CLAUDECODE="1"))
-    assert lvl == "INFO" and fix == "" and text.startswith("5 of the wiki's allows aren't in Copilot's saved "
-                                                           "approvals; Copilot will ask for them."), text
+    assert lvl == "INFO" and fix == "" and text.startswith("Copilot's saved approvals lack 5 approvals the wiki's "
+                                                           "allows and bindings give; Copilot will ask for them."), text
     assert text.endswith("copilot-allows --write`") and "scripts/wiki.py' copilot-allows" in text, text
     assert not f.exists()
     assert ca(d, env, "--write").rc == 0
@@ -591,3 +598,50 @@ def test_report_bad_settings(w):
     write(d / ".claude/settings.json", "{")
     (lvl, text, _), = _report(d, env)
     assert lvl == "INFO" and "isn't valid JSON" in text and not f.exists(), text
+
+
+@pytest.mark.checks("copilot-allows/report-one", "copilot-allows/report-nothing-no-file",
+                    "copilot-allows/report-nothing-with-file")
+def test_report_count_and_nothing(w):
+    """One missing approval in the singular. Nothing to add and no file: no
+    line; nothing to add and a file: OK."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    (_, text, _), = _report(d, env)
+    assert text.startswith("Copilot's saved approvals lack 1 approval the wiki's allows and bindings give;"), text
+    write(d / ".claude/settings.json", settings(["Read(notes/**)"]))
+    assert _report(d, env) == []
+    f.write_text('{"locations": {}}', encoding="utf-8")
+    assert [lvl for lvl, _, _ in _report(d, env)] == ["OK"]
+
+
+@pytest.mark.checks("copilot-allows/report-malformed-approval")
+def test_report_malformed_approval(w):
+    """An approval whose serverName isn't a string: INFO, no exception."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    raw = json.dumps({"locations": {key(d): {"tool_approvals": [{"kind": "mcp", "serverName": [1], "toolName": "x"}]}}})
+    f.write_text(raw, encoding="utf-8")
+    (lvl, text, _), = _report(d, env)
+    assert lvl == "INFO" and "isn't the shape Copilot writes" in text, text
+    assert f.read_text(encoding="utf-8") == raw
+
+
+@pytest.mark.checks("copilot-allows/git-bash-copilot-home")
+def test_git_bash_copilot_home(w, monkeypatch):
+    """A folder sourcelib.native can't open (on Windows a drive-less /x) is
+    a refusal of the command, exit 2, and an INFO line in the report."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    real = CA.sourcelib.native
+
+    def native(p):
+        if p.startswith(posix(f.parent)):
+            raise CA.sourcelib.GitBashPath("%s is a Git Bash path, which Python on Windows can't use" % p)
+        return real(p)
+    monkeypatch.setattr(CA.sourcelib, "native", native)
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"is a Git Bash path" in r.err and b"fix COPILOT_HOME or HOME first" in r.err, r
+    (lvl, text, _), = _report(d, env)
+    assert lvl == "INFO" and "is a Git Bash path" in text, text
+    assert not f.exists()
