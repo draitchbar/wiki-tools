@@ -169,7 +169,7 @@ Shell tools (Bash, PowerShell, Monitor's command):
   checks as a plain script call is (also from PowerShell and Monitor).
   Any other command with a token ending in /scripts/wiki.py is refused:
   guard-canary always (its message shows the guard runs), hook,
-  install-source-file and unknown commands by name, a lookalike wiki.py, a grammar failure with the
+  install-source-file, copilot-allows and unknown commands by name, a lookalike wiki.py, a grammar failure with the
   reason. save: save_form, save_ask (quoted paths allowed, no space in
   a path).
 Write tools (Write, Edit, MultiEdit, NotebookEdit; Copilot's patch is an
@@ -473,7 +473,7 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
-# install-source-file (the user's), hook (the hooks') and guard-canary
+# install-source-file and copilot-allows (the user's), hook (the hooks') and guard-canary
 # (always refused) are not among them. Each but run and expand-saved was
 # once a .sh script of the plugin's (scripts/<command>.sh, old_script).
 MODEL_CALLABLE = frozenset({"ocr", "sync-status", "lint", "wiki-check", "sources", "decode-download",
@@ -505,6 +505,7 @@ _ROOT_QUOTES = frozenset("\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u00ab
 _NOT_CALLABLE = {
     "hook": "the hooks run it, never a tool call",
     "install-source-file": "the user installs source files, in a terminal outside the session",
+    "copilot-allows": "the user writes Copilot's saved approvals, in a terminal outside the session",
 }
 
 # save: the arguments that save only free paths; any other argument is
@@ -1420,7 +1421,7 @@ class Context:
         allows, else (None, the reason to refuse it). (None, None) for any
         other call. Once per call (the command doesn't change). In order:
         guard-canary; a command no tool call may run (hook,
-        install-source-file, any other not in MODEL_CALLABLE);
+        install-source-file, copilot-allows, any other not in MODEL_CALLABLE);
         a wiki.py that isn't this plugin's; the grammar; a call run outside
         the wiki; run's type and wrapper."""
         if self._wiki_check is None:

@@ -51,7 +51,8 @@ CEILINGS = {
     # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
     # NaN and a lone surrogate break the file; then up 1: the glued check reads whitespace as deny_pattern does.
     # Then up 1 by #322: form_hint names the call form's regex swaps (merged beside #311, each under alone).
-    "plugins/wiki/scripts/guard.py": 2867,
+    # Then up 1 by #311 (phase 2a): copilot-allows refused from a tool call by name (_NOT_CALLABLE).
+    "plugins/wiki/scripts/guard.py": 2868,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.

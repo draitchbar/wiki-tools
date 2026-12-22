@@ -1,0 +1,397 @@
+"""`wiki.py copilot-allows [--write]` (copilot_allows.py, #311): the wiki's
+Claude allows and bound mcp: items as Copilot CLI's saved approvals, in
+the wiki's location of permissions-config.json. In-process through
+wiki.main (docs/adr.md, 6) against a fake COPILOT_HOME (or home) in
+tmp_path: one case per mapping row, the deny cover, the never-wider skips;
+the merge (other locations, keys and the user's entries kept, only what
+is missing appended, idempotent, a .bak); a malformed file left byte for
+byte; a missing file created; the key of a linked worktree (a real `git
+worktree add`); Windows key matching by normcase; the refusals (a session,
+COPILOT_HOME, no Copilot folder). One case through the call form, a real
+process. Made-up servers and tools only."""
+
+import json
+import ntpath
+import os
+import sys
+
+import copilot_allows as CA
+import guard
+import hookjson
+import pytest
+import wiki
+
+from conftest import IS_WIN, SCRIPTS_P, call_main, git, posix, write
+
+INST = ".claude/sources/instances/"
+TRACKER = """---
+key: tracker
+type: jira
+site: example.atlassian.net
+state:
+  - last_checked
+reader:
+  - search: mcp:acme/search_issues
+  - read issue: mcp:acme/run_read name=getIssue
+  - find project: mcp:cp_only/list_projects @copilot
+  - list comments: mcp__plugin_rdr_rdr__comments
+  - count: mcp:acme/write_issue
+  - site access: mcp:ex_GitHub/search_code
+  - list remote links: mcp:atl-rovo/links
+reader_deny:
+  - mcp:acme/write_issue
+---
+"""
+MCPS = [("acme", "search_issues"), ("acme", "run_read"), ("cp_only", "list_projects"), ("atl-rovo", "links")]
+
+
+def settings(allow=(), deny=()):
+    return json.dumps({"permissions": {"allow": list(allow), "deny": list(deny)}}, indent=2) + "\n"
+
+
+@pytest.fixture
+def w(tmp_path):
+    """A wiki (git, CLAUDE.md), an empty home, a Copilot folder in
+    COPILOT_HOME: (wiki, env, the file)."""
+    git(tmp_path, "init", "-q", "w")
+    d = tmp_path / "w"
+    write(d / "CLAUDE.md", "# W\n")
+    (tmp_path / "home").mkdir()
+    (tmp_path / "cop").mkdir()
+    env = {"HOME": posix(tmp_path / "home"), "USERPROFILE": None, "COPILOT_HOME": posix(tmp_path / "cop")}
+    return d, env, tmp_path / "cop" / "permissions-config.json"
+
+
+def ca(d, env, *args, extra=None):
+    return call_main(wiki.main, ["copilot-allows", *args], cwd=d, env=dict(env, **(extra or {})))
+
+
+def key(d):
+    return os.path.normpath(os.path.realpath(d))
+
+
+def approvals(f, d):
+    data = json.loads(f.read_bytes())
+    return data["locations"][CA.find_key(data["locations"], key(d))]["tool_approvals"]
+
+
+# --- the mapping, one row each ---------------------------------------------------
+
+@pytest.mark.parametrize("rule,want", [
+    pytest.param("Bash(git add *)", "git add", id="copilot-allows/map-two-words"),
+    pytest.param("Bash(git commit:*)", "git commit", id="copilot-allows/map-colon-star"),
+    pytest.param("PowerShell(gh pr *)", "gh pr", id="copilot-allows/map-powershell"),
+    pytest.param("Bash(pdftotext *)", "pdftotext:*", id="copilot-allows/map-one-word"),
+    pytest.param("Bash(pdftotext:*)", "pdftotext:*", id="copilot-allows/map-one-word-colon"),
+    pytest.param("Bash(git *)", "git:*", id="copilot-allows/map-git-star"),
+])
+def test_mapped(rule, want):
+    assert CA.map_allow(rule) == (want, "")
+
+
+@pytest.mark.parametrize("rule,why", [
+    pytest.param("Bash(git status *)", "read-only", id="copilot-allows/skip-git-status"),
+    pytest.param("Bash(git log *)", "read-only", id="copilot-allows/skip-git-log"),
+    pytest.param("Bash(git diff:*)", "read-only", id="copilot-allows/skip-git-diff"),
+    pytest.param("Bash(git branch *)", "read-only", id="copilot-allows/skip-git-branch"),
+    # Copilot keys gh by its first subcommand: `gh issue` would approve `gh issue close`.
+    pytest.param("Bash(gh issue view *)", "every `gh issue` command", id="copilot-allows/skip-deeper"),
+    # A tool not keyed by its subcommand: Copilot's identifier is the name alone.
+    pytest.param("Bash(acme-cli fetch *)", "every `acme-cli` command", id="copilot-allows/skip-not-keyed"),
+    pytest.param("Bash(pdftotext)", "an exact rule", id="copilot-allows/skip-exact"),
+    pytest.param("Bash(bash .claude/sources/types/acme/read.sh *)", "a path", id="copilot-allows/skip-wrapper"),
+    pytest.param("Bash(bash */plugins/rdr/scripts/rdr.sh status)", "a path", id="copilot-allows/skip-glob-path"),
+    pytest.param("Bash(./tool *)", "a path", id="copilot-allows/skip-relative"),
+    pytest.param("Bash(cat ~/notes *)", "a path", id="copilot-allows/skip-home"),
+    pytest.param("Bash(echo 'a b' *)", "quote", id="copilot-allows/skip-quote"),
+    pytest.param("Bash(git* *)", "glob", id="copilot-allows/skip-glob"),
+    pytest.param("Bash(*)", "glob", id="copilot-allows/skip-star"),
+    pytest.param("Bash(git -C x *)", "option", id="copilot-allows/skip-option"),
+    pytest.param("mcp__acme__search_issues", "reader bindings", id="copilot-allows/skip-mcp-line"),
+    pytest.param("Read(~/.cache/wiki-sources/**)", "no approval for a path", id="copilot-allows/skip-read"),
+    pytest.param("Edit(~/.cache/wiki-sources/w/k/**)", "no approval for a path", id="copilot-allows/skip-edit"),
+    pytest.param("Write(notes/**)", "no approval for a path", id="copilot-allows/skip-write"),
+    pytest.param("WebFetch(domain:example.com)", "no Copilot counterpart", id="copilot-allows/skip-webfetch"),
+    pytest.param("Bash", "no Copilot counterpart", id="copilot-allows/skip-bare-tool"),
+])
+def test_skipped(rule, why):
+    ident, got = CA.map_allow(rule)
+    assert ident is None and why in got, got
+
+
+@pytest.mark.parametrize("ident,deny,hit", [
+    pytest.param("git:*", "Bash(git push *)", True, id="copilot-allows/cover-git-star"),
+    pytest.param("git commit", "Bash(git commit --amend *)", True, id="copilot-allows/cover-deeper"),
+    pytest.param("git commit", "Bash(git push:*)", False, id="copilot-allows/cover-other-sub"),
+    pytest.param("pdftotext:*", "PowerShell(pdf* *)", True, id="copilot-allows/cover-glob"),
+    pytest.param("git add", "Bash(*)", True, id="copilot-allows/cover-star"),
+    pytest.param("git add", "Bash", True, id="copilot-allows/cover-bare"),
+    pytest.param("git add", "Bash(rm *)", False, id="copilot-allows/cover-unrelated"),
+    pytest.param("git:*", "PowerShell(Git Push *)", True, id="copilot-allows/cover-case"),
+    pytest.param("git add", "mcp__acme__write_issue", False, id="copilot-allows/cover-mcp"),
+])
+def test_covered_deny(ident, deny, hit):
+    assert CA.covered_deny(ident, [deny]) == (deny if hit else None)
+
+
+# --- the whole run ---------------------------------------------------------------
+
+@pytest.mark.checks("copilot-allows/dry-run-and-write")
+def test_dry_run_and_write(w):
+    """The template's allows, a deny-covered one, the bindings: the dry run
+    lists them, exit 1, nothing written; --write writes them, exit 0; the
+    next dry run is up to date."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(
+        ["Bash(git status *)", "Bash(git add *)", "Bash(git commit *)", "Bash(pdftotext *)", "Bash(git *)",
+         "Read(~/.cache/wiki-sources/**)", "mcp__acme__search_issues"], ["Bash(git push *)"]))
+    write(d / (INST + "tracker.md"), TRACKER)
+    r = ca(d, env)
+    assert r.rc == 1 and r.err == b"", r
+    out = r.out.decode()
+    assert not f.exists()
+    assert "Location: %s\n" % key(d) in out and "permissions-config.json" in out, out
+    assert "Add: commands git add, git commit, pdftotext:*\n" in out, out
+    assert "Skip: Bash(git *) (Copilot's approval `git:*` would also approve the deny Bash(git push *))" in out
+    assert "Skip: mcp:acme/write_issue (in the reader_deny of instance tracker)" in out
+    assert "Skip: mcp:ex_GitHub/search_code (the guard never opens it in Copilot: github" in out
+    assert "Skip: Read(~/.cache/wiki-sources/**) (Copilot asks" in out
+    assert out.endswith("7 approval(s) to add; run again with --write to add them.\n"), out
+    r = ca(d, env, "--write")
+    assert r.rc == 0 and r.out.decode().endswith("Added 7 approval(s).\n"), r
+    assert approvals(f, d) == [{"kind": "commands", "commandIdentifiers": ["git add", "git commit", "pdftotext:*"]}] + [
+        {"kind": "mcp", "serverName": s, "toolName": t} for s, t in MCPS]
+    assert not (f.parent / "permissions-config.json.bak").exists()
+    assert [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]  # no temp file left
+    before = f.read_bytes()
+    for args in ((), ("--write",)):
+        r = ca(d, env, *args)
+        assert r.rc == 0 and r.out.decode().endswith("Up to date: nothing to add.\n"), r
+    assert f.read_bytes() == before
+
+
+@pytest.mark.checks("copilot-allows/mcp-parity-with-guard")
+def test_mcp_parity_with_guard(w):
+    """The mcp approvals are exactly the Copilot names the guard opens
+    (Sources.copilot_open), minus reader_deny."""
+    d, env, _ = w
+    write(d / (INST + "tracker.md"), TRACKER)
+    got = []
+
+    def opened():
+        call = hookjson.parse(json.dumps({"hook_event_name": "PreToolUse", "cwd": posix(d), "tool_name": "x-y",
+                                          "tool_input": {}, "session_id": "t", "tool_use_id": "x"}).encode())
+        got.append(guard.Context(call).sources.copilot_open)
+    call_main(opened, None, cwd=d, env=dict(env, CLAUDE_PROJECT_DIR=posix(d)))
+    items, _ = CA.mcp_items(posix(d), CA.C.PLUGIN)
+    assert {"%s-%s" % i for i in items} == got[0] - {"acme-write_issue"}
+    assert items == MCPS
+
+
+@pytest.mark.checks("copilot-allows/user-settings-rule")
+def test_user_settings_rule(w):
+    """A binding's allow met only in ~/.claude/settings.json counts, as
+    check-settings counts it; the wiki's own allows come first."""
+    d, env, f = w
+    inst = TRACKER.replace("reader_deny:", "  - list comments: Bash(acme-cli *)\nreader_deny:")
+    write(d / (INST + "tracker.md"), inst)
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    r = ca(d, env)
+    assert "Add: commands git add\n" in r.out.decode(), r
+    write(d.parent / "home/.claude/settings.json", settings(["Bash(acme-cli *)"]))
+    r = ca(d, env)
+    assert "Add: commands git add, acme-cli:*\n" in r.out.decode(), r
+
+
+@pytest.mark.checks("copilot-allows/local-deny")
+def test_local_deny(w):
+    """A deny in settings.local.json covers too."""
+    d, env, _ = w
+    write(d / ".claude/settings.json", settings(["Bash(pdftotext *)"]))
+    write(d / ".claude/settings.local.json", settings(deny=["Bash(pdftotext -x *)"]))
+    r = ca(d, env)
+    assert r.rc == 0 and "would also approve the deny Bash(pdftotext -x *)" in r.out.decode(), r
+
+
+@pytest.mark.checks("copilot-allows/merge-keeps-everything")
+def test_merge_keeps_everything(w):
+    """Other locations, other keys, the user's own entries and the key's
+    spelling stay; an identifier listed in any commands entry is present;
+    only what is missing is appended, as one commands entry; a .bak of the
+    old bytes."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)", "Bash(git commit *)", "Bash(git mv *)"]))
+    write(d / (INST + "tracker.md"), TRACKER)
+    k = key(d)
+    old = {"version": 3, "locations": {
+        "/elsewhere.invalid/repo": {"tool_approvals": [{"kind": "write"}]},
+        k: {"allowed_directories": ["/data.invalid"], "tool_approvals": [
+            {"kind": "commands", "commandIdentifiers": ["git tag", "git add"]},
+            {"kind": "mcp", "serverName": "acme", "toolName": "search_issues"}, {"kind": "write"}],
+            "extra": {"x": [1, 2.5, None, True]}}}, "trailing": "kept"}
+    raw = json.dumps(old).encode()
+    f.write_bytes(raw)
+    r = ca(d, env, "--write")
+    assert r.rc == 0 and "Add: commands git commit, git mv\n" in r.out.decode(), r
+    assert (f.parent / "permissions-config.json.bak").read_bytes() == raw
+    new = json.loads(f.read_bytes())
+    want = json.loads(raw)
+    want["locations"][k]["tool_approvals"] += [{"kind": "commands", "commandIdentifiers": ["git commit", "git mv"]}] + [
+        {"kind": "mcp", "serverName": s, "toolName": t} for s, t in MCPS[1:]]
+    assert new == want and list(new) == ["version", "locations", "trailing"]
+    assert list(new["locations"]) == ["/elsewhere.invalid/repo", k]
+    assert f.read_bytes().endswith(b"}\n")
+    after = f.read_bytes()
+    assert ca(d, env, "--write").rc == 0 and f.read_bytes() == after
+
+
+@pytest.mark.checks("copilot-allows/missing-file-created")
+def test_missing_file_created(w):
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    assert ca(d, env, "--write").rc == 0
+    assert json.loads(f.read_bytes()) == {"locations": {key(d): {"tool_approvals": [
+        {"kind": "commands", "commandIdentifiers": ["git add"]}]}}}
+
+
+@pytest.mark.checks("copilot-allows/home-copilot")
+def test_home_copilot(w):
+    """COPILOT_HOME unset: ~/.copilot."""
+    d, env, _ = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    env = dict(env, COPILOT_HOME=None)
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"no Copilot folder" in r.err and b"start Copilot once first" in r.err, r
+    (d.parent / "home/.copilot").mkdir()
+    assert ca(d, env, "--write").rc == 0
+    assert (d.parent / "home/.copilot/permissions-config.json").is_file()
+
+
+@pytest.mark.parametrize("raw", [
+    pytest.param(b"{not json", id="copilot-allows/malformed-json"),
+    pytest.param(b"\xff\xfe{}", id="copilot-allows/malformed-utf8"),
+    pytest.param(b"[]", id="copilot-allows/malformed-array"),
+    pytest.param(b'{"locations": []}', id="copilot-allows/malformed-locations"),
+    pytest.param(b'{"locations": {"/x.invalid": []}}', id="copilot-allows/malformed-entry"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": {}}}}', id="copilot-allows/malformed-list"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": ["write"]}}}', id="copilot-allows/malformed-item"),
+    pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": "commands", "commandIdentifiers": "git"}]}}}',
+                 id="copilot-allows/malformed-identifiers"),
+    pytest.param(b'{"locations": {}, "locations": {}}', id="copilot-allows/malformed-duplicate-key"),
+    pytest.param(b'{"locations": {}, "n": NaN}', id="copilot-allows/malformed-nan"),
+])
+def test_malformed_untouched(raw, w):
+    """Refused, exit 2, the file byte for byte, no .bak."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    f.write_bytes(raw)
+    for args in ((), ("--write",)):
+        r = ca(d, env, *args)
+        assert r.rc == 2 and r.out == b"" and r.err.startswith(b"copilot-allows: "), r
+    assert f.read_bytes() == raw and [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]
+
+
+@pytest.mark.checks("copilot-allows/bad-wiki-settings")
+def test_bad_wiki_settings(w):
+    d, env, f = w
+    write(d / ".claude/settings.json", "{")
+    r = ca(d, env, "--write")
+    assert r.rc == 2 and b"isn't valid JSON" in r.err and not f.exists(), r
+
+
+@pytest.mark.parametrize("var", [pytest.param(v, id="copilot-allows/session-" + v) for v in ("CLAUDECODE", "COPILOT_CLI")])
+def test_session_refused(var, w):
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    r = ca(d, env, "--write", extra={var: "1"})
+    assert r.rc == 2 and b"in a terminal outside Claude Code and Copilot CLI" in r.err and not f.exists(), r
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param("cop", id="copilot-allows/home-relative"),
+    pytest.param("/x.invalid/../cop", id="copilot-allows/home-dots"),
+    pytest.param("/", id="copilot-allows/home-root"),
+    pytest.param("@HOME@", id="copilot-allows/home-is-home"),
+    pytest.param("@TMP@", id="copilot-allows/home-above-home"),
+    pytest.param("@WIKI@", id="copilot-allows/home-is-wiki"),
+])
+def test_copilot_home_refused(value, w):
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    v = value.replace("@HOME@", env["HOME"]).replace("@TMP@", posix(d.parent)).replace("@WIKI@", posix(d))
+    r = ca(d, env, "--write", extra={"COPILOT_HOME": v})
+    assert r.rc == 2 and b"isn't a folder the wiki guard protects" in r.err, r
+    assert not any(p.name.startswith("permissions-config") for p in (d, d.parent, d.parent / "home") for p in p.iterdir())
+
+
+@pytest.mark.checks("copilot-allows/copilot-home-name-goes-on")
+def test_copilot_home_name_goes_on(w, tmp_path):
+    """A folder whose name only starts like home's is no folder above it."""
+    d, env, _ = w
+    (tmp_path / "home-cop").mkdir()
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    assert ca(d, env, extra={"COPILOT_HOME": posix(tmp_path / "home-cop")}).rc == 1
+
+
+@pytest.mark.checks("copilot-allows/not-a-wiki")
+def test_not_a_wiki(w):
+    d, env, _ = w
+    (d / "CLAUDE.md").unlink()
+    r = ca(d, env)
+    assert r.rc == 2 and b"has no CLAUDE.md" in r.err, r
+
+
+@pytest.mark.parametrize("args", [pytest.param(a, id="copilot-allows/usage-%d" % i)
+                                  for i, a in enumerate([["--writ"], ["--write", "x"], ["-w"]])])
+def test_usage(args, w):
+    d, env, _ = w
+    r = ca(d, env, *args)
+    assert r.rc == 2 and r.err == b"usage: wiki.py copilot-allows [--write]\n", r
+
+
+# --- the location key ------------------------------------------------------------
+
+@pytest.mark.checks("copilot-allows/linked-worktree-key")
+def test_linked_worktree_key(w, tmp_path):
+    """From a linked worktree the key is the main worktree's root."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    git(d, "add", "-A")
+    git(d, "commit", "-q", "-m", "x")
+    git(d, "worktree", "add", "-q", str(tmp_path / "linked"))
+    assert ca(tmp_path / "linked", env, "--write").rc == 0
+    assert list(json.loads(f.read_bytes())["locations"]) == [key(d)]
+
+
+@pytest.mark.checks("copilot-allows/find-key-windows")
+def test_find_key_windows():
+    """Windows: an existing key in another case or with slashes is the
+    same location, kept as written (ntpath's normcase, on every system)."""
+    locs = {"C:\\Users\\U\\Wikis\\W": {}, "D:\\other": {}}
+    assert CA.find_key(locs, "c:\\users\\u\\wikis\\w", ntpath) == "C:\\Users\\U\\Wikis\\W"
+    assert CA.find_key(locs, "C:/Users/U/Wikis/W/", ntpath) == "C:\\Users\\U\\Wikis\\W"
+    assert CA.find_key(locs, "C:\\Users\\U\\Wikis\\W2", ntpath) == "C:\\Users\\U\\Wikis\\W2"
+
+
+@pytest.mark.checks("copilot-allows/key-case-windows")
+@pytest.mark.skipif(not IS_WIN, reason="the native normcase is Windows'")
+def test_key_case_windows(w):
+    """On Windows the run itself matches the key ignoring case."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    spelled = key(d).upper()
+    f.write_text(json.dumps({"locations": {spelled: {"tool_approvals": []}}}), encoding="utf-8")
+    assert ca(d, env, "--write").rc == 0
+    assert list(json.loads(f.read_bytes())["locations"]) == [spelled]
+
+
+# --- through the call form ---------------------------------------------------------
+
+@pytest.mark.checks("copilot-allows/call-form")
+def test_call_form(w, run):
+    """A real process: the dry run's output and exit code."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "copilot-allows"], cwd=d,
+            env=dict(env, CLAUDECODE=None, COPILOT_CLI=None))
+    assert r.rc == 1 and b"Add: commands git add" in r.out and not f.exists(), r

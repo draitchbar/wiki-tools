@@ -1,0 +1,340 @@
+"""copilot_allows.py: the wiki's allows as Copilot CLI's saved approvals.
+
+  wiki.py copilot-allows [--write]
+
+Run by the user in a terminal, from inside the wiki (never from a
+session: CLAUDECODE or COPILOT_CLI set is refused, and the guard refuses
+the call). It adds approvals to the wiki's location entry of Copilot's
+permissions-config.json, never removing one, none wider than the Claude
+rule it comes from:
+- commands, from the allows of the wiki's .claude/settings.json and the
+  binding rules met only in ~/.claude/settings.json (as check-settings
+  counts them): Bash(<w1> <w2> *) for a tool Copilot keys by its first
+  subcommand gives the identifier "<w1> <w2>", Bash(<w1> *) "<w1>:*"
+  (PowerShell(...) and the :* forms alike); every other rule is skipped
+  with why: read-only git (Copilot runs it unasked), a deeper or exact
+  rule, a path, glob or quote, a match that covers a deny of the wiki's
+  settings, mcp__ lines (MCP comes from the bindings), Read (never
+  mapped), Edit and Write (Copilot has only a write approval for every
+  file), anything else;
+- mcp, from every bound mcp:<server>/<tool> reader item but reader_deny's:
+  the names the guard opens in Copilot (Sources.copilot_open), so none
+  whose server part holds "github".
+Denies stay in the guard: Copilot reads none from that file.
+
+The file: $COPILOT_HOME/permissions-config.json (COPILOT_HOME as the guard
+takes it), else ~/.copilot/; the folder must exist. The key: the main
+worktree's root, so linked worktrees share it; an existing key that is
+the same path (normcase, normpath) is used as written. Without --write:
+exit 0 up to date, 1 something to add. --write: adds it (old bytes in
+permissions-config.json.bak, a temp file, os.replace), exit 0; nothing
+written when up to date. Refusals, nothing written: exit 2, on stderr.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from types import ModuleType
+from typing import Any, NoReturn
+
+import contract as C
+import sourcelib
+import wiki_settings
+from hookjson import lower
+from install_source import SESSION_VARS, wiki_root
+from sourcelib import Die, home
+
+FILE = "permissions-config.json"
+# Copilot keys these by their first subcommand (copilot help permissions).
+SUBCOMMAND_KEYED = frozenset({"git", "gh", "npm"})
+# Read-only, run without a prompt in Copilot (tests/live/results.md, Spike S, S1).
+UNASKED = frozenset({"git status", "git log", "git diff", "git branch"})
+_SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
+_ASKS = "Copilot asks"
+# The guard's test for a folder it can't protect: the name may go on only
+# past these characters (guard._NAME_END).
+_NAME_GOES_ON = re.compile(r"[a-z0-9_.-]", re.ASCII)
+
+
+def command_ident(rule: str) -> tuple[str | None, str]:
+    """A shell allow's Copilot identifier, or (None, why it is skipped)."""
+    m = _SHELL.match(rule)
+    words = m.group(2).split(" ") if m else []
+    tail = words[-1] if words else ""
+    if tail == "*" or tail.endswith(":*"):
+        words = words[:-1] + ([tail[:-2]] if tail != "*" else [])
+    if not words or not all(_WORD.match(w) for w in words):
+        return None, _ASKS + ": a path, glob, quote, variable or option Copilot's identifier can't hold"
+    if " ".join(words[:2]) in UNASKED:
+        return None, "read-only: Copilot runs it without asking"
+    if tail != "*" and not tail.endswith(":*"):
+        return None, _ASKS + ": an exact rule; Copilot's approval would cover every command it starts"
+    keyed = words[0] in SUBCOMMAND_KEYED
+    if len(words) == 1 or (len(words) == 2 and keyed):
+        return (" ".join(words) if keyed and len(words) == 2 else words[0] + ":*"), ""
+    return None, _ASKS + ": Copilot would approve every `%s` command" % " ".join(words[:2 if keyed else 1])
+
+
+def map_allow(rule: str) -> tuple[str | None, str]:
+    """An allow's Copilot identifier (a commands approval), or (None, why
+    it is skipped), before the deny check."""
+    if rule.startswith("mcp__"):
+        return None, "MCP comes from the reader bindings"
+    if rule.startswith(("Read(", "Edit(", "Write(")):
+        return None, _ASKS + ": it has no approval for a path, and its write approval covers every file"
+    if _SHELL.match(rule):
+        return command_ident(rule)
+    return None, "no Copilot counterpart"
+
+
+def _glob(pat: str) -> re.Pattern[str]:
+    return re.compile(".*".join(map(re.escape, pat.split("*"))) + r"\Z", re.S)
+
+
+def covered_deny(ident: str, denies: list[str]) -> str | None:
+    """The first deny rule a Copilot approval of ident would also approve
+    (some of the commands it denies), comparing word by word from the start
+    as far as both go, ignoring case, a * a wildcard; a bare Bash or
+    PowerShell deny covers all."""
+    iw = ident[:-2].split(" ") if ident.endswith(":*") else ident.split(" ")
+    for d in denies:
+        if d in ("Bash", "PowerShell"):
+            return d
+        m = _SHELL.match(d)
+        if not m:
+            continue
+        dw = m.group(2).split()
+        dw = dw[:-1] + [dw[-1][:-2]] if dw and dw[-1].endswith(":*") else dw
+        if all(_glob(lower(p)).match(lower(w)) for p, w in zip(dw, iw, strict=False)):
+            return d
+    return None
+
+
+def mcp_items(root: str, plugin: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """([(server, tool)] of every bound mcp: reader item the guard opens in
+    Copilot, [(item, why skipped)]), no repeats, in instance order."""
+    res: list[tuple[str, str]] = []
+    skips: list[tuple[str, str]] = []
+    for k, f in sourcelib.tools_instances(root, plugin):
+        denied = {e[1] for e in map(C.deny_entry, C.list_(f, "reader_deny")) if not isinstance(e, str)}
+        for e in map(C.reader_entry, C.list_(f, "reader")):
+            if isinstance(e, str) or e[1] != C.MCP:
+                continue
+            server, _, tool = e[2][len("mcp__"):].partition("__")
+            item = "mcp:%s/%s" % (server, tool)
+            if e[2] in denied:
+                skips.append((item, "in the reader_deny of instance %s" % k))
+            elif "github" in lower(("%s-%s" % (server, tool)).rpartition("-")[0]):
+                skips.append((item, "the guard never opens it in Copilot: github in its name"))
+            elif (server, tool) not in res:
+                res.append((server, tool))
+    return res, skips
+
+
+def _settings(path: str) -> list[str]:
+    """The settings file's rules ("<list>\t<rule>"); [] if missing; Die
+    if it isn't valid JSON."""
+    if not os.path.isfile(path):
+        return []
+    have, e = sourcelib.settings_rules(sourcelib.read_text(path))
+    if e is not None:
+        raise Die("%s isn't valid JSON (%s); fix it first." % (path, e))
+    return have
+
+
+def _of(lines: list[str], lst: str) -> list[str]:
+    return [r for ln in lines for got, _, r in [ln.partition("\t")] if got == lst]
+
+
+def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], list[tuple[str, str]]]:
+    """(the command identifiers, the mcp approvals, [(rule or item, why
+    skipped)]) the wiki's allows and bindings give: the seam for a report."""
+    have = _settings(root + "/.claude/settings.json")
+    allows = _of(have, "allow")
+    denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")]
+    reader: set[str] = set()
+    try:
+        need = sourcelib.needed_rules(root, plugin, reader)
+    except sourcelib.BindingMixError as e:
+        raise Die(str(e)) from None
+    user = sourcelib.user_rules()
+    # A binding's allow met only in the user's settings (check-settings counts it met).
+    allows += [r for ln in need if ln in reader and ln.startswith("allow\t") for r in [ln.split("\t")[1]]
+               if r not in allows and sourcelib.missing_rules([ln], have) and not sourcelib.missing_rules([ln], user)]
+    idents: list[str] = []
+    skips: list[tuple[str, str]] = []
+    for r in allows:
+        ident, why = map_allow(r)
+        d = covered_deny(ident, denies) if ident else None
+        if d:
+            ident, why = None, "Copilot's approval `%s` would also approve the deny %s" % (ident, d)
+        if ident is None:
+            skips.append((r, why))
+        elif ident not in idents:
+            idents.append(ident)
+    items, mskips = mcp_items(root, plugin)
+    return idents, [{"kind": "mcp", "serverName": s, "toolName": t} for s, t in items], skips + mskips
+
+
+def copilot_dir(root: str) -> str:
+    """Copilot's folder, as the guard protects it: COPILOT_HOME when set
+    (absolute, no '.' or '..', not a filesystem root, home, the wiki or a
+    folder above either), else ~/.copilot. Die on a COPILOT_HOME the guard
+    wouldn't protect."""
+    v = os.environ.get("COPILOT_HOME", "")
+    if not v:
+        return home() + "/.copilot"
+    x = C.expand(v)
+    n = lower(x)
+    above = [lower(C.expand(a)) for a in (home(), root)]
+    if (not C.is_abs(x) or C.has_dots(x) or re.fullmatch(r"/|/[a-z]|[a-z]:", n)
+            or any(a.startswith(n) and not _NAME_GOES_ON.match(a[len(n):len(n) + 1]) for a in above)):
+        raise Die("COPILOT_HOME '%s' isn't a folder the wiki guard protects (absolute, without '.' or '..', "
+                  "not a drive or filesystem root, home, the wiki or a folder above either); fix it first." % v)
+    return x
+
+
+def location_key(root: str) -> str:
+    """The main worktree's root, native spelling (Copilot's key)."""
+    def git(*args: str) -> str:
+        try:
+            r = subprocess.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL, capture_output=True,
+                               env=wiki_settings.clean_env(), timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Die("git can't be run: %s" % e) from None
+        if r.returncode != 0:
+            raise Die("git can't find the wiki's repository: %s" % r.stderr.decode("utf-8", "replace").strip())
+        return r.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+    d = git("rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("/\\")
+    top = os.path.dirname(d) if os.path.basename(d) == ".git" else git("rev-parse", "--show-toplevel")
+    return os.path.normpath(top)
+
+
+def find_key(locations: dict[str, Any], key: str, path: ModuleType = os.path) -> str:
+    """The key of locations that is the same path as key (normcase and
+    normpath of path, os.path or ntpath), as written; else key."""
+    def same(p: str) -> str:
+        return str(path.normcase(path.normpath(p)))
+    return next((k for k in locations if same(k) == same(key)), key)
+
+
+def _no_dupes(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("a key twice in one object")
+    return dict(pairs)
+
+
+def load(path: str) -> tuple[bytes | None, dict[str, Any]]:
+    """(the file's bytes or None if missing, its data); Die on a file that
+    isn't UTF-8 JSON of the shape Copilot writes."""
+    try:
+        with open(path, "rb") as fh:
+            old: bytes | None = fh.read()
+    except FileNotFoundError:
+        return None, {"locations": {}}
+    except OSError as e:
+        raise Die("%s can't be read (%s)." % (path, e.strerror)) from None
+    try:
+        data = json.loads(old.decode("utf-8"), object_pairs_hook=_no_dupes, parse_constant=_nan)
+    except (ValueError, RecursionError) as e:
+        raise Die("%s isn't UTF-8 JSON (%s); nothing written." % (path, e)) from None
+    bad = not isinstance(data, dict) or not isinstance(data.setdefault("locations", {}), dict)
+    for entry in [] if bad else data["locations"].values():
+        apps = entry.get("tool_approvals", []) if isinstance(entry, dict) else None
+        bad = bad or not isinstance(apps, list) or not all(isinstance(a, dict) for a in apps) or any(
+            a.get("kind") == "commands" and not (isinstance(a.get("commandIdentifiers"), list) and all(
+                isinstance(i, str) for i in a["commandIdentifiers"])) for a in apps)
+    if bad:
+        raise Die("%s isn't the shape Copilot writes (locations.<path>.tool_approvals, a list of objects); "
+                  "nothing written." % path)
+    return old, data
+
+
+def _nan(s: str) -> NoReturn:
+    raise ValueError("%s isn't JSON" % s)
+
+
+def missing(data: dict[str, Any], key: str, idents: list[str],
+            mcps: list[dict[str, str]]) -> tuple[str, list[str], list[dict[str, str]]]:
+    """(the location's key as the file has it, the identifiers no
+    commands approval lists, the mcp approvals not there) for data (load)."""
+    locs = data["locations"]
+    k = find_key(locs, key)
+    apps = locs.get(k, {}).get("tool_approvals", [])
+    have = {i for a in apps if a.get("kind") == "commands" for i in a["commandIdentifiers"]}
+    return k, [i for i in idents if i not in have], [m for m in mcps if m not in apps]
+
+
+def write(path: str, old: bytes | None, data: dict[str, Any]) -> None:
+    """data to path atomically, the old bytes kept in <path>.bak."""
+    folder = os.path.dirname(path)
+    if old is not None:
+        with open(path + ".bak", "wb") as fh:
+            fh.write(old)
+    fd, tmp = tempfile.mkstemp(prefix=FILE + ".", suffix=".tmp", dir=folder)
+    try:
+        # Copilot's own layout isn't recorded (values hidden): two-space
+        # indent and a final newline, which json.loads reads the same.
+        with os.fdopen(fd, "wb") as fh:
+            fh.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass"))
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def run(root: str, plugin: str, do_write: bool) -> int:
+    folder = copilot_dir(root)
+    if not os.path.isdir(sourcelib.native(folder)):
+        raise Die("no Copilot folder %s: start Copilot once first." % folder)
+    path = sourcelib.native(folder + "/" + FILE)
+    old, data = load(path)
+    idents, mcps, skips = wanted(root, plugin)
+    k, ids, ms = missing(data, location_key(root), idents, mcps)
+    out = ["Copilot's saved approvals: %s" % path, "Location: %s" % k]
+    out += ["Add: commands %s" % ", ".join(ids)] if ids else []
+    out += ["Add: mcp %s/%s" % (m["serverName"], m["toolName"]) for m in ms]
+    out += ["Skip: %s (%s)" % s for s in skips]
+    n = len(ids) + len(ms)
+    if not n:
+        sourcelib.out("\n".join(out + ["Up to date: nothing to add."]))
+        return 0
+    if not do_write:
+        sourcelib.out("\n".join(out + ["%d approval(s) to add; run again with --write to add them." % n]))
+        return 1
+    entry = data["locations"].setdefault(k, {})
+    apps = entry.setdefault("tool_approvals", [])
+    apps += ([{"kind": "commands", "commandIdentifiers": ids}] if ids else []) + ms
+    write(path, old, data)
+    sourcelib.out("\n".join(out + ["Added %d approval(s)%s." % (n, "; the old file is %s.bak" % path if old else "")]))
+    return 0
+
+
+def _main(argv: list[str]) -> int:
+    if argv not in ([], ["--write"]):
+        sourcelib.err("usage: wiki.py copilot-allows [--write]")
+        return 2
+    try:
+        if any(os.environ.get(v) for v in SESSION_VARS):
+            raise Die("run this in a terminal outside Claude Code and Copilot CLI; it writes Copilot's "
+                      "saved approvals.")
+        return run(wiki_root(), C.PLUGIN, argv == ["--write"])
+    except Die as e:
+        sourcelib.err("copilot-allows: %s" % e)
+        return 2
+
+
+def main(argv: list[str]) -> int:
+    return sourcelib.run_main("copilot-allows", _main, argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
