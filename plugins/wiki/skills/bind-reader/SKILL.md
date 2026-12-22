@@ -84,7 +84,7 @@ First, prove the merged binding selects in this session: look up this session's 
 
 Ask the user for the item that is safe to read (the `## Bind` section says what kind: an issue, a page, a file), one with no customer or personal data. Before the first test, about the permission prompts:
 - **Claude Code:** tell the user: "At each permission prompt, choose a plain Yes, not 'don't ask again'." A "don't ask again" answer saves a standing rule to `.claude/settings.local.json`, outside this flow.
-- **Copilot CLI** asks before each MCP call even when the guard allows it. Tell the user to allow each bound read tool once ("always allow" at its first prompt, or start Copilot with `--allow-tool='<server>(<tool>)'` for each), and never a write tool.
+- **Copilot CLI** asks before each MCP call even when the guard allows it. Tell the user: "At each bound read tool's first prompt choose 'Yes, and don't ask again' (never for a write tool); the line at the end saves the rest."
 
 If the safe item can't serve a test (the `## Bind` section says which need something particular, such as a page with a link or an attachment), ask for a second safe item for those tests only; if there is none, note them as not verified.
 
@@ -106,5 +106,6 @@ Show, in this order:
    - Claude Code's copy: `claude plugin marketplace update wiki-tools`, then `claude plugin update wiki@wiki-tools --scope project`.
    - Copilot CLI's own copy, if it runs one: `copilot plugin marketplace update wiki-tools`, then `copilot plugin update wiki@wiki-tools`.
 3. **The commit line**, as wiki-conventions **Protected files** says (the user runs it: their commands may name protected paths, yours may not): `git add -- .claude/sources/instances/$ARGUMENTS.md .claude/settings.json && git commit -m "Bind reader for $ARGUMENTS"`, the instance file and the settings in one commit. The commit includes `.claude/settings.json` whenever it changed (local lines or cloud-name lines put there); if it didn't (the local lines in the user's `~/.claude/settings.json` and no cloud names, or a Copilot CLI bind), only the instance file is in it.
+4. **Copilot's approvals**, if the wiki is used from Copilot CLI: after the settings lines are in `.claude/settings.json` and the file is installed, run in a terminal outside the session, from inside the wiki: `{wiki} copilot-allows --write`, resolved as the install command is (step 4), ready to paste. It saves the wiki's allows and bound read tools as Copilot's approvals for this wiki, so Copilot asks less; it adds none the binding denies.
 
 Then run nothing more. If you were started from Check, say: "Binding done. Type `/wiki:ingest $ARGUMENTS` to continue." `{wiki} sources show` will report **Check needed** for the changed instance file; that ingest's Check clears it.
