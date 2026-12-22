@@ -505,6 +505,61 @@ A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` sour
 
 **Not exercised:** Copilot's long fetch. The last fetch was from the same day; to be re-run on a day when the last fetch is older.
 
+## Step K0, run 2: codebase in Copilot CLI on Windows, after #281 and #282 (2026-12-20)
+The same wiki, source and Copilot session as run 1, after the agents named `execute` (#281) and the guard took Copilot's agent tools as harmless (#282); `wiki-check` gave `Failures: 0.` at `3cf0879`. Repository, account, folder and path names left out. The run was `/wiki:research <key> "<question>" --critique`, a question other than run 1's.
+
+**Passed.**
+- **L7, guard half:** the main session's `grep` was refused with the agent_only message, as in run 1; `status` passed.
+- **L7, agent half:** Copilot dispatched `wiki:source-researcher` itself (2 agents, `powershell`): 13 calls (2 contract reads and 11 `git.py` calls: `files`, `grep`, `show`), all passed. No agent was refused as the main session.
+- **Copilot's agent tools:** `write_agent` (a claim sent back to its agent), `read_agent` (3 calls) and `list_agents` (1 call) passed.
+- **Critique:** `wiki:critic` ran and dispatched 2 checkers (`wiki:source-researcher`, `powershell`): 21 calls, 17 passed, 4 call-form refusals (an unquoted path twice, a `|` in a regex, a pattern starting with `/`), each corrected by the checker from the guard's message. Verdict `accept`: all 9 claims checked and supported, in 1 round (run 1: `revise`, every claim unverifiable).
+- **The run:** 9 claims; `verify-all` gave `9 citations: 9 ok`; about 4.6 minutes with the critique (run 1: about 15).
+
+**Found:** the checkers' call-form refusals cost a call each; a reminder in the critic's brief may avoid them (issue to follow).
+
+**Not exercised:** Copilot's long fetch, again: the last fetch was from the same day.
+
+## Step K: research in Claude Code on Windows (2026-12-20)
+The same codebase wiki, in Claude Code on Windows 11, with the plugin at `3cf0879`. Repository, account, folder and path names left out. `wiki-check` gave `Failures: 0.`. `status` named the `gh` account, and the last fetch was from the same day, so no fetch was started. The run was `/wiki:research <key> "<question>" --critique`. The first question named a class that doesn't exist at the pinned SHA, which step 1 showed (bulk files included), so the user's question was re-scoped to a class not researched before.
+
+**Passed.**
+- **Agents:** 4 source-researchers made 40 wrapper calls (38 passed, 2 refused). The critic's 2 checkers made 14 (13 passed, 1 refused). No agent was refused as the main session.
+- **The run:** 2 of 5 steps; 12 claims; `verify-all` gave `15 citations: 15 ok` on the draft and `17 citations: 17 ok` on the final answer. The critique gave `revise-prose` in 1 round. The run took about 6.5 minutes.
+
+**Found.**
+- **Call-form refusals: 3 of 54 calls (5.6%),** above step K's < 3% target, though one run is no measure: two regexes with `(` alternation (the hint names one `-e` per alternative) and one call starting with `cd … &&`. Together with K0 run 2's 4 checker refusals: #283.
+- **A call outside the brief:** one researcher appended to its notes with an inline `py -c` Bash call. The guard doesn't refuse it, since an agent's own shell calls are bound by its rules, not the guard. The agent has `Write` but no `Edit`, so appending means rewriting the notes file. Follow-up to decide.
+
+## Step K: the replay (2026-12-20 to 2026-12-22, Claude Code 2.1.353 on Windows 11)
+Six earlier `/wiki:research` questions from two codebase wikis (q2 with `--critique`), each at its original pinned SHA, in a throwaway copy of the wiki at the commit before its original run with today's `.claude/`, an empty run cache and scripted answers ("no pages"). Arms: base (plugin before K1), k1 (after K1) and k3 (`main` after #306, the call form's bare paths). Timed with `tests/live/research_timing.py`; active minutes (user waits left out), run IDs only. Questions, wikis and repository names left out.
+
+**Design changed along the way (owner's decision, 2026-12-22):** after q1 and q2, repeat runs of an arm agreed closely (base 8.7 and 8.4 min; 33.2 and 35.2 min), so q3 to q6 got one base and one k3 run each, a second pair only if the two came within about 20% (none did). q1 and q2 ran interactively, q3 to q6 headless (`claude -p`); within a question both arms ran the same way. The first q1 k3 run (17.6% refused, mostly bare paths) is void: #306 went in and it was redone.
+
+| q | base runs (active min) | k1 | k3 runs | change (medians) |
+|---|---|---|---|---|
+| q1 | fde03965 8.7, 816af3c9 8.4 | b642c042 5.5 | cd49e61e 5.5, 365a3eec 5.7 | −35% |
+| q2 `--critique` | e6394ff1 33.2, caa7fede 35.2 | dc60f9fa 27.3 | a617d25e 12.9, 1aee0163 26.8 | −42% |
+| q3 | 7ddb61e5 26.3 | | 4cc31b39 9.3 | −65% |
+| q4 | 7b079b24 27.8 | | 8d1f2ae8 8.7 | −69% |
+| q5 | 5c9ac8f6 11.2 | | a1e32f70 7.6 | −32% |
+| q6 | c5dd684b 8.7 | | 0c3ebff1 5.8 | −33% |
+
+**Against the target:**
+- **Summed active time:** 116.8 to 56.9 min, **−51%** (target −40%): met.
+- **Median:** −38% per question; the median run 18.8 to 8.2 min, −57% (target −30%): met.
+- **Whole-tree greps:** k3 0 to 3% of agent time, base 2 to 37% (target < 5%): met.
+- **Refused calls: not met.** k3 3.6 to 12.2% (median about 7%), base 1.6 to 4.3% (target < 3%). Most k3 refusals are the call form's quoted text: regexes with `( ) ; $ !` or `"`, or starting with `/` or `*` (#322). Next come calls with no revision first (#319).
+- **`verify-all`:** every citation ok, except false `broken` for paths starting with `.` (#313), each ok by `verify`.
+- **Claim counts within ±20%:** q1, q2, q3 and q6 within; q4 k3 −37% (both answers cover the question's three parts; base adds a side section), q5 k3 +39%. Not compared claim by claim for contradictions.
+- **Critique (q2):** k3's verdicts `revise-prose` (1 round) and `accept` (3 rounds), base `revise-prose` after `revise` both times: no worse.
+
+**Found:**
+- k1 alone gave q1's gain; on q2 (critique) k1 was −20% and k3 −42%.
+- k3's agents often went over their call budget (up to about 70 calls against 40).
+- The base wrapper's whole-tree grep has no time limit: one ran about 3 hours in the background and held the run open (#315; k3 makes it rare).
+- `contains` lists at most 50 branches alphabetically, so late release branches never show (#314). `pr-diff` cuts long diffs (about 19 of 41 files).
+- Agents found credentials committed in the code repositories (values not copied into answers); the owner was told.
+
 ## Step G: `gmail` on Google's server, Copilot CLI on Windows (2026-12-20, Copilot CLI 1.0.129)
 A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server (`google_gmail`) added by `/wiki:bind-reader` in Copilot CLI on Windows 11; the plugin at `3cf0879`. Wiki, account and thread names left out.
 
