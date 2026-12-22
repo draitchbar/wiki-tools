@@ -493,3 +493,31 @@ def test_setup_denies():
     want = ["mcp__%s__%s" % (k, t) for k, ts in FIXTURE.items() for t, ro in ts.items() if ro is not True]
     want += ["mcp__claude_ai_Google_Calendar__" + t for t, ro in FIXTURE["google_calendar"].items() if ro is not True]
     assert sorted(rules) == sorted(want)
+
+
+def test_drive_state_in_repo():
+    """Drive: the walk's state is in the repo (`snapshot: repo`, right after
+    `cite_prefix`, as onenote's), and List new walks every file and
+    compares by file ID instead of filtering by modified time (a file
+    copied into a folder keeps its old date: issue #196)."""
+    assert re.search(r"^cite_prefix: Google Drive\nsnapshot: repo\nprobe: ", DRIVE.text, re.M)
+    assert DRIVE.text.count("\nsnapshot:") == 1
+    new = section(DRIVE, "List new")
+    assert "`{wiki} file-snapshot <key> clear`" in new and "`{wiki} file-snapshot <key> compare`" in new
+    assert "`{wiki} file-snapshot <key> save`" in new and "`git add raw/state/<key>.tsv`" in new
+    assert "--merge" not in new and "unfiltered" in new
+    assert "**not seen by an earlier ingest**" in new
+    # Review decisions: unattended without a state ingests by date and saves none;
+    # step 3 needs a saved state; only new and (was ?) can be "already ingested";
+    # walk rows are edited by file ID; a first ingest's subset leaves the rest for later.
+    assert "the state is **not saved** (step 5): no `raw/state/<key>.tsv` is made unattended" in new
+    assert "when the saved state exists" in new and "in place of step 3" in new
+    assert "`changed` (the modified time differs from the saved one): always a candidate" in new
+    assert "by the file ID from the listing (the first field), never by the path" in new
+    assert "the files outside it are left for later (no rows saved)" in new
+    assert "modifiedTime >=" not in DRIVE.text
+    head = DRIVE.text.split("\n## Bind\n")[0]
+    state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
+    assert "`2026-12-01T09:30:00Z`" in state and "whole seconds" in state
+    assert "raw/state/<key>.tsv" in section(DRIVE, "Resolve citation")
+    assert "report the citation as ambiguous" in section(DRIVE, "Resolve citation")

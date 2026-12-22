@@ -41,7 +41,8 @@ def fs(tmp_path_factory, run):
     git(t, "init", "-q", "fsw")
     w = t / "fsw"
     inst = w / ".claude/sources/instances"
-    write(inst / "teams.md", "---\nkey: teams\ntype: google-drive\nfolders:\n  - Files (1AbC)\n---\n")
+    # teams is in the cache mode (google-drive keeps its state in the repo now).
+    write(inst / "teams.md", "---\nkey: teams\ntype: ms-teams\nfolders:\n  - Files | file:///b!d/\n---\n")
     # gmail is tool-neutral now (docs/adr.md 10); the MCP type refused is local.
     write(inst / "mail.md", "---\nkey: mail\ntype: notes-mcp\nsections:\n  - Book > Section\n---\n")
     write(inst / "tickets.md", "---\nkey: tickets\ntype: jira\nsite: example.atlassian.net\n"
@@ -509,6 +510,35 @@ def test_boundary_repo_merge(fs):
         "file-snapshot: summary: 1 new, 0 changed, 0 moved, 0 removed, 0 unchanged, 1 kept, 0 repeated\n"), "")
     (t / "fsw/raw/state/repo-b.tsv").unlink()
 
+
+
+@pytest.mark.checks("file-snapshot/repo-drive-time-tokens")
+def test_repo_drive_time_tokens(fs):
+    """google-drive (`snapshot: repo`): RFC 3339 modified times as tokens,
+    compared as text. A changed time is `changed`, the same time is no
+    line, a file never seen is `new` (one copied into a folder keeps its
+    old time: issue #196), and save replaces the state with the walk."""
+    t, _, _, fss = fs
+    w = t / "fsw"
+    write(w / ".claude/sources/instances/drive.md",
+          "---\nkey: drive\ntype: google-drive\nfolders:\n  - Receipts (1AbCdEf)\n---\n")
+    d = t / "fshome/.cache/wiki-sources/fsw/drive"
+    state = w / "raw/state/drive.tsv"
+    write(d / "walk.tsv", "1Fa\tReceipts/a.pdf\t2026-12-01T09:30:00Z\n1Fb\tReceipts/b.docx\t2026-11-02T08:00:00Z\n")
+    assert _out(fss("drive", "compare"), t)[1].startswith(
+        "file-snapshot: no saved state raw/state/drive.tsv yet; every row is new.\n")
+    assert _out(fss("drive", "save"), t) == (0, "file-snapshot: saved 2 rows to raw/state/drive.tsv\n", "")
+    write(d / "walk.tsv", "1Fa\tReceipts/a.pdf\t2026-12-01T09:31:00Z\n1Fb\tReceipts/b.docx\t2026-11-02T08:00:00Z\n"
+                          "1Fc\tReceipts/Old/c.pdf\t2025-03-04T10:00:00Z\n")
+    assert _out(fss("drive", "compare"), t) == (0, (
+        "new\tReceipts/Old/c.pdf\t2025-03-04T10:00:00Z\n"
+        "changed\tReceipts/a.pdf\t2026-12-01T09:31:00Z (was 2026-12-01T09:30:00Z)\n"
+        "file-snapshot: summary: 1 new, 1 changed, 0 moved, 0 removed, 1 unchanged, 0 repeated\n"), "")
+    assert fss("drive", "save").rc == 0
+    assert state.read_bytes() == (b"1Fc\tReceipts/Old/c.pdf\t2025-03-04T10:00:00Z\n"
+                                  b"1Fa\tReceipts/a.pdf\t2026-12-01T09:31:00Z\n"
+                                  b"1Fb\tReceipts/b.docx\t2026-11-02T08:00:00Z\n")
+    state.unlink()
 
 # The core, extended rules.
 
