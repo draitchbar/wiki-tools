@@ -24,7 +24,9 @@
   k from 1 to 50; without it 50. No other flag)
   {wiki} run codebase git.py <key> blame    <rev> '<path>' Lx-Ly
   {wiki} run codebase git.py <key> branches ['<text>']
-  {wiki} run codebase git.py <key> contains <rev>
+  {wiki} run codebase git.py <key> contains <rev> ['<text>']
+  (the remote branches that hold <rev>, at most 50; a cut list says how
+  many it left out. <text>: only the names that hold it, as for branches)
   {wiki} run codebase git.py <key> drift    <rev> '<path>' Lx-Ly
   {wiki} run codebase git.py <key> verify   <rev> '<path>' Lx-Ly
   {wiki} run codebase git.py <key> verify-all <file> [--all]
@@ -119,7 +121,7 @@ from wrapperlib import Refused, out  # noqa: E402
 
 OPS = ("status resolve fetch grep igrep files show ls log blame branches contains drift verify "
        "drift-all verify-all").split()
-NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 1),
+NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 2),
          "show": (2, 4), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
 # The normalising pass (_flags): per operation, its flags (each with what
@@ -135,6 +137,7 @@ SHOW_DEFAULT = 400
 SHOW_MAX = 600
 LIST_CAP = 500
 LOG_CAP = 50
+CONTAINS_CAP = 50
 USAGE = "usage: git.py <key> <%s> [args]; see the comment at the top of git.py" % "|".join(OPS)
 
 _SHA = re.compile(r"[0-9a-f]{7,40}", re.ASCII)
@@ -381,10 +384,15 @@ def _remote_branches(r: Repo, *args: str) -> list[str]:
     return [ln[len("refs/remotes/"):] if ln.startswith("refs/remotes/") else ln for ln in lines(o)]
 
 
-def op_branches(r: Repo, args: list[str]) -> int:
-    f = args[0] if args else ""
-    if args and not _FILTER.fullmatch(f):
+def _filter(args: list[str]) -> str:
+    """The optional branch-name filter, "" without one."""
+    if args and not _FILTER.fullmatch(args[0]):
         raise Refused("the filter is a plain text (letters, digits, . _ / -).")
+    return args[0] if args else ""
+
+
+def op_branches(r: Repo, args: list[str]) -> int:
+    f = _filter(args)
     # refs/remotes/<remote>/HEAD is an alias, not a branch.
     got = _remote_branches(r, "--format=%(refname) %(objectname:short=12) %(committerdate:short)")
     keep = [ln for ln in got if not re.match(r"[^ ]*/HEAD ", ln) and f in ln]
@@ -394,10 +402,14 @@ def op_branches(r: Repo, args: list[str]) -> int:
 
 
 def op_contains(r: Repo, args: list[str]) -> int:
+    f = _filter(args[1:])
     sha = r.rev(args[0])
     b = [ln for ln in _remote_branches(r, "--contains", sha, "--format=%(refname)") if not ln.endswith("/HEAD")]
-    for ln in b[:50]:
+    keep = [ln for ln in b if f in ln]
+    for ln in keep[:CONTAINS_CAP]:
         out(ln)
+    if len(keep) > CONTAINS_CAP:
+        out("(%d more; give a filter)" % (len(keep) - CONTAINS_CAP))
     if not b:
         out("unpushed: %s is on no remote branch" % sha[:12])
     return 0
