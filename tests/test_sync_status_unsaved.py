@@ -281,3 +281,54 @@ def test_main_never_fails(wk, monkeypatch):
     monkeypatch.setattr(sync_status, "unsaved_line", boom)
     wk.commit("instance", K)
     assert run_main(wk) == ""
+
+
+def remote_push(wk, path, msg, date):
+    """Another clone pushes a commit changing path to the remote's main."""
+    o = wk.t / "other"
+    git(wk.t, "clone", "-q", "--template=", posix(wk.bare), "other")
+    for k, v in (("user.name", "t"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
+        git(o, "config", k, v)
+    write(o / path, msg + "\n")
+    git(o, "add", "-A")
+    git(o, "commit", "-q", "-m", msg, date=date)
+    git(o, "push", "-q", "origin", "HEAD:main")
+
+
+def save_main(wk, fakebin):  # noqa: F811
+    return call_main(save.main, ["--plugin", PLUGIN_BASH], cwd=wk.w,
+                     env={"WIKI_SAVE_TEST_FILE_URLS": "1", "PATH": fakebin})
+
+
+@pytest.mark.checks("sync-status/unsaved-after-refused-save")
+def test_after_permission_refusal(wk, fakebin):  # noqa: F811
+    """A save that merged the remote's protected change, then refused for
+    the local one: only the local path and commit count."""
+    remote_push(wk, ".claude/settings.json", "remote's protected change", "2026-01-15T10:00:00")
+    wk.commit("local instance", K, date=D2)
+    r = save_main(wk, fakebin)
+    assert r.rc == 1 and b"these changes need your permission: " + K.encode() + b"\n" in r.err, r.merged
+    assert wk.line() == line(1, K, "2026-04-01")
+
+
+@pytest.mark.checks("sync-status/unsaved-after-failed-push")
+def test_after_failed_push(wk, fakebin):  # noqa: F811
+    """A save that merged the remote's protected change, then whose push
+    failed: no line (the local commit is content only)."""
+    remote_push(wk, ".claude/settings.json", "remote's protected change", "2026-01-15T10:00:00")
+    wk.commit("local page", "wiki/page.md", date=D2)
+    hook = write(wk.bare / "hooks/pre-receive", "#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    r = save_main(wk, fakebin)
+    assert r.rc == 1 and b"the push to " in r.err, r.merged
+    assert wk.line() is None
+
+
+@pytest.mark.checks("sync-status/unsaved-prefix-crlf")
+@pytest.mark.parametrize("prefix,want", [(b"\n", True), (b"\r\n", True), (b"sub/\r\n", False), (None, False)])
+def test_at_origin_prefix(monkeypatch, prefix, want):
+    """The top's empty prefix also as Windows' \\r\\n."""
+    url = "https://example.com/wiki.git"
+    got = {("rev-parse", "--show-prefix"): prefix, ("ls-remote", "--get-url", "origin"): url.encode() + b"\r\n"}
+    monkeypatch.setattr(wiki_settings, "git_bytes", lambda root, *args, **kw: got[args])
+    assert sync_status._at_origin("/x", url) is want

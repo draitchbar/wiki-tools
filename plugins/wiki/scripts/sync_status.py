@@ -242,7 +242,8 @@ def _at_origin(root: str, url: str) -> bool:
     """root is the work tree's top (diff's paths are top-relative,
     rev-list's root-relative; save reads the top's config) and origin is
     the pinned URL (no origin: git prints `origin` back, no match)."""
-    if wiki_settings.git_bytes(root, "rev-parse", "--show-prefix") != b"\n":
+    prefix = wiki_settings.git_bytes(root, "rev-parse", "--show-prefix")
+    if prefix is None or prefix.rstrip(b"\r\n") != b"":
         return False
     origin = wiki_settings.git_bytes(root, "ls-remote", "--get-url", "origin")
     if origin is None:
