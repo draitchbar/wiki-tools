@@ -560,6 +560,18 @@ Six earlier `/wiki:research` questions from two codebase wikis (q2 with `--criti
 - `contains` lists at most 50 branches alphabetically, so late release branches never show (#314). `pr-diff` cuts long diffs (about 19 of 41 files).
 - Agents found credentials committed in the code repositories (values not copied into answers); the owner was told.
 
+## Step K: Copilot's long fetch (2026-12-22, Copilot CLI 1.0.129 on Windows)
+A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` source; K0's open check. The last fetch by `git.py` was two days old (the user had fetched outside it that day). The run was `/wiki:research <key> "<question>"`, without `--critique`. Repository, account, folder and path names left out.
+
+**Passed.**
+- **The background route:** the main session started `fetch` itself as a background (async) shell call, with no agent and no long initial wait. It read the wiki and earlier runs in the same turn.
+- **The failure path:** the fetch failed after under 20 s with git's `inflate: data stream error (incorrect data check)` (a client-side git error seen before on this machine, not the wrapper's). `status` then showed `fetch: the last attempt failed: …` and dropped the older `remote refs: fetched … outside git.py` line, as specified. The run pinned the ref as it was (a day old) and said so.
+- **The run:** 3 of 5 steps, 8 research agents (1 map, then 4, 2 and 1), no critique; `verify-all` gave 50 of 50 ok; `drift-all` 49 unchanged and 1 changed by design (a historical citation). No guard or tool problems.
+
+**Found:** Copilot runs the fetch in the background, so the contract's fetch agent in Copilot (`sources/codebase/SOURCE.md`, "Pinned SHA") can go. That is a change of its own.
+
+**Not measured:** how long a long fetch takes, as this one failed early.
+
 ## Step G: `gmail` on Google's server, Copilot CLI on Windows (2026-12-20, Copilot CLI 1.0.129)
 A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server (`google_gmail`) added by `/wiki:bind-reader` in Copilot CLI on Windows 11; the plugin at `3cf0879`. Wiki, account and thread names left out.
 
