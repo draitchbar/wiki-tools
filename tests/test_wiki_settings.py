@@ -167,8 +167,8 @@ def test_not_a_repo(tmp_path):
 def test_cache(repo, monkeypatch):
     """One read per process and root; cloud_on clears the cache."""
     seen = []
-    real = wiki_settings._head_blob
-    monkeypatch.setattr(wiki_settings, "_head_blob", lambda r: seen.append(r) or real(r))
+    real = wiki_settings.head_blob
+    monkeypatch.setattr(wiki_settings, "head_blob", lambda r: seen.append(r) or real(r))
     assert not wiki_settings.cloud(str(repo)).on
     assert not wiki_settings.cloud(str(repo)).on
     assert len(seen) == 1
@@ -182,7 +182,7 @@ def test_off_here(repo, monkeypatch):
     """None locally (no git call), CLOUD_OFF with the reason in a cloud
     session with cloud sessions off, None with them on."""
     monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
-    monkeypatch.setattr(wiki_settings, "_head_blob", lambda r: pytest.fail("read locally"))
+    monkeypatch.setattr(wiki_settings, "head_blob", lambda r: pytest.fail("read locally"))
     assert wiki_settings.off_here(str(repo)) is None
     assert wiki_settings.off_here(str(repo), {"CLAUDE_CODE_REMOTE": "false"}) is None
     monkeypatch.undo()

@@ -637,8 +637,12 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
 
 def changes(g: Git, a: str, b: str) -> list[tuple[str, str, str, str]]:
     """(old mode, new mode, new blob, path) of each path changed a..b."""
-    out = g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
-                 "--no-ext-diff", "-z", a, b)
+    return parse_raw(g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
+                            "--no-ext-diff", "-z", a, b))
+
+
+def parse_raw(out: str) -> list[tuple[str, str, str, str]]:
+    """(old mode, new mode, new blob, path) of each entry of `git diff --raw -z` output."""
     toks = out.split("\0")
     res = []
     for meta, path in zip(toks[0::2], toks[1::2], strict=False):
@@ -696,9 +700,20 @@ def tiers(ch: list[tuple[str, str, str, str]], cps: list[str]) -> tuple[list[str
     never = sorted({p for _, nm, _, p in ch if nm in _NEVER_MODES
                     or _parts(p) & {".gitmodules"}}, key=_key)
     perm = sorted({p for om, _, _, p in ch if p not in never
-                   and (p == CONFIG or om in _NEVER_MODES or _parts(p) & _CONTROL
+                   and (p == CONFIG or om in _NEVER_MODES or is_control(p)
                         or not in_content(p, cps))}, key=_key)
     return never, perm
+
+
+def is_control(path: str) -> bool:
+    """A component of path names a control file (_CONTROL), at any depth."""
+    return bool(_parts(path) & _CONTROL)
+
+
+def printable(s: str) -> str:
+    """s with each character of category Cc, Cf, Zl or Zp as `?`; lone
+    surrogates (bytes of a non-UTF-8 path) kept as they are."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in s)
 
 
 def _parts(p: str) -> set[str]:
