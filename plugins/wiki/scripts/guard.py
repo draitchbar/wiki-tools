@@ -65,8 +65,9 @@ Source denies (source_denies), in both clients, besides the deny rules
 wiki.py sources settings gives Claude: the shell items and MCP tools of
 the contracts' forbidden_tools (contracts with an instance in this wiki,
 the set sources settings makes rules for) and of every instance's
-reader_deny, mcp:<server>/<tool> items (@copilot too) included. An MCP
-tool is refused under each of its names: Claude's
+reader_deny, mcp:<server>/<tool> items (@copilot too) included, and the
+wiki's own .claude/settings.json and settings.local.json permissions.deny
+lines (Sources.add_settings). An MCP tool is refused under each of its names: Claude's
 local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
@@ -451,7 +452,8 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
-    the last part, as a prefix has."""
+    the last part, as a prefix has, but for an empty last part (a settings
+    rule's glued *, Sources.add_settings)."""
     rx = ""
     for i, part in enumerate(parts):
         if not part:
@@ -461,9 +463,13 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
         if not i or _WORD_START.match(part):
             rx += _DENY_AT_LEFT
         rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
-    return re.compile(rx + _DENY_AT_RIGHT)
+    return re.compile(rx + ("" if len(parts) > 1 and not parts[-1] else _DENY_AT_RIGHT))
 # sources/connectors.md: a claude.ai connector's local server name and its cloud ones.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
+# A settings deny line that is an MCP rule (Sources.add_settings): mcp__<server>,
+# mcp__<server>__<tool>, mcp__<server>__*; a server up to the first __, as add_tool_names splits it.
+_SETTINGS_MCP = re.compile(r"mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)(?:__(\*|[A-Za-z0-9_-]+)?)?\Z", re.ASCII)
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
@@ -1588,7 +1594,8 @@ class Sources:
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
     tool in every name; deny_servers: {name prefix: what denies it} for a
-    rule naming a server alone), and broken, the message for the first
+    rule naming a server alone; the wiki's settings denies too, after
+    the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
@@ -1691,6 +1698,9 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
+        # After the instances, so a source deny keeps its own message.
+        for f in (".claude/settings.json", ".claude/settings.local.json"):
+            self.add_settings(wiki_root, f, mcp)
         if not (mcp or self.unread or self.free or self.limits):
             return
         pairs = self.add_tool_names(plugin, mcp)
@@ -1713,6 +1723,42 @@ class Sources:
         self.deny_patterns.setdefault(p, why)
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
+
+    def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
+        """The permissions.deny lines of the wiki's settings file root/f, if
+        it is a regular file (not a FIFO, which open would wait on), as source
+        denies; not allow or ask. A rule that fullmatches an MCP rule
+        (_SETTINGS_MCP) into mcp, for add_tool_names; a Bash(...) or
+        PowerShell(...) rule a pattern (deny_pattern), with no right boundary
+        when its final * is glued to a word, as in Claude (Bash(rm*): rmdir);
+        any other rule is Claude's alone. A file that isn't UTF-8 JSON (a BOM,
+        NaN, an empty file too), or whose permissions.deny isn't a list of
+        UTF-8 strings, makes the wiki broken; its valid lines still hold."""
+        path = root + "/" + f
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "rb") as fh:  # parse_constant: NaN and Infinity raise in int
+                data: object = json.loads(fh.read().decode("utf-8"), parse_constant=int)
+        except (OSError, ValueError, RecursionError):
+            self.set_broken(path, "it isn't UTF-8 JSON", settings=True)
+            return
+        perms = data.get("permissions", {}) if isinstance(data, dict) else None
+        deny = perms.get("deny", []) if isinstance(perms, dict) else None
+        good = [r for r in deny if isinstance(r, str) and not _SURROGATE.search(r)] if isinstance(deny, list) else []
+        for r in good:
+            why = "the wiki's settings (%s: %s)" % (f, r)
+            m = _SETTINGS_MCP.fullmatch(r)
+            if m:
+                mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
+            elif C._SHELL_RULE.match(r):
+                inner = r[r.index("(") + 1:-1]
+                last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
+                glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
+                self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
+        if not isinstance(deny, list) or len(good) != len(deny):
+            self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
+                            settings=True)
 
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> dict[str, tuple[str, ...]]:
         """The denied MCP rules under every name a tool can have: Claude's
@@ -1847,14 +1893,15 @@ class Sources:
     def copilot_bound(self) -> bool:
         return not self.unbound_for_copilot
 
-    def set_broken(self, f: str, reason: str) -> None:
+    def set_broken(self, f: str, reason: str, settings: bool = False) -> None:
         if self.broken:
             return
         self.broken = (
-            "source file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
+            "%s file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
             "are refused (fail closed), except git status/log/diff/show and {wiki} sources "
             "list/show/contract; Read still works on the file. The user fixes it with "
-            "{wiki} install-source-file in a terminal, or an editor, outside the session." % (f, reason))
+            "%s, outside the session." % ("settings" if settings else "source", f, reason, "an editor" if settings
+                                          else "{wiki} install-source-file in a terminal, or an editor"))
 
 
 def git_top(d: str) -> str:
@@ -1989,12 +2036,13 @@ def search_hint(p: str) -> str:
     """A search pattern for the denied prefix p that doesn't hold it: its
     spaces as dots (gh.api), or for one word its last letter a dot
     (proton-driv.)."""
+    p = p.rstrip("*")  # a glued * (rm*)
     return p.replace(" ", ".") if " " in p else p[:-1] + "."
 
 
 def source_denies(call: HookCall, ctx: Context) -> str | None:
     """A source's write or forbidden tool (Sources: reader_deny and
-    forbidden_tools): a shell command holding a denied prefix, whatever
+    forbidden_tools; the wiki's settings denies): a shell command holding a denied prefix, whatever
     the shell tool (Sources.shell_hit); an MCP tool under any of its
     names, Copilot's <server>-<tool> (kind unknown) included, so it gets
     this message rather than known_tool's. The arguments of a plain call
