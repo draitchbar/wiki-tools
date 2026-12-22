@@ -173,7 +173,7 @@ class _Asked:
         rev, name, p, x, y, bad = c
         sha, kind, _ = self.got.get(name + "^{commit}", _NONE)
         if kind != "commit":
-            raise Refused(NO_COMMIT % rev)
+            raise Refused(self.r.no_rev(rev, NO_COMMIT % rev))
         if bad:
             raise Refused(bad)
         oid, kind, total = self.got.get("%s^{commit}:%s" % (name, p), _NONE)

@@ -25,6 +25,7 @@ FETCH_MAX_AGE = 7200  # seconds; a fetch-running marker older than this is stale
 HEAD_TIMEOUT = 90    # seconds Repo.head lets git run: under a client's 2-minute tool limit (#315)
 
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", re.ASCII)
+_HEX = re.compile(r"[0-9a-fA-F]{7,40}", re.ASCII)
 _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
@@ -217,6 +218,7 @@ class Repo:
         self.here = self.pre or "."                                 # the root as a path
         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
         self.iref = inst.field("ref") or self._default_ref()
+        self.op = ""  # set by git.py for an operation that takes <rev> first: no_rev's hint
 
     def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
         return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
@@ -300,17 +302,27 @@ class Repo:
         anything else a SHA or a plain ref name."""
         r = self.iref if arg == "ref" else arg
         if not _REF.fullmatch(r):
-            raise Refused("'%s' is not a SHA or a plain ref name." % arg)
+            raise Refused(self.no_rev(arg, "'%s' is not a SHA or a plain ref name." % arg))
         if "/../" in "/%s/" % r or "/./" in "/%s/" % r or ".." in r:
-            raise Refused("'%s' is not a plain ref name." % arg)
+            raise Refused(self.no_rev(arg, "'%s' is not a plain ref name." % arg))
         return r
 
     def rev(self, arg: str) -> str:
         """The full commit SHA of a checked revision."""
         sha = self.out1("rev-parse", "--verify", "--quiet", self.rev_name(arg) + "^{commit}")
         if not sha:
-            raise Refused(NO_COMMIT % arg)
+            raise Refused(self.no_rev(arg, NO_COMMIT % arg))
         return sha
+
+    def no_rev(self, arg: str, why: str) -> str:
+        """The refusal of arg as <rev>. An arg that is no hex string, in an
+        operation that takes <rev> first, is most likely a pattern or a path
+        with the revision left out (#319): why without "(fetch first?)", and
+        where the revision goes."""
+        if not self.op or arg == "ref" or _HEX.fullmatch(arg):
+            return why
+        return "%s %s takes <rev> first (the run's pinned SHA), then its arguments; '%s' looks like a path or a " \
+               "pattern." % (why.replace(" (fetch first?).", "."), self.op, arg)
 
     def path_ok(self, p: str, glob: bool = False) -> str:
         """A path relative to the repository's top folder, inside the root."""

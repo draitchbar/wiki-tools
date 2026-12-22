@@ -193,6 +193,7 @@ def story(ctx):
     eq("codebase/refuse-wrong-type", "1", cbx("mail", "status"))
     eq("codebase/refuse-no-instance", "1", cbx("nosuch", "status"))
     eq("codebase/refuse-outside-git", 1, c.cbn("code", "status", cwd=t)[1])
+    rev_first(c)
     write(inst / "ph.md", "---\nkey: ph\ntype: codebase\nroots:\n  - %s\nref: TBD\n---\n" % C)
     has("codebase/refuse-invalid-instance", out("ph", "status"), "doesn't validate")
     (inst / "ph.md").unlink()
@@ -208,6 +209,30 @@ def story(ctx):
     no_cache_folder(c)
     contains_filter(c)
     return c.st
+
+
+def rev_first(c):
+    """#319: the revision left out, a pattern or a path in its place: the
+    refusal says <rev> goes first, not to fetch. A hex string the clone
+    lacks still says to fetch; a ref name still works."""
+    def said(*args):
+        o, rc = c.cbn("code", *args)
+        return "%s|%d" % (o, rc)
+
+    hint = " takes <rev> first (the run's pinned SHA), then its arguments; '%s' looks like a path or a pattern.\n|1"
+    c.eq("codebase/rev-first-grep-word", "codebase: 'some_table' is not a commit in this clone. grep"
+         + hint % "some_table", said("grep", "some_table", "app"))
+    c.eq("codebase/rev-first-grep-regex", "codebase: 'fo+' is not a SHA or a plain ref name. grep" + hint % "fo+",
+         said("grep", "fo+", "app"))
+    c.eq("codebase/rev-first-files", "codebase: 'app/src' is not a commit in this clone. files" + hint % "app/src",
+         said("files", "-e", "foo", "app/src"))
+    c.eq("codebase/rev-first-ls", "codebase: 'app/src/' is not a commit in this clone. ls" + hint % "app/src/",
+         said("ls", "app/src/"))
+    c.eq("codebase/rev-first-verify", "codebase: 'app/src/A.java' is not a commit in this clone. verify"
+         + hint % "app/src/A.java", said("verify", "app/src/A.java", "L1-L2", "x"))
+    c.eq("codebase/rev-first-hex-fetch", "codebase: 'deadbeef' is not a commit in this clone (fetch first?).\n|1",
+         said("ls", "deadbeef", "app"))
+    c.has("codebase/rev-first-ref-name", c.out("code", "ls", "origin/main", "app"), "d - app/src")
 
 
 def contains_filter(c):
