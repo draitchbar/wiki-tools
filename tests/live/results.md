@@ -560,6 +560,18 @@ Six earlier `/wiki:research` questions from two codebase wikis (q2 with `--criti
 - `contains` lists at most 50 branches alphabetically, so late release branches never show (#314). `pr-diff` cuts long diffs (about 19 of 41 files).
 - Agents found credentials committed in the code repositories (values not copied into answers); the owner was told.
 
+## Step K: Copilot's long fetch (2026-12-22, Copilot CLI 1.0.129 on Windows)
+A codebase wiki in Copilot CLI on Windows 11, interactive, with the `<key>` source; K0's open check. The last fetch by `git.py` was two days old (the user had fetched outside it that day). The run was `/wiki:research <key> "<question>"`, without `--critique`. Repository, account, folder and path names left out.
+
+**Passed.**
+- **The background route:** the main session started `fetch` itself as a background (async) shell call, with no agent and no long initial wait. It read the wiki and earlier runs in the same turn.
+- **The failure path:** the fetch failed after under 20 s with git's `inflate: data stream error (incorrect data check)` (a client-side git error seen before on this machine, not the wrapper's). `status` then showed `fetch: the last attempt failed: …` and dropped the older `remote refs: fetched … outside git.py` line, as specified. The run pinned the ref as it was (a day old) and said so.
+- **The run:** 3 of 5 steps, 8 research agents (1 map, then 4, 2 and 1), no critique; `verify-all` gave 50 of 50 ok; `drift-all` 49 unchanged and 1 changed by design (a historical citation). No guard or tool problems.
+
+**Found:** Copilot runs the fetch in the background, so the contract's fetch agent in Copilot (`sources/codebase/SOURCE.md`, "Pinned SHA") can go. That is a change of its own.
+
+**Not measured:** how long a long fetch takes, as this one failed early.
+
 ## Step G: `gmail` on Google's server, Copilot CLI on Windows (2026-12-20, Copilot CLI 1.0.129)
 A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server (`google_gmail`) added by `/wiki:bind-reader` in Copilot CLI on Windows 11; the plugin at `3cf0879`. Wiki, account and thread names left out.
 
@@ -580,6 +592,18 @@ The plugin with #270 merged (`31ed2aa` or later). A personal wiki whose `gmail` 
 **Passed:** an ingest of 16 threads from the connector's last date. The 11 that the connector's history row names had the same IDs: six were left out as read, five of the last day were read again with nothing new. Five were new: three ingested, two out of scope. The history row names the reader and the 10 threads read; the pages repeat nothing.
 
 **Not seen:** an attachment, an HTML-only mail, the connector under the changed contract, Windows.
+
+### Copilot CLI on Windows, an ingest that fetches mail (2026-12-22, Copilot CLI 1.0.129)
+A work wiki with `gmail` bound to Google's server, the plugin at `d59cad9`. The owner typed the ingest; another Copilot session drove the checks. Wiki, account, thread and page names left out.
+
+**Passed.**
+- **Check and select:** five read operations bound; the label probe matched the instance's label exactly (121 threads, 120 at the previous check).
+- **Ingest:** continued from the same day's `last_checked`; 9 threads listed on one page, 8 left out by the history rows and the date, 1 fetched (one message) and taken in once; one page updated, one thread ID added to the history row.
+- **Attachments:** 2 listed, none downloaded (Copilot has no attachment download; the user saves one to `raw/`).
+- **Audit:** the new citation checked against the fetched message.
+- **Denies:** Gmail's write tools not exposed (tool filter), the contract's pass; `guard-canary` refused.
+
+**Not seen:** an HTML-only mail and a thread saved to a file (the mail came back inline as plain text); a full-page audit (the page cites over 100 sources).
 
 ## Copilot plugin per wiki (2026-12-20, Copilot CLI on Linux)
 The owner ran it interactively; the Copilot CLI version was not recorded. `wiki@wiki-tools` was installed for the user and disabled, in a wiki whose `.claude/settings.json` enables it (`templates/project-settings.json`), with no `.github/copilot/settings.json`.
@@ -617,3 +641,16 @@ The live check of #311's guard opt-out (its decisions in `docs/adr.md`, 3 and 23
 - **S4, outside edits.** An entry added by hand with Copilot closed (`git tag`) held in the next session (`git tag v1` unasked). An entry added by hand while a session ran (`git stash`) was still there after that session saved `git mv`: Copilot rereads the file before it writes.
 
 **For `copilot-allows` (#311):** `Bash(<w1> <w2> *)` for a subcommand-keyed tool and `Bash(<w1> *)` for another map to one entry each; `Bash(git *)` to `git:*`, as wide as the rule; read-only git rules are skipped (no prompt to spare). `Edit(…)` and `Write(…)` are skipped (only a bare `write` exists). `Read(<dir>/**)`: `allowed_directories` spares reads and the path prompt of writes and commands there, not the write or command prompt itself; wider than the rule only where the location also holds a bare `write`; the owner's decision: never mapped. The key is the main root; no warning to close Copilot is needed.
+
+## Step J: an ingest in Copilot that fetches issues (2026-12-22, Copilot CLI 1.0.129 on Windows)
+Step J's deferred check, in a real Jira wiki on Rovo `/v2/mcp`, the plugin at `d59cad9`. The owner typed each ingest; another Copilot session drove the checks. Wiki, site, issue and page names left out.
+
+**Passed.**
+- **First try:** `atlassian-rovo`'s tools weren't loaded in the session, so `sources select jira` exited 4; after the owner fixed the server's connection, all bound operations were selected.
+- **The probe:** the user's own agent instructions forbade the `site access` call (`getAccessibleAtlassianResources`), so the session stopped the ingest at the probe instead of skipping reader selection. The owner rebound the `@copilot` items without `site access`; `sources select` then picked the scoped search as the probe, six operations, the settings check clean, and the read tests passed with no write.
+- **Ingest that fetches:** the scoped search listed 10 in-scope issues changed since the cursor and no strays; all 10 read (`view: full`), 7 with visible changes, 3 unchanged; five pages, the index and the log updated; the minute-precision cursor moved from the day before to the ingest's time.
+- **Second ingest from the cursor:** the inclusive query returned only the issue at the cursor's minute, already read and left out by the history; nothing fetched, no page changed, a nothing-new history row.
+- **Audit:** the smallest of the five changed pages read in full; its 19 dated Jira citations resolve (12 issues fetched); the 12 entries that cite the issues' current state match, including the 3 from this ingest; the 7 that cite older states agree with what the issues show now, but a live read can't confirm every superseded value.
+- **Deny:** `atlassian-rovo-executeWrite` with `{}` refused by the guard, naming the instance's `reader_deny`; no prompt shown.
+
+**Found:** an instruction outside the wiki that forbids a contract's probe stops the ingest; the binding without `site access` is the workaround, and the instruction was narrowed so a wiki's probe runs.

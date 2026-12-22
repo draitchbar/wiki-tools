@@ -192,6 +192,17 @@ def story(tmp_path_factory, run):
        "%s|%d" % (o.split("\n", 2)[2], rc))
     chk("codebase/drift-all-no-wide", "wide" not in out("code", "drift-all", wide, "--all"))
 
+    # a citation under a hidden top-level folder is found whole; `../x` is no
+    # parent-folder citation (a match from `x#L1` on, as before).
+    write(clone / ".github/ci.yml", "a\nb\nc\n")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "a hidden folder")
+    hg = rev(clone)[:12]
+    hid = ".github/ci.yml#L1-L2 @" + hg
+    o, rc = cbn("code", "verify-all", page("wiki/hidden.md", [hid, "see ../lib/long.txt#L1 @" + lg]), "--all")
+    eq("codebase/verify-all-hidden-folder", [hid + " -> ok: " + hid, "lib/long.txt#L1 @%s -> ok: lib/long.txt#L1-L1 @%s"
+                                             % (lg, lg), "2 citations: 2 ok", "0"], o.split("\n")[:-1] + [str(rc)])
+
     # A second root whose default branch can't be told, holding a SHA the
     # first lacks: that citation's line says so, the others are checked.
     lone = c.cb / "lone"
