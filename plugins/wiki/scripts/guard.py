@@ -270,15 +270,15 @@ _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 # ~/.claude/plugins is protected and .claude/plugins-notes is not.
 _NAME_END = "(?![a-z0-9_.-])"
 # Copilot CLI's files that run code later or hold its settings: in any
-# repository its .github/copilot, hooks, skills, agents and mcp.json; under
+# repository its .github/copilot, hooks, skills, agents, extensions and mcp.json; under
 # ~/.copilot (matched anywhere, as .claude/plugins is: a superset of "under
 # home") and under $COPILOT_HOME (Context._copilot_home) its plugins,
 # plugin data, settings, hooks, MCP setup, saved approvals and what every
-# session loads (instructions, agents, skills); also via $X, ${X}, $env:X.
+# session loads (instructions, agents, skills, extensions); also via $X, ${X}, $env:X.
 _COPILOT_ENTRIES = (r"(?:installed-plugins|plugin-data|config\.json|settings\.json|hooks|mcp-config\.json|mcp"
-                    r"|permissions-config\.json|copilot-instructions\.md|instructions|agents|skills)")
+                    r"|permissions-config\.json|copilot-instructions\.md|instructions|agents|skills|extensions)")
 _SEGMENTS = re.compile(
-    r"(?:\.claude/plugins|\.github/(?:copilot|hooks|skills|agents|mcp\.json)|\.copilot/" + _COPILOT_ENTRIES
+    r"(?:\.claude/plugins|\.github/(?:copilot|hooks|skills|agents|extensions|mcp\.json)|\.copilot/" + _COPILOT_ENTRIES
     + r'|(?:\$copilot_home|\$\{copilot_home\}|\$env:copilot_home|\$\{env:copilot_home\})"?/'
     + _COPILOT_ENTRIES + ")" + _NAME_END, re.ASCII)
 # A plugin in a plugins folder (Context._plugins_root), the path after the
@@ -533,8 +533,9 @@ def bad_root_char(root: str) -> bool:
 def form_hint(c: str, t: str) -> str:
     """Where the form for an argument a call can't carry is, from type t's contract c (neutral)."""
     if any("pattern file" in ln.lower() for ln in C._lines(c)):
-        return (" For an argument that needs one (e.g. a regex): one -e per alternative, else a "
-                "pattern file, as %s's SOURCE.md says." % t)
+        return (" For an argument that needs one (e.g. a regex): one -e per alternative for a | or a group, the "
+                "source's case-insensitive flag for (?i) or its path filter for a regex on the path (no leading /) "
+                "if it has them, else (an end anchor $, anything else) a pattern file, as %s's SOURCE.md says." % t)
     return " For an argument that needs one, see %s's SOURCE.md." % t
 
 
