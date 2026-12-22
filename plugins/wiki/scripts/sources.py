@@ -10,7 +10,7 @@ dual run's edge cases are kept in tests/fixtures/sources/edge.out):
   sources.py [--plugin DIR] select <key> [<name>...]
   sources.py [--plugin DIR] due
   sources.py [--plugin DIR] catalog
-  sources.py [--plugin DIR] contract <type>
+  sources.py [--plugin DIR] contract <type> [--section <name>]...
   sources.py [--plugin DIR] settings [<type>... [--key <key>]]
   sources.py [--plugin DIR] check-settings
 
@@ -31,7 +31,10 @@ claude-cloud or copilot; e.g. one whose reader items are all local
 commands, in a cloud session) is not available here (`list`, `show` and
 `due` say so); so is an `access: filesystem` instance none of whose
 `roots:` exists on this machine (`show` and `select` refuse it, with the
-fix). `select` picks the reader items this session calls, given the tool
+fix). `show` names the contract's sections and how to read them, not the
+contract itself; `contract` prints it whole, or with --section only the
+parts named (`top` or a `## <name>` section, contract.sections; issue #228).
+`select` picks the reader items this session calls, given the tool
 names it found in its tool list (readers.select). Writes nothing.
 Exit 1: a refusal or a problem (as the bash version); exit 3: an internal
 error; exit 4: no reader in this session (select, on stdout).
@@ -65,7 +68,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-USAGE = ("usage: {wiki} sources <list|show <key>|select <key> [<name>...]|due|catalog|contract <type>|"
+USAGE = ("usage: {wiki} sources <list|show <key>|select <key> [<name>...]|due|catalog|contract <type> [--section <name>]...|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
@@ -160,9 +163,17 @@ class Wiki:
             return NO_ROOT
         return readers.view(self.root, self.plugin, f, c, self.sess).out
 
-    def print_contract(self, c: str) -> None:
-        """The contract with ${CLAUDE_PLUGIN_ROOT} filled in, CRs dropped."""
-        b = read_bytes(c).replace(b"\r", b"")
+    def print_contract(self, c: str, names: list[str] | None = None) -> None:
+        """The contract, or its parts named (contract.sections), with
+        ${CLAUDE_PLUGIN_ROOT} filled in, CRs dropped; no final newline the file lacks."""
+        b = whole = read_bytes(c)
+        if names is not None:
+            parts = contract.sections(c)
+            b = b"".join(ln.encode("utf-8", errors="surrogateescape") + b"\n"
+                         for n, lines in parts if n in names for ln in lines)
+            if parts[-1][0] in names and not whole.endswith(b"\n"):
+                b = b[:-1]
+        b = b.replace(b"\r", b"")
         raw(b.replace(b"${CLAUDE_PLUGIN_ROOT}",
                       self.plugin_shown.encode("utf-8", errors="surrogateescape")))
 
@@ -364,9 +375,18 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     out("===== Instance file %s =====" % (f[len(w.root) + 1:] if f.startswith(w.root + "/") else f))
     raw(read_bytes(f).replace(b"\r", b""))
     out("")
-    out("===== Contract %s =====" % c)
-    w.print_contract(c)
+    for ln in contract_index(t, c):
+        out(ln)
     return 0
+
+
+def contract_index(t: str, c: str) -> list[str]:
+    """show's closing block: the contract's path and section names, and how to read them."""
+    return (["===== Contract %s =====" % c, "Not printed here. Its sections, in order (top: the frontmatter and "
+             "the text before the first ## heading):"] + ["- " + n for n in contract.section_names(c)]
+            + ["Read the ones a step needs with {wiki} sources contract %s --section <name> (repeatable; printed "
+               "in contract order; quote a name with a space: --section 'List new'); the whole contract with "
+               "{wiki} sources contract %s." % (t, t)])
 
 
 def op_select(w: Wiki, args: list[str]) -> int:
@@ -486,9 +506,11 @@ def op_catalog(w: Wiki, args: list[str]) -> int:
 
 
 def op_contract(w: Wiki, args: list[str]) -> int:
-    if len(args) != 1:
-        raise Die("usage: {wiki} sources contract <type>")
-    t = args[0]
+    # The type, then only `--section <name>` pairs.
+    if not args or args[0].startswith("-") or len(args) % 2 == 0 or any(a != "--section" for a in args[1::2]):
+        raise Die("usage: {wiki} sources contract <type> [--section <name>]...")
+    t, names = args[0], args[2::2]
+    shadowed = False
     try:
         c = w.contract(t)
     except contract.ContractError as e:
@@ -498,7 +520,13 @@ def op_contract(w: Wiki, args: list[str]) -> int:
         std = "%s/sources/%s/SOURCE.md" % (w.plugin, t)
         if not (name_ok(t) and os.path.isfile(std)):
             return 1
-        c = std
+        c, shadowed = std, True
+    known = contract.section_names(c)
+    unknown = list(dict.fromkeys(n for n in names if n not in known))
+    if unknown:
+        raise Die("no section %s in type %s's contract (%s); its sections: %s."
+                  % (", ".join("'%s'" % n for n in unknown), t, c, ", ".join(known)))
+    if shadowed:
         out("WARNING: shown is the standard contract; a local type of the same name shadows it (see above).")
         out("")
     valid, errs = sourcelib.quietly(reader_checks.validate_contract, c)
@@ -507,7 +535,7 @@ def op_contract(w: Wiki, args: list[str]) -> int:
         out("\n".join(errs))
         out("")
     out("===== Contract %s =====" % c)
-    w.print_contract(c)
+    w.print_contract(c, names or None)
     return 0
 
 
@@ -667,15 +695,8 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
                 ", except their cloud names (the plugin's sources/connectors.md), which count only here"
                 if cloud else "")))
     missing, blocked = sourcelib.rules_check(need, reader, have, user)
-    us = set(user)
-
-    def why(m: tuple[str, str]) -> str:
-        if m not in cloud:
-            return ""
-        if "%s\t%s" % m in us:
-            return " (cloud name; only in ~/.claude/settings.json, which a cloud session doesn't read)"
-        return " (cloud name)"
-    miss = ["  %s: %s%s" % (m[0], m[1], why(m)) for m in missing]
+    why = readers.cloud_why(w.root, w.plugin, cloud, set(user))
+    miss = ["  %s: %s%s" % (m[0], m[1], why.get(m, "")) for m in missing]
     if miss:
         bad = 1
         out("missing (rules your sources need):\n" + "\n".join(miss))

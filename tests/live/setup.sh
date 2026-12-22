@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Provision the Copilot compatibility spike (docs/plans/copilot-wiki-support.md,
-# "Evidence") inside the disposable container (tests/live/Dockerfile), or on
+# Provision the Copilot compatibility spike (results.md) inside the disposable container (tests/live/Dockerfile), or on
 # Windows from Git Bash with SPIKE set to a scratch folder (tests/live/README.md).
 # Never run on a developer machine without SPIKE: it writes under $HOME.
 #

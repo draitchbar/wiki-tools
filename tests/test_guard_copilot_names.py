@@ -1,5 +1,5 @@
-"""Copilot MCP names in the guard, the exact-name rule (J2;
-docs/plans/copilot-readers.md, section 2; docs/guard.md): a Copilot
+"""Copilot MCP names in the guard, the exact-name rule
+(docs/guard.md): a Copilot
 <server>-<tool> that equals the Copilot name of a bound mcp: item is that
 item's MCP tool, judged as Claude's call; every other dashed name stays
 unknown and refused.

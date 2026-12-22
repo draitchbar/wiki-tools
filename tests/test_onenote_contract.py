@@ -1,5 +1,5 @@
-"""The onenote contract's reader parts (W1, docs/plans/onenote-source.md,
-1.2 and 1.3; plugins/wiki/sources/onenote/SOURCE.md): the `onenote`
+"""The onenote contract's reader parts (docs/adr.md, 2 and 11;
+plugins/wiki/sources/onenote/SOURCE.md): the `onenote`
 plugin's MCP server bound with a Claude literal and an `@copilot` item per
 operation, the nine shell denies its `## Bind` names, and the probe. The
 binding and the denies are read from the contract's own text, so the text

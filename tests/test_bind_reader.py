@@ -89,6 +89,18 @@ def test_skill_rules():
     assert "**stops**" in text
 
 
+@pytest.mark.checks("bind-reader/one-word-key")
+def test_one_word_key():
+    """Extra words after the key are not part of it and not dropped
+    silently: the skill stops before any command and asks for one key
+    (issue 257)."""
+    text = SKILL.read_text(encoding="utf-8")
+    rule = next(line for line in text.splitlines() if line.startswith("- `$ARGUMENTS` must be"))
+    assert "exactly one word" in rule and "more than one word" in rule
+    assert "stop before any command and ask for one instance key" in rule
+    assert text.index(rule) < text.index("{wiki} sources show $ARGUMENTS")
+
+
 @pytest.mark.checks("bind-reader/ms-teams-contract")
 def test_ms_teams_contract():
     """ms-teams (docs/adr.md 10): Check stops for a parameter's unbound
@@ -143,7 +155,7 @@ def test_onenote_contract_names_no_reader_outside_caveats():
 
 @pytest.mark.checks("bind-reader/proton-contract-neutral")
 def test_proton_contract_names_no_reader_outside_caveats():
-    """proton-files (docs/plans/copilot-readers.md, step P): the reader
+    """proton-files (docs/adr.md, 10): the reader
     seen working is a note in Caveats and Bind; the procedure sections name
     neither its script, its skill, its server nor its input names."""
     text = (SOURCES / "proton-files" / "SOURCE.md").read_text(encoding="utf-8")
@@ -170,6 +182,30 @@ def test_skill_carries_bind_extras():
     assert "plus any settings lines the `## Bind` section names" in install
     body = text.split("\n---\n", 1)[1]
     assert not re.search(r"teams|outlook|Microsoft", body, re.I)
+
+
+def test_skill_reader_allow_as_written():
+    """A contract's recommended rule goes in reader_allow exactly as written
+    (issue #260): `sources settings` narrows it, never the item."""
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    assert "copied exactly as the contract writes it, stars included" in text
+    assert "never narrow it by hand; `{wiki} sources settings <type> --key <key>` narrows it" in text
+
+
+def test_step4_does_not_run_settings_key_before_install():
+    """`sources settings <type> --key` reads the installed instance file, so
+    before the install it prints the previous binding's rules (#258): step 4
+    drafts the `reader_allow` lines from the draft and says not to run it;
+    step 5, after the install, is where it confirms them."""
+    text = SKILL.read_text(encoding="utf-8")
+    step4 = text[text.index("## 4. Draft and install, denies included"):text.index("## 5. Verify the install")]
+    cmd = "`{wiki} sources settings <type> --key $ARGUMENTS`"
+    assert cmd in step4
+    assert "Don't run " + cmd in step4
+    assert "reads the installed instance file" in step4
+    assert "run it after the install (step 5)" in step4
+    assert "$ARGUMENTS` prints it" not in step4
+    assert "Edit(~/.cache/wiki-sources/<wiki>/$ARGUMENTS/<path>)" in step4
 
 
 # Names of sources, servers and tools the skill must not carry: they belong
@@ -346,7 +382,7 @@ def test_bind_servers_paired():
 @pytest.mark.checks("bind-reader/reader-plugin")
 def test_skill_reader_plugin():
     """A reader plugin binds through the MCP tools it ships, found in the
-    session's tool list (docs/plans/onenote-source.md, 1.3): the Claude
+    session's tool list (docs/adr.md, 2 and 11): the Claude
     literal and the `@copilot` item per operation, the contract's shell
     denies; never a clone or a script path; a plugin with no MCP server
     can't be bound from its install. No source, server or tool named."""
@@ -363,3 +399,38 @@ def test_skill_reader_plugin():
     assert "one item per operation in each client" in form and "keeps the other client's items" in form
     assert "shell rules the `## Bind` section names" in form
     assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)
+
+
+@pytest.mark.checks("bind-reader/search-before-no-reader")
+def test_skill_searches_before_no_reader():
+    """Clients load MCP tools on demand: a reader whose tools aren't listed
+    is looked up by tool search, in each client's way, before the candidates
+    are judged, and once more before the bind stops with no reader."""
+    text = SKILL.read_text(encoding="utf-8")
+    pick = text[text.index("## 2. Pick the reader"):text.index("## 3. Map the operations")]
+    para = next(ln for ln in pick.splitlines() if ln.startswith("**Search before you rule a reader out.**"))
+    assert pick.index(para) < pick.index("Candidates for this session, in this order:")
+    assert "`## Bind` or its Caveats name for this client" in para
+    assert "ToolSearch" in para and "`tool_search_tool`" in para
+    assert "counts as in this session's tool list" in para and "Call none of them yet" in para
+    stop = next(ln for ln in pick.splitlines() if "If none can do the contract's **required** operations" in ln)
+    assert "repeat the search once" in stop and "with the names you searched for" in stop
+    assert "load none yet" not in pick
+    assert not _SOURCE_WORDS.search(para + stop), _SOURCE_WORDS.search(para + stop)
+
+
+@pytest.mark.checks("bind-reader/unheaded-notes")
+def test_skill_unheaded_reader_notes():
+    """Merging a second reader moves the first reader's unheaded notes under
+    its heading, and lists notes that contradict the contract for the user to
+    drop; no source, server or tool named."""
+    text = SKILL.read_text(encoding="utf-8")
+    draft = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    assert "**Unheaded notes.**" in draft
+    para = draft[draft.index("**Unheaded notes.**"):].split("\n")[0]
+    assert "no per-reader heading" in para and "move those notes under the heading" in para
+    assert "in the draft the user reviews" in para and "ask the user" in para
+    assert "contradicts it in the hand-over" in para and "Never drop or reword one yourself" in para
+    hand = text[text.index("## 8. Hand over"):]
+    assert "contradicts the contract, for the user to drop" in hand
+    assert not _SOURCE_WORDS.search(para), _SOURCE_WORDS.search(para)

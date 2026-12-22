@@ -1,6 +1,5 @@
 """The wiki.py call form (guard.parse_call_form, guard.Context.wiki_check;
-docs/plans/copilot-wiki-support.md, section 2, "The call form the guard
-recognises").
+docs/guard.md).
 
 In-process: the grammar's units, accepted and refused; whose wiki.py a
 root names (as given, its realpath, an 8.3 name; never Git Bash's /c/...
@@ -22,8 +21,8 @@ shells present; the grammar refuses all of them.
 The plain run takes the chosen cases: the grammar's units (ACCEPTED, the
 bare words PowerShell might read as numbers among them) and the
 counterexamples. The sweeps are e2e_only (docs/adr.md, 6; CI's e2e job
-runs them): each allow-wiki- fixture's command, M1's generated cases and
-the slash texts, the generated ones batched many words to a call (each
+runs them): each allow-wiki- fixture's command, M1's generated cases, the
+bare words holding a slash and the slash texts, the generated ones batched many words to a call (each
 word is its own argument to the shell and to Python, so a call per word
 adds processes, not coverage).
 """
@@ -58,6 +57,9 @@ ACCEPTED = [
     ("plain", "lint", ["lint"]),
     ("words", "sources show gmail", ["sources", "show", "gmail"]),
     ("text-space", "ocr 'raw/scan 1.pdf'", ["ocr", "raw/scan 1.pdf"]),
+    # A contract section name with a space (sources contract --section, #228).
+    ("text-with-space", "sources contract jira --section 'List new'",
+     ["sources", "contract", "jira", "--section", "List new"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
     ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",
@@ -95,6 +97,17 @@ ACCEPTED = [
     ("text-regex", "run codebase git.py code grep ref '^\\s{2}\\bFoo\\b'",
      ["run", "codebase", "git.py", "code", "grep", "ref", "^\\s{2}\\bFoo\\b"]),
     ("double-dash", "lint -- x --", ["lint", "--", "x", "--"]),
+    # A path written bare (a loosening): a / inside a word, accepted when
+    # '<word>' is.
+    ("word-path-show", "run codebase git.py code show ref app/src/Foo.java",
+     ["run", "codebase", "git.py", "code", "show", "ref", "app/src/Foo.java"]),
+    ("word-path-log", "run codebase git.py code log ref -n 5 -- app/x.md",
+     ["run", "codebase", "git.py", "code", "log", "ref", "-n", "5", "--", "app/x.md"]),
+    ("word-path-grep", "run codebase git.py code grep ref -e 'Foo Bar' -- app/src docs/a.b/x-y_z.md",
+     ["run", "codebase", "git.py", "code", "grep", "ref", "-e", "Foo Bar", "--", "app/src", "docs/a.b/x-y_z.md"]),
+    ("word-path-shapes", "lint a/b ./a .a/b a//b a/b/ C:/x a:/b 1/2 .5/x 1e5/1 0x10/a a-b/c+d%e a/-b a/.b a/b.c",
+     ["lint", "a/b", "./a", ".a/b", "a//b", "a/b/", "C:/x", "a:/b", "1/2", ".5/x", "1e5/1", "0x10/a", "a-b/c+d%e",
+      "a/-b", "a/.b", "a/b.c"]),
 ]
 
 
@@ -154,7 +167,27 @@ REFUSED = [
     ("option-dash-dot", cf("lint -a.b"), "is not an option"),
     ("option-dash-comma", cf("lint -ab,c"), "is not an option"),
     ("stop-parsing", cf("lint --%"), "is not an option"),
-    ("word-slash", cf("lint a/b"), "is not a plain word"),
+    # A bare word holding a / (accepted since the loosening: word-path-*
+    # above) keeps the rules '<text>' has.
+    ("word-slash-first", cf("lint /etc/passwd"), "'/etc/passwd' starts with '/'"),
+    ("word-slash-only", cf("lint /"), "starts with '/'"),
+    # One letter before :/ is a drive (a:/b, as 'a:/b' and C:/x: accepted).
+    ("word-colon-slash", cf("lint ab:/c"), "holds ':/'"),
+    ("word-equals-slash", cf("lint x=/y"), "is not a plain word"),
+    ("word-slash-dotdot", cf("lint a/../b"), "'..' segment"),
+    ("word-slash-dotdot-first", cf("lint ../x.md"), "'..' segment"),
+    ("word-slash-path-list", cf("lint a/b:.md"), "a ':' other than a leading drive's"),
+    ("word-slash-drive-twice", cf("lint C:/x:/y"), "holds ':/'"),
+    ("word-slash-plus", cf("lint +/x"), "starts with '+'"),
+    ("word-slash-underscore", cf("lint _/x"), "starts with '_'"),
+    ("word-slash-percent", cf("lint %/x"), "starts with '%'"),
+    ("word-slash-comma", cf("lint a/b,c"), "is not a plain word"),
+    ("word-slash-glob", cf("lint a/*.md"), "is not a plain word"),
+    ("word-slash-backslash", cf("lint a/b\\c"), "is not a plain word"),
+    ("word-slash-non-ascii", cf("lint a/\u00e6"), "is not a plain word"),
+    ("word-message", cf("lint a,b"), "(letters, digits, _ . : + % - /, no leading /); text goes in '...'"),
+    ("option-slash-value", cf("lint --x=a/b"), "is not an option"),
+    ("command-slash", cf("li/nt"), "is not a command"),
     ("word-at", cf("lint @x"), "is not a plain word"),
     ("word-tilde", cf("lint ~/x"), "is not a plain word"),
     ("word-dollar", cf("lint $HOME"), "is not a plain word"),
@@ -236,6 +269,32 @@ REFUSED = [
 def test_refused(command, part):
     argv, why = guard.parse_call_form(command)
     assert argv is None and part in why, why
+
+
+# The plain-word characters and "/", with a letter, a drive letter and a digit.
+WORD_ALPHABET = "aC1:.+%_-/"
+
+
+def _slash_words():
+    """Every word of up to 4 characters over WORD_ALPHABET holding a "/"."""
+    for n in range(1, 5):
+        for t in itertools.product(WORD_ALPHABET, repeat=n):
+            if "/" in t:
+                yield "".join(t)
+
+
+@pytest.mark.checks("call-form/word-slash-as-text")
+def test_word_slash_as_text():
+    """A bare word holding a "/" is accepted exactly when '<word>' is, with
+    the same argv (an option, which starts with "-", is neither); never
+    with a leading "/"."""
+    accepted = 0
+    for w in _slash_words():
+        bare, text = guard.parse_call_form(cf("lint " + w)), guard.parse_call_form(cf("lint '%s'" % w))
+        assert bare[0] == text[0], (w, bare, text)
+        accepted += bare[0] is not None
+        assert bare[0] is None or (w[0] != "/" and bare[0][2:] == [w]), w
+    assert accepted > 500
 
 
 # --- whose wiki.py, the working folder, in-process --------------------------
@@ -357,11 +416,65 @@ def test_double_dash(args, main, sub, part, gw):  # noqa: F811
 @pytest.mark.parametrize("args", [
     pytest.param("run codebase git.py 'code status' grep x", id="call-form/main-key-not-plain"),
     pytest.param("run codebase git.py code 'status grep' x", id="call-form/main-op-not-plain"),
+    # A bare word may hold a / (a path); a key or an operation may not.
+    pytest.param("run codebase git.py co/de status x", id="call-form/main-key-slash"),
+    pytest.param("run codebase git.py code sta/tus x", id="call-form/main-op-slash"),
+    pytest.param("run codebase git.py code/status status x", id="call-form/main-key-slash-op"),
 ])
 def test_main_op_not_plain(args, gw):  # noqa: F811
     d, why = _guard(gw, _cf_root(PLUGIN_P, args))
     assert d == "deny" and "'?' of git.py" in why, why
     assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
+
+
+@pytest.mark.parametrize("args,part", [
+    pytest.param("run code/base git.py code status", "invalid source type name 'code/base'",
+                 id="call-form/type-slash"),
+    pytest.param("run codebase sub/git.py code status", "'sub/git.py' is not a script of type 'codebase'",
+                 id="call-form/wrapper-slash"),
+    pytest.param("run codebase codebase/git.py code status", "is not a script of type 'codebase'",
+                 id="call-form/wrapper-slash-type"),
+])
+def test_run_name_slash(args, part, gw):  # noqa: F811
+    """A bare word may hold a / (a path); run's type and wrapper may not,
+    in the main session or an agent's call."""
+    for agent in (None, "a1"):
+        d, why = _guard(gw, _cf_root(PLUGIN_P, args), agent=agent)
+        assert d == "deny" and part in why, why
+
+
+@pytest.mark.parametrize("args,main", [
+    pytest.param("run codebase git.py code show ref app/src/Foo.java", "'show' of git.py", id="call-form/path-show"),
+    pytest.param("run codebase git.py code log ref -n 5 -- app/x.md", "'log' of git.py", id="call-form/path-log"),
+    pytest.param("run codebase git.py code grep ref Foo -- app/src docs/x.md", "'grep' of git.py",
+                 id="call-form/path-grep"),
+    pytest.param("ocr raw/scan.pdf eng", None, id="call-form/path-ocr"),
+])
+def test_bare_path(args, main, gw):  # noqa: F811
+    """A path written bare passes as '<path>' does: an agent's call is
+    allowed, and the main session keeps its main_ops rule."""
+    quoted = " ".join("'%s'" % a if "/" in a else a for a in args.split(" "))
+    assert quoted != args
+    for form in (args, quoted):
+        assert _guard(gw, _cf_root(PLUGIN_P, form), agent="a1")[0] == "allow", form
+        d, why = _guard(gw, _cf_root(PLUGIN_P, form))
+        assert d == "allow" if main is None else d == "deny" and main in why, (form, why)
+
+
+@pytest.mark.parametrize("arg,part", [
+    pytest.param("/etc/passwd", "starts with '/'", id="call-form/path-leading-slash"),
+    pytest.param("ab:/c", "holds ':/'", id="call-form/path-colon-slash"),
+    pytest.param("x=/y", "is not a plain word", id="call-form/path-equals-slash"),
+    pytest.param("app/../x.md", "'..' segment", id="call-form/path-dotdot"),
+])
+def test_bare_path_refused(arg, part, gw):  # noqa: F811
+    """What '<path>' may not be, a bare path may not be either (x=/y: no
+    bare word holds "=", and 'x=/y' is refused too)."""
+    for form in (arg, "'%s'" % arg):
+        d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + form), agent="a1")
+        assert d == "deny" and "not in the call form" in why, (form, why)
+    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + arg), agent="a1")
+    assert part in why, why
 
 
 _PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternative, else a pattern "
@@ -619,6 +732,9 @@ def _accepted_commands(echo, e2e):
         m1 = ["'%s/x'" % c for c in M1_CHARS if guard.parse_call_form(cf("lint '%s/x'" % c))[0] is not None]
         assert len(m1) > 40
         cases += [("m1-%d" % i, cf("lint " + " ".join(m1[i:i + 16]))) for i in range(0, len(m1), 16)]
+        words = [w for w in _slash_words() if guard.parse_call_form(cf("lint " + w))[0] is not None]
+        assert len(words) > 500
+        cases += [("word-%d" % i, cf("lint " + " ".join(words[i:i + 200]))) for i in range(0, len(words), 200)]
     out = []
     for n, c in cases:
         c = _with_echo(c, echo)
@@ -766,11 +882,13 @@ def test_e2e_accepted(shell_runs):
 @pytest.mark.e2e_only("a sweep: every allow-wiki- fixture's command and M1's generated texts")
 @pytest.mark.checks("call-form/e2e-fixtures")
 def test_e2e_fixtures(shell_runs):
-    """Every allow-wiki- fixture's command, and every M1 text the grammar
-    accepts, gives wiki.py the parser's argv in each shell."""
+    """Every allow-wiki- fixture's command, every M1 text the grammar
+    accepts, and every bare word of up to 4 characters holding a "/" that
+    it accepts (_slash_words), gives wiki.py the parser's argv in each
+    shell."""
     accepted, _, runs, _ = shell_runs
     cases = [a for a in accepted if not a[0].startswith("unit-")]
-    assert any(n.startswith("fixture-") for n, _, _ in cases) and any(n.startswith("m1-") for n, _, _ in cases)
+    assert all(any(n.startswith(p) for n, _, _ in cases) for p in ("fixture-", "m1-", "word-"))
     for shell, got in runs.items():
         bad = _bad(cases, got)
         assert not bad, (shell, bad)

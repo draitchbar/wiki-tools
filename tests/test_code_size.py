@@ -45,19 +45,24 @@ CEILINGS = {
     # Lowered to 1406 by the cloud setting's review: cloud_missing moved to readers.py.
     # Raised from 1406 by W1 (google-mcp): copilot_reads, the data file's rows and problems for wiki-check.
     # Then lowered by 36 by step K (k2-retire): instance-fields, the bash bridge's only command, gone.
-    "plugins/wiki/scripts/sourcelib.py": 1402,
+    # Raised from 1402 by issue #260: a reader_allow cache item not among the contract's
+    # recommended_tools rules refused, naming them; the reader_allow checks split out (_allow_errors).
+    "plugins/wiki/scripts/sourcelib.py": 1416,
     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
     # as files, the config's status with the diffs only when it lists the file, one config list;
     # then to 1025 by its review: the start call's lines checked exactly (fail closed).
     # Then to 1028 by issue #216: a gh 404 on the protection check also hints at gh's account.
     # Lowered to 1023 by the cloud setting: CONFIG and clean_env moved to wiki_settings.py.
-    "plugins/wiki/scripts/save.py": 1023,
+    # Raised to 1050 by issue #288: the look: line names the folder the guard runs (look_folder).
+    "plugins/wiki/scripts/save.py": 1050,
     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
     # preamble shared with show). Raised from 738 by J3's review: select refuses
     # what cloud_blocked blocks, before any reader call. Raised from 741 by issue #248
     # (codebase step K): availability of an access: filesystem instance, a root here
     # (here, no_reader), and show's and select's refusal with its fix line.
-    "plugins/wiki/scripts/sources.py": 767,
+    # Raised from 767 by compact-sources-show: `sources contract --section` (keeping a file's missing
+    # final newline) and `show`'s contract index (#228).
+    "plugins/wiki/scripts/sources.py": 788,
     # Raised from 634 by the cloud setting (check 5c, wiki_settings.report): a check step is one
     # call in Check.run; moving another check out to make room reads worse.
     # Raised from 642 by W1 (google-mcp): check 6b, a broken row of sources/copilot-reads.md (WARN).
@@ -66,7 +71,8 @@ CEILINGS = {
     # Then by 13 for K4 (copilot-readers step K): INFO for a filesystem source with no root
     # on this machine (sources.here, as `sources` says it; not where cloud sessions are off) and
     # for a local .sh type's call form (only its own Bash rule, anchored).
-    "plugins/wiki/scripts/wiki_check.py": 664,
+    # Then by 11 for issue #289: INFO when .gitattributes lacks `* text=auto eol=lf`.
+    "plugins/wiki/scripts/wiki_check.py": 675,
 }
 
 

@@ -774,6 +774,34 @@ def legacy_allow(f: str) -> list[str]:
     return [r for r in contract.list_(f, "reader_allow") if _HELPER_ALLOW.match(r)]
 
 
+def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[str]:
+    """reader_errors for instance f's reader_allow items, given contract c
+    and the reader_deny rules. A cache item is the broad rule or one of the
+    contract's recommended rules as written (issue #260)."""
+    res: list[str] = []
+    rec = [p[0] for p in map(contract.recommended_item, contract.list_(c, "recommended_tools")) if p]
+    hint = ("; copy the contract's recommended_tools rule as written, stars included (%s): `{wiki} sources "
+            "settings %s --key %s` narrows it to the wiki and key"
+            % (", ".join(rec), contract.field(f, "type"), contract.field(f, "key"))) if rec else ""
+    seen: set[str] = set()
+    for r in allow:
+        if _quoted(r):
+            res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
+                       "YAML: quotes become part of the item)" % r)
+            r = r[1:-1]
+        if not allow_ok(r):
+            res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
+                       "Edit(~/.cache/wiki-sources/*/*/<path>)%s" % (r, hint))
+        elif rec and cache_allow_ok(r) and r not in [*rec, "Edit(~/.cache/wiki-sources/**)"]:
+            res.append("reader_allow item '%s' isn't one of the contract's recommended_tools rules%s" % (r, hint))
+        elif r in seen:
+            res.append("reader_allow lists %s twice" % r)
+        elif r in denied:
+            res.append("reader_allow allows %s, which reader_deny denies" % r)
+        seen.add(r)
+    return res
+
+
 def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """What is wrong with an instance's reader binding (`reader`,
     `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
@@ -823,21 +851,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
             res.append(e)
         elif e[1] in rules:
             res.append("reader_deny denies %s, which reader binds" % r)
-    denied = set(map(_unquoted, deny))
-    seen: set[str] = set()
-    for r in allow:
-        if _quoted(r):
-            res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % r)
-            r = r[1:-1]
-        if not allow_ok(r):
-            res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
-                       "Edit(~/.cache/wiki-sources/*/*/<path>)" % r)
-        elif r in seen:
-            res.append("reader_allow lists %s twice" % r)
-        elif r in denied:
-            res.append("reader_allow allows %s, which reader_deny denies" % r)
-        seen.add(r)
+    res.extend(_allow_errors(f, c, allow, set(map(_unquoted, deny))))
     if pairs:
         res.extend("reader and reader_deny name one connector under both its local name (mcp__%s__…) and "
                    "its cloud name (mcp__%s__…); bind the local names only: {wiki} sources settings adds the "

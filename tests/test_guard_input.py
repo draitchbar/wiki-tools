@@ -227,12 +227,16 @@ def test_patch_child():
     ("list_sessions", "harmless"), ("send_session_message", "harmless"),
     # Its agent tools: write_agent from a live denial, its siblings the owner's call.
     ("write_agent", "harmless"), ("read_agent", "harmless"), ("list_agents", "harmless"),
+    # Its background-shell tools (#304): read_powershell and list_powershell from
+    # a live denial, their siblings the owner's call; write_* stays refused (below).
+    ("read_powershell", "harmless"), ("list_powershell", "harmless"), ("stop_powershell", "harmless"),
+    ("read_bash", "harmless"), ("list_bash", "harmless"),
     # Its Agent is Claude's; its Bash, Read, Write, Edit, Grep and Glob are checked as Claude's.
     ("Agent", "harmless"), ("Bash", "shell"), ("Read", "read"), ("Write", "write"), ("Edit", "write"),
     ("Grep", "read"), ("Glob", "read"),
     # Not yet recorded, or able to run commands, write or keep state: refused.
-    ("write_bash", "unknown"), ("sql", "unknown"), ("vote_memory", "unknown"),
-    ("list_bash", "unknown"), ("ask_user", "unknown"),
+    ("write_bash", "unknown"), ("write_powershell", "unknown"), ("sql", "unknown"),
+    ("vote_memory", "unknown"), ("ask_user", "unknown"),
     ("web_fetch", "unknown"), ("web_search", "unknown"),
     # An agent tool not on the list (a made-up sibling name): still refused.
     ("stop_agent", "unknown"),

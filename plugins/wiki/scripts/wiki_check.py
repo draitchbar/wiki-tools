@@ -282,6 +282,15 @@ class Check:
         text = "\n".join(lines).rstrip("\n").replace(self.root + "/", "")
         return ok, ";".join(text.split("\n")) if text else ""
 
+    def gitattributes_lf(self, root: str) -> None:
+        """INFO when .gitattributes lacks `* text=auto eol=lf` (/wiki:init writes it;
+        an older wiki lacks it, and its Windows commits warn about CRLF)."""
+        ga = root + "/.gitattributes"
+        have = {" ".join(ln.split()) for ln in _grep_lines(ga)} if os.path.isfile(ga) else set()
+        if "* text=auto eol=lf" not in have:
+            self.info("`.gitattributes` lacks `* text=auto eol=lf`; without it Windows commits warn "
+                      "\"LF will be replaced by CRLF\". Add the line")
+
     def save_config(self, root: str) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
         """The save config (save.py checks it the same way) and the lines
         saving needs in .gitignore and .gitattributes."""
@@ -481,6 +490,8 @@ class Check:
             else:
                 self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
                           "(you, not Claude)" % f)
+
+        self.gitattributes_lf(root)
 
         # 5b. Saving to the wiki's remote (save): opt-in, so only a
         # config that is there can fail.

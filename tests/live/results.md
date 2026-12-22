@@ -1,5 +1,7 @@
 # Spike runs: one line per session
 
+A record, not a plan: a plan, section or step named here may be gone from `docs/plans/`; it is in the git history (at `7dc5f71` or before).
+
 The record behind the capability matrix (`docs/development.md`, "Agents") and the plan's results (`docs/plans/copilot-wiki-support.md`, "Evidence"): every prompt-mode session the spike ran on Linux on 2026-11-17, with Copilot CLI 1.0.112 and Claude Code 2.1.326 in the container (`Dockerfile`). Generated from each run's `meta.txt` and `capture/` (`run.sh`); the raw records, which hold session IDs and model output, stay in the container's volume.
 
 Columns: the lane (`plugindir`: `--plugin-dir` the test copy; `project`: only what the folder enables); flags beyond the fixed ones (`-p`, model, output format, `--no-ask-user`, `--no-auto-update`, `--trust-folder`, Claude's hook-event output); the capture hook's modes (`capture.sh`; none listed means `guard` ran the real guard, the rest allowed); attempts (blank: before `run.sh` counted them; crashes then were rerun by hand); hook calls by event; and for each call the `guard`-tagged hook saw, the tool and its exit code (2 = denied, `killed` = timed out). A run with no hook calls loaded no plugin hooks.
@@ -527,3 +529,32 @@ The same codebase wiki, in Claude Code on Windows 11, with the plugin at `3cf087
 **Found.**
 - **Call-form refusals: 3 of 54 calls (5.6%),** above step K's < 3% target, though one run is no measure: two regexes with `(` alternation (the hint names one `-e` per alternative) and one call starting with `cd … &&`. Together with K0 run 2's 4 checker refusals: #283.
 - **A call outside the brief:** one researcher appended to its notes with an inline `py -c` Bash call. The guard doesn't refuse it, since an agent's own shell calls are bound by its rules, not the guard. The agent has `Write` but no `Edit`, so appending means rewriting the notes file. Follow-up to decide.
+
+## Step G: `gmail` on Google's server, Copilot CLI on Windows (2026-12-20, Copilot CLI 1.0.129)
+A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server (`google_gmail`) added by `/wiki:bind-reader` in Copilot CLI on Windows 11; the plugin at `3cf0879`. Wiki, account and thread names left out.
+
+**Passed.**
+- **Sign-in:** `/mcp auth google_gmail` with the Desktop OAuth client, read-only consent; the `tools` filter of the four read tools.
+- **Bind:** every test passed. The deny call: tool search found no write tool, as the tool filter hides them, recorded as "write tools not exposed (tool filter)", the contract's pass.
+- **Operations:** `search_threads` with `pageSize: 1` on a 12-thread label gave a next-page token and a result estimate; `THREAD_VIEW_SUMMARY` gave the newest message's date; `get_thread` with `PLAIN_TEXT` left the read state as it was.
+- **Thread IDs:** one thread named in rows written through the claude.ai connector came back with the same ID from Google's server.
+- **Ingest:** `/wiki:ingest` right after the bind, continuing the connector's history row: Check needed cleared, one thread in the window, nothing new; the history row names the reader. `/wiki:save` worked as documented.
+
+**Found:** the instance's `## Reader` notes from the connector show unheaded beside Google's server's (#285); bind-reader's step 7 doesn't name the contract's "not exposed" pass (#286); `sources show` is about 42 KB (#228); `check-settings` exits 1 for other instances' gaps (#287); save's `look:` line names a path the guard refuses (#288); `git add` warns about CRLF, as an older wiki lacks the LF line in `.gitattributes` (#289).
+
+**Not seen:** an HTML-only mail; a second ingest from the date; `/wiki:audit` on a cited page; Claude Code on Windows and Linux (G's done run).
+
+### Claude Code on Linux (2026-12-20)
+The plugin with #270 merged (`31ed2aa` or later). A personal wiki whose `gmail` instance was bound to the claude.ai connector, with Google's server added as second reader; the session lacked the connector, so Google's server was used.
+
+**Passed:** an ingest of 16 threads from the connector's last date. The 11 that the connector's history row names had the same IDs: six were left out as read, five of the last day were read again with nothing new. Five were new: three ingested, two out of scope. The history row names the reader and the 10 threads read; the pages repeat nothing.
+
+**Not seen:** an attachment, an HTML-only mail, the connector under the changed contract, Windows.
+
+## Copilot plugin per wiki (2026-12-20, Copilot CLI on Linux)
+The owner ran it interactively; the Copilot CLI version was not recorded. `wiki@wiki-tools` was installed for the user and disabled, in a wiki whose `.claude/settings.json` enables it (`templates/project-settings.json`), with no `.github/copilot/settings.json`.
+
+- **In the wiki:** the plugin loaded from `~/.copilot/installed-plugins/wiki-tools/wiki/`; `guard-canary` was refused with the guard's fixed message (the pass).
+- **Outside a wiki:** `copilot plugin list` showed `wiki@wiki-tools [disabled]`.
+
+So a repository's `enabledPlugins` turns on a plugin disabled for the user, and it stays off elsewhere. Not checked: a fresh `COPILOT_HOME` without the install (L8 failed there on 1.0.121), and whether `/wiki:` skills are listed outside a wiki.

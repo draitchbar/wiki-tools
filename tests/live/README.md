@@ -1,6 +1,6 @@
 # Live checks of the Copilot plan
 
-The driver for the live checks in `docs/plans/copilot-wiki-support.md` (section 9): `setup.sh` builds a test wiki and a test copy of the plugin with capture hooks (`capture.sh`), `run.sh` runs one prompt-mode session and keeps its record, `fake-mcp.py` is a harmless MCP server for L1. Every run costs premium requests; never start one to try the harness out. The record of past runs is `results.md`. Linux runs use the container (`Dockerfile`); this file covers the spike's Windows runs: L1, L2, L3 and L11, and the driver parts the Copilot-readers spike added (last section).
+The driver for the first Copilot plan's live checks (L1 to L12; the plan is in the git history, `docs/plans/copilot-wiki-support.md` at `7dc5f71`): `setup.sh` builds a test wiki and a test copy of the plugin with capture hooks (`capture.sh`), `run.sh` runs one prompt-mode session and keeps its record, `fake-mcp.py` is a harmless MCP server for L1. Every run costs premium requests; never start one to try the harness out. The record of past runs is `results.md`. Linux runs use the container (`Dockerfile`); this file covers the spike's Windows runs: L1, L2, L3 and L11, and the driver parts the Copilot-readers spike added (last section).
 
 ## Classifying a run
 
@@ -157,7 +157,7 @@ Take the tool-result event's line (the model's own text may repeat it). The same
 
 ## Additions from the Copilot-readers spike
 
-For `docs/plans/copilot-readers.md`, section 4 (S1 to S11; results in `results.md`, "Copilot readers spike"). A run that can reach a real connector (the owner's own profile) needs a PreToolUse hook that denies every MCP call except reads named in advance, checked by piping a sample payload through the hook before the run; never `--allow-all` without it; write tools are never allowed.
+For the checks S1 to S11 (results in `results.md`, "Copilot readers spike"). A run that can reach a real connector (the owner's own profile) needs a PreToolUse hook that denies every MCP call except reads named in advance, checked by piping a sample payload through the hook before the run; never `--allow-all` without it; write tools are never allowed.
 
 - **`SPIKE_PLUGIN`** (`run.sh`): the folder `--plugin-dir` loads instead of the test copy, e.g. a plugin holding only capture hooks, for a session in a real profile (`COPILOT_HOME` unset). `capture.sh` and `allow-list.py` go into its `scripts/` as `spike-capture.sh` and `spike-allow-list.py`, its `hooks.json` written as `setup.sh` writes the test copy's (with `SPIKE_PS=1` on Windows).
 - **Several fake servers** (`fake-mcp.py <log> <label> [<arg>...]`): with a label, each log line carries it, and the server logs a `start` line (its extra arguments, and `SPIKE_L6_ECHO` from its environment: whether `${VAR}` in `args` and `env` was expanded) and each `tools/list`. Give each server its own log file: on Windows several servers appending to one log garbled its lines. The server's `tools/list` now always offers `executeRead` (`name`, `cloudId`, `inputs`), shaped like the Atlassian dispatcher, beside `probe`, L1's `spikemcp` included.
