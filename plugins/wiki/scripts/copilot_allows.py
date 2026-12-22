@@ -12,15 +12,16 @@ rule it comes from:
   counts them): Bash(<w1> <w2> *) for a tool Copilot keys by its first
   subcommand gives the identifier "<w1> <w2>", Bash(<w1> *) "<w1>:*"
   (PowerShell(...) and the :* forms alike); every other rule is skipped
-  with why: read-only git (Copilot runs it unasked), a command runner
-  (RUNNERS), a deeper or exact rule, a path, glob or quote, a match that
+  with why: read-only git (Copilot runs it unasked), a command runner or
+  interpreter (RUNNERS), a deeper or exact rule, a path, glob or quote, a match that
   covers a deny of the wiki's or the user's settings, mcp__ lines (MCP comes from the bindings), Read (never
   mapped), Edit and Write (Copilot has only a write approval for every
   file), anything else;
 - mcp, from every bound mcp:<server>/<tool> reader item: the names the
   guard opens in Copilot (Sources.copilot_open), so none whose server part
   holds "github", and none any instance's reader_deny or a settings MCP
-  deny (mcp__<server>__<tool>, mcp__<server>, mcp__<server>__*) names.
+  deny (mcp__<server>__<tool>, mcp__<server>, mcp__<server>__*, any
+  case) names.
 Denies stay in the guard: Copilot reads none from that file.
 The format is checked only in part: the spike recorded `commands` and
 `write` entries saved by Copilot, never an `mcp` one or a `<w>:*`
@@ -62,8 +63,10 @@ SUBCOMMAND_KEYED = frozenset({"git", "gh", "npm"})
 UNASKED = frozenset({"git status", "git log", "git diff", "git branch"})
 # Commands that run another command (a wrapper, a shell, a launcher):
 # "<w>:*" for one would approve whatever it runs, denied or not.
+# Interpreters too: "python:*" would approve any code it is given.
 RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo", "doas", "bash", "sh", "zsh",
-                     "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx"})
+                     "dash", "pwsh", "powershell", "cmd", "eval", "exec", "command", "builtin", "npx", "uvx",
+                     "python", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php", "uv"})
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
@@ -145,7 +148,8 @@ def mcp_items(root: str, plugin: str, denies: list[str] | None = None) -> tuple[
                 continue
             server, _, tool = e[2][len("mcp__"):].partition("__")
             item = "mcp:%s/%s" % (server, tool)
-            rule = next((d for d in denies or [] if d in (e[2], "mcp__" + server, "mcp__%s__*" % server)), None)
+            names = {lower(n) for n in (e[2], "mcp__" + server, "mcp__%s__*" % server)}
+            rule = next((d for d in denies or [] if lower(d) in names), None)
             if e[2] in denied:
                 skips.append((item, "in the reader_deny of instance %s" % denied[e[2]]))
             elif rule:
@@ -261,7 +265,7 @@ def load(path: str) -> tuple[bytes | None, dict[str, Any]]:
     isn't UTF-8 JSON of the shape Copilot writes."""
     try:
         with open(path, "rb") as fh:
-            old: bytes | None = fh.read()
+            old = fh.read()
     except FileNotFoundError:
         return None, {"locations": {}}
     except OSError as e:

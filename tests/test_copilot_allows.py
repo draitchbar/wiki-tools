@@ -412,7 +412,8 @@ def test_user_deny_covers(w):
 @pytest.mark.parametrize("rule", [
     pytest.param(r, id="copilot-allows/runner-" + r.split("(")[1].split(" ")[0])
     for r in ("Bash(timeout *)", "Bash(sudo *)", "Bash(env:*)", "PowerShell(pwsh *)", "Bash(npx *)", "Bash(xargs *)",
-              "PowerShell(CMD *)")])
+              "PowerShell(CMD *)", "Bash(python3 *)", "Bash(py:*)", "PowerShell(node *)", "Bash(uv *)",
+              "Bash(perl *)")])
 def test_runner_skipped(rule):
     assert CA.map_allow(rule) == (None, "runs another command: Copilot asks")
 
@@ -437,6 +438,18 @@ def test_mcp_denied(w):
                  "Skip: mcp:atl-rovo/links (denied in the settings: mcp__atl-rovo__*)",
                  "Skip: mcp:acme/search_issues (denied in the settings: mcp__acme__search_issues)"):
         assert line in out, out
+
+
+@pytest.mark.checks("copilot-allows/mcp-deny-case")
+def test_mcp_deny_case(w):
+    """A settings MCP deny matches its item ignoring case: it only drops more."""
+    d, env, _ = w
+    write(d / (INST + "tracker.md"), TRACKER)
+    write(d / ".claude/settings.json", settings(deny=["mcp__ACME__Search_Issues", "MCP__Cp_Only"]))
+    out = ca(d, env).out.decode()
+    assert "Skip: mcp:acme/search_issues (denied in the settings: mcp__ACME__Search_Issues)" in out, out
+    assert "Skip: mcp:cp_only/list_projects (denied in the settings: MCP__Cp_Only)" in out, out
+    assert "Add: mcp acme/run_read\n" in out, out
 
 
 @pytest.mark.checks("copilot-allows/mcp-extra-key")
