@@ -9,8 +9,8 @@ name in each client, and the denies refuse the script's sign-in and token
 commands and a call to the token host in every shell, deciding check
 `source_denies`, but pass commands that only name OneNote (plan section 7).
 The state parts (W2, plan 2.6): `snapshot: repo`, the three file-snapshot
-calls, the matrix, the two-sided edit rule, the legacy clause, the stops
-and the cloud caveat; the no-state line the contract quotes is the one
+calls, the matrix, the two-sided edit rule, the required walk rows, the
+stops and the cloud caveat; the no-state line the contract quotes is the one
 file-snapshot prints. In-process (docs/adr.md, 6); made-up wiki and values."""
 
 import re
@@ -305,21 +305,29 @@ def test_state_paragraph():
     assert "**Snapshots.**" not in TEXT
 
 
-def test_legacy_clause():
-    """A reader without walk rows keeps the old cache snapshots, local only;
-    in a cloud session Check stops and says why (M6 f)."""
+def test_walk_rows_required():
+    """A reader without walk rows stops the ingest, in every session: no
+    fallback to cache snapshots; Check and Bind say so."""
     head = TEXT.split("\n## Bind\n")[0]
-    legacy = next(ln for ln in head.splitlines() if ln.startswith("**Legacy readers**"))
-    assert "writes no walk rows" in legacy and "in local sessions only" in legacy
-    assert "makes no `{wiki} file-snapshot` call" in legacy
-    assert "`<cache>/ingested/" in legacy and "`<cache>/ingested/_skipped/`" in legacy and "`diff -B -w`" in legacy
-    assert "Snapshots are a cache, never part of the repo" in legacy and "is the move" in legacy
-    assert "take no walk file (no `walk` input in the tool's schema, and none in the instance's `## Reader`" in legacy
-    assert "load the schema before deciding" in legacy
+    walk = next(ln for ln in head.splitlines() if ln.startswith("**Walk rows are required.**"))
+    assert "take no walk file (no `walk` input in the tool's schema, and none in the instance's `## Reader`" in walk
+    assert "load the schema before deciding" in walk and "stop with nothing changed" in walk
+    assert ("the plugin copy is too old (walk rows came with aitchbar-ai-tools `fcdcf2d`): update the reader; "
+            "there is no fallback") in walk
+    assert "If its bound read tools take no walk file, stop" in section("Check")
+    assert "legacy" not in TEXT.lower()
     assert "A listed page with no walk row after that (a read cut short) is read with **read page** too" in TEXT
     assert "If that leaves `<cache>/walk.tsv` empty and there is no state file yet, don't save" in TEXT
-    assert "the plugin copy is too old (walk rows came with aitchbar-ai-tools `fcdcf2d`): update the reader; there is no fallback" in legacy
-    assert "In a cloud session, a legacy reader (**State**: its bound read tools take no walk file) stops" in section("Check")
+
+
+def test_move_reads_old_snapshots():
+    """The move is the only reader of the old cache snapshots: a wiki that
+    hasn't moved yet keeps its skipped pages skipped."""
+    move = next(ln for ln in section("List new").splitlines() if "**move to repo state**" in ln)
+    assert "`<cache>/ingested/<section>/<created YYYY-MM-DD> <page title>.md`" in move
+    assert "`<cache>/ingested/_skipped/`" in move and "`diff -B -w`" in move and "one last time" in move
+    assert "a page with a `_skipped/` snapshot stays skipped" in move
+    assert TEXT.count("_skipped/") == move.count("_skipped/")
 
 
 def test_check_state_stop():
@@ -413,7 +421,7 @@ def test_bind_walk_row():
     """Bind test 5 checks one walk row."""
     test5 = next(ln for ln in section("Bind").splitlines() if ln.startswith("5. "))
     assert "the walk file `<cache>/walk.tsv`" in test5 and "the walk got one row" in test5
-    assert "`<section path>/<page id>`" in test5 and "No row: the reader is a legacy one" in test5
+    assert "`<section path>/<page id>`" in test5 and "No row: test 5 fails" in test5
 
 
 def test_caveats_state_and_cloud():
