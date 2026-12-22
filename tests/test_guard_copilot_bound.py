@@ -257,9 +257,10 @@ def test_newer_item_not_supplied(item, tmp_path, guard_run):
 
 
 @pytest.mark.parametrize("cp", ["CP-delete", "Cp-delete", "GOOGLE-delete_issue", "Workiq-do_action"])
-def test_known_server_case(cp, bw, guard_run):
-    """m3: the known-server match ignores case."""
-    w = _wiki(bw.parent / ("case-" + cp), {"tracker": BOUND, "c": _inst("c", ["search: mcp:cp/search @copilot"])})
+def test_known_server_case(cp, tmp_path, guard_run):
+    """m3: the known-server match ignores case. (A folder per case from
+    tmp_path: names differing only in case collide on Windows.)"""
+    w = _wiki(tmp_path, {"tracker": BOUND, "c": _inst("c", ["search: mcp:cp/search @copilot"])})
     assert outcome(guard_run, copilot(cp, {}), w) == "known_tool"
 
 
