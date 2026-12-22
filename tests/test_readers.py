@@ -491,6 +491,39 @@ def test_copilot_marker_mix(wiki):
     assert errors(wiki, "a") == []
 
 
+MARKER = ("copilot_names lists '%s', which no mcp: item of reader names; list only the servers whose plain "
+          "mcp: items were bound or checked in Copilot, comma-separated")
+
+
+@pytest.mark.parametrize("marker,want", [
+    pytest.param("ex_srv", [], id="one"),
+    pytest.param("ex_srv,ex_cp", [], id="two-one-marked"),
+    pytest.param("ex_srv,ex_new", ["ex_new"], id="unnamed-server"),
+    # A literal's server (Claude's key) is not an mcp: item's.
+    pytest.param("ex_local", ["ex_local"], id="literal-server"),
+    # A reader_deny item is no reader item.
+    pytest.param("ex_srv,ex_deny", ["ex_deny"], id="deny-server"),
+    pytest.param("ex_srv, ex_cp", [" ex_cp"], id="space"),
+    pytest.param("ex_srv,", [""], id="trailing-comma"),
+])
+def test_copilot_names_marker(wiki, marker, want):
+    """copilot_names (O1, #311): each listed server must be one an mcp: item
+    of reader names, so the marker can't vouch for a server added later;
+    validation (install-source-file, sources show, wiki-check) refuses
+    any other."""
+    wiki.inst("a", ["search: mcp:ex_srv/find", "read item: mcp__ex_local__r", "read item: mcp:ex_cp/r @copilot"],
+              deny=["mcp:ex_deny/w"], extra="copilot_names: %s\n" % marker)
+    assert errors(wiki, "a") == [MARKER % m for m in want]
+    ok, _ = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "a", wiki.plugin)
+    assert ok == (not want)
+
+
+def test_copilot_names_no_reader(wiki):
+    """A marker on an instance with no reader list names no server."""
+    wiki.inst("a", extra="copilot_names: ex_srv\n")
+    assert errors(wiki, "a") == [MARKER % "ex_srv"]
+
+
 def test_instance_errors_unreadable(wiki):
     assert reader_checks.instance_errors(wiki.root, "nope", wiki.plugin) == []
     write("%s/odd.md" % contract.instance_dir(wiki.root), "---\nkey: odd\ntype: no-such-type\n---\n")

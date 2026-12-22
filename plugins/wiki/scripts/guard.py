@@ -6,13 +6,15 @@ stdout). Any other exit is a failure, which the hook's launcher turns into
 exit 2, a block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
-of call: shell, write, read, harmless, mcp or unknown; its command, paths
-and contents). CHECKS lists the checks in order, one small function each,
-no_push first; each gets the call and a Context (the plugin folder, the
-wiki root and what the source files say, each loaded once, when first
-needed) and returns a reason to refuse or None. The first reason wins; a
-call no check refuses is allowed. Harmless and mcp tools pass (but no
-GitHub MCP tool, which can push); an unknown tool is refused (fail closed).
+of call: shell, write, read, harmless (a Monitor WebSocket watch), mcp or
+unknown; its command, paths and contents). CHECKS lists the checks in
+order, one small function each, no_push first; each gets the call and a
+Context (the plugin folder, the wiki root and what the source files say,
+each loaded once, when first needed) and returns a reason to refuse or
+None. The first reason wins; a call no check refuses is allowed. Harmless
+and mcp tools pass (but no GitHub MCP tool, which can push); an unknown
+tool passes to the client's own policy unless known_tool refuses it (one
+without a dash takes decide's short cut: no source file is read).
 
 What the guard knows about sources comes from the contracts at hook time:
 every standard type (plugins/wiki/sources/*/SOURCE.md), every local type of
@@ -43,8 +45,9 @@ limits are unknown. A reader item of a form newer than this copy (an
 unknown <word>: or @<word>) is valid but unread: the MCP tools it names
 (local and cloud names) are refused unless another item binds them.
 
-Copilot CLI names an MCP tool <server>-<tool> (kind unknown). A name that
-equals the Copilot name of a bound mcp: item (@copilot too) in any
+Copilot CLI names an MCP tool <server>-<tool> (kind unknown; the code is
+in guard_copilot.py). A name that equals the Copilot name of a bound mcp:
+item (@copilot too) in any
 instance is that item's mcp__<server>__<tool> (Sources.copilot), judged
 as Claude's call (decide); a name two items render alike, once per
 canonical name the reader items give it (a literal's too, limited or
@@ -62,8 +65,9 @@ Source denies (source_denies), in both clients, besides the deny rules
 wiki.py sources settings gives Claude: the shell items and MCP tools of
 the contracts' forbidden_tools (contracts with an instance in this wiki,
 the set sources settings makes rules for) and of every instance's
-reader_deny, mcp:<server>/<tool> items (@copilot too) included. An MCP
-tool is refused under each of its names: Claude's
+reader_deny, mcp:<server>/<tool> items (@copilot too) included, and the
+wiki's own .claude/settings.json and settings.local.json permissions.deny
+lines (Sources.add_settings). An MCP tool is refused under each of its names: Claude's
 local mcp__<server>__<tool>, its cloud name (the plugin's
 sources/connectors.md pairs; a table that can't be read makes the wiki
 broken), and Copilot CLI's <server>-<tool> (which the guard otherwise
@@ -223,6 +227,8 @@ import re
 
 import contract as C
 import hookjson
+from guard_copilot import (_UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, instance_servers,
+                           read_servers, unopened)
 from hookjson import as_given, lower, norm
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).
@@ -446,7 +452,8 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
-    the last part, as a prefix has."""
+    the last part, as a prefix has, but for an empty last part (a settings
+    rule's glued *, Sources.add_settings)."""
     rx = ""
     for i, part in enumerate(parts):
         if not part:
@@ -456,9 +463,13 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
         if not i or _WORD_START.match(part):
             rx += _DENY_AT_LEFT
         rx += _DENY_GAP.join(re.escape(w) for w in part.split(" "))
-    return re.compile(rx + _DENY_AT_RIGHT)
+    return re.compile(rx + ("" if len(parts) > 1 and not parts[-1] else _DENY_AT_RIGHT))
 # sources/connectors.md: a claude.ai connector's local server name and its cloud ones.
 _CONN_SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
+# A settings deny line that is an MCP rule (Sources.add_settings): mcp__<server>,
+# mcp__<server>__<tool>, mcp__<server>__*; a server up to the first __, as add_tool_names splits it.
+_SETTINGS_MCP = re.compile(r"mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)(?:__(\*|[A-Za-z0-9_-]+)?)?\Z", re.ASCII)
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _CONN_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_CONN_SERVER, _CONN_SERVER, _CONN_SERVER), re.ASCII)
 
 # wiki.py's commands a tool call may run, and run (a contract's wrapper).
@@ -1143,6 +1154,10 @@ class Context:
         """Claude's names of every tool of copilot_reads (reader_inputs)."""
         return {"mcp__%s__%s" % (server, t) for server, tools, _ in self.copilot_reads() for t in tools}
 
+    def read_servers(self) -> set[str] | None:
+        """copilot-reads.md's servers for unopened (read_servers); None if it can't be read."""
+        return read_servers(self.plugin, self.copilot_reads())
+
     @property
     def sources(self) -> Sources:
         """Every source file, for shell, write and MCP calls (Sources)."""
@@ -1572,16 +1587,19 @@ class Sources:
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
-    holds "github"), the source denies
+    holds "github"; servers: the known servers (every mcp: item's, the
+    denied ones), unbound_for_copilot: the access: tools instances not bound for
+    Copilot, instance_servers; copilot_bound: none is), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
-    (deny_pattern), forbidden_patterns: those of forbidden_tools; deny_tools: {tool name: what denies it}, every MCP
-    tool in every name; deny_servers: {name prefix: what denies it} for a
-    rule naming a server alone), and broken, the message for the first
+    (deny_pattern), forbidden_patterns: those of forbidden_tools;
+    deny_tools: {tool name: what denies it}, every MCP tool in every name; deny_servers: {name prefix: what denies it} for a
+    rule naming a server alone; the wiki's settings denies too, after
+    the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
     __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
-                 "bound", "copilot", "copilot_open", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
+                 "bound", "copilot", "copilot_open", "servers", "unbound_for_copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
     guard_words: list[str]
@@ -1595,6 +1613,8 @@ class Sources:
     bound: set[str]
     copilot: dict[str, list[str]]
     copilot_open: set[str]
+    servers: set[str]
+    unbound_for_copilot: list[str]
     deny_patterns: dict[tuple[str, ...], str]
     forbidden_patterns: dict[tuple[str, ...], str]
     deny_tools: dict[str, str]
@@ -1613,6 +1633,8 @@ class Sources:
         self.bound = set()
         self.copilot = {}
         self.copilot_open = set()
+        self.servers = set()
+        self.unbound_for_copilot = []
         self.deny_patterns = {}
         self.forbidden_patterns = {}
         self.deny_tools = {}
@@ -1676,6 +1698,9 @@ class Sources:
             if agent:
                 self.agent_roots += ctx.root_forms(f)
             self.raw_roots += [(r, agent) for r in C.values(f, "roots")]
+        # After the instances, so a source deny keeps its own message.
+        for f in (".claude/settings.json", ".claude/settings.local.json"):
+            self.add_settings(wiki_root, f, mcp)
         if not (mcp or self.unread or self.free or self.limits):
             return
         pairs = self.add_tool_names(plugin, mcp)
@@ -1699,6 +1724,42 @@ class Sources:
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
 
+    def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
+        """The permissions.deny lines of the wiki's settings file root/f, if
+        it is a regular file (not a FIFO, which open would wait on), as source
+        denies; not allow or ask. A rule that fullmatches an MCP rule
+        (_SETTINGS_MCP) into mcp, for add_tool_names; a Bash(...) or
+        PowerShell(...) rule a pattern (deny_pattern), with no right boundary
+        when its final * is glued to a word, as in Claude (Bash(rm*): rmdir);
+        any other rule is Claude's alone. A file that isn't UTF-8 JSON (a BOM,
+        NaN, an empty file too), or whose permissions.deny isn't a list of
+        UTF-8 strings, makes the wiki broken; its valid lines still hold."""
+        path = root + "/" + f
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "rb") as fh:  # parse_constant: NaN and Infinity raise in int
+                data: object = json.loads(fh.read().decode("utf-8"), parse_constant=int)
+        except (OSError, ValueError, RecursionError):
+            self.set_broken(path, "it isn't UTF-8 JSON", settings=True)
+            return
+        perms = data.get("permissions", {}) if isinstance(data, dict) else None
+        deny = perms.get("deny", []) if isinstance(perms, dict) else None
+        good = [r for r in deny if isinstance(r, str) and not _SURROGATE.search(r)] if isinstance(deny, list) else []
+        for r in good:
+            why = "the wiki's settings (%s: %s)" % (f, r)
+            m = _SETTINGS_MCP.fullmatch(r)
+            if m:
+                mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
+            elif C._SHELL_RULE.match(r):
+                inner = r[r.index("(") + 1:-1]
+                last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
+                glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
+                self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
+        if not isinstance(deny, list) or len(good) != len(deny):
+            self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
+                            settings=True)
+
     def add_tool_names(self, plugin: str, mcp: dict[str, str]) -> dict[str, tuple[str, ...]]:
         """The denied MCP rules under every name a tool can have: Claude's
         local mcp__<server>__<tool>, each cloud name of a server the plugin's
@@ -1721,6 +1782,7 @@ class Sources:
             if not server:
                 continue
             servers = [server, *pairs.get(server, ())]
+            self.servers.add(server)
             if tool:
                 for s in servers:
                     self.deny_tools.setdefault("mcp__%s__%s" % (s, tool), why)
@@ -1797,6 +1859,9 @@ class Sources:
         name into copilot; the MCP tools of an item of a newer form into
         unread; shell items are the settings' alone."""
         items = C.list_(f, "reader")
+        bound, servers = instance_servers(f)
+        self.servers |= servers
+        self.unbound_for_copilot += [] if bound else [k]
         for s in items:
             self.named.update(C.mcp_names(s))
         for s in items:
@@ -1824,14 +1889,19 @@ class Sources:
             else:
                 self.free.add(tool)
 
-    def set_broken(self, f: str, reason: str) -> None:
+    @property
+    def copilot_bound(self) -> bool:
+        return not self.unbound_for_copilot
+
+    def set_broken(self, f: str, reason: str, settings: bool = False) -> None:
         if self.broken:
             return
         self.broken = (
-            "source file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
+            "%s file '%s' can't be used: %s. Until it is fixed, shell commands and Write/Edit "
             "are refused (fail closed), except git status/log/diff/show and {wiki} sources "
             "list/show/contract; Read still works on the file. The user fixes it with "
-            "{wiki} install-source-file in a terminal, or an editor, outside the session." % (f, reason))
+            "%s, outside the session." % ("settings" if settings else "source", f, reason, "an editor" if settings
+                                          else "{wiki} install-source-file in a terminal, or an editor"))
 
 
 def git_top(d: str) -> str:
@@ -1908,16 +1978,19 @@ def no_push(call: HookCall, ctx: Context) -> str | None:
     dropped (git pu''sh)."""
     if call.kind == "mcp":
         server = call.tool[len("mcp__"):].split("__", 1)[0]
-        if "github" in lower(server):
-            return ("%s is a GitHub tool, and GitHub tools are not allowed in wiki sessions "
-                    "(they can push). Commit locally; the user pushes.%s" % (call.tool, save_hint(ctx)))
-        return None
+        return github_tool(call.tool, ctx) if "github" in lower(server) else None
     if call.kind != "shell":
         return None
     if any("push" in t and _PUSH.search(_STASH_PUSH.sub("git stash", t))
            for r in texts(call) for t in map(norm, unescaped(r))):
         return "git push is not allowed in wiki sessions. Commit locally; the user pushes.%s" % save_hint(ctx)
     return None
+
+
+def github_tool(tool: str, ctx: Context) -> str:
+    """The refusal of a GitHub tool (no_push, known_tool)."""
+    return ("%s is a GitHub tool, and GitHub tools are not allowed in wiki sessions "
+            "(they can push). Commit locally; the user pushes.%s" % (tool, save_hint(ctx)))
 
 
 def save_hint(ctx: Context) -> str:
@@ -1963,12 +2036,13 @@ def search_hint(p: str) -> str:
     """A search pattern for the denied prefix p that doesn't hold it: its
     spaces as dots (gh.api), or for one word its last letter a dot
     (proton-driv.)."""
+    p = p.rstrip("*")  # a glued * (rm*)
     return p.replace(" ", ".") if " " in p else p[:-1] + "."
 
 
 def source_denies(call: HookCall, ctx: Context) -> str | None:
     """A source's write or forbidden tool (Sources: reader_deny and
-    forbidden_tools): a shell command holding a denied prefix, whatever
+    forbidden_tools; the wiki's settings denies): a shell command holding a denied prefix, whatever
     the shell tool (Sources.shell_hit); an MCP tool under any of its
     names, Copilot's <server>-<tool> (kind unknown) included, so it gets
     this message rather than known_tool's. The arguments of a plain call
@@ -2014,11 +2088,24 @@ def write_has_path(call: HookCall, ctx: Context) -> str | None:
 
 
 def known_tool(call: HookCall, ctx: Context) -> str | None:
-    """A tool the guard doesn't classify (fail closed)."""
-    if call.kind == "unknown":
-        return ("tool '%s' is not known to the wiki guard; refusing (fail closed). If it is "
-                "safe, it is added to the guard's list in wiki-tools." % call.tool)
-    return None
+    """A built-in on hookjson.DENIED (any case) or another case of a checked
+    tool's name (hookjson.other_spelling); an unopened tool whose name holds
+    github; in a wiki, an unopened Copilot MCP name <server>-<tool> of a
+    known server, or any while the wiki is broken or not bound for Copilot
+    (unopened; decide opens the bound ones and copilot-reads.md's). Refused.
+    Any other tool the guard doesn't classify passes to the client's own
+    permission policy, which may not ask (docs/adr.md, 3; O1)."""
+    why = hookjson.DENIED.get(lower(call.tool))
+    if why:
+        return "%s is not allowed in wiki sessions: %s." % (call.tool, why)
+    if call.kind != "unknown":
+        return None
+    if hookjson.other_spelling(call.tool):
+        return ("%s is not allowed in wiki sessions: it is another spelling of a tool the guard checks under "
+                "its own name; refused so a client change can't skip the checks." % call.tool)
+    if "github" in lower(call.tool):
+        return github_tool(call.tool, ctx)
+    return unopened(call, ctx)
 
 
 def nested_claude(call: HookCall, ctx: Context) -> str | None:
@@ -2398,10 +2485,6 @@ def agent_only_ops(call: HookCall, ctx: Context) -> str | None:
             % (wop or "?", name, " ".join(ops)))
 
 
-_UNREAD = ("%s is named in a reader binding of a form this copy of the wiki plugin can't read; it isn't called "
-           "until the plugin is updated")
-
-
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
     with none of their values."""
@@ -2713,75 +2796,19 @@ def save_ask(call: HookCall, ctx: Context) -> str | None:
             "then choose Yes, not \"don't ask again\"." % " ".join(words[1:]))
 
 
-def copilot_names(call: HookCall, ctx: Context) -> list[str]:
-    """The canonical names of an unknown tool whose name is exactly the
-    Copilot name of a bound mcp: item (Sources.copilot_open): every tool
-    the reader items name under it (Sources.copilot); [] otherwise."""
-    if call.kind != "unknown" or not ctx.wiki_root or call.tool not in ctx.sources.copilot_open:
-        return []
-    return ctx.sources.copilot[call.tool]
-
-
-def copilot_unread(call: HookCall, ctx: Context) -> str | None:
-    """An unknown tool named as the Copilot name of a newer-form item's
-    tool, a name no bound mcp: item opens: refused as reader_tools refuses
-    that tool in Claude (unread, and bound nowhere)."""
-    if call.kind != "unknown" or not ctx.wiki_root or call.tool in ctx.sources.copilot_open:
-        return None
-    s = ctx.sources
-    tool = next((t for t in s.copilot.get(call.tool, []) if t in s.unread and t not in s.free and t not in s.limits),
-                None)
-    return None if tool is None else "%s (Copilot's name: %s)" % (_UNREAD % tool, call.tool)
-
-
-# sources/copilot-reads.md: Copilot MCP read tools the guard lets through
-# unbound, as Claude's guard lets an unbound MCP tool through, one row per
-# server; a connector=<prefix><hex>- passes its tools under that prefix too.
-_HEX = re.compile(r"[0-9a-f]+", re.ASCII)
-
-
-def copilot_reads(plugin: str) -> list[tuple[str, frozenset[str], str]]:
-    """The rows of plugin's sources/copilot-reads.md as (server, tools,
-    connector prefix or ""), fail closed per row: one that doesn't parse
-    or names a server again opens nothing; no list, no rows
-    (sourcelib.copilot_reads reads it the same way for wiki-check)."""
-    path = plugin + "/sources/copilot-reads.md"
-    rows: list[tuple[str, frozenset[str], str]] = []
-    seen: set[str] = set()
-    for it in C.list_(path, "servers") if C.has_fm(path) else []:
-        m = C.READS_ROW.fullmatch(it)
-        if m and m.group(1) not in seen:
-            rows.append((m.group(1), frozenset(m.group(2).split(",")), m.group(3) or ""))
-        if m:
-            seen.add(m.group(1))
-    return rows
-
-
-def copilot_read(call: HookCall, ctx: Context) -> list[str]:
-    """[Claude's mcp__<server>__<tool>] of an unknown tool that is a
-    Copilot read tool of copilot_reads (<server>-<tool>, or a row's
-    connector name), so decide checks it as Claude's call; [] otherwise."""
-    if call.kind != "unknown":
-        return []
-    names: list[str] = []
-    for server, tools, conn in ctx.copilot_reads():
-        tool = call.tool[len(server) + 1:] if call.tool.startswith(server + "-") else ""
-        if conn and call.tool.startswith(conn):
-            hexid, _, rest = call.tool[len(conn):].partition("-")
-            tool = rest if _HEX.fullmatch(hexid) else tool
-        names += ["mcp__%s__%s" % (server, tool)] if tool in tools else []
-    return names
-
-
 def decide(call: HookCall, ctx: Context | None = None) -> tuple[Check, str] | tuple[None, None]:
     """(check, reason) for the first check in CHECKS that refuses the call,
     or (None, None). An unknown tool: first its own source denies and
     copilot_unread; then, for a Copilot MCP name the bindings know
     (copilot_names), or a Copilot read tool (copilot_read), the checks once
     per canonical name, the call becoming that kind mcp call (call is
-    changed), a reason naming the call too."""
+    changed), a reason naming the call too. An unknown tool without a dash
+    (Agent, Skill: most calls) can't be a source's: known_tool alone."""
     if ctx is None:
         ctx = Context(call)
+    if call.kind == "unknown" and "-" not in call.tool:
+        r = known_tool(call, ctx)
+        return (known_tool, r) if r else (None, None)
     names = copilot_names(call, ctx) or copilot_read(call, ctx)
     called = call.tool
     for pre in (source_denies, copilot_unread) if call.kind == "unknown" else ():

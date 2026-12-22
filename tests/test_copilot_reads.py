@@ -131,7 +131,9 @@ def gw(tmp_path):
     pytest.param("google_gmail-list_drafts", "known_tool", id="gmail-left-out"),
     pytest.param("google_drive-get_file_permissions", "known_tool", id="drive-left-out"),
     pytest.param("google_drive-share_file", "known_tool", id="drive-write"),
-    pytest.param("google_x-get_thread", "known_tool", id="unknown-server"),
+    # O1 (#311): a server no source and no row names, in a wiki bound for
+    # Copilot (this one binds no MCP tool), goes to Copilot's own policy.
+    pytest.param("google_x-get_thread", "allow", id="unknown-server"),
     pytest.param("google_gmail-get_thread-x", "known_tool", id="longer-name"),
     # A bound instance's reader_deny holds on a listed tool.
     pytest.param("google_gmail-get_message", "source_denies", id="denied"),

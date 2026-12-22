@@ -747,6 +747,72 @@ def test_cloud_on_helper(mk, cli):
     assert (w / ".gitignore").read_text().count("!.claude/settings.wiki.json") == 1
 
 
+# --- the wiki's settings denies as the guard reads them (wiki_settings.report) ---
+
+def _deny_lines(w, *rules):
+    st = w / ".claude/settings.json"
+    data = json.loads(st.read_text(encoding="utf-8"))
+    data["permissions"]["deny"] += list(rules)
+    write(st, json.dumps(data, indent=2) + "\n")
+    git(w, "add", "-A")
+    git(w, "commit", "-qm", "deny")
+
+
+@pytest.mark.checks("wiki-check/settings-denies-unenforced")
+def test_settings_denies_unenforced(mk, cli):
+    """INFO for the wiki's deny lines the guard doesn't enforce (only
+    Claude Code holds them); none for the template's or shell and MCP rules."""
+    w = mk("sd0")
+    out = text(wc(cli, w))
+    assert "only Claude Code holds" not in out, out
+    _deny_lines(w, "Read(./secret/**)", "WebFetch", "Bash(rm *)", "mcp__zz_srv__wipe")
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Edit(./x/**)", "WebFetch"]}}\n')
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 0, out
+    assert ("- INFO deny rules in the wiki's settings that only Claude Code holds (the wiki guard enforces "
+            "Bash(...), PowerShell(...) and mcp__ rules in both clients; Copilot CLI reads no settings deny): "
+            '"Read(./secret/**)" "WebFetch" "Edit(./x/**)"\n') in out, out
+
+
+@pytest.mark.checks("wiki-check/settings-local-broken")
+def test_settings_local_broken(mk, cli):
+    """A settings file the guard can't use is a FAIL naming it: the guard
+    treats the wiki as broken."""
+    w = mk("sd1")
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": "Bash(rm *)"}}\n')
+    r = wc(cli, w)
+    out = text(r)
+    assert r.rc == 1, out
+    assert ("- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't a JSON object whose "
+            "`permissions.deny` is a list of UTF-8 strings; until it is fixed, the guard refuses every shell command "
+            "and Write/Edit but a few read-only diagnostics, and Copilot MCP tools no binding opens. Fix: correct it in an editor (you, not Claude)\n") in out, out
+    write(w / ".claude/settings.local.json", "{\n")
+    assert "- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't UTF-8 JSON;" in text(wc(cli, w))
+    # A lone surrogate in a deny line: the file is broken, wiki-check runs on.
+    write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Read(\\ud800)"]}}\n')
+    r = wc(cli, w)
+    assert r.rc == 1 and "can't be used by the wiki guard: it isn't a JSON object whose `permissions.deny` is a " \
+        "list of UTF-8 strings" in text(r), text(r)
+    assert "Traceback" not in text(r)
+
+
+WIDE = ("- INFO the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a command: "
+        "`Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for\n")
+
+
+@pytest.mark.checks("wiki-check/settings-denies-wide")
+def test_settings_denies_wide(mk, cli):
+    """The widening note, only for a shell deny the guard enforces beyond the
+    settings template's own (Bash(git push *))."""
+    w = mk("sd2")
+    assert WIDE not in text(wc(cli, w))
+    _deny_lines(w, "Read(./x/**)", "mcp__zz_srv__wipe")
+    assert WIDE not in text(wc(cli, w))
+    _deny_lines(w, "Bash(rm *)")
+    assert WIDE in text(wc(cli, w))
+
+
 # --- phase 1c: the guard section, the marketplace, stale rules, the root --------
 
 def _empty_home(tmp_path):
@@ -1191,6 +1257,23 @@ def test_reader_newer_info(mk, cli):
     assert "- PASS source `tracker` (type jira) is valid" in o, o
     assert ("- INFO source `tracker`: reader items this copy of the wiki plugin can't use yet (needs a newer wiki "
             'plugin): "search: future:find"; update the plugin, or correct a typo') in o, o
+
+
+@pytest.mark.checks("wiki-check/not-bound-for-copilot")
+def test_not_bound_for_copilot(mk, cli):
+    """O1 (#311): an access: tools source not bound for Copilot (a plain
+    mcp: item of a server copilot_names doesn't list) gets an INFO line
+    naming it (gmail's literals too); with the marker, none."""
+    w = mk("nb")
+    f = w / ".claude/sources/instances/tracker.md"
+    write(f, _jira("tracker", _JIRA))
+    o = text(wc(cli, w))
+    line = ("- INFO source `tracker` isn't bound for Copilot: if the wiki is used there, bind it in Copilot "
+            "(`/wiki:bind-reader tracker`) to open other servers' tools there")
+    assert line in o, o
+    write(f, _jira("tracker", _JIRA).replace("type: jira\n", "type: jira\ncopilot_names: example_srv\n"))
+    o = text(wc(cli, w))
+    assert "- PASS source `tracker` (type jira) is valid" in o and "`tracker` isn't bound" not in o, o
 
 
 @pytest.mark.checks("wiki-check/local-type-probe-groups")

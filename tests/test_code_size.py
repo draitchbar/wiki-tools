@@ -38,7 +38,19 @@ CEILINGS = {
     # drive's or one written [:]. Git Bash reads the backslash as a slash and turns such a colon
     # into a semicolon (a path list). Three lines of rule, two in the grammar's comment.
     # Together with W1's, 2840.
-    "plugins/wiki/scripts/guard.py": 2840,
+    # Lowered by #311 (guard-tool-optout): Copilot's MCP names moved to guard_copilot.py (docs/adr.md, 22);
+    # then up 21 by its opt-out (known_tool's DENIED, other-spelling, github and dash rules, decide's
+    # short cut), still under 2840; then up 19 by its O1 (#311): Sources.servers and unbound_for_copilot,
+    # filled in add_reader and add_tool_names, copilot_bound, Context.read_servers.
+    # Then up 1 by its review fixes (known servers from every mcp: item and broken rows; an unreadable
+    # copilot-reads.md refuses every unopened dashed name).
+    # Then up 29, past 2840, by #311: settings denies (phase 1b): Sources.add_settings reads the wiki's
+    # .claude/settings.json and settings.local.json permissions.deny as source denies, a file it can't use
+    # breaks the wiki (set_broken names a settings file and its fix); the guard's own JSON read (ADR 22).
+    # Then up 18 by its review (#311: settings denies): a settings rule's glued * has no right boundary,
+    # as in Claude; MCP only as a whole rule (_SETTINGS_MCP); a broken file's valid lines still hold;
+    # NaN and a lone surrogate break the file; then up 1: the glued check reads whitespace as deny_pattern does.
+    "plugins/wiki/scripts/guard.py": 2866,
     # Raised from 1293 by the one main (run_main, Die, home, cache_dir); split in phase 4.
     # Raised from 1325 by C3 (copilot-readers): at_file ('@<file>' arguments), the
     # recommended_tools rules and settings_check's third list, the legacy helper shape.
@@ -72,7 +84,8 @@ CEILINGS = {
     # on this machine (sources.here, as `sources` says it; not where cloud sessions are off) and
     # for a local .sh type's call form (only its own Bash rule, anchored).
     # Then by 11 for issue #289: INFO when .gitattributes lacks `* text=auto eol=lf`.
-    "plugins/wiki/scripts/wiki_check.py": 675,
+    # Then by 6 for #311: O1, INFO for an access: tools source not bound for Copilot.
+    "plugins/wiki/scripts/wiki_check.py": 681,
 }
 
 

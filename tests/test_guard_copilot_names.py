@@ -291,9 +291,11 @@ def test_literal_item_opens_no_name(tmp_path, guard_run):
 
 
 def test_outside_wiki(tmp_path, guard_run):
-    """Outside a wiki no binding applies: a Copilot MCP name is unknown."""
+    """Outside a wiki no binding applies: a Copilot MCP name passes to
+    Copilot's own policy, as source denies don't hold there either (O1,
+    #311; it was refused)."""
     data = copilot("atlassian-searchJiraIssuesUsingJql", {"jql": "x"})
-    assert outcome(guard_run, data, tmp_path) == "known_tool"
+    assert outcome(guard_run, data, tmp_path) == "allow"
 
 
 def test_broken_wiki(tmp_path, guard_run):
