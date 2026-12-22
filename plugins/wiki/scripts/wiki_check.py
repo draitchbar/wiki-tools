@@ -32,7 +32,8 @@ of the test suite on both), except:
   operation it serves, else INFO; a legacy helper `reader_allow` item: INFO;
 - a row of the plugin's sources/copilot-reads.md that opens nothing: WARN;
 - an access: tools source not bound for Copilot (guard_copilot.instance_servers,
-  O1): INFO.
+  O1): INFO; Copilot's saved approvals lacking the wiki's allows, or not
+  readable (copilot_allows.report; nothing without a Copilot folder): INFO.
 
   wiki_check.py --plugin DIR
 
@@ -61,6 +62,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
+import copilot_allows
 import guard_copilot
 import lint
 import reader_checks
@@ -500,8 +502,9 @@ class Check:
         # config that is there can fail.
         self.save_config(root)
 
-        # 5c. Cloud sessions: the `cloud` section of HEAD's settings file.
-        for lvl, text, fix in wiki_settings.report(root):
+        # 5c. Cloud sessions: the `cloud` section of HEAD's settings file;
+        # 5d. the wiki's allows in Copilot's saved approvals (INFO at most).
+        for lvl, text, fix in wiki_settings.report(root) + copilot_allows.report(root, self.plugin):
             if lvl == "FAIL":
                 self.fail(text, fix)
             else:

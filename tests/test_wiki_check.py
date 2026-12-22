@@ -14,6 +14,7 @@ import sys
 
 import lint
 import pytest
+import save
 import session_start
 import wiki_check
 
@@ -98,6 +99,13 @@ def _hooks_probe(request, monkeypatch):
         monkeypatch.setattr(wiki_check.Check, "hooks_python", lambda self: self.ok(line))
 
 
+@pytest.fixture(autouse=True)
+def _no_copilot(monkeypatch, tmp_path):
+    """A Check run in-process here (not through cli, which sets its own)
+    finds no Copilot folder, so it doesn't read the machine's."""
+    monkeypatch.setenv("COPILOT_HOME", posix(tmp_path / "no-copilot"))
+
+
 @pytest.mark.checks("wiki-check/good-wiki-passes", "wiki-check/good-summary", "wiki-check/python-found",
                     "wiki-check/no-import")
 @pytest.mark.boundary("wiki-check/boundary-pass", "success: exit 0, the report on stdout, nothing on stderr")
@@ -120,7 +128,7 @@ def test_good(good, cli, tmp_path):
 GIT_CALLS = 8  # in the wiki (HEAD's settings file, wiki_settings); the plugin's commit (a clone's) is one more
 
 
-def _counted(cli, w, monkeypatch):
+def _counted(cli, w, monkeypatch, env=None):
     """One in-process run in w: (its report, the argv of every process it
     started), counted where every start goes (subprocess.Popen), lint's own
     git included."""
@@ -134,7 +142,7 @@ def _counted(cli, w, monkeypatch):
 
     with monkeypatch.context() as m:
         m.setattr(subprocess, "Popen", Counted)
-        out = text(wc(cli, w))
+        out = text(wc(cli, w, env))
     return out, calls
 
 
@@ -811,6 +819,48 @@ def test_settings_denies_wide(mk, cli):
     assert WIDE not in text(wc(cli, w))
     _deny_lines(w, "Bash(rm *)")
     assert WIDE in text(wc(cli, w))
+
+
+# --- Copilot's saved approvals (#311, copilot_allows.report) --------------------
+
+def _approvals_line(w, cli, env):
+    return [ln for ln in text(wc(cli, w, env)).split("\n") if "Copilot's saved approvals" in ln]
+
+
+@pytest.mark.checks("wiki-check/copilot-approvals-no-folder", "wiki-check/copilot-approvals-missing",
+                    "wiki-check/copilot-approvals-complete", "wiki-check/copilot-approvals-unreadable",
+                    "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-git-call")
+def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
+    """No Copilot folder: no line. Approvals missing: INFO with the terminal
+    line, also inside a session (read-only: only the write command refuses
+    there), never a failure. After `copilot-allows --write`: OK. A file it
+    can't read: INFO with why. A Copilot folder costs one git call (the key)."""
+    w = mk("ca0")
+    cop = tmp_path / "cop"
+    env = dict(_empty_home(tmp_path), COPILOT_HOME=posix(cop))
+    assert _approvals_line(w, cli, env) == []
+    cop.mkdir()
+    line = "%s copilot-allows --write" % save.wiki_call(save.call_root(posix(PLUGIN))[0])
+    want = ["- INFO 3 of the wiki's allows aren't in Copilot's saved approvals; Copilot will ask for them. Run in a "
+            "terminal outside the session, from inside the wiki: `%s`" % line]
+    assert _approvals_line(w, cli, env) == want
+    r = wc(cli, w, dict(env, CLAUDECODE="1"))
+    assert r.rc == 0 and want[0] + "\n" in text(r), text(r)
+    assert not (cop / "permissions-config.json").exists()
+    assert cli("copilot-allows", "--write", cwd=w, env=env).rc == 0
+    assert _approvals_line(w, cli, env) == ["- PASS Copilot's saved approvals (%s) have the wiki's allows"
+                                            % os.path.normpath(cop / "permissions-config.json")]
+    before = (cop / "permissions-config.json").read_bytes()
+    write(cop / "permissions-config.json", "{")
+    r = wc(cli, w, env)
+    assert r.rc == 0, text(r)
+    got = _approvals_line(w, cli, env)
+    assert len(got) == 1 and got[0].startswith("- INFO Copilot's saved approvals can't be compared with the wiki's "
+                                               "allows: %s isn't UTF-8 JSON (" % (cop / "permissions-config.json")), got
+    assert got[0].endswith(").") and "nothing written" not in got[0], got
+    write(cop / "permissions-config.json", before.decode())
+    _, calls = _counted(cli, w, monkeypatch, env)
+    assert len([c for c in calls if not c[1].startswith("--git-dir=")]) == GIT_CALLS + 1, calls
 
 
 # --- phase 1c: the guard section, the marketplace, stale rules, the root --------

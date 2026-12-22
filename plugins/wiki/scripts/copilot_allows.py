@@ -36,6 +36,8 @@ permissions-config.json.bak, a temp file, os.replace), exit 0; nothing
 written when up to date; the replaced file and the .bak keep the old
 file's mode. Refusals, nothing written (a file or key holding a lone
 surrogate, a write the system refuses, too): exit 2, on stderr.
+report is wiki-check's line: what is missing from the location, or why
+it can't be compared; never a FAIL, never a write.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ from types import ModuleType
 from typing import Any, NoReturn
 
 import contract as C
+import save
 import sourcelib
 import wiki_settings
 from hookjson import lower
@@ -184,7 +187,7 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
     reader: set[str] = set()
     try:
         need = sourcelib.needed_rules(root, plugin, reader)
-    except sourcelib.BindingMixError as e:
+    except (sourcelib.BindingMixError, sourcelib.ConnectorsError) as e:
         raise Die(str(e)) from None
     user = sourcelib.user_rules()
     denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")] + _of(user, "deny")
@@ -359,6 +362,32 @@ def run(root: str, plugin: str, do_write: bool) -> int:
     write(path, old, data)
     sourcelib.out("\n".join(out + ["Added %d approval(s)%s." % (n, "; the old file is %s.bak" % path if old else "")]))
     return 0
+
+
+def report(root: str, plugin: str) -> list[tuple[str, str, str]]:
+    """wiki-check's line, (level OK/INFO, text, ""), as wiki_settings.report:
+    none without a Copilot folder (a machine without Copilot); OK when the
+    wiki's location has every approval the command would add; else INFO,
+    with the terminal line, or why the file can't be compared (a refusal of
+    the command's). Read-only, so it also runs inside a session."""
+    try:
+        folder = copilot_dir(root)
+        if not os.path.isdir(sourcelib.native(folder)):
+            return []
+        path = sourcelib.native(folder + "/" + FILE)
+        data = load(path)[1]
+        idents, mcps, _ = wanted(root, plugin)
+        _, ids, ms = missing(data, location_key(root), idents, mcps)
+    except Die as e:
+        why = re.sub(r"; nothing written\.\Z", ".", str(e))
+        return [("INFO", "Copilot's saved approvals can't be compared with the wiki's allows: %s" % why, "")]
+    if not ids and not ms:
+        return [("OK", "Copilot's saved approvals (%s) have the wiki's allows" % path, "")]
+    croot, bad = save.call_root(plugin)
+    line = ("`%s copilot-allows --write`" % save.wiki_call(croot) if not bad else
+            "the plugin's `scripts/wiki.py copilot-allows --write` (its path %s, so no line is given)" % bad)
+    return [("INFO", "%d of the wiki's allows aren't in Copilot's saved approvals; Copilot will ask for them. "
+             "Run in a terminal outside the session, from inside the wiki: %s" % (len(ids) + len(ms), line), "")]
 
 
 def _main(argv: list[str]) -> int:

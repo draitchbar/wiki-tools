@@ -87,7 +87,8 @@ CEILINGS = {
     # for a local .sh type's call form (only its own Bash rule, anchored).
     # Then by 11 for issue #289: INFO when .gitattributes lacks `* text=auto eol=lf`.
     # Then by 6 for #311: O1, INFO for an access: tools source not bound for Copilot.
-    "plugins/wiki/scripts/wiki_check.py": 681,
+    # Then by 3 for #311: Copilot's saved approvals (copilot_allows.report, check 5d).
+    "plugins/wiki/scripts/wiki_check.py": 684,
 }
 
 

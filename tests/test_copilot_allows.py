@@ -546,3 +546,48 @@ def test_copilot_home_realpath(w, tmp_path):
     write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
     r = ca(d, env, extra={"HOME": posix(tmp_path / "link-home"), "COPILOT_HOME": posix(tmp_path / "real-home")})
     assert r.rc == 2 and b"isn't a folder the wiki guard protects" in r.err, r
+
+
+# --- report: wiki-check's line (phase 2b); wiki-check's own cases are in test_wiki_check.py
+
+def _report(d, env):
+    got = []
+    call_main(lambda: got.append(CA.report(posix(d), CA.C.PLUGIN)), None, cwd=d, env=env)
+    return got[0]
+
+
+@pytest.mark.checks("copilot-allows/report-levels")
+def test_report_levels(w):
+    """None without a Copilot folder; INFO with the count and the line;
+    OK once written; nothing written by the report itself."""
+    d, env, f = w
+    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
+    write(d / (INST + "tracker.md"), TRACKER)
+    assert _report(d, dict(env, COPILOT_HOME=posix(d.parent / "none"))) == []
+    (lvl, text, fix), = _report(d, dict(env, CLAUDECODE="1"))
+    assert lvl == "INFO" and fix == "" and text.startswith("5 of the wiki's allows aren't in Copilot's saved "
+                                                           "approvals; Copilot will ask for them."), text
+    assert text.endswith("copilot-allows --write`") and "scripts/wiki.py' copilot-allows" in text, text
+    assert not f.exists()
+    assert ca(d, env, "--write").rc == 0
+    assert _report(d, env) == [("OK", "Copilot's saved approvals (%s) have the wiki's allows" % os.path.normpath(f), "")]
+
+
+@pytest.mark.parametrize("extra", [
+    pytest.param({"COPILOT_HOME": "relative/cop"}, id="copilot-allows/report-bad-copilot-home"),
+    pytest.param({"HOME": None}, id="copilot-allows/report-no-home"),
+])
+def test_report_refusal(extra, w):
+    """A refusal of the command's is an INFO line, never an exception."""
+    d, env, _ = w
+    env = dict(env, COPILOT_HOME=None, **extra) if "HOME" in extra else dict(env, **extra)
+    (lvl, text, _), = _report(d, env)
+    assert lvl == "INFO" and text.startswith("Copilot's saved approvals can't be compared with the wiki's allows: "), text
+
+
+@pytest.mark.checks("copilot-allows/report-bad-settings")
+def test_report_bad_settings(w):
+    d, env, f = w
+    write(d / ".claude/settings.json", "{")
+    (lvl, text, _), = _report(d, env)
+    assert lvl == "INFO" and "isn't valid JSON" in text and not f.exists(), text
