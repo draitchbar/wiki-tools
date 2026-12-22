@@ -503,7 +503,7 @@ def test_status_cloud_before_marker(tmp_path, monkeypatch):
 def test_status_cloud_git_missing(tmp_path, monkeypatch):
     """No usable git for the setting: off, the stop line, exit 0."""
     w = _cloud_wiki(tmp_path)
-    monkeypatch.setattr(wiki_settings, "_head_blob", lambda root: None)
+    monkeypatch.setattr(wiki_settings, "head_blob", lambda root: None)
     assert context(hook("status", cwd=w, env=CLOUD)).startswith(STOP_START)
 
 

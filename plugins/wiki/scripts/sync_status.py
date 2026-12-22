@@ -14,6 +14,16 @@ raw/sync-log.md and raw/state/ don't count).
 Open questions in open-questions.md (deferred by an unattended ingest) are
 counted in a last line, with the oldest.
 
+With saving on (HEAD's .claude/settings.wiki.json, save.py's own reading
+of it), one more line, `unsaved: ...`, when commits in HEAD but not in
+refs/remotes/origin/<base> (origin being the pinned URL, as save.py's
+track_origin keeps it) change paths that need the user's permission
+(save.py's tiers, with HEAD's content_paths): a protected change seen at
+the session start, not days later at save time. Read-only, no network,
+also without raw/sync-log.md; anything unexpected prints nothing. Git runs
+through wiki_settings.git_bytes: once with saving off, twice with nothing
+protected, five times at most.
+
 Same output as the bash version (checked by recording every call of the
 test suite on both), except:
 - a date is a real YYYY-MM-DD date; anything else (bash took whatever
@@ -32,6 +42,7 @@ else the git toplevel of the current directory.
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
 import sys
@@ -41,6 +52,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
+import wiki_settings
 from sourcelib import git_out
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
@@ -192,6 +204,114 @@ def questions_line(root: str, today: datetime.date) -> str | None:
     return line + ". Answer them with /wiki:clarify."
 
 
+def save_pin(root: str) -> tuple[str, str, list[str]] | None:
+    """(url, base, content_paths) of HEAD's `save` section when saving is
+    on and the section is valid (save.validate), else None."""
+    blob = wiki_settings.head_blob(root)
+    if blob is None:
+        return None
+    try:
+        data = json.loads(blob.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    sec = data.get("save") if isinstance(data, dict) else None
+    if not isinstance(sec, dict) or sec.get("enabled") is not True:
+        return None
+    import save  # only with saving on: most wikis never load it here
+
+    if save.validate(sec)[0]:
+        return None
+    return sec["url"], sec["base"], sec.get("content_paths", save.DEFAULT_CONTENT)
+
+
+def protected(root: str, base: str, cps: list[str]) -> list[str] | None:
+    """The paths changed from the merge base of refs/remotes/origin/<base>
+    and HEAD to HEAD that need permission (save.tiers), or None (none, or
+    git can't tell: no such ref, no merge base)."""
+    out = wiki_settings.git_bytes(root, "diff", "--raw", "--no-renames", "--no-abbrev", "--no-ext-diff", "-z",
+                                  "refs/remotes/origin/%s...HEAD" % base, "--")
+    if out is None:
+        return None
+    import save
+
+    perm = save.tiers(save.parse_raw(out.decode("utf-8", "surrogateescape")), cps)[1]
+    return perm or None
+
+
+def _at_origin(root: str, url: str) -> bool:
+    """root is the work tree's top (diff's paths are top-relative,
+    rev-list's root-relative; save reads the top's config) and origin is
+    the pinned URL (no origin: git prints `origin` back, no match)."""
+    prefix = wiki_settings.git_bytes(root, "rev-parse", "--show-prefix")
+    if prefix is None or prefix.rstrip(b"\r\n") != b"":
+        return False
+    origin = wiki_settings.git_bytes(root, "ls-remote", "--get-url", "origin")
+    if origin is None:
+        return False
+    import save
+
+    return save.normal(origin.decode("utf-8", "surrogateescape").rstrip("\r\n")) == save.normal(url)
+
+
+def local_commits(root: str, base: str, perm: list[str]) -> tuple[int, str] | None:
+    """(how many commits in HEAD but not in refs/remotes/origin/<base>
+    change perm's paths, the oldest commit date), or None. A path holding
+    a line break can't be passed on stdin: left out, and none left is None
+    (an empty path list limits nothing). Paths go on stdin (Windows'
+    command-line limit); rev-list, not log (log.* config changes log's
+    output)."""
+    paths = [p for p in perm if "\n" not in p and "\r" not in p]
+    if not paths:
+        return None
+    spec = ("refs/remotes/origin/%s..HEAD\n--\n" % base).encode("utf-8")
+    spec += b"".join(p.encode("utf-8", "surrogateescape") + b"\n" for p in paths)
+    out = wiki_settings.git_bytes(root, "--literal-pathspecs", "rev-list", "--encoding=UTF-8", "--format=%as",
+                                  "--stdin", input=spec)
+    if out is None:
+        return None
+    lines = out.decode("utf-8", "surrogateescape").split("\n")
+    n = sum(ln.startswith("commit ") for ln in lines)
+    # Not the last line: the order is topological, not by date.
+    dates = [ln for ln in lines if _DATE.fullmatch(ln) and day(ln) is not None]
+    if n == 0 or not dates:
+        return None
+    return n, min(dates)
+
+
+def _cut(p: str) -> str:
+    return p if len(p) <= 200 else p[:199] + "\u2026"
+
+
+def unsaved_text(n: int, perm: list[str], oldest: str) -> str:
+    import save
+
+    more = " and %d more" % (len(perm) - 5) if len(perm) > 5 else ""
+    return ("unsaved: %d local commit(s) change paths that need your permission: %s%s (oldest %s); "
+            "/wiki:save shows them and asks" % (n, " ".join(_cut(save.printable(p)) for p in perm[:5]), more, oldest))
+
+
+def unsaved_line(root: str) -> str | None:
+    """The `unsaved:` line for the wiki at root, or None. The cheap common
+    case first: saving off is one git call, nothing protected two."""
+    pin = save_pin(root)
+    if pin is None:
+        return None
+    url, base, cps = pin
+    perm = protected(root, base, cps)
+    if perm is None or not _at_origin(root, url):
+        return None
+    got = local_commits(root, base, perm)
+    return None if got is None else unsaved_text(got[0], perm, got[1])
+
+
+def _unsaved(root: str) -> str | None:
+    """unsaved_line, but never a failure: anything unexpected prints nothing."""
+    try:
+        return unsaved_line(root)
+    except Exception:
+        return None
+
+
 def project_root(project_dir: str, cwd: str) -> str:
     """The wiki: project_dir (CLAUDE_PROJECT_DIR) if it is a folder, else
     the work tree holding cwd; "" if neither."""
@@ -213,6 +333,9 @@ def _main(argv: list[str]) -> int:
     r = report(root, plugin, datetime.date.today())
     if r:
         sourcelib.out(r)
+    u = _unsaved(root)
+    if u:
+        sourcelib.out(u)
     return 0
 
 

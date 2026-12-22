@@ -46,8 +46,9 @@ no url.*.pushInsteadOf may exist, and in a cloud session
 every form is refused first while the `cloud` section (wiki_settings.py)
 doesn't turn cloud sessions on. On github.com the
 base's ruleset is checked through `gh api` (not with --update). When origin
-is the pinned URL, refs/remotes/origin/<base> follows the remote's base
-after a save to it or an --update (never for a holding branch or --check);
+is the pinned URL, refs/remotes/origin/<base> follows the remote's base:
+to the fetched base before any merge (every form but --check), then to
+the pushed commit after a save to the base (never for a holding branch);
 a failure there is only a warning.
 
 Output: stdout's first line on success is one of
@@ -637,8 +638,12 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
 
 def changes(g: Git, a: str, b: str) -> list[tuple[str, str, str, str]]:
     """(old mode, new mode, new blob, path) of each path changed a..b."""
-    out = g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
-                 "--no-ext-diff", "-z", a, b)
+    return parse_raw(g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
+                            "--no-ext-diff", "-z", a, b))
+
+
+def parse_raw(out: str) -> list[tuple[str, str, str, str]]:
+    """(old mode, new mode, new blob, path) of each entry of `git diff --raw -z` output."""
     toks = out.split("\0")
     res = []
     for meta, path in zip(toks[0::2], toks[1::2], strict=False):
@@ -696,9 +701,20 @@ def tiers(ch: list[tuple[str, str, str, str]], cps: list[str]) -> tuple[list[str
     never = sorted({p for _, nm, _, p in ch if nm in _NEVER_MODES
                     or _parts(p) & {".gitmodules"}}, key=_key)
     perm = sorted({p for om, _, _, p in ch if p not in never
-                   and (p == CONFIG or om in _NEVER_MODES or _parts(p) & _CONTROL
+                   and (p == CONFIG or om in _NEVER_MODES or is_control(p)
                         or not in_content(p, cps))}, key=_key)
     return never, perm
+
+
+def is_control(path: str) -> bool:
+    """A component of path names a control file (_CONTROL), at any depth."""
+    return bool(_parts(path) & _CONTROL)
+
+
+def printable(s: str) -> str:
+    """s with each character of category Cc, Cf, Zl or Zp as `?`; lone
+    surrogates (bytes of a non-UTF-8 path) kept as they are."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in s)
 
 
 def _parts(p: str) -> set[str]:
@@ -846,21 +862,23 @@ def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False)
     _pushed.append("%s is on %s" % (sha[:12], branch))
 
 
-def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> None:
+def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> str:
     """When the remote named origin is the pinned URL (a cloud session's
     clone), move refs/remotes/origin/<base> to what the remote's base now
     is: the push went to the URL, not to origin, so git's own view of
     origin would lag. Only ever after the remote's base is known; a
     failure is a warning, never a refusal (the push already happened).
-    origin: its URL as check_url read it, None when it didn't."""
+    origin: its URL as check_url read it, None when it didn't; returns
+    the URL used, for a second call."""
     if origin is None:
         origin = (g.out("ls-remote", "--get-url", "origin") or "").rstrip("\r\n")
     if normal(origin) != normal(url):
-        return
+        return origin
     r = g.run("update-ref", "refs/remotes/origin/" + base, sha)
     if r.returncode != 0:
         _later.append("warning: origin/%s not updated: %s"
                       % (base, " ".join(_lines(r.stderr)) or "git update-ref failed"))
+    return origin
 
 
 def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> None:
@@ -939,9 +957,13 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
                           % " ".join(held),
                           "An unattended save waits there for your permission; runs don't build on it.")
 
+    if form != "check":
+        # Before the merge: a save that stops after it (a conflict, a refusal,
+        # a failed push) leaves the remote's commits merged in, and sync-status
+        # would count them as local.
+        origin = track_origin(g, url, base, rsha, origin)
     if update:
         how = integrate(g, head, rsha, mb, base)
-        track_origin(g, url, base, rsha, origin)
         _say("updated %s: %s" % (base, how))
         return 0
 
@@ -1004,8 +1026,8 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
         return 0
     if not nothing:
         push(g, turl, url, sha, base)
-    # The remote's base is now sha (pushed), or rsha (it had sha already).
-    track_origin(g, url, base, rsha if nothing else sha, origin)
+    if not nothing:  # the remote's base is now sha (rsha, tracked above, when it had sha already)
+        track_origin(g, url, base, sha, origin)
     _say("saved %s to %s" % (short, base))
     if how != "up to date":
         _say("merged %s from the wiki's remote first (%s)" % (base, how))

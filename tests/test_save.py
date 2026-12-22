@@ -277,7 +277,8 @@ def test_no_tags(wk):
                     "save/git-calls-cloud")
 def test_cloud_origin(wk, calls):
     """In the cloud, origin must be the pinned remote; a save reads its URL
-    once (check_url, then track_origin moves origin's main). Cloud sessions
+    once (check_url, then track_origin moves origin's main: to the remote's
+    base before the merge, to the pushed commit after). Cloud sessions
     are on for the wiki (saved first: the settings file needs permission)."""
     cloud_on(wk.w)
     assert wk.save("--allow", save.CONFIG).rc == 0
@@ -288,10 +289,13 @@ def test_cloud_origin(wk, calls):
         refused(r, "this session's repository is not the wiki's pinned remote")
         assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
     git(wk.w, "remote", "set-url", "origin", wk.url[:-len(".git")] + "/")
+    rsha = wk.remote()
     r, got = counted(wk, calls, env={"CLAUDE_CODE_REMOTE": "true"})
     assert r.rc == 0, r
-    check(got, 17)
+    check(got, 18)
     assert got.count(("ls-remote", "--get-url", "origin")) == 1
+    assert [c for c in got if c[0] == "update-ref"] == [("update-ref", "refs/remotes/origin/main", rsha),
+                                                        ("update-ref", "refs/remotes/origin/main", wk.head())]
     assert origin_ref(wk) == wk.head()
 
 
@@ -426,7 +430,9 @@ def test_origin_ref_no_origin(wk):
 
 @pytest.mark.checks("save/origin-ref-not-held", "save/origin-ref-not-check")
 def test_origin_ref_untouched(wk):
-    """A holding branch and --check leave origin's main as it was."""
+    """--check leaves origin's main as it was; a holding branch moves it
+    only to the remote's base (fetched before the merge), never to the
+    held commit."""
     before = with_origin(wk, wk.url)
     wk.other_push("theirs", "wiki/theirs.md")
     wk.commit("page", "wiki/page.md")
@@ -436,7 +442,7 @@ def test_origin_ref_untouched(wk):
     wk.commit("rules", "CLAUDE.md")
     r = wk.save("--unattended")
     assert so(r).startswith("held claude/wiki-"), r
-    assert origin_ref(wk) == before
+    assert origin_ref(wk) == wk.remote() != before
 
 
 @pytest.mark.checks("save/origin-ref-fails-warns")
