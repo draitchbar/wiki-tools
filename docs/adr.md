@@ -345,7 +345,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - The reader is not pinned (the owner's choice, 2026-12-16, after the design pinned it at its squash-merge SHA): what is merged to its `main` handles the token from the next snapshot rebuild on, with no review step in between; SETUP gives the line that pins it again.
 - Any process in the VM can redeem the seed through the proxy; the token-endpoint deny is a guardrail only (3). The seed lasts up to 90 days: re-seed by day 80 with `export-refresh` in the user's terminal; a failed refresh fails Check, which names the fix. Setup: `plugins/wiki/cloud/SETUP.md`, "Reader plugins".
 - Edits are judged against the citing pages, not a diff; a correction by deletion only by a two-sided rule, asked as a question unattended (12). Git gets page ids, section paths and unsalted text hashes.
-- Each OneNote wiki moves to repo state once, attended and local (`docs/sources.md`); a reader that writes no walk rows keeps the cache snapshots and runs only locally.
+- Each OneNote wiki moves to repo state once, attended and local (`docs/sources.md`). A reader must write walk rows: one that doesn't stops the ingest. (The fallback that kept cache snapshots for such a reader was removed 2026-12-22, once both work wikis had moved to the `onenote` plugin.)
 - Untested: revocation cutting off the cloud token (postponed; SETUP gives Microsoft's steps). The done run (2026-12-16) confirmed a day-later redeem of the same seed, a scheduled run waiting on a tool call moved to the background (`MCP_TOOL_TIMEOUT`), and state saved on Windows matching a read on Linux.
 
 ## 25. Cloud sessions are opt-in per wiki
