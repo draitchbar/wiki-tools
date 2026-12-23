@@ -100,6 +100,7 @@ def test_five_paths(wk):
 @pytest.mark.checks("sync-status/unsaved-long-path")
 def test_long_path_cut(wk):
     p = ".claude/" + "/".join(c * 100 for c in "def") + ".md"
+    git(wk.top, "config", "core.longpaths", "true")  # Git for Windows: past MAX_PATH
     wk.commit("long", p)
     assert wk.line() == line(1, p[:199] + "\u2026", "2026-04-01")
 
