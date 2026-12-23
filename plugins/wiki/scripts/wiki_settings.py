@@ -9,8 +9,9 @@ HEAD's file is UTF-8 JSON, an object, whose `cloud` is an object with
 Malformed (`cloud` not an object, `cloud.enabled` not a boolean, the file
 over 64 KiB as the guard caps its read): off, and a FAIL in wiki-check.
 
-Also the home of what save.py and this module share: CONFIG and
-clean_env(), and of the cloud-name wording (CLOUD_NOTE, SETTINGS_CLOUD);
+Also the home of what save.py, sync_status.py and this module share:
+CONFIG, clean_env() and the git runner git_bytes() (head_blob reads HEAD's
+settings file with it), and of the cloud-name wording (CLOUD_NOTE, SETTINGS_CLOUD);
 and wiki-check's lines on the wiki's settings denies as the guard reads
 them (settings_denies). Imports no plugin module. No printing.
 """
@@ -110,17 +111,23 @@ def cloud_of(blob: bytes | None) -> Cloud:  # noqa: PLR0911  # docs/adr.md, 22: 
     return Cloud(on, "" if on else "`cloud.enabled` isn't true in the committed " + CONFIG, [], unknown)
 
 
-def _head_blob(root: str) -> bytes | None:
-    """HEAD's settings file under root (HEAD:./, relative to root), or None for any failure (no repo, no
-    commit, no file, no git). cat-file runs no hook and no filter; the
-    cleaned environment keeps an inherited GIT_DIR from pointing elsewhere."""
+def git_bytes(root: str, *args: str, input: bytes | None = None) -> bytes | None:
+    """stdout of `git -C root ARGS` in clean_env() (an inherited GIT_DIR
+    can't point elsewhere), timeout 10, stderr dropped, stdin input or
+    DEVNULL; None when git fails or can't be started."""
     try:
-        r = subprocess.run(["git", "-C", root, "cat-file", "blob", "HEAD:./" + CONFIG],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           env=clean_env(), timeout=10)
+        r = subprocess.run(["git", "-C", root, *args], input=input,
+                           stdin=None if input is not None else subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_env(), timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
+
+
+def head_blob(root: str) -> bytes | None:
+    """HEAD's settings file under root (HEAD:./, relative to root), or None for any failure (no repo, no
+    commit, no file, no git). cat-file runs no hook and no filter."""
+    return git_bytes(root, "cat-file", "blob", "HEAD:./" + CONFIG)
 
 
 def cloud(root: str) -> Cloud:
@@ -128,7 +135,7 @@ def cloud(root: str) -> Cloud:
     settings file sits: HEAD's file at root/CONFIG, as report's working-tree
     copy), from HEAD; read once per process."""
     if root not in _cloud:
-        _cloud[root] = cloud_of(_head_blob(root))
+        _cloud[root] = cloud_of(head_blob(root))
     return _cloud[root]
 
 

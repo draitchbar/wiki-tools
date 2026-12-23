@@ -46,8 +46,9 @@ no url.*.pushInsteadOf may exist, and in a cloud session
 every form is refused first while the `cloud` section (wiki_settings.py)
 doesn't turn cloud sessions on. On github.com the
 base's ruleset is checked through `gh api` (not with --update). When origin
-is the pinned URL, refs/remotes/origin/<base> follows the remote's base
-after a save to it or an --update (never for a holding branch or --check);
+is the pinned URL, refs/remotes/origin/<base> follows the remote's base:
+to the fetched base before any merge (every form but --check), then to
+the pushed commit after a save to the base (never for a holding branch);
 a failure there is only a warning.
 
 Output: stdout's first line on success is one of
@@ -56,8 +57,12 @@ Output: stdout's first line on success is one of
   checked: would push <short sha> to <base>
   updated <base>: ff | merge | up to date
 A refusal is one `save: refused: <reason>` line on stderr plus details,
-exit 1. A merge conflict is left in progress, its files listed on stdout as
-`conflict: <path>` lines, exit 3.
+exit 1; where it prints a `look:` line, `commit: <short sha> <subject>` lines
+follow it, the commits changing the paths it names (save_merge.py). A merge
+conflict is left in progress, exit 3: save first resolves the rule-shaped
+hunks (merge_rules.py) and stages each file it fully resolved, listed on
+stdout as `resolved: <path>: <rule>` lines, then the files left as
+`conflict: <path>` lines; never a commit of the merge.
 
 Test seam (tests only): WIKI_SAVE_TEST_FILE_URLS=1 (exactly "1", which no
 wiki session sets) accepts a local file:///path url in the config, so the
@@ -144,11 +149,12 @@ class Refused(Exception):
 
 
 class Conflict(Exception):
-    """A merge left in progress with these files unmerged: exit 3."""
+    """A merge left in progress with these files unmerged (and these
+    (path, rule) resolved by save): exit 3."""
 
-    def __init__(self, base: str, files: list[str]) -> None:
+    def __init__(self, base: str, files: list[str], resolved: list[tuple[str, str]] | None = None) -> None:
         super().__init__(base)
-        self.base, self.files = base, files
+        self.base, self.files, self.resolved = base, files, resolved or []
 
 
 def _put(stream: TextIO, s: str) -> None:
@@ -631,14 +637,21 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
         return "merge"
     if os.path.exists(g.merge_head):
         out = g.out("diff", "--name-only", "--diff-filter=U", "-z") or ""
-        raise Conflict(base, sorted({f for f in out.split("\0") if f}))
+        import save_merge
+        resolved, left, warns = save_merge.resolve_rules(g, sorted({f for f in out.split("\0") if f}))
+        _later.extend(warns)
+        raise Conflict(base, left, resolved)
     raise Refused("can't merge %s from the wiki's remote" % base, *_lines(r.stderr + r.stdout))
 
 
 def changes(g: Git, a: str, b: str) -> list[tuple[str, str, str, str]]:
     """(old mode, new mode, new blob, path) of each path changed a..b."""
-    out = g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
-                 "--no-ext-diff", "-z", a, b)
+    return parse_raw(g.must("can't list the changes", "diff", "--raw", "--no-renames", "--no-abbrev",
+                            "--no-ext-diff", "-z", a, b))
+
+
+def parse_raw(out: str) -> list[tuple[str, str, str, str]]:
+    """(old mode, new mode, new blob, path) of each entry of `git diff --raw -z` output."""
     toks = out.split("\0")
     res = []
     for meta, path in zip(toks[0::2], toks[1::2], strict=False):
@@ -696,9 +709,20 @@ def tiers(ch: list[tuple[str, str, str, str]], cps: list[str]) -> tuple[list[str
     never = sorted({p for _, nm, _, p in ch if nm in _NEVER_MODES
                     or _parts(p) & {".gitmodules"}}, key=_key)
     perm = sorted({p for om, _, _, p in ch if p not in never
-                   and (p == CONFIG or om in _NEVER_MODES or _parts(p) & _CONTROL
+                   and (p == CONFIG or om in _NEVER_MODES or is_control(p)
                         or not in_content(p, cps))}, key=_key)
     return never, perm
+
+
+def is_control(path: str) -> bool:
+    """A component of path names a control file (_CONTROL), at any depth."""
+    return bool(_parts(path) & _CONTROL)
+
+
+def printable(s: str) -> str:
+    """s with each character of category Cc, Cf, Zl or Zp as `?`; lone
+    surrogates (bytes of a non-UTF-8 path) kept as they are."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in s)
 
 
 def _parts(p: str) -> set[str]:
@@ -846,21 +870,23 @@ def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False)
     _pushed.append("%s is on %s" % (sha[:12], branch))
 
 
-def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> None:
+def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> str:
     """When the remote named origin is the pinned URL (a cloud session's
     clone), move refs/remotes/origin/<base> to what the remote's base now
     is: the push went to the URL, not to origin, so git's own view of
     origin would lag. Only ever after the remote's base is known; a
     failure is a warning, never a refusal (the push already happened).
-    origin: its URL as check_url read it, None when it didn't."""
+    origin: its URL as check_url read it, None when it didn't; returns
+    the URL used, for a second call."""
     if origin is None:
         origin = (g.out("ls-remote", "--get-url", "origin") or "").rstrip("\r\n")
     if normal(origin) != normal(url):
-        return
+        return origin
     r = g.run("update-ref", "refs/remotes/origin/" + base, sha)
     if r.returncode != 0:
         _later.append("warning: origin/%s not updated: %s"
                       % (base, " ".join(_lines(r.stderr)) or "git update-ref failed"))
+    return origin
 
 
 def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> None:
@@ -939,9 +965,13 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
                           % " ".join(held),
                           "An unattended save waits there for your permission; runs don't build on it.")
 
+    if form != "check":
+        # Before the merge: a save that stops after it (a conflict, a refusal,
+        # a failed push) leaves the remote's commits merged in, and sync-status
+        # would count them as local.
+        origin = track_origin(g, url, base, rsha, origin)
     if update:
         how = integrate(g, head, rsha, mb, base)
-        track_origin(g, url, base, rsha, origin)
         _say("updated %s: %s" % (base, how))
         return 0
 
@@ -973,15 +1003,16 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
                       "Remove them from the commits (you decide how), then save again.")
     short = g.short(sha)
 
-    def look() -> str:
-        return look_line(g.short(frm), short, perm)
+    def look() -> list[str]:
+        import save_merge
+        return [look_line(g.short(frm), short, perm), *save_merge.commit_lines(g, frm, sha, perm)]
     if form == "allow" and set(allow) != set(perm):
         if not perm:
             raise Refused("no path needs permission", call(plugin, []))
         raise Refused("the --allow list isn't the set of paths that need permission",
-                      "need permission: %s" % " ".join(perm), look(), call(plugin, perm))
+                      "need permission: %s" % " ".join(perm), *look(), call(plugin, perm))
     if perm and form in ("save", "check"):
-        raise Refused("these changes need your permission: %s" % " ".join(perm), look(),
+        raise Refused("these changes need your permission: %s" % " ".join(perm), *look(),
                       call(plugin, perm))
 
     dirty_warning(g)
@@ -1004,8 +1035,8 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
         return 0
     if not nothing:
         push(g, turl, url, sha, base)
-    # The remote's base is now sha (pushed), or rsha (it had sha already).
-    track_origin(g, url, base, rsha if nothing else sha, origin)
+    if not nothing:  # the remote's base is now sha (rsha, tracked above, when it had sha already)
+        track_origin(g, url, base, sha, origin)
     _say("saved %s to %s" % (short, base))
     if how != "up to date":
         _say("merged %s from the wiki's remote first (%s)" % (base, how))
@@ -1030,11 +1061,7 @@ def main(argv: list[str]) -> int:
         _put(sys.stderr, "save: refused: %s\n" % e.reason + "".join(d + "\n" for d in e.details))
         rc = 1
     except Conflict as e:
-        for f in e.files:
-            _say("conflict: %s" % f)
-        _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; resolve "
-              "the files listed, commit the merge, then save again" % e.base)
-        rc = 3
+        rc = _report_conflict(e)
     except Exception as e:  # an internal error is never a save
         sys.stdout.flush()
         if _pushed:
@@ -1044,6 +1071,23 @@ def main(argv: list[str]) -> int:
         rc = 1
     sys.stdout.flush()
     return rc
+
+
+def _report_conflict(e: Conflict) -> int:
+    """stdout: a `resolved: <path>: <rule>` line per resolved file, then a
+    `conflict: <path>` line per file left; stderr: the merge-conflict
+    warning, then the _later warnings; 3."""
+    for f, rule in e.resolved:
+        _say("resolved: %s: %s" % (f, rule))
+    for f in e.files:
+        _say("conflict: %s" % f)
+    todo = ("resolve the files listed, commit the merge" if e.files or not e.resolved else
+            "save resolved every file by its rules (the resolved: lines): log the merge, commit it")
+    _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; %s, then save "
+          "again" % (e.base, todo))
+    for w in _later:
+        _warn(w)
+    return 3
 
 
 if __name__ == "__main__":

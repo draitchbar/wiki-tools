@@ -113,7 +113,23 @@ def test_permission_flow():
     run = save[save.index("## 1. Run it"):save.index("## Permission")]
     assert "never goes on to the permission call" in run
     assert "fresh `look:` line" in run
+    assert "`resolved: <path>: <rule>`" in run
+    assert perm.index("\nlook:") < perm.index("\ncommit:") < perm.index("\nrun:")
     assert "merge it, then delete the branch" in run
+
+
+@pytest.mark.checks("save-skill/resolved")
+def test_resolved_in_conflicts():
+    save = (SKILLS / "save" / "SKILL.md").read_text(encoding="utf-8")
+    rules = save[save.index("## Conflicts"):]
+    assert "`resolved: <path>: <rule>`" in rules
+    assert "`- <path>: <rule as save printed it>`" in rules
+
+
+@pytest.mark.checks("save-skill/sync-status-unsaved")
+def test_sync_status_names_unsaved():
+    text = (SKILLS / "sync-status" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`unsaved:" in text and "`/wiki:save`" in text
 
 
 @pytest.mark.checks("save-skill/init-lines")

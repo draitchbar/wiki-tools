@@ -30,6 +30,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 | 24 | OneNote unattended in a cloud routine; source state in the repo | The reader plugin loads in a routine with its refresh token as a network secret; `snapshot: repo` keeps a source's state in `raw/state/<key>.tsv`. |
 | 25 | Cloud sessions are opt-in per wiki | A `cloud` section in the committed `.claude/settings.wiki.json`, read from HEAD, off when missing; off, a cloud session runs no source and doesn't save, and no cloud-name rules are emitted but a limited tool's denies. |
 | 26 | Google through its own MCP servers | Drive, Gmail, Calendar and Tasks through Google's remote servers with read-only sign-ins, in both clients; the claude.ai connectors an alternative in Claude. |
+| 27 | Save resolves rule-shaped conflicts and lists the commits it asks about | The merge resolves what fixed rules decide, a permission refusal names its commits, and sync-status warns of unsaved protected changes. |
 
 ## 1. One plugin, enabled per wiki, runnable from any clone
 **Decision.** wiki-tools is a local-directory marketplace with one plugin, `wiki`, enabled in each wiki's `.claude/settings.json`, never at user scope; everything the wikis need lives under `plugins/wiki/`, and nothing names a fixed clone path.
@@ -258,7 +259,7 @@ The decisions behind how wiki-tools is built, and why. Plans and parked work are
 - Rejected: a pre-push hook, a Stop hook, a branch and pull request per run, rebase, a content check (`docs/plans/wiki-save.md`, removed when built; see commit 3295ff4).
 
 **Consequences.**
-- How it works (path tiers, `--allow`, holding branches, conflicts, host checks): `docs/setup.md`, "Optional: saving from Claude"; the guard's side: `docs/guard.md`.
+- How it works (path tiers, `--allow`, holding branches, conflicts, host checks): `docs/setup.md`, "Optional: saving from Claude"; the guard's side: `docs/guard.md`; rule-shaped conflicts, the refusal's commits and the unsaved warning: 27.
 - A source's state in `raw/state/<key>.tsv` (24) is under `raw/`, so a content path: an unattended save pushes it without permission. It is written by `{wiki} file-snapshot`, not part of the `raw` source; the save skill's conflict rule keeps both sides' rows.
 - **A guard is weakened** (3): the save is a second push path. `no_push` stays first and unchanged in what it matches. `--allow <plain paths>` gets an "ask" reply, denied in a headless run, so unattended runs use a holding branch. Any command naming `save.sh`, its old name, and its test settings are refused. A tightening beside it: `gh` with `api`, `pr`, `repo`, `release`, `workflow`, `secret`, `variable` or `gist` is refused, as these write past git.
 - Cloud sessions are opt-in per wiki (25): in a cloud session while they are off, every form, `--check` and `--update` included, is refused first, before anything is fetched or merged (`save: refused: cloud sessions are off for this wiki (<reason>)`), so an unattended run on such a wiki stops at its start. `CONFIG` and `clean_env` live in `wiki_settings.py`; the origin check uses its `in_cloud()`, which takes `CLAUDE_CODE_REMOTE` `true` in any case (before, only `true`: a tightening).
@@ -383,3 +384,18 @@ With cloud sessions on, everything works as before. The guard is unchanged.
 - Defaults: Drive on Google's server in both clients; Gmail on the connector in Claude Code, since Google's server can't download attachments (in Copilot the user saves one to `raw/`). Cloud sessions use the connectors.
 - The servers' limits, such as 10 MB per Drive download, and their quirks are notes in each type's `SOURCE.md`.
 - Reopen when Copilot or Google drops the sign-in with a user's own client, or a needed read is missing from the servers.
+
+## 27. Save resolves rule-shaped conflicts and lists the commits it asks about
+**Decision.** Save's merge resolves the hunks of content files that fixed rules decide (`merge_rules.py`, git glue in `save_merge.py`), stages the files it resolved whole and never commits the merge; a permission refusal lists the commits behind it; sync-status warns of unsaved local commits to protected paths, read-only and without network (18).
+
+**Why.**
+- Editing long table rows by hand glued two history rows together, and finding the commits took a `git log` by hand every time (#168).
+- One code path covers every merging form, attended or not. A `merge-resolve` command would widen the guard's `MODEL_CALLABLE` and the skill's allowed calls; here the guard is unchanged and reads no git output.
+- A protected change sat unsaved for days; sync-status runs at every session start.
+
+**Consequences.**
+- Exit 3 as before: the model logs and commits. It still resolves page bodies, index summaries or link spellings that differ, a history row edited on both sides, newest-first or unreadable history tables, `open-questions.md`, `raw/state/`, control files, and files with CRLF (Windows without `eol=lf`) or irregular markers.
+- A row one side deleted inside a conflict comes back.
+- `origin/<base>` now moves before the merge, so merged remote commits don't count as unsaved.
+- sync-status makes one git call with saving off, at most five.
+- No migration.

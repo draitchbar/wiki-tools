@@ -212,7 +212,7 @@ def pytest_terminal_summary(terminalreporter, config):
 # up last bounds the run; these start first. A stale list only costs time.
 HEAVY = [
     "test_save", "test_save_paths", "test_wiki_check", "test_guard",
-    "test_save_github", "test_codebase", "test_cloud_update",
+    "test_save_github", "test_save_merge", "test_codebase", "test_cloud_update",
     "test_codebase_fetch", "test_codebase_grep", "test_codebase_bulk", "test_codebase_cite",
     "test_install", "test_sources",
 ]
