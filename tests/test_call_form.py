@@ -13,18 +13,20 @@ wiki.py prints sys.argv[1:] as JSON), all written to one script per shell
 and run by the real shell with the real Python (`py -3` on Windows,
 `python3` elsewhere; no PATH shim): bash (Linux), Git Bash (Windows), pwsh
 (Windows; Linux when on PATH). Each shell's argv must equal the parser's.
-Each counterexample carries the shells it diverges on: run through the
-same shells (each with eval / Invoke-Expression, so a parse error stays
-in its case), its argv differs from its literal reading on the tagged
-shells present; the grammar refuses all of them.
+Each counterexample carries the shells it diverges on: run through those
+present (each with eval / Invoke-Expression, so a parse error stays in
+its case), its argv differs from its literal reading; the grammar refuses
+all of them.
 
 The plain run takes the chosen cases: the grammar's units (ACCEPTED, the
 bare words PowerShell might read as numbers among them) and the
 counterexamples. The sweeps are e2e_only (docs/adr.md, 6; CI's e2e job
 runs them): each allow-wiki- fixture's command, M1's generated cases, the
-bare words holding a slash and the slash texts, the generated ones batched many words to a call (each
-word is its own argument to the shell and to Python, so a call per word
-adds processes, not coverage).
+bare words holding a slash and the slash texts. The accepted ones share
+calls, up to CALL_MAX characters each (_calls): each word is its own
+argument to the shell and to Python, so a call per case adds processes
+(slow on Windows), not coverage. A shared call that fails is run again
+in halves until the case at fault is alone (_culprits).
 """
 
 import itertools
@@ -39,7 +41,7 @@ import pytest
 import guard
 from codebase_story import doc_regex_forms
 from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
-from test_guard import _link, _long_short, _place, gw  # noqa: F401
+from test_guard import _link, _long_short, _place, gw, gw_read  # noqa: F401
 
 FIXTURES = TESTS / "fixtures" / "guard"
 ROOT = "'/p/scripts/wiki.py'"
@@ -299,6 +301,12 @@ def test_word_slash_as_text():
 
 # --- whose wiki.py, the working folder, in-process --------------------------
 
+@pytest.fixture(scope="module")
+def gw_git(gw_read):  # noqa: F811
+    """The guard wiki as a git repository, for the tests that only read it."""
+    return gw_read(True)
+
+
 def _guard(gw, command, cwd=None, plugin=None, env=None, monkeypatch=None, tool="Bash", agent=None):  # noqa: F811
     """The guard in-process on a Bash call of command, in the guard wiki gw
     (a git repository), HOME /home/u; plugin: contract.PLUGIN for this run;
@@ -322,37 +330,37 @@ def _cf_root(root, args="lint", py=PY):
 
 @pytest.mark.checks("call-form/root-own")
 @pytest.mark.usefixtures("real_git")
-def test_root_own(gw):  # noqa: F811
-    assert _guard(gw, _cf_root(PLUGIN_P))[0] == "allow"
+def test_root_own(gw_git):
+    assert _guard(gw_git, _cf_root(PLUGIN_P))[0] == "allow"
 
 
 @pytest.mark.checks("call-form/root-slash-form-windows")
 @pytest.mark.skipif(not IS_WIN, reason="Git Bash's /c/... form is Windows only")
-def test_root_slash_form_windows(gw):  # noqa: F811
+def test_root_slash_form_windows(gw_git):
     """Git Bash's /c/... spelling of the plugin is refused: PowerShell would
     open \\c\\... on the current drive, another file."""
     from conftest import msys
-    d, why = _guard(gw, _cf_root(msys(PLUGIN_P)))
+    d, why = _guard(gw_git, _cf_root(msys(PLUGIN_P)))
     assert d == "deny" and "is not this plugin's wiki.py" in why
 
 
 @pytest.mark.checks("call-form/root-case-linux")
 @pytest.mark.skipif(IS_WIN, reason="case matters off Windows only")
-def test_root_case_linux(gw):  # noqa: F811
-    d, why = _guard(gw, _cf_root(PLUGIN_P.swapcase()))
+def test_root_case_linux(gw_git):
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P.swapcase()))
     assert d == "deny" and "is not this plugin's wiki.py" in why
 
 
 @pytest.mark.checks("call-form/root-case-windows")
 @pytest.mark.skipif(not IS_WIN, reason="Windows paths ignore case")
-def test_root_case_windows(gw):  # noqa: F811
-    assert _guard(gw, _cf_root(PLUGIN_P.swapcase()))[0] == "allow"
+def test_root_case_windows(gw_git):
+    assert _guard(gw_git, _cf_root(PLUGIN_P.swapcase()))[0] == "allow"
 
 
 @pytest.mark.checks("call-form/root-dotdot")
-def test_root_dotdot(gw):  # noqa: F811
+def test_root_dotdot(gw_git):
     """A root through .. names the folder but isn't one of its spellings."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P + "/../wiki"))
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P + "/../wiki"))
     assert d == "deny" and "is not this plugin's wiki.py" in why
 
 
@@ -381,10 +389,10 @@ def test_root_posix(path, want, monkeypatch):
     pytest.param("sources --plugin=x list", id="call-form/plugin-option-value"),
     pytest.param("run codebase git.py code status --plugin", id="call-form/plugin-option-run"),
 ])
-def test_plugin_option(args, gw):  # noqa: F811
+def test_plugin_option(args, gw_git):
     """--plugin, in any spelling, for any command: wiki.py's plugin is the
     folder it runs from, never one the call names."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, args))
     assert d == "deny" and "with --plugin" in why, why
 
 
@@ -402,13 +410,13 @@ def test_plugin_option(args, gw):  # noqa: F811
     pytest.param("run codebase git.py code grep ref -- 'x'", "deny", "allow", "'grep' of git.py", id="call-form/double-dash-arg"),
     pytest.param("save -- --check", "deny", "deny", "'--' is not --allow", id="call-form/double-dash-save"),
 ])
-def test_double_dash(args, main, sub, part, gw):  # noqa: F811
+def test_double_dash(args, main, sub, part, gw_git):
     """In the main session no -- gets an agent_only operation past main_ops:
     the guard reads a -- as the key or operation, which fails closed. save's
     -- is the permission case (not --allow): refused."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, args))
     assert d == main and (part is None or part in why), why
-    assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == sub
+    assert _guard(gw_git, _cf_root(PLUGIN_P, args), agent="a1")[0] == sub
 
 
 # The call-form twins of test_guard's main-op-quoted and main-op-backslash
@@ -422,10 +430,10 @@ def test_double_dash(args, main, sub, part, gw):  # noqa: F811
     pytest.param("run codebase git.py code sta/tus x", id="call-form/main-op-slash"),
     pytest.param("run codebase git.py code/status status x", id="call-form/main-key-slash-op"),
 ])
-def test_main_op_not_plain(args, gw):  # noqa: F811
-    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+def test_main_op_not_plain(args, gw_git):
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, args))
     assert d == "deny" and "'?' of git.py" in why, why
-    assert _guard(gw, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
+    assert _guard(gw_git, _cf_root(PLUGIN_P, args), agent="a1")[0] == "allow"
 
 
 @pytest.mark.parametrize("args,part", [
@@ -436,11 +444,11 @@ def test_main_op_not_plain(args, gw):  # noqa: F811
     pytest.param("run codebase codebase/git.py code status", "is not a script of type 'codebase'",
                  id="call-form/wrapper-slash-type"),
 ])
-def test_run_name_slash(args, part, gw):  # noqa: F811
+def test_run_name_slash(args, part, gw_git):
     """A bare word may hold a / (a path); run's type and wrapper may not,
     in the main session or an agent's call."""
     for agent in (None, "a1"):
-        d, why = _guard(gw, _cf_root(PLUGIN_P, args), agent=agent)
+        d, why = _guard(gw_git, _cf_root(PLUGIN_P, args), agent=agent)
         assert d == "deny" and part in why, why
 
 
@@ -451,14 +459,14 @@ def test_run_name_slash(args, part, gw):  # noqa: F811
                  id="call-form/path-grep"),
     pytest.param("ocr raw/scan.pdf eng", None, id="call-form/path-ocr"),
 ])
-def test_bare_path(args, main, gw):  # noqa: F811
+def test_bare_path(args, main, gw_git):
     """A path written bare passes as '<path>' does: an agent's call is
     allowed, and the main session keeps its main_ops rule."""
     quoted = " ".join("'%s'" % a if "/" in a else a for a in args.split(" "))
     assert quoted != args
     for form in (args, quoted):
-        assert _guard(gw, _cf_root(PLUGIN_P, form), agent="a1")[0] == "allow", form
-        d, why = _guard(gw, _cf_root(PLUGIN_P, form))
+        assert _guard(gw_git, _cf_root(PLUGIN_P, form), agent="a1")[0] == "allow", form
+        d, why = _guard(gw_git, _cf_root(PLUGIN_P, form))
         assert d == "allow" if main is None else d == "deny" and main in why, (form, why)
 
 
@@ -468,13 +476,13 @@ def test_bare_path(args, main, gw):  # noqa: F811
     pytest.param("x=/y", "is not a plain word", id="call-form/path-equals-slash"),
     pytest.param("app/../x.md", "'..' segment", id="call-form/path-dotdot"),
 ])
-def test_bare_path_refused(arg, part, gw):  # noqa: F811
+def test_bare_path_refused(arg, part, gw_git):
     """What '<path>' may not be, a bare path may not be either (x=/y: no
     bare word holds "=", and 'x=/y' is refused too)."""
     for form in (arg, "'%s'" % arg):
-        d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + form), agent="a1")
+        d, why = _guard(gw_git, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + form), agent="a1")
         assert d == "deny" and "not in the call form" in why, (form, why)
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + arg), agent="a1")
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, "run codebase git.py code show ref " + arg), agent="a1")
     assert part in why, why
 
 
@@ -492,6 +500,7 @@ _PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternat
     pytest.param("run codebase git.py code grep ref -e '-x'", _PATFILE, id="call-form/text-form-leading-dash"),
     pytest.param("run codebase git.py code grep ref 'http://x'", _PATFILE, id="call-form/text-form-url"),
     pytest.param("run codebase git.py code grep ref '^/x'", _PATFILE, id="call-form/text-form-slash-rewrite"),
+    pytest.param("run codebase git.py code grep ref '*dir*/x'", _PATFILE, id="call-form/text-form-path-regex"),
     pytest.param("run codebase git.py code grep ref '\\bkey:.value'", _PATFILE,
                  id="call-form/text-form-backslash-colon"),
     pytest.param("run local-folder read.py scans info '~x'",
@@ -503,43 +512,26 @@ _PATFILE = (" For an argument that needs one (e.g. a regex): one -e per alternat
     pytest.param("lint 'a|b'", "'@<path>'.", id="call-form/text-form-not-run"),
     pytest.param("run codebase git.py code grep ref a|b", "'@<path>'.", id="call-form/text-form-unquoted"),
 ])
-def test_text_form(args, hint, gw):  # noqa: F811
+def test_text_form(args, hint, gw_git):
     """A run call's argument refused for a character or a value rule (a
     leading - @ ~ /, a :/ or =/, a / or \\ Git Bash rewrites) names the form to use,
     from the type's contract, in chained_message's words (form_hint): a
     pattern file only when the contract mentions pattern files. Other
     refusals keep their text."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P, args))
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, args))
     assert d == "deny" and why.endswith(hint), why
-
-
-@pytest.mark.parametrize("text", [
-    pytest.param("'\\.(md|sql)'", id="group"), pytest.param("'(?i)foo'", id="inline-flag"),
-    pytest.param("'Foo$'", id="end-anchor"), pytest.param("'*dir*/x'", id="path-regex"),
-    pytest.param("'/doc/'", id="leading-slash"), pytest.param("'a;b'", id="semicolon"),
-    pytest.param("'say\"x'", id="double-quote")])
-def test_text_form_names_swaps(text, gw):  # noqa: F811
-    """The refused regex forms of step K's replay (issue #322) get the
-    swaps, source-neutrally: -e per alternative, the source's case-insensitive
-    flag or path filter if it has them, else a pattern file."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref " + text), agent="a1")
-    assert d == "deny" and "not in the call form" in why, (text, why)
-    for swap in ("one -e per alternative for a | or a group", "the source's case-insensitive flag for (?i)",
-                 "its path filter for a regex on the path (no leading /) if it has them",
-                 "else (an end anchor $, anything else) a pattern file, as codebase's SOURCE.md says."):
-        assert swap in why, (text, why)
 
 
 _REGEX_FORMS = doc_regex_forms()
 
 
 @pytest.mark.parametrize("span", [pytest.param(k, id="call-form/doc-regex %s" % k) for k in _REGEX_FORMS])
-def test_doc_regex_forms(span, gw):  # noqa: F811
+def test_doc_regex_forms(span, gw_git):
     """Every regex form codebase's SOURCE.md documents passes the guard as
     an agent's call (git.py runs each in test_codebase_grep)."""
     args = " ".join("'%s'" % a if a[:1] != "-" and not re.fullmatch(r"[A-Za-z0-9_.:+%-]+", a) else a
                     for a in _REGEX_FORMS[span])
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code " + args), agent="a1")
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, "run codebase git.py code " + args), agent="a1")
     assert d == "allow", (args, why)
 
 
@@ -560,34 +552,34 @@ def test_doc_regex_forms_found():
     pytest.param("'\\w+:.'", "holds a '\\' and a ':'", id="call-form/regex-backslash-colon"),
     pytest.param("'\\bkey:value'", "one written '[:]'", id="call-form/regex-backslash-colon-word"),
 ])
-def test_doc_regex_refused(arg, part, gw):  # noqa: F811
+def test_doc_regex_refused(arg, part, gw_git):
     """What SOURCE.md says the call form refuses is refused, naming the
     pattern file (text_form)."""
-    d, why = _guard(gw, _cf_root(PLUGIN_P, "run codebase git.py code grep ref -e " + arg), agent="a1")
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P, "run codebase git.py code grep ref -e " + arg), agent="a1")
     assert d == "deny" and part in why and why.endswith(_PATFILE), why
 
 
 @pytest.mark.checks("call-form/root-realpath-link")
-def test_root_realpath_link(tmp_path, gw, monkeypatch):  # noqa: F811
+def test_root_realpath_link(tmp_path, gw_git, monkeypatch):
     """The plugin run through a link (symlink, or a junction on Windows):
     its realpath is its folder too; a sibling of either is not."""
     real = _place(tmp_path / "pl-real" / "wiki")
     _link(real, tmp_path / "pl-link")
     link = posix(tmp_path / "pl-link")
     for root, want in ((link, "allow"), (posix(real), "allow"), (posix(tmp_path / "pl-other"), "deny")):
-        assert _guard(gw, _cf_root(root), plugin=link, monkeypatch=monkeypatch)[0] == want, root
+        assert _guard(gw_git, _cf_root(root), plugin=link, monkeypatch=monkeypatch)[0] == want, root
 
 
 @pytest.mark.checks("call-form/root-realpath-8dot3")
 @pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
-def test_root_realpath_short(tmp_path, gw, monkeypatch):  # noqa: F811
+def test_root_realpath_short(short_names_tmp, gw_git, monkeypatch):
     """The plugin run as an 8.3 folder (CLAUDE_PLUGIN_ROOT as Copilot gives
     it): that form and its realpath, the long one, are both this plugin's.
     Run as the long form, the 8.3 one is not: the guard resolves the
     plugin's path, never the call's (a link the session made)."""
-    lp, sp = _long_short(_place(tmp_path / "plugin folder long" / "wiki"))
+    lp, sp = _long_short(_place(short_names_tmp("cf-short") / "plugin folder long" / "wiki"))
     for plugin, root, want in ((sp, sp, "allow"), (sp, lp, "allow"), (lp, lp, "allow"), (lp, sp, "deny")):
-        assert _guard(gw, _cf_root(root), plugin=plugin, monkeypatch=monkeypatch)[0] == want, (plugin, root)
+        assert _guard(gw_git, _cf_root(root), plugin=plugin, monkeypatch=monkeypatch)[0] == want, (plugin, root)
 
 
 @pytest.mark.checks("call-form/cwd-subfolder")
@@ -600,21 +592,21 @@ def test_cwd_subfolder(gw):  # noqa: F811
 
 @pytest.mark.checks("call-form/cwd-other-repo")
 @pytest.mark.usefixtures("real_git")
-def test_cwd_other_repo(tmp_path, gw):  # noqa: F811
+def test_cwd_other_repo(tmp_path, gw_git):
     """A call from another git repository: wiki.py would read that one's
     sources, not the wiki's the guard checked."""
     other = tmp_path / "other"
     other.mkdir()
     git(other, "init", "-q")
-    d, why = _guard(gw, _cf_root(PLUGIN_P), cwd=other)
+    d, why = _guard(gw_git, _cf_root(PLUGIN_P), cwd=other)
     assert d == "deny" and "which is not in this wiki" in why
 
 
 @pytest.mark.checks("call-form/cwd-no-project-dir")
 @pytest.mark.usefixtures("real_git")
-def test_cwd_no_project_dir(gw):  # noqa: F811
+def test_cwd_no_project_dir(gw_git):
     """Without CLAUDE_PROJECT_DIR (Copilot) the wiki is the cwd's git top level."""
-    assert _guard(gw, _cf_root(PLUGIN_P), env={"CLAUDE_PROJECT_DIR": None})[0] == "allow"
+    assert _guard(gw_git, _cf_root(PLUGIN_P), env={"CLAUDE_PROJECT_DIR": None})[0] == "allow"
 
 
 @pytest.mark.checks("call-form/broken-sources-diagnostic")
@@ -652,20 +644,20 @@ def test_run_local_shadows(gw):  # noqa: F811
 
 
 @pytest.mark.checks("call-form/no-allow-for-plain-call", "call-form/old-form-refused")
-def test_no_allow_for_plain_call(gw):  # noqa: F811
+def test_no_allow_for_plain_call(gw_git):
     """A plain wrapper call (a local type's .sh) passes silently: no JSON
     allow for it. The old .sh form of a core script is refused, naming the
     call form."""
-    assert _guard(gw, "bash .claude/sources/types/bookish/fetch.sh books list") == ("allow", None)
-    d, why = _guard(gw, "bash %s/scripts/lint.sh" % PLUGIN_P)
+    assert _guard(gw_git, "bash .claude/sources/types/bookish/fetch.sh books list") == ("allow", None)
+    d, why = _guard(gw_git, "bash %s/scripts/lint.sh" % PLUGIN_P)
     assert d == "deny" and "{wiki} lint <arguments>" in why, why
 
 
 @pytest.mark.checks("call-form/not-triggered")
-def test_not_triggered(gw):  # noqa: F811
+def test_not_triggered(gw_git):
     """A command naming wiki.py without /scripts/ before it isn't judged as a
     call (an ordinary command; no allow)."""
-    assert _guard(gw, "python3 wiki.py lint") == ("allow", None)
+    assert _guard(gw_git, "python3 wiki.py lint") == ("allow", None)
 
 
 # --- end to end: the shells ------------------------------------------------
@@ -745,36 +737,83 @@ def _with_echo(command, echo):
     return command
 
 
-def _accepted_commands(echo, e2e):
-    """(id, command, parser argv after the script path) for the accepted
-    commands: the units (unit-); with e2e also each fixture's (fixture-)
-    and M1's generated texts that the grammar accepts, 16 to a call (m1-)."""
-    cases = [("unit-" + n, cf(a)) for n, a, _ in ACCEPTED]
-    if e2e:
-        cases += [("fixture-%d" % i, c) for i, c in enumerate(_fixture_commands())]
-        m1 = ["'%s/x'" % c for c in M1_CHARS if guard.parse_call_form(cf("lint '%s/x'" % c))[0] is not None]
-        assert len(m1) > 40
-        cases += [("m1-%d" % i, cf("lint " + " ".join(m1[i:i + 16]))) for i in range(0, len(m1), 16)]
-        words = [w for w in _slash_words() if guard.parse_call_form(cf("lint " + w))[0] is not None]
-        assert len(words) > 500
-        cases += [("word-%d" % i, cf("lint " + " ".join(words[i:i + 200]))) for i in range(0, len(words), 200)]
-    out = []
-    for n, c in cases:
-        c = _with_echo(c, echo)
-        argv, why = guard.parse_call_form(c)
-        assert argv is not None, (n, c, why)
-        out.append((n, c, argv[1:]))
+# A shared call's longest command line (with a short root): a quarter of
+# what Windows takes, 32,767 characters, since Git Bash and the py launcher
+# each write it anew.
+CALL_MAX = 8000
+# The units whose place in the line is their point, a call each: an option,
+# a -- (first and last), spaces around the words.
+ALONE = ("options", "double-dash", "spaces")
+
+
+def _case(name, args):
+    """One accepted text: (name, args as they follow the root, the parser's
+    argv after the script path)."""
+    argv, why = guard.parse_call_form(cf(args))
+    assert argv is not None, (name, args, why)
+    return name, args, argv[1:]
+
+
+def _call(cases):
+    """The arguments of one call with every case's text, in order."""
+    return " ".join(args for _, args, _ in cases)
+
+
+def _calls(cases, head=()):
+    """cases in as few calls as CALL_MAX allows, each a list of cases that
+    starts with head's. Nothing follows a case that holds a bare --, which
+    changes how PowerShell reads the words after it; those come last."""
+    out, room = [], 0
+    for c in sorted(cases, key=lambda c: "--" in c[2]):
+        if not out or len(c[1]) + 1 > room or "--" in out[-1][-1][2]:
+            out.append(list(head))
+            room = CALL_MAX - len(cf(_call(head)))
+        out[-1].append(c)
+        room -= len(c[1]) + 1
+    for call in out:
+        # Joining changes no word: the parser reads the call as its cases.
+        assert guard.parse_call_form(cf(_call(call)))[0][1:] == [w for c in call for w in c[2]]
     return out
+
+
+LINT = _case("lint", "lint")
+
+
+def _words(texts):
+    """Calls of lint with each text (a word or a '<text>') as an argument,
+    those the grammar accepts."""
+    cases = []
+    for t in texts:
+        argv = guard.parse_call_form(cf("lint " + t))[0]
+        if argv is not None:
+            cases.append((t, t, argv[2:]))
+    return _calls(cases, [LINT])
+
+
+def _unit_calls():
+    """The grammar's units: ALONE's a call each, the others joined."""
+    units = [_case(n, a) for n, a, _ in ACCEPTED]
+    return [[u] for u in units if u[0] in ALONE] + _calls([u for u in units if u[0] not in ALONE])
+
+
+def _fixture_calls():
+    """The arguments of each allow-wiki- fixture's command."""
+    start, cases = _with_echo(cf(""), "/p/scripts/wiki.py"), []
+    for c in _fixture_commands():
+        e = _with_echo(c, "/p/scripts/wiki.py")
+        assert e.startswith(start), c
+        cases.append(_case(c, e[len(start):]))
+    return _calls(cases)
 
 
 # Every text of up to 4 characters holding a "/" or a "\" (a "/" to Git
 # Bash) over these (the allow-list's ASCII punctuation, R1's ^ \ { } among
-# them, space, a letter, a digit) that the grammar accepts, 200 to a call (a
-# command line of about 1.5 kB): Git Bash and bash must pass each unchanged
-# (pwsh passes '...' as written). Also the 5-character texts holding a "\"
-# over PATH_LIST_ALPHABET (a review of K2 found '\w:.x' arriving as \w;.x
-# there), and the texts of up to 5 PATH_LIST_UNITS holding a "\" and the
-# "[:]" that carries a colon past the rule.
+# them, space, a letter, a digit) that the grammar accepts: Git Bash and
+# bash must pass each unchanged (pwsh passes '...' as written). Also the
+# 5-character texts holding a "\" over PATH_LIST_ALPHABET (a review of K2
+# found '\w:.x' arriving as \w;.x there), and the texts of up to 5
+# PATH_LIST_UNITS holding a "\" and the "[:]" that carries a colon past the
+# rule.
 SLASH_ALPHABET = "aC1:.,@=+%_-# *?[]/^\\{}"
 PATH_LIST_ALPHABET = "a.\\:=,/"
 PATH_LIST_UNITS = ("a", "C", ".", "\\", ":", "=", ",", "[:]", " ")
@@ -793,17 +832,8 @@ def _slash_texts():
                 yield "".join(t)
 
 
-def _slash_cases(echo):
-    texts = list(dict.fromkeys(a for a in _slash_texts() if ("/" in a or "\\" in a)
-                               and guard.parse_call_form(cf("lint '%s'" % a))[0] is not None))
-    out = []
-    for i in range(0, len(texts), 200):
-        chunk = texts[i:i + 200]
-        c = _with_echo(cf("lint " + " ".join("'%s'" % a for a in chunk)), echo)
-        argv, why = guard.parse_call_form(c)
-        assert argv is not None, why
-        out.append(("slash-%d" % i, c, argv[1:]))
-    return out
+def _slash_calls():
+    return _words("'%s'" % t for t in dict.fromkeys(_slash_texts()) if "/" in t or "\\" in t)
 
 
 def _shells():
@@ -840,66 +870,102 @@ def _run_script(shell, argv_of, lines, path):
             out[cur] = []
         elif cur is not None and ln:
             out[cur].append(ln)
-    assert "end" in out, (shell, r)
+    if "end" not in out:  # the script stopped: its last output says where
+        print(shell, "stopped:", r.returncode, r.stdout[-2000:], r.stderr[-2000:])
     return out
+
+
+def _culprits(call, passes, most=5):
+    """The parts of a failing call that are at fault, at most `most`: each a
+    case alone, or cases that fail only together. passes(cases): whether a
+    call of just these gives the parser's argv."""
+    half = len(call) // 2
+    out = []
+    for part in (call[:half], call[half:]) if half else ():
+        if len(out) < most and not passes(part):
+            out += _culprits(part, passes, most - len(out))
+    return out or [call]
+
+
+class ShellRuns:
+    """The cases of this mode, one script per shell present: .calls {group:
+    its calls}, each call as the grammar accepts it (a-<group>-<i>); each
+    counterexample in the shells it is tagged with (c-<id>), through eval or
+    Invoke-Expression. .runs: {shell: {case id: output lines}}."""
+
+    def __init__(self, folder, e2e):
+        self.folder, self.n = folder, 0
+        self.echo = posix(write(folder / "echo plug" / "scripts" / "wiki.py", ECHO))
+        self.calls = {"unit": _unit_calls()}
+        if e2e:
+            self.calls.update(fixture=_fixture_calls(), m1=_words("'%s/x'" % c for c in M1_CHARS),
+                              word=_words(_slash_words()), slash=_slash_calls())
+        self.shells = dict(_shells())
+        self.runs = {}
+        for shell in self.shells:
+            lines = [("a-%s-%d" % (g, i), self.command(call)) for g, calls in self.calls.items()
+                     # pwsh passes '...' as written: no slash texts there.
+                     if (g, shell) != ("slash", "pwsh") for i, call in enumerate(calls)]
+            run = "try { Invoke-Expression %s } catch { echo 'error' }" if shell == "pwsh" else "eval %s"
+            lines += [("c-" + n, run % _quote(shell, self.command([(n, a, None)])))
+                      for n, a, _, tags in COUNTER if shell in tags]
+            self.runs[shell] = self.script(shell, lines)
+
+    def command(self, call):
+        return _with_echo(cf(_call(call)), self.echo)
+
+    def script(self, shell, lines):
+        self.n += 1
+        return _run_script(shell, self.shells[shell], lines, self.folder / ("%s%d" % (shell, self.n)))
+
+    def check(self, *groups):
+        """Fail when a case of groups didn't give wiki.py the parser's argv in
+        a shell that ran it, naming the case (the first five): a failing call
+        is run again in halves (_culprits)."""
+        bad = []
+        for shell, got in self.runs.items():
+            def alone(call, shell=shell):
+                return self.script(shell, [("x", self.command(call))]).get("x")
+            ran = [("%s-%d" % (g, i), call) for g in groups if (g, shell) != ("slash", "pwsh")
+                   for i, call in enumerate(self.calls[g])]
+            for name, call in ran:
+                if got.get("a-" + name) != _printed(call) and len(bad) < 5:
+                    bad += ["%s, %s: %s\n  want %s\n  got  %s" % (shell, name, [c[0] for c in part], _printed(part), alone(part))
+                            for part in _culprits(call, lambda p, alone=alone: alone(p) == _printed(p))]
+        if bad:
+            pytest.fail("\n".join(bad), pytrace=False)
+
+
+def _printed(call):
+    """What the echo plugin prints for the call: the parser's argv, one line."""
+    return [json.dumps([w for c in call for w in c[2]])]
 
 
 @pytest.fixture(scope="module")
 def shell_runs(tmp_path_factory, e2e):
-    """One script per shell present, every case of this mode in it: each
-    accepted command as written (a-<id>), each counterexample through eval
-    or Invoke-Expression (c-<id>). (accepted cases, counterexample cases,
-    {shell: {case id: output lines}}, slash cases (with e2e only))."""
     if shutil.which("py" if IS_WIN else "python3") is None:
         pytest.fail("%s not on PATH: the hooks and the call form need it" % INTERP)
-    t = tmp_path_factory.mktemp("cf")
-    echo = posix(write(t / "echo plug" / "scripts" / "wiki.py", ECHO))
-    accepted = _accepted_commands(echo, e2e)
-    slash = _slash_cases(echo) if e2e else []
-    counter = [(n, _with_echo(cf(a), echo), lit, tags) for n, a, lit, tags in COUNTER]
-    runs = {}
-    for shell, argv_of in _shells():
-        lines = [("a-" + n, c) for n, c, _ in accepted]
-        if shell != "pwsh":
-            lines += [("a-" + n, c) for n, c, _ in slash]
-        if shell == "pwsh":
-            lines += [("c-" + n, "try { Invoke-Expression %s } catch { echo 'error' }" % _quote(shell, c))
-                      for n, c, _, _ in counter]
-        else:
-            lines += [("c-" + n, "eval %s" % _quote(shell, c)) for n, c, _, _ in counter]
-        runs[shell] = _run_script(shell, argv_of, lines, t / shell)
-    return accepted, counter, runs, slash
+    return ShellRuns(tmp_path_factory.mktemp("cf"), e2e)
 
 
-def _bad(cases, got):
-    """The cases whose output isn't the parser's argv: (id, the words that
-    differ as (index, want, got)), or (id, command, want, output) when the
-    output isn't one argv of the same length."""
-    out = []
-    for n, c, want in cases:
-        lines = got.get("a-" + n)
-        if lines == [json.dumps(want)]:
-            continue
-        try:
-            have = json.loads(lines[0]) if lines and len(lines) == 1 else None
-        except ValueError:
-            have = None
-        if isinstance(have, list) and len(have) == len(want):
-            out.append((n, [(i, w, h) for i, (w, h) in enumerate(zip(want, have, strict=True)) if w != h]))
-        else:
-            out.append((n, c, want, lines))
-    return out
+@pytest.mark.checks("call-form/e2e-names-the-case")
+def test_culprits():
+    """A shared call that fails names the case at fault, or the smallest
+    part that fails only as a whole; a broken shell stops after five."""
+    call = list("abcdefg")
+    assert _culprits(call, lambda p: "c" not in p) == [["c"]]
+    assert _culprits(call, lambda p: not {"b", "g"} & set(p)) == [["b"], ["g"]]
+    assert _culprits(call, lambda p: not {"a", "c"} <= set(p)) == [["a", "b", "c"]]
+    assert _culprits(call, lambda p: False) == [["a"], ["b"], ["c"], ["d"], ["e"]]
 
 
 @pytest.mark.checks("call-form/e2e-accepted")
 def test_e2e_accepted(shell_runs):
     """Every unit of the grammar gives wiki.py the parser's argv in each shell."""
-    accepted, _, runs, _ = shell_runs
-    units = [a for a in accepted if a[0].startswith("unit-")]
-    assert len(units) == len(ACCEPTED)
-    for shell, got in runs.items():
-        bad = _bad(units, got)
-        assert not bad, (shell, bad)
+    calls = shell_runs.calls["unit"]
+    assert sorted(c[0] for call in calls for c in call) == sorted(n for n, _, _ in ACCEPTED)
+    assert {call[0][0] for call in calls if len(call) == 1} >= set(ALONE)
+    shell_runs.check("unit")
 
 
 @pytest.mark.e2e_only("a sweep: every allow-wiki- fixture's command and M1's generated texts")
@@ -909,12 +975,9 @@ def test_e2e_fixtures(shell_runs):
     accepts, and every bare word of up to 4 characters holding a "/" that
     it accepts (_slash_words), gives wiki.py the parser's argv in each
     shell."""
-    accepted, _, runs, _ = shell_runs
-    cases = [a for a in accepted if not a[0].startswith("unit-")]
-    assert all(any(n.startswith(p) for n, _, _ in cases) for p in ("fixture-", "m1-", "word-"))
-    for shell, got in runs.items():
-        bad = _bad(cases, got)
-        assert not bad, (shell, bad)
+    n = {g: sum(c is not LINT for call in shell_runs.calls[g] for c in call) for g in ("fixture", "m1", "word")}
+    assert n["fixture"] == len(_fixture_commands()) and n["m1"] > 40 and n["word"] > 500, n
+    shell_runs.check("fixture", "m1", "word")
 
 
 @pytest.mark.e2e_only("a sweep: every short text holding a slash")
@@ -923,23 +986,18 @@ def test_e2e_slash_texts(shell_runs):
     """Every accepted text of up to 4 characters holding a "/" or a "\\"
     (over SLASH_ALPHABET), and the longer ones of _slash_texts, reaches
     wiki.py unchanged through bash or Git Bash."""
-    _, _, runs, slash = shell_runs
-    texts = {a for _, _, w in slash for a in w[1:]}
+    texts = {w for call in shell_runs.calls["slash"] for c in call[1:] for w in c[2]}
     assert len(texts) > 30000 and sum(1 for a in texts if "[:]" in a) > 1000
     assert {"a/C", "a\\C", "C:\\a", "\\a[:]."} <= texts
-    for shell, got in runs.items():
-        if shell == "pwsh":
-            continue
-        bad = _bad(slash, got)
-        assert not bad, (shell, bad[:5])
+    shell_runs.check("slash")
 
 
 @pytest.mark.checks("call-form/e2e-counterexamples")
 def test_e2e_counterexamples(shell_runs):
     """Each counterexample's argv differs from its literal reading on the
     shells it is tagged with (those present)."""
-    _, counter, runs, _ = shell_runs
-    for shell, got in runs.items():
-        same = [(n, got.get("c-" + n)) for n, _, lit, tags in counter
-                if shell in tags and got.get("c-" + n) == [json.dumps(lit)]]
+    for shell, got in shell_runs.runs.items():
+        tagged = [(n, lit) for n, _, lit, tags in COUNTER if shell in tags]
+        assert tagged and "end" in got and all("c-" + n in got for n, _ in tagged), (shell, sorted(got))
+        same = [(n, got["c-" + n]) for n, lit in tagged if got["c-" + n] == [json.dumps(lit)]]
         assert not same, (shell, same)
