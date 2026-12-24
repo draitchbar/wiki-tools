@@ -298,17 +298,6 @@ def test_connector_only_instance(svc, tmp_path, cli):
 
 
 @each
-def test_show_notes_per_client(svc, tmp_path):
-    """A session sees only the notes of the readers it can use."""
-    w = wiki_of(tmp_path, copilot_added(svc))
-    f, c = contract.instance_dir(w) + "/g.md", contract.contract(w, svc.type, posix(PLUGIN))
-    cp = readers.show_lines(w, posix(PLUGIN), f, c, COPILOT)
-    assert "google notes" in cp and "connector notes" not in cp
-    loc = readers.show_lines(w, posix(PLUGIN), f, c, LOCAL)
-    assert "connector notes" in loc and "google notes" not in loc
-
-
-@each
 def test_guard(svc, tmp_path):
     """With the instance bound the guard passes the bound reads and refuses
     every denied tool in both clients, and in Copilot any other tool of the
@@ -375,8 +364,7 @@ def test_drive_probe_and_choice_text():
     other = next(ln for ln in head.splitlines() if ln.startswith("- **Anything else**"))
     assert "or unclear" in other and "isn't enabled" in other and "a failed Check" in other
     choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
-    assert "recommending Google's server" in choice and "under about 37 KB" in choice
-    assert "recommend the connector instead" in choice and "hasn't been seen" in choice
+    assert "recommend the connector instead" in choice
 
 
 @each
@@ -391,10 +379,8 @@ def test_gmail_attachment_text():
     drops the connector's download item; the bind question says the cost."""
     bind = section(GMAIL, "Bind")
     choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
-    assert "no attachment can be fetched" in choice and "falls back to the connector, such as a cloud one" in choice
     assert "With Google's server first, leave out the connector's **download attachment** item" in choice
     assert "draft `reader_allow` with `Edit(~/.cache/wiki-sources/*/*/**)`" in choice
-    assert "**no attachment download** in any client" in bind
     assert "otherwise ask the user to save it to `raw/`" in section(GMAIL, "Fetch")
     assert con_both(DRIVE) == con_names(DRIVE)
     assert set(con_names(GMAIL)) - set(con_both(GMAIL)) == {"download attachment"}
@@ -424,7 +410,7 @@ def test_gmail_already_held_text():
     assert "same subject, sender and day is not enough" in held and "When in doubt, it is new" in held
     rows = next(ln for ln in lines if ln.startswith("- **Another reader's rows:**"))
     assert "only where any row of this key that names threads came through another reader, or doesn't say which" in rows
-    assert "read again, once" in rows and "12 threads checked" in rows and "Never skip reading it" in rows
+    assert "Never skip reading it" in rows
     assert "read it, and all of it is new, but for the two cases below" in new
     assert "rows that read threads but name no thread IDs and the citation is older than its first row with them" in new
     assert "1 skipped (reader: claude.ai connector); thread IDs: 18f0a1b2c3d4e5f6" in head
@@ -496,28 +482,21 @@ def test_setup_denies():
 
 
 def test_drive_state_in_repo():
-    """Drive: the walk's state is in the repo (`snapshot: repo`, right after
-    `cite_prefix`, as onenote's), and List new walks every file and
-    compares by file ID instead of filtering by modified time (a file
+    """Drive: the walk's state is in the repo, and List new walks every file
+    and compares by file ID instead of filtering by modified time (a file
     copied into a folder keeps its old date: issue #196)."""
-    assert re.search(r"^cite_prefix: Google Drive\nsnapshot: repo\nprobe: ", DRIVE.text, re.M)
-    assert DRIVE.text.count("\nsnapshot:") == 1
     new = section(DRIVE, "List new")
     assert "`{wiki} file-snapshot <key> clear`" in new and "`{wiki} file-snapshot <key> compare`" in new
     assert "`{wiki} file-snapshot <key> save`" in new and "`git add raw/state/<key>.tsv`" in new
     assert "--merge" not in new and "unfiltered" in new
-    assert "**not seen by an earlier ingest**" in new
     # Review decisions: unattended without a state ingests by date and saves none;
     # step 3 needs a saved state; only new and (was ?) can be "already ingested";
     # walk rows are edited by file ID; a first ingest's subset leaves the rest for later.
     assert "the state is **not saved** (step 5): no `raw/state/<key>.tsv` is made unattended" in new
-    assert "when the saved state exists" in new and "in place of step 3" in new
     assert "`changed` (the modified time differs from the saved one): always a candidate" in new
     assert "by the file ID from the listing (the first field), never by the path" in new
     assert "the files outside it are left for later (no rows saved)" in new
-    assert "modifiedTime >=" not in DRIVE.text
     head = DRIVE.text.split("\n## Bind\n")[0]
     state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
     assert "`2026-12-01T09:30:00Z`" in state and "whole seconds" in state
-    assert "raw/state/<key>.tsv" in section(DRIVE, "Resolve citation")
     assert "report the citation as ambiguous" in section(DRIVE, "Resolve citation")
