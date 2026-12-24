@@ -10,7 +10,8 @@ import sys
 
 import pytest
 
-from conftest import TESTS, boundary_run, call_main, git, posix, write
+from conftest import NO_MAINTENANCE, TESTS, boundary_run, call_main, copytree, git, posix, write
+from save_wiki import append, commit_at
 
 REPO = TESTS.parent
 sys.path.insert(0, str(REPO / "scripts"))
@@ -53,13 +54,32 @@ def commit(repo, files, msg="change", email=NOREPLY, name="someone"):
                     "commit", "-q", "-m", msg], check=True, stdout=subprocess.DEVNULL)
 
 
-@pytest.fixture
-def repo(tmp_path):
-    r = tmp_path / "repo"
+@pytest.fixture(scope="module")
+def first_commit(tmp_path_factory):
+    """A repository with one clean commit, only copied (`repo`)."""
+    r = tmp_path_factory.mktemp("pii") / "repo"
     r.mkdir()
     git(r, "init", "-q")
     commit(r, {"README.md": "clean start\n"})
     return r
+
+
+@pytest.fixture
+def repo(first_commit, tmp_path):
+    return copytree(first_commit, tmp_path / "repo")
+
+
+def head(repo):
+    return commit_at(repo, repo / ".git", "HEAD")
+
+
+def add_remote(repo, tmp_path):
+    """A bare repository as repo's origin; its folder."""
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    append(remote / "config", NO_MAINTENANCE)
+    git(repo, "remote", "add", "origin", str(remote))
+    return remote
 
 
 def out(r):
@@ -220,21 +240,17 @@ def test_tree_mode(pii, repo):
 @pytest.mark.checks("pii/pre-push")
 @pytest.mark.boundary("pii/boundary-pre-push", "the hook's own mode: ref lines on stdin, git started from the script")
 def test_pre_push_new_branch_and_update(pii, repo, tmp_path):
-    remote = tmp_path / "remote.git"
-    git(tmp_path, "init", "-q", "--bare", str(remote))
-    git(repo, "remote", "add", "origin", str(remote))
+    add_remote(repo, tmp_path)
+    old = head(repo)
     git(repo, "push", "-q", "origin", "main")
     commit(repo, {"a.md": "Jens Hansen\n"})
-    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
-                         check=True).stdout.decode().strip()
+    sha = head(repo)
     zero = "0" * 40
     new = ("refs/heads/topic %s refs/heads/topic %s\n" % (sha, zero)).encode()
     r = pii("pre-push", "origin", cwd=repo, input=new)
     assert r.rc == 1 and "a.md:1: denylist entry 1" in out(r)
     # Only the commit the remote lacks: the clean start isn't scanned again.
     assert out(r).count("pii-check: commit") == 1
-    old = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD~1"], stdout=subprocess.PIPE,
-                         check=True).stdout.decode().strip()
     upd = ("refs/heads/main %s refs/heads/main %s\n" % (sha, old)).encode()
     assert pii("pre-push", "origin", cwd=repo, input=upd).rc == 1
     delete = ("(delete) %s refs/heads/old %s\n" % (zero, old)).encode()
@@ -246,28 +262,20 @@ def test_pre_push_new_branch_and_update(pii, repo, tmp_path):
 def test_pre_push_to_a_url_scans_only_new_commits(pii, repo, tmp_path):
     # Pushed to a URL, git passes the URL instead of a remote name: commits
     # on any remote's tracking refs are known, not the whole history.
-    remote = tmp_path / "remote.git"
-    git(tmp_path, "init", "-q", "--bare", str(remote))
-    git(repo, "remote", "add", "origin", str(remote))
+    remote = add_remote(repo, tmp_path)
     commit(repo, {"old.md": "Jens Hansen\n"})   # already pushed history
     git(repo, "push", "-q", "origin", "main")
     git(repo, "fetch", "-q", "origin")
     commit(repo, {"new.md": "clean\n"})
-    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
-                         check=True).stdout.decode().strip()
+    sha = head(repo)
     line = ("refs/heads/topic %s refs/heads/topic %s\n" % (sha, "0" * 40)).encode()
     r = pii("pre-push", posix(remote), cwd=repo, input=line)
     assert r.rc == 0, out(r)
 
 
 @pytest.mark.checks("pii/pre-push-ref-name")
-def test_pre_push_checks_the_branch_name(pii, repo, tmp_path):
-    remote = tmp_path / "remote.git"
-    git(tmp_path, "init", "-q", "--bare", str(remote))
-    git(repo, "remote", "add", "origin", str(remote))
-    git(repo, "push", "-q", "origin", "main")
-    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
-                         check=True).stdout.decode().strip()
+def test_pre_push_checks_the_branch_name(pii, repo):
+    sha = head(repo)
     line = ("refs/heads/fix-for-jens-hansen %s refs/heads/fix-for-jens-hansen %s\n"
             % (sha, "0" * 40)).encode()
     r = pii("pre-push", "origin", cwd=repo, input=line)
