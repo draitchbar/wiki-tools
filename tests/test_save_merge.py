@@ -7,11 +7,13 @@ diff3 or zdiff3 can't change them."""
 
 import os
 import subprocess
+import types
 
 import merge_rules
 import pytest
 
 import save
+import save_merge
 from conftest import IS_WIN, call_main, git, write
 import save_wiki
 from save_wiki import check, conflict_style, counted, fake_run, out, se, so
@@ -32,6 +34,10 @@ INDEX_OURS = INDEX_HEAD + "| [[b]] | B page | 2026-01-03 |\n"
 INDEX_DONE = INDEX_HEAD + "| [[b]] | B page | 2026-01-03 |\n| [[c]] | C page | 2026-01-02 |\n"
 
 PAGE = "---\ntitle: P\nupdated: %s\n---\n# P\n\none\ntwo\nthree\nfour\n%s\n"
+
+# A page as git leaves it when only the date conflicts.
+MARKED_PAGE = PAGE.replace("updated: %s\n", "<<<<<<< HEAD\nupdated: 2026-01-03\n=======\n"
+                           "updated: 2026-01-02\n>>>>>>> theirs\n") % "five"
 
 ALL_DONE = ("save: merge conflict: the merge of main from the wiki's remote is left in progress; save "
             "resolved every file by its rules (the resolved: lines): log the merge, commit it, then "
@@ -189,24 +195,14 @@ def test_control_not_read(wk, calls):
 
 @pytest.mark.skipif(IS_WIN, reason="symlinks need a POSIX file system")
 @pytest.mark.checks("save/resolve-symlink-skipped")
-def test_symlink_skipped(wk, calls, monkeypatch):
-    """A rule path that is a symlink in the working tree is never read."""
-    setup(wk, {"wiki/p.md": PAGE % ("2026-01-01", "five")}, {"wiki/p.md": PAGE % ("2026-01-02", "five")},
-          {"wiki/p.md": PAGE % ("2026-01-03", "five")})
-    real = save_wiki.save.Git.run
-
-    def run(self, *args, input=b""):
-        r = real(self, *args, input=input)
-        if args[:2] == ("diff", "--name-only"):  # the conflict: the file becomes a link
-            os.remove(str(wk.w / "wiki/p.md"))
-            os.symlink("q.md", str(wk.w / "wiki/p.md"))
-        return r
-    monkeypatch.setattr(save_wiki.save.Git, "run", run)
-    r, got = counted(wk, calls)
-    assert r.rc == 3, r
-    assert so(r) == "conflict: wiki/p.md\n"
-    assert os.readlink(str(wk.w / "wiki/p.md")) == "q.md"
-    assert not resolver_calls(got)
+def test_symlink_skipped(tmp_path):
+    """A rule path that is a symlink in the working tree is never read,
+    though the file it names could be resolved."""
+    g = types.SimpleNamespace(root=str(tmp_path))
+    write(tmp_path / "wiki/q.md", MARKED_PAGE)
+    os.symlink("q.md", str(tmp_path / "wiki/p.md"))
+    assert save_merge.candidate(g, "wiki/q.md") == MARKED_PAGE.encode()
+    assert save_merge.candidate(g, "wiki/p.md") is None
 
 
 @pytest.mark.checks("save/resolve-side-missing")
@@ -419,8 +415,9 @@ def test_unprintable_path(wk, calls):
     pytest.param([], SOME_LEFT, id="save/conflict-nothing-listed"),
     pytest.param([("wiki/index.md", "r")], ALL_DONE, id="save/conflict-all-resolved"),
 ])
-def test_report_wording(resolved, want):
+def test_report_wording(resolved, want, monkeypatch):
     """The all-resolved wording only when save resolved files and none is left."""
+    monkeypatch.setattr(save, "_later", [])  # an earlier test's warnings (main clears it at its start)
     r = call_main(lambda: save._report_conflict(save.Conflict("main", [], resolved)), None)
     assert r.rc == 3
     assert se(r) == want

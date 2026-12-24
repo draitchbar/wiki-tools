@@ -245,17 +245,21 @@ def test_git_env_cleaned(wk):
     assert wk.remote() == wk.head()
 
 
-@pytest.mark.checks("save/hooks-off")
+@pytest.mark.checks("save/hooks-off", "save/no-tags-pushed")
 def test_hooks_off(wk):
-    """The wiki's own hooks don't run: core.hooksPath is the empty folder."""
+    """The wiki's own hooks don't run (core.hooksPath is the empty folder),
+    and its push.followTags pushes no tag."""
     for d in (wk.w / ".git/hooks", wk.t / "myhooks"):
         write(d / "pre-push", "#!/bin/sh\necho hook ran >&2\nexit 1\n").chmod(0o755)
     git(wk.w, "config", "core.hooksPath", posix(wk.t / "myhooks"))
+    git(wk.w, "config", "push.followTags", "true")
     wk.commit("page", "wiki/page.md")
+    git(wk.w, "tag", "-a", "-m", "t", "v1")
     r = wk.save()
     assert r.rc == 0, r
     assert "hook ran" not in se(r)
     assert wk.remote() == wk.head()
+    assert out("tag", cwd=wk.bare) == ""
 
 
 @pytest.mark.checks("save/hooks-folder-only-readme")
@@ -263,14 +267,6 @@ def test_hooks_folder_is_empty():
     assert sorted(p.name for p in (PLUGIN / save.HOOKS_DIR).iterdir()) == ["README"]
     tracked = out("ls-files", "--full-name", posix(PLUGIN / save.HOOKS_DIR), cwd=PLUGIN)
     assert tracked == "plugins/wiki/git-hooks-off/README"
-
-
-@pytest.mark.checks("save/no-tags-pushed")
-def test_no_tags(wk):
-    wk.commit("page", "wiki/page.md")
-    git(wk.w, "tag", "-a", "-m", "t", "v1")
-    assert wk.save().rc == 0
-    assert out("tag", cwd=wk.bare) == ""
 
 
 @pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-differs-any-case", "save/cloud-origin-matches",
