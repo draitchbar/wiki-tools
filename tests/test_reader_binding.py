@@ -322,21 +322,32 @@ def test_recommended_missing_any_item(tmp_path):
 # check-settings on the test wiki (tracker is bound): reader rules may be
 # met in the user's settings, the contracts' rules only in the wiki's.
 
-@pytest.fixture
-def rw(tmp_path, cli):
-    """The test wiki, cloud sessions on (the cloud-name cases), and the
-    settings `sources settings` prints."""
-    w = copytree(TESTS / "guard-wiki", tmp_path / "rw")
+def _rw(d):
+    """The test wiki below d, cloud sessions on, and its environment."""
+    w = copytree(TESTS / "guard-wiki", d / "rw")
     git(w, "init", "-q")
     cloud_on(w)
-    home = tmp_path / "home"
+    home = d / "home"
     (home / ".claude").mkdir(parents=True)
     # A real folder, so HOME too: through the launcher on Windows, Git Bash
     # would otherwise set HOME to the account's own profile (see home_env).
-    env = dict(home_env(posix(home)), HOME=posix(home))
+    return w, home, dict(home_env(posix(home)), HOME=posix(home))
+
+
+@pytest.fixture(scope="module")
+def rw_settings(tmp_path_factory, cli):
+    """The settings `sources settings` prints for rw's wiki, asked once:
+    they name the wiki by its folder's name only."""
+    w, _, env = _rw(tmp_path_factory.mktemp("rw-settings"))
     out = cli("sources", "settings", cwd=w, env=env).out.decode()
-    sjson = out[out.index("{"):out.index("\n}\n") + 3]
-    return w, home, env, sjson
+    return out[out.index("{"):out.index("\n}\n") + 3]
+
+
+@pytest.fixture
+def rw(tmp_path, rw_settings):
+    """The test wiki, cloud sessions on (the cloud-name cases), and the
+    settings `sources settings` prints."""
+    return (*_rw(tmp_path), rw_settings)
 
 
 def _check(cli, w, env):

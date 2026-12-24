@@ -39,17 +39,24 @@ SKIP = "cloud sessions are off for this wiki"
 ELSEWHERE = "macos" if sys.platform.startswith("linux") else "linux"  # a platform this host isn't
 
 
-@pytest.fixture
-def ow(tmp_path):
-    """A committed copy of the test wiki without the teams instance (so
-    Microsoft 365 is a connector no source uses), cloud sessions off (no
-    settings.wiki.json), and an empty HOME."""
-    w = copytree(TESTS / "guard-wiki", tmp_path / "ow")
+@pytest.fixture(scope="module")
+def ow_made(tmp_path_factory):
+    """ow's wiki, made and committed once; each test copies it."""
+    w = copytree(TESTS / "guard-wiki", tmp_path_factory.mktemp("ow-made") / "ow")
     (w / ".claude/sources/instances/teams.md").unlink()
     git(w, "init", "-q")
     write(w / "raw/sync-log.md", "last_checked_raw: 2026-10-01\nlast_checked_gmail: 2026-10-01\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "init", date="2026-10-01T10:00:00")
+    return w
+
+
+@pytest.fixture
+def ow(ow_made, tmp_path):
+    """A committed copy of the test wiki without the teams instance (so
+    Microsoft 365 is a connector no source uses), cloud sessions off (no
+    settings.wiki.json), and an empty HOME."""
+    w = copytree(ow_made, tmp_path / "ow")
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     return w, dict(home_env(posix(home)), HOME=posix(home)), home

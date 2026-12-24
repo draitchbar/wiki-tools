@@ -122,8 +122,12 @@ def story(tmp_path_factory, run):
     got, ones = {}, []
     for op in ("verify", "drift"):
         want = ["%s -> %s" % (x, lines[op][i]) for i, x in enumerate(cites)]
-        # The one-citation op gives the same line (a refusal with the label).
-        for i, x in enumerate(cites):
+        # The one-citation op gives the same line (a refusal with the label):
+        # ok (drift: changed), an unknown commit, a range the check refuses,
+        # moved. Every citation's line is asserted by the -all forms below,
+        # whose judge is the same.
+        for i in (0, 3, 5, 9):
+            x = cites[i]
             p, span, sha = x.split("#")[0], x.split("#")[1].split(" @")[0], x.split(" @")[1]
             ones.append((op, x, lines[op][i], out("code", op, sha, p, span).rstrip("\n").removeprefix("codebase: ")))
         o, rc = cbn("code", op + "-all", both, "--all")

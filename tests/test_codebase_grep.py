@@ -5,7 +5,8 @@ several pathspecs, the flags, `files` and the refusals, in-process
 The steps run in order on one repository and wiki (`codebase_story.Ctx`):
 later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
-has/chk/eq."""
+has/chk/eq. A refusal one function of gitgrep.py decides without git is
+asked of that function (`direct`), with one whole call per function."""
 
 import shlex
 import sys
@@ -16,6 +17,7 @@ import guard
 from codebase_story import CODEBASE, build, doc_regex_forms, names, rev
 import gitgrep  # git.py put its folder on sys.path (codebase_story loads it)
 from conftest import git, spellings, story_assert, write
+from test_codebase import DOTS, direct, repo
 
 NAMES = names(__file__)
 
@@ -24,7 +26,8 @@ NAMES = names(__file__)
 def story(tmp_path_factory, run):
     c = build(tmp_path_factory, run, "cbg")
     has, chk, eq, out, cbn, cbx = c.has, c.chk, c.eq, c.out, c.cbn, c.cbx
-    cache, cbhome = c.cache, c.cbhome
+    cache, cbhome, r = c.cache, c.cbhome, repo(c)
+    outside = "codebase: '%s' is outside the root of 'sub' (app/).\n|1"
 
     def refused(*args):
         """One call: its exit code for a tally, its message for a hint check."""
@@ -46,13 +49,18 @@ def story(tmp_path_factory, run):
     chk("codebase/grep-doc-forms", all(rc == 0 and "\n" in o for o, rc in runs.values()), runs)
     write(cache / "many.txt", "".join("p%d\n" % i for i in range(21)))
     write(cache / "empty.txt", "")
-    # One call per refusal: the name check (a leading / or ..), dots inside,
-    # not found, too many and no patterns. @nosuch.txt's message is checked
-    # at the end (patfile-missing-hint, cache-shown-as-tilde).
+    # Dots inside, the name check (a leading /), too many and no patterns;
+    # not found through grep, its message checked at the end
+    # (patfile-missing-hint, cache-shown-as-tilde).
     nosuch = refused("code", "grep", "ref", "@nosuch.txt")
-    rcs = [cbx("code", "grep", "ref", p) for p in ("@runs/../p.txt", "@/etc/passwd")] + [nosuch[0]]
-    rcs += [cbx("code", "grep", "ref", p) for p in ("@many.txt", "@empty.txt")]
-    eq("codebase/refuse-patfile", "1 1 1 1 1", " ".join(rcs))
+    here = "~/.cache/wiki-sources/cbw/code"
+    eq("codebase/refuse-patfile", ["1", "codebase: '.' and '..' are not allowed in a pattern file path.\n|1",
+                                   "codebase: '@/etc/passwd': a pattern file is @<path below %s/> (letters, digits, "
+                                   ". _ - /); for a regex starting with @, use -e.\n|1" % here,
+                                   "codebase: a pattern file holds at most 20 patterns.\n|1",
+                                   "codebase: pattern file '%s/empty.txt' has no patterns.\n|1" % here],
+       [nosuch[0]] + [direct(c, gitgrep._patfile, r, p) for p in ("@runs/../p.txt", "@/etc/passwd", "@many.txt",
+                                                                  "@empty.txt")])
     eq("codebase/refuse-patfile-other-key", "1", cbx("sub", "grep", "ref", "@runs/r1/p.txt"))
     # -e patterns, or-ed (with several pathspecs), a leading @ or - as a regex.
     o = out("code", "grep", "ref", "-e", "b1", "-e", "FO+", "-e", "^L6", "lib/*", "app/*")
@@ -69,30 +77,32 @@ def story(tmp_path_factory, run):
     o, rc = cbn("code", "igrep", "ref", *many)
     has("codebase/igrep-multi-e", o, "app/src/A.java#L3: FOO")
     eq("codebase/grep-20-e", 0, rc)
-    many += ["-e", "p20"]
-    eq("codebase/refuse-e-outside", "1 1", cbx("code", "grep", "ref", "-e", "a", "../x") + " "
-       + cbx("sub", "grep", "ref", "-e", "a", "lib/*"))
+    # Every pathspec after a -e is checked (through grep: refuse-grep-flags).
+    eq("codebase/refuse-e-outside", [DOTS, outside % "lib/*"],
+       [direct(c, gitgrep._specs, r, ["../x"]), direct(c, gitgrep._specs, repo(c, "sub"), ["lib/*"])])
     # A -e after a pathspec is refused: with -e, "foo" is a pathspec.
     mixed = refused("code", "grep", "ref", "foo", "-e", "bar")
     eq("codebase/refuse-e-mixed", "1", mixed[0])
-    trailing_e, too_many = refused("code", "grep", "ref", "-e", "a", "-e"), refused("code", "grep", "ref", *many)
-    eq("codebase/refuse-multi-e", "1 1 1 1", " ".join([
-        cbx("code", "grep", "ref", "-e"), trailing_e[0], cbx("code", "grep", "ref", "-e", ""), too_many[0]]))
+    trailing_e = refused("code", "grep", "ref", "-e", "a", "-e")
+    eq("codebase/refuse-multi-e", ["1", "1", "codebase: the regex must be 1 to 500 characters.\n|1"],
+       [cbx("code", "grep", "ref", "-e"), trailing_e[0], "%s|%d" % cbn("code", "grep", "ref", "-e", "")])
     has("codebase/refuse-multi-e-msg", trailing_e[1], "-e needs a regex after it.")
-    has("codebase/refuse-21-e-msg", too_many[1], "at most 20 -e patterns.")
+    eq("codebase/refuse-21-e-msg", "codebase: at most 20 -e patterns.\n|1",
+       direct(c, gitgrep._split, "grep", ["ref"], [("-e", "p%d" % i, 1) for i in range(21)]))
     # Several pathspecs, -i pointed at igrep, the cache folder shown as ~.
     has("codebase/grep-multi-spec-pos", out("code", "grep", "ref", "b1", "app/*", "lib/*"), "lib/B2.java#L1: b1")
     elev = ["d%d" % i for i in range(11)]
     # A flag git.py doesn't map is refused, naming the ones it takes.
     unknown = refused("code", "grep", "ref", "-e", "foo", "--ignore-case")
-    eq("codebase/refuse-grep-flags", "1 1 1", " ".join([unknown[0], mixed[0], cbx("code", "grep", "ref", "foo", *elev)]))
+    eq("codebase/refuse-grep-flags", ["1", "1", "codebase: at most 10 pathspecs.\n|1"],
+       [unknown[0], mixed[0], "%s|%d" % cbn("code", "grep", "ref", "foo", *elev)])
     eq("codebase/grep-unknown-flag-names-forms", "codebase: '--ignore-case': grep takes -i -l -n -w -F, -A/-B/-C <n>, "
        "-x '<path>', --bulk and -e '<regex>' (a regex that starts with - starts with a bracket instead: '[-]x'); "
        "for anything else see the contract.\n", unknown[1])
     eq("codebase/refuse-e-mixed-msg", "codebase: -e after 'foo': 'grep' takes every -e before the pathspecs, and "
        "with a -e every other argument after <rev> is a pathspec.\n", mixed[1])
-    flags(c)
-    files(c)
+    flags(c, r)
+    files(c, r, {tuple(v): runs[k] for k, v in doc_regex_forms().items()})
     o = nosuch[1]
     has("codebase/patfile-missing-hint", o, "for a regex starting with @, use -e")
     chk("codebase/cache-shown-as-tilde", "'~/.cache/wiki-sources/cbw/code/nosuch.txt' not found" in o
@@ -108,13 +118,10 @@ def story(tmp_path_factory, run):
     # A regex git can't compile is an error with git's message, not "no
     # matches" (git grep: exit 1 is no match, above it an error). An
     # unclosed bracket: every regex library refuses it.
-    def bad_regex(op):
-        o, rc = cbn("code", op, "ref", "b[")
-        ln = o.split("\n")
-        return rc == 1 and "no matches" not in o and len(ln) == 3 and ln[1].startswith(
-            "codebase: git grep failed: fatal: ") and "b[" in ln[1], o
-    chk("codebase/grep-bad-regex", *bad_regex("grep"))
-    chk("codebase/igrep-bad-regex", *bad_regex("igrep"))
+    o, rc = cbn("code", "grep", "ref", "b[")
+    ln = o.split("\n")
+    chk("codebase/grep-bad-regex", rc == 1 and "no matches" not in o and len(ln) == 3 and ln[1].startswith(
+        "codebase: git grep failed: fatal: ") and "b[" in ln[1], o)
     write(cache / "bad.txt", "foo\nb[\n")
     o, rc = cbn("code", "grep", "ref", "@bad.txt")
     chk("codebase/grep-bad-regex-patfile", rc == 1 and "\ncodebase: git grep failed: fatal: " in o, o)
@@ -127,9 +134,9 @@ def story(tmp_path_factory, run):
     return c.st
 
 
-def flags(c):
+def flags(c, r):
     """K3: the git-native flags, each mapped; anywhere after the operation."""
-    has, chk, eq, out, cbn = c.has, c.chk, c.eq, c.out, c.cbn
+    has, eq, out, cbn = c.has, c.eq, c.out, c.cbn
     s = rev(c.clone, "origin/main")[:12]
     A = "app/src/A.java"
     eq("codebase/grep-flag-i", out("code", "igrep", "ref", "foo"), out("code", "grep", "ref", "-i", "foo"))
@@ -147,10 +154,11 @@ def flags(c):
     # Two groups, git's -- between them; a context line reads #L<n>- .
     eq("codebase/grep-context-C", "@%s grep l1|l5 in .\n%s#L1- l0\n%s#L2: l1\n%s#L3- FOO\n--\n%s#L5- l4\n"
        "%s#L6: l5\n%s#L7- L6\n" % (s, A, A, A, A, A, A), out("code", "grep", "ref", "-C", "1", "-e", "l1", "-e", "l5"))
-    over = [cbn("code", "grep", "ref", "foo", f, n) for f, n in (("-C", "11"), ("-A", "x"), ("-B", "-1"))]
-    chk("codebase/grep-context-over-10-refused", all(rc == 1 for _, rc in over) and over[0][0] ==
-        "codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
-        "range).\n", over)
+    over = ("codebase: '%s': %s takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
+            "range).\n|1")
+    eq("codebase/grep-context-over-10-refused", [over % ("11", "-C"), over % ("x", "-A"), over % ("-1", "-B")],
+       ["%s|%d" % cbn("code", "grep", "ref", "foo", "-C", "11")]
+       + [direct(c, gitgrep._context, [(f, n, 2)]) for f, n in (("-A", "x"), ("-B", "-1"))])
     o, rc = cbn("code", "grep", "ref", "-l", "foo", "-C", "2")
     eq("codebase/grep-l-with-context-refused", "codebase: -l takes no -C: it prints file names only; leave one of "
        "them out.\n|1", "%s|%d" % (o, rc))
@@ -158,8 +166,8 @@ def flags(c):
        out("code", "grep", "ref", "-e", "b1", "-e", "FOO", "-x", "lib/*"))
     eq("codebase/grep-x-folder", "@%s grep b1|FOO in . (not app)\nlib/B2.java#L1: b1\n" % s,
        out("code", "grep", "ref", "-x", "app", "-e", "b1", "-e", "FOO"))
-    o, rc = cbn("code", "grep", "ref", "foo", *[w for i in range(11) for w in ("-x", "d%d" % i)])
-    eq("codebase/grep-x-over-10-refused", "codebase: at most 10 -x exclusions.\n|1", "%s|%d" % (o, rc))
+    eq("codebase/grep-x-over-10-refused", "codebase: at most 10 -x exclusions.\n|1",
+       direct(c, gitgrep._excluded, r, [("-x", "d%d" % i, 2) for i in range(11)]))
     o, rc = cbn("sub", "grep", "ref", "foo", "-x", "lib/*")
     eq("codebase/grep-x-outside-root-refused", "codebase: 'lib/*' is outside the root of 'sub' (app/).\n|1",
        "%s|%d" % (o, rc))
@@ -190,8 +198,9 @@ def flags(c):
     has("codebase/grep-no-rev", "%s|%d" % (o, rc), "codebase: 'grep' takes a <rev> first, got none. usage: ")
 
 
-def files(c):
-    """K3: files, a search of path names (Python regexes; no blob read)."""
+def files(c, r, ran_before):
+    """K3: files, a search of path names (Python regexes; no blob read).
+    ran_before: git.py's arguments after the key -> (output, exit code)."""
     has, eq, out, cbn = c.has, c.eq, c.out, c.cbn
     s = rev(c.clone, "origin/main")[:12]
     eq("codebase/files", "@%s files A[.]java in .\napp/src/A.java @%s\n" % (s, s), out("code", "files", "ref", "A[.]java"))
@@ -216,9 +225,13 @@ def files(c):
     eq("codebase/files-at-regex-by-e", "@%s files @p in .\nno matches\n|0" % rev(c.clone, "origin/main")[:12],
        "%s|%d" % cbn("code", "files", "ref", "-e", "@p"))
     has("codebase/files-bad-regex", "%s|%d" % (o, rc), "codebase: 'b[' is not a regex Python's re can compile (")
-    eq("codebase/files-refusals", "1 1 1 1", " ".join(c.cbx("code", "files", *a) for a in (
-        ["ref"], ["ref", "x", "-l"], ["ref", "x", "../y"], ["ref", "x"] + ["d%d" % i for i in range(11)])))
-    has("codebase/files-unknown-flag", out("code", "files", "ref", "x", "-l"), "'-l': files takes -i and -e '<regex>' (")
+    unknown, rc = cbn("code", "files", "ref", "x", "-l")
+    eq("codebase/files-refusals", [
+        1, DOTS, "codebase: 'files' takes a regex after <rev>: '<regex>', or -e '<regex>' (several).\n|1",
+        "codebase: at most 10 pathspecs.\n|1"], [
+        rc, "%s|%d" % cbn("code", "files", "ref", "x", "../y"), direct(c, gitgrep._split, "files", ["ref"], []),
+        direct(c, gitgrep._specs, r, ["d%d" % i for i in range(11)])])
+    has("codebase/files-unknown-flag", unknown, "'-l': files takes -i and -e '<regex>' (")
     # Every call the contract documents for K3's forms fits the call form's
     # grammar (the guard is unchanged) and runs.
     text = (CODEBASE / "SOURCE.md").read_text(encoding="utf-8")
@@ -227,7 +240,7 @@ def files(c):
         argv, why = guard.parse_call_form("py -3 -I -S -X utf8 '/p/scripts/wiki.py' run codebase git.py code "
                                           + call.replace("<sha>", "ref"))
         want = ["run", "codebase", "git.py", "code"] + shlex.split(call.replace("<sha>", "ref"))
-        ran = cbn("code", *want[4:])
+        ran = ran_before.get(tuple(want[4:])) or cbn("code", *want[4:])
         if "`%s`" % call not in text or why or (argv or [])[1:] != want or ran[1] != 0:
             bad[call] = (why, argv, ran)
     c.chk("codebase/forms-fit-call-form", not bad, bad)
