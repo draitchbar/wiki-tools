@@ -321,6 +321,7 @@ def _cf_root(root, args="lint", py=PY):
 
 
 @pytest.mark.checks("call-form/root-own")
+@pytest.mark.usefixtures("real_git")
 def test_root_own(gw):  # noqa: F811
     assert _guard(gw, _cf_root(PLUGIN_P))[0] == "allow"
 
@@ -590,6 +591,7 @@ def test_root_realpath_short(tmp_path, gw, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.checks("call-form/cwd-subfolder")
+@pytest.mark.usefixtures("real_git")
 def test_cwd_subfolder(gw):  # noqa: F811
     """A call from a folder inside the wiki: its git top level is the wiki."""
     (gw / "wiki").mkdir(exist_ok=True)
@@ -597,6 +599,7 @@ def test_cwd_subfolder(gw):  # noqa: F811
 
 
 @pytest.mark.checks("call-form/cwd-other-repo")
+@pytest.mark.usefixtures("real_git")
 def test_cwd_other_repo(tmp_path, gw):  # noqa: F811
     """A call from another git repository: wiki.py would read that one's
     sources, not the wiki's the guard checked."""
@@ -608,6 +611,7 @@ def test_cwd_other_repo(tmp_path, gw):  # noqa: F811
 
 
 @pytest.mark.checks("call-form/cwd-no-project-dir")
+@pytest.mark.usefixtures("real_git")
 def test_cwd_no_project_dir(gw):  # noqa: F811
     """Without CLAUDE_PROJECT_DIR (Copilot) the wiki is the cwd's git top level."""
     assert _guard(gw, _cf_root(PLUGIN_P), env={"CLAUDE_PROJECT_DIR": None})[0] == "allow"

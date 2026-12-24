@@ -965,6 +965,7 @@ def test_ps_active(cmd, want):
     assert guard.ps_active(cmd) is want
 
 
+@pytest.mark.usefixtures("real_git")
 def test_wiki_call_project_dir_in_wiki(dw, guard_run):
     """CLAUDE_PROJECT_DIR may be a folder in the wiki: a wiki.py call run
     from the wiki's top level is in the wiki."""

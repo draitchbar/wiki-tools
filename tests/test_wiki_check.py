@@ -147,6 +147,7 @@ def _counted(cli, w, monkeypatch, env=None):
 
 
 @pytest.mark.checks("wiki-check/git-calls")
+@pytest.mark.usefixtures("real_git")
 def test_git_calls(good, cli, monkeypatch):
     """A run on the good wiki starts only git, none twice: exactly GIT_CALLS
     in the wiki (`ls-files` and `status` once a run, not once a file), and
@@ -831,6 +832,7 @@ def _approvals_line(w, cli, env):
                     "wiki-check/copilot-approvals-complete", "wiki-check/copilot-approvals-unreadable",
                     "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-git-call",
                     "wiki-check/copilot-approvals-malformed-approval")
+@pytest.mark.usefixtures("real_git")
 def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
     """No Copilot folder: no line. Approvals missing: INFO with the terminal
     line, also inside a session (read-only: only the write command refuses

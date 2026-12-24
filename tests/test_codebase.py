@@ -37,7 +37,7 @@ def story(ctx):
     o = out("code", "status")
     has("codebase/status-checkout", o, "checkout: local-work @")
     has("codebase/status-dirty", o, "1 uncommitted changes in the root")
-    has("codebase/status-ref", o, "ref: origin/main @")
+    has("codebase/status-ref", out("two", "status"), "ref: origin/main @")  # no ref: the default branch
     has("codebase/status-shallow", o, "shallow: no")
     has("codebase/resolve", out("code", "resolve", s1), "%s %s" % (s1, c1))
     has("codebase/resolve-ref", out("code", "resolve", "ref"), "ref " + rev(clone, "origin/main"))

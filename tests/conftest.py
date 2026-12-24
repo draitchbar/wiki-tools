@@ -26,8 +26,17 @@ on both platforms; `norm` maps the spellings a path can come back in
 Each test carries a check name of the form <area>/<case>, as its
 parametrize id or in a `checks` marker, and a boundary run the id of its
 `boundary` marker; `--check-names` prints them.
+
+The same setup with fewer processes, which are slow on Windows (#123):
+- sourcelib.toplevel and guard.git_top are answered in Python for the
+  plain layouts (`work_tree`), else by git; a test that is about git's
+  answer, or counts git calls, takes the `real_git` fixture;
+- `git(d, "init", "-q")` and `cloud_on` on a new repository copy a .git
+  that git made once per worker;
+- git's background maintenance is off in `git()` and those repositories.
 """
 
+import functools
 import io
 import json
 import os
@@ -35,6 +44,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -50,6 +60,7 @@ FLOOR = "3.11"
 sys.path.insert(0, str(SCRIPTS))
 
 import contract  # noqa: E402
+import guard  # noqa: E402
 import sourcelib  # noqa: E402
 import wiki_settings  # noqa: E402
 
@@ -67,7 +78,6 @@ def msys(p):
 
 
 PLUGIN_P = posix(PLUGIN)          # as Python spells it
-HOME_U = "/home/u"                # the home the fixtures use
 PLUGIN_BASH = msys(PLUGIN_P)      # as bash's `pwd` prints it
 SCRIPTS_P = posix(SCRIPTS)
 
@@ -85,6 +95,126 @@ GMAIL_OPS = {"search threads": "search_threads", "read thread": "get_thread", "l
              "thread dates": "get_thread", "read message": "get_message", "download attachment": "download_gmail_attachment"}
 GMAIL_READER = ("reader:\n" + "".join("  - %s: %s%s\n" % (o, GMAIL_T, t) for o, t in GMAIL_OPS.items())
                 + "reader_deny:\n" + "".join("  - %s%s\n" % (GMAIL_T, t) for t in GMAIL_DENY))
+
+
+# --- git's top level, without git ------------------------------------------
+# About a third of a run's processes were `git rev-parse --show-toplevel`
+# from sourcelib.toplevel and guard.git_top (#123). In-process they are
+# answered here, for the plain layouts only; anything else goes to the real
+# function. test_shared_helpers.py compares the two on every layout. Set at
+# import, not by a fixture: module-scoped fixtures call the scripts too.
+
+real_toplevel, real_git_top = sourcelib.toplevel, guard.git_top
+
+# Variables that change what git finds.
+_GIT_FINDS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
+_HEAD = re.compile(rb"ref:\s*refs/|([0-9a-f]{40}|[0-9a-f]{64})\s*$")
+# A config git reads without surprise: sections and plain values (no quotes
+# or escapes in a value), and none of the settings that move or remove the
+# work tree, or that this can't judge.
+_CONFIG_LINE = re.compile(rb'\s*(\[[\w.-]+( "[^"\\]*")?\]|[A-Za-z][A-Za-z0-9-]*\s*(=[^"\\]*)?|[#;].*)?\s*')
+_CONFIG_ODD = re.compile(rb"(?i)worktree|extensions|include|\bbare\b(?!\s*=\s*false\s*$)"
+                         rb"|repositoryformatversion(?!\s*=\s*0\s*$)")
+
+
+@functools.lru_cache(maxsize=None)
+def _git_on(path):
+    """The git a process started with this PATH runs, or None."""
+    exe = "git.exe" if IS_WIN else "git"
+    return next((f for f in (os.path.join(d, exe) for d in path.split(os.pathsep) if d) if os.path.isfile(f)), None)
+
+
+_GIT = _git_on(os.environ.get("PATH", ""))
+
+
+def _read(*parts):
+    with open(os.path.join(*parts), "rb") as f:
+        return f.read()
+
+
+def _plain_repository(gd, common):
+    """True if gd (its shared part: common) is a full git folder that git
+    accepts, with a plain config."""
+    if os.path.islink(os.path.join(gd, "HEAD")) or not _HEAD.match(_read(gd, "HEAD")):
+        return False
+    if not all(os.path.isdir(os.path.join(common, d)) for d in ("objects", "refs")):
+        return False
+    return all(_CONFIG_LINE.fullmatch(ln) and not _CONFIG_ODD.search(ln)
+               for ln in _read(common, "config").split(b"\n"))
+
+
+def work_tree(root):
+    """What `git -C root rev-parse --show-toplevel` prints (None or "": the
+    current folder), "" if no work tree holds root; None for a layout this
+    leaves to git: anything but a full .git folder or a linked worktree's
+    .git file on the way up (a bare repository, a part of a .git folder,
+    core.bare, core.worktree, a submodule, a junk .git file, a HEAD that is
+    no ref, inside .git), another git on PATH, GIT_DIR and the like. Not
+    covered: safe.directory (a repository of another owner, which git
+    refuses), and on Windows a junction or a `subst` drive."""
+    if _GIT is None or _git_on(os.environ.get("PATH", "")) != _GIT or any(v in os.environ for v in _GIT_FINDS):
+        return None
+    ceilings = os.environ.get("GIT_CEILING_DIRECTORIES", "")
+    ceilings = ceilings.split(os.pathsep) if ceilings else []
+    if not all(os.path.isabs(c) for c in ceilings):
+        return None
+    try:
+        d = os.path.realpath(root or ".")
+        if not os.path.isdir(d):
+            return ""
+        if ".git" in posix(d).lower().split("/") or posix(d).startswith("//"):
+            return None
+        stops = {os.path.normcase(os.path.realpath(c)) for c in ceilings}
+        dev = os.stat(d).st_dev
+        while True:
+            g = os.path.join(d, ".git")
+            if os.path.isdir(g):
+                if os.listdir(g):  # git passes over an empty one
+                    return posix(d) if _plain_repository(g, g) else None
+            elif os.path.lexists(g):
+                m = re.fullmatch(rb"gitdir: ([^\r\n]+)[\r\n]*", _read(g))
+                gd = os.path.join(d, os.fsdecode(m.group(1))) if m else ""
+                if not m or os.path.exists(os.path.join(gd, "config.worktree")):
+                    return None
+                # commondir: a linked worktree has one, a submodule doesn't (git then).
+                common = os.path.join(gd, os.fsdecode(_read(gd, "commondir").rstrip(b"\r\n")))
+                return posix(d) if _plain_repository(gd, common) else None
+            if os.path.lexists(os.path.join(d, "HEAD")):
+                return None  # perhaps a bare repository
+            up = os.path.dirname(d)
+            if up == d or os.path.normcase(up) in stops:
+                return ""
+            if os.stat(up).st_dev != dev:
+                return None  # git stops at a mount
+            d = up
+    except (OSError, ValueError):
+        return None
+
+
+def fast_toplevel(root):
+    """sourcelib.toplevel, by work_tree where it can tell."""
+    top = work_tree(root)
+    return real_toplevel(root) if top is None else top
+
+
+def fast_git_top(d):
+    """guard.git_top, by work_tree where it can tell; its own first lines
+    (native: Git Bash's /c/x) kept."""
+    if not d or not os.path.isdir(guard.native(d)):
+        return ""
+    top = work_tree(guard.native(d))
+    return real_git_top(d) if top is None else top
+
+
+sourcelib.toplevel, guard.git_top = fast_toplevel, fast_git_top
+
+
+@pytest.fixture
+def real_git(monkeypatch):
+    """The real sourcelib.toplevel and guard.git_top: for a test about them,
+    or one that counts git calls."""
+    monkeypatch.setattr(sourcelib, "toplevel", real_toplevel)
+    monkeypatch.setattr(guard, "git_top", real_git_top)
 
 
 # --- options and markers -------------------------------------------------
@@ -211,10 +341,10 @@ def pytest_terminal_summary(terminalreporter, config):
 # test count, which is not their time, so a long module with few tests picked
 # up last bounds the run; these start first. A stale list only costs time.
 HEAVY = [
-    "test_save", "test_save_paths", "test_wiki_check", "test_guard",
-    "test_save_github", "test_save_merge", "test_codebase", "test_cloud_update",
-    "test_codebase_fetch", "test_codebase_grep", "test_codebase_bulk", "test_codebase_cite",
-    "test_install", "test_sources",
+    "test_wiki_check", "test_save", "test_save_paths", "test_save_merge", "test_guard",
+    "test_save_github", "test_call_form", "test_cloud_update", "test_sync_status_unsaved",
+    "test_hooks_e2e", "test_codebase", "test_codebase_fetch", "test_codebase_grep",
+    "test_codebase_bulk", "test_codebase_cite", "test_sources",
 ]
 
 
@@ -380,14 +510,82 @@ def nopy(tmp_path_factory):
             "PATH": str(t / "bin") + os.pathsep + os.environ.get("PATH", "")}
 
 
+# The worker's own temp folder (pytest's base temp), for the plain functions
+# below. None while tests are collected: git() then runs git for an init too,
+# and _cygpath asks cygpath.
+_BASE = None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _base_temp(tmp_path_factory):
+    global _BASE
+    _BASE = tmp_path_factory.getbasetemp()
+    yield
+    _BASE = None
+
+
+# A repository's config that keeps git from starting `git maintenance run
+# --auto` or `git gc --auto` after a commit, fetch, merge or pull, or on a
+# local remote after a push: processes that do nothing in a repository this
+# small. In the config, since the scripts drop GIT_CONFIG_* from git's
+# environment (wiki_settings.clean_env).
+NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n"
+
+
 def git(cwd, *args, date=None, check=True):
-    """git with a test identity (and, with date, that commit date); output
-    dropped; failure raises unless check=False."""
+    """git with a test identity (and, with date, that commit date) and no
+    background maintenance; output dropped; failure raises unless
+    check=False. `init -q [name]` where no .git is yet copies one that git
+    made once per worker (_empty_git: without the template's sample hooks
+    and info/, with NO_MAINTENANCE); any other init runs git."""
+    if _BASE and args[:2] == ("init", "-q") and len(args) <= 3 and not any(a.startswith("-") for a in args[2:]):
+        d = os.path.join(os.fsdecode(cwd), *args[2:])
+        if os.path.isdir(cwd) and not os.path.lexists(os.path.join(d, ".git")):
+            shutil.copytree(_empty_git(), os.path.join(d, ".git"))
+            return 0
     env = dict(os.environ, GIT_COMMITTER_DATE=date, GIT_AUTHOR_DATE=date) if date else None
     return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t",
-                           "-c", "core.autocrlf=false", "-c", "init.defaultBranch=main"] + list(args),
+                           "-c", "core.autocrlf=false", "-c", "init.defaultBranch=main",
+                           "-c", "maintenance.auto=false", "-c", "gc.auto=0"] + list(args),
                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, check=check, env=env).returncode
+
+
+def _empty_git():
+    """The .git of an empty repository, made once per worker; only copied."""
+    d = _BASE / "git-templates" / "empty"
+    if not d.exists():
+        d.mkdir(parents=True)
+        git(d, "init", "-q", "--template=")
+        with open(d / ".git/config", "ab") as f:
+            f.write(NO_MAINTENANCE.encode())
+    return d / ".git"
+
+
+def _but_config(gd):
+    """Every folder (None) and file (its bytes) in the .git folder gd but
+    its config, by relative path."""
+    return {p.relative_to(gd).as_posix(): None if p.is_dir() else p.read_bytes()
+            for p in gd.rglob("*") if p != gd / "config"}
+
+
+# What decides the commit cloud_on makes in a new repository.
+_CLOUD_KEY = (wiki_settings.CONFIG, ".gitignore", ".gitattributes", ".claude/.gitignore", ".claude/.gitattributes",
+              ".git/config")
+_CLOUD = {}  # their bytes -> a repository with that commit
+
+
+def _cloud_commit(w, enabled):
+    """cloud_on's git part: the line in .gitignore if needed, the commit."""
+    gi = w / ".gitignore"
+    # check-ignore only where a file could ignore it.
+    ignores = any((w / f).exists() for f in (".gitignore", ".claude/.gitignore", ".git/info/exclude"))
+    if ignores and git(w, "check-ignore", "-q", "--", wiki_settings.CONFIG, check=False) == 0:
+        old = gi.read_text(encoding="utf-8") if gi.exists() else ""
+        write(gi, old + ("" if not old or old.endswith("\n") else "\n") + "!" + wiki_settings.CONFIG + "\n")
+    paths = [wiki_settings.CONFIG] + ([".gitignore"] if gi.exists() else [])
+    git(w, "add", "-f", "--", *paths)
+    git(w, "commit", "-q", "--allow-empty", "-m", "cloud sessions %s" % ("on" if enabled else "off"), "--", *paths)
 
 
 def cloud_on(w, enabled=True):
@@ -401,19 +599,34 @@ def cloud_on(w, enabled=True):
     cleared. A test about cloud names calls it so its wiki keeps them
     (docs/adr.md, 25); in-process callers of off_here or
     in_cloud still pass env= or monkeypatch CLAUDE_CODE_REMOTE. Returns
-    the settings file's path."""
+    the settings file's path.
+
+    Where w's .git is still as git() made it (its config aside), the commit
+    is copied from one made once per worker for the same files (_CLOUD_KEY)
+    in a repository of its own, never from a test's."""
     w = Path(w)
     f = w / wiki_settings.CONFIG
     data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     data["cloud"] = {"enabled": enabled}
     write(f, json.dumps(data) + "\n")
-    if git(w, "check-ignore", "-q", "--", wiki_settings.CONFIG, check=False) == 0:
-        gi = w / ".gitignore"
-        old = gi.read_text(encoding="utf-8") if gi.exists() else ""
-        write(gi, old + ("" if not old or old.endswith("\n") else "\n") + "!" + wiki_settings.CONFIG + "\n")
-    paths = [wiki_settings.CONFIG] + ([".gitignore"] if (w / ".gitignore").exists() else [])
-    git(w, "add", "-f", "--", *paths)
-    git(w, "commit", "-q", "--allow-empty", "-m", "cloud sessions %s" % ("on" if enabled else "off"), "--", *paths)
+    if _BASE and (w / ".git").is_dir() and _but_config(w / ".git") == _but_config(_empty_git()):
+        key = tuple((w / n).read_bytes() if (w / n).is_file() else None for n in _CLOUD_KEY)
+        if key not in _CLOUD:
+            t = _BASE / "git-templates" / ("cloud%d" % len(_CLOUD))
+            t.mkdir()
+            git(t, "init", "-q")
+            for n, b in zip(_CLOUD_KEY, key, strict=True):
+                if b is not None:
+                    write(t / n, b)
+            _cloud_commit(t, enabled)
+            _CLOUD[key] = t
+        # Over the empty .git, whose files the copy all has: nothing to
+        # delete (git's object files are read-only, which Windows won't delete).
+        shutil.copytree(_CLOUD[key] / ".git", w / ".git", dirs_exist_ok=True)
+        if (_CLOUD[key] / ".gitignore").exists():
+            write(w / ".gitignore", (_CLOUD[key] / ".gitignore").read_bytes())
+    else:
+        _cloud_commit(w, enabled)
     wiki_settings._cloud.clear()
     return f
 
@@ -666,8 +879,6 @@ def guard_run(run, hook_python):
     through the hooks.json command (wiki.py hook guard, the test's Python
     through hook_python), in both modes too. The boundary is tested by a few
     chosen cases, not every fixture (docs/adr.md, 6)."""
-    import guard
-
     def _g(data, project, home="/home/u", launcher=False):
         project = posix(project)
         if isinstance(data, str):
@@ -716,9 +927,20 @@ _CYGPATH = {}
 
 
 def _cygpath(p):
-    """Git Bash's own spelling of a native path, mounts included: pytest's
-    temp folder sits under the user temp folder, which Git Bash mounts on
-    /tmp (found on Windows 2026-11-14). Cached per path."""
+    """Git Bash's own spelling of a native path (forward slashes): cygpath's
+    answer, asked once for the worker's temp folder, with the rest of a path
+    below it appended."""
+    base = posix(_BASE) if _BASE else ""
+    if base and p.startswith(base + "/"):
+        b = _cygpath_ask(base)
+        return b and b + p[len(base):]
+    return _cygpath_ask(p)
+
+
+def _cygpath_ask(p):
+    """cygpath's answer, mounts included: pytest's temp folder sits under
+    the user temp folder, which Git Bash mounts on /tmp (found on Windows
+    2026-11-14). Cached per path."""
     if p not in _CYGPATH:
         exe = Path(BASH).parent.parent / "usr" / "bin" / "cygpath.exe"
         try:
@@ -777,3 +999,42 @@ def write(path, data):
 def copytree(src, dst):
     shutil.copytree(str(src), str(dst), symlinks=True)
     return Path(dst)
+
+
+# --- 8.3 names (Windows) ----------------------------------------------------
+
+def short_name(p):
+    """The 8.3 spelling of the existing folder p (Windows; forward slashes),
+    "" when its volume made none."""
+    import ctypes
+    long_ = os.path.realpath(p)
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(long_, buf, 1024)
+    short = buf.value if 0 < n < 1024 else ""
+    return "" if os.path.normcase(short) == os.path.normcase(long_) else posix(short)
+
+
+def _makes_short_names(d):
+    probe = Path(d) / "a folder with a long name"
+    probe.mkdir()
+    return bool(short_name(probe))
+
+
+@pytest.fixture(scope="session")
+def short_names_tmp(tmp_path_factory):
+    """short_names_tmp(name) -> a new folder on a volume that makes 8.3
+    names: in pytest's temp folder, or else in the system's (pytest's may be
+    on a drive without them). Neither: skip, but fail in CI, which must not
+    lose these tests unseen. Off Windows always pytest's."""
+    if not IS_WIN or _makes_short_names(tmp_path_factory.mktemp("short-names")):
+        yield tmp_path_factory.mktemp
+        return
+    d = tempfile.mkdtemp(prefix="wiki-tests-")
+    found = _makes_short_names(d)
+
+    def new(name):
+        if not found:
+            (pytest.fail if os.environ.get("CI") else pytest.skip)("no volume here makes 8.3 names")
+        return Path(tempfile.mkdtemp(prefix=name + "-", dir=d))
+    yield new
+    shutil.rmtree(d, ignore_errors=True)
