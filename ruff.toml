@@ -5,8 +5,8 @@ line-length = 100
 [lint]
 # C901, PLR0911, PLR0912, PLR0913, PLR0915: size and complexity limits at
 # their defaults; a function over one carries a noqa on its def line
-# (docs/adr.md, 22). RUF100: a noqa no longer needed. Every other noqa
-# carries a short reason after it.
+# (docs/adr.md, 22). RUF100: a noqa no longer needed. A new noqa carries a
+# short reason after it (but E402: an import after its sys.path line).
 select = [
   "E", "F", "W", "B", "ANN", "C4", "PERF401",
   "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "RUF100",
