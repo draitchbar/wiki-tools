@@ -33,6 +33,9 @@ _LINK = re.compile(r"\[\[[^\]\n]+\]\]")
 _LINK_CUT = re.compile(r"[|#].*", re.DOTALL)
 _DIR_CUT = re.compile(r".*/", re.DOTALL)
 
+# A run of + or # that doesn't end a word (fold): at its start, or inside it.
+_NOT_AT_END = re.compile(r"(?<!\S)[+#]+|[+#]+(?=[^\s+#])")
+
 _FENCE = re.compile(r"---[ \t\n\v\f\r]*")
 _PROP = re.compile(r"([A-Za-z0-9_-]+):(.*)", re.ASCII | re.DOTALL)
 _ITEM = re.compile(r"([ \t]*)-(?:[ \t]+(.*))?", re.DOTALL)
@@ -81,10 +84,12 @@ def slug_of(p: str) -> str:
 
 def fold(name: str) -> str:
     """A name as two names are compared: NFKC, casefolded, every run of
-    characters that are not letters, digits or marks one space."""
-    kept = (c if unicodedata.category(c)[0] in "LMN" else " "
+    characters that are not letters, digits or marks one space. A run of `+`
+    or `#` that ends a word stays, so C, C++ and C# are three names; in
+    `Offer #2` and `a+b` it is a space."""
+    kept = (c if unicodedata.category(c)[0] in "LMN" or c in "+#" else " "
             for c in unicodedata.normalize("NFKC", name).casefold())
-    return " ".join("".join(kept).split())
+    return " ".join(_NOT_AT_END.sub(" ", "".join(kept)).split())
 
 
 def links_of(text: str) -> list[str]:

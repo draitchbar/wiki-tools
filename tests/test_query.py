@@ -3,6 +3,8 @@ neighbours, a stored question and the summary, on copies of the made-up wiki in
 tests/ontology-wiki, with and without its ontology."""
 
 import dataclasses
+import json
+import os
 
 import pytest
 
@@ -92,6 +94,8 @@ def section(out, title):
       " | sources: web: example.com, about"]),
     ("where-relation", ["--where", "about:heating"],
      [PUMP + " | about: [[heat-pump-offer-v3]], [[heating]] | status_as_of: 2026-10-12", VISIT + " | about: [[heating]]"]),
+    *(("where-link-" + n, ["--where", "about:" + v, "--type", "meeting"], [VISIT + " | about: [[heating]]"])
+      for n, v in (("plain", "[[heating]]"), ("alias", "[[topics/Heating|the heat]]"), ("heading", "[[heating#Why]]"))),
     ("where-non-ascii", ["--where", "title:SØREN example"],
      ["- [[soren-example]] (person) wiki/people/soren-example.md: Søren Example"]),
     ("where-type", ["--where", "type:meeting"], [CALL, VISIT]),
@@ -178,6 +182,38 @@ def test_cq_deprecated():
         "- [[old]] (meeting_note) wiki/old.md: Old | status: pending | date: d | gone: g"]
 
 
+@pytest.mark.checks("query/cq-deprecated-loaded")
+def test_cq_loaded(wiki, ask):
+    """The same from an ontology.md on disk."""
+    text = (WIKI / "ontology.md").read_text(encoding="utf-8")
+    before, block = text.split("```json\n")
+    data = json.loads(block.split("```")[0])
+    data["cqs"][0]["query"] = {"type": "meeting_note", "has": ["date"]}
+    data["cqs"][1]["query"] = {"type": "decision", "where": {"status": "pending"}}
+    write(wiki / "ontology.md", before + "```json\n" + json.dumps(data) + "\n```\n")
+    assert ask(wiki, "--cq", "open-decisions").split("\n")[1:] == [
+        "note: `meeting_note` is deprecated, now `meeting`.", "note: `date` is deprecated, now `held_on`.",
+        CALL + " | held_on: 2026-10-11", VISIT + " | held_on: 2026-09-20", ""]
+    assert ask(wiki, "--cq", "current-offers").split("\n")[1:] == [
+        "note: `status: pending` is deprecated, now `status: open`.",
+        KITCHEN + " | status: open | status_as_of: 2026-10-12", ""]
+
+
+@pytest.mark.checks("query/value-composed-and-live-field")
+def test_values():
+    """A value matches in either Unicode form; its note names the live field."""
+    w = _wiki(_model(state="status"), ("a", {"state": "pending", "role": "Mu\u0308ller"}))
+    assert _slugs(query.find(w, Conditions(None, (("role", "M\u00dcLLER"),), ()))) == ["a"]
+    assert query.find(w, Conditions(None, (("state", "open"),), ())).notes == (
+        query.Note("old", "state", "status"), query.Note("old", "status: pending", "status: open"))
+
+
+@pytest.mark.checks("query/path-composed")
+def test_path_forms():
+    w = _wiki(MODEL, ("bjo\u0308rn", {}))
+    assert query.named(w, "wiki/bj\u00f6rn.md") == w.pages
+
+
 @pytest.mark.checks("query/capped-at-200-lines")
 def test_capped(wiki, ask):
     for i in range(203):
@@ -209,7 +245,8 @@ def test_page(typed, ask):
     ("title-folded", "  SØREN—example ", "soren-example"), ("title-decomposed", "Sample Bänk", None),
     ("alias", "s example", "soren-example"), ("punctuation", "Jane Doe supplier", "jane-doe"),
     ("slug-spaced", "Heat pump offer V3", "heat-pump-offer-v3"),
-    ("path", "wiki/people/jane-doe.md", "jane-doe"), ("no-letters", "?!", None), ("part", "Jane", None),
+    ("path", "wiki/people/jane-doe.md", "jane-doe"), ("path-backslash", ".\\wiki\\people\\jane-doe.md", "jane-doe"),
+    ("path-dot", "./wiki/people/jane-doe.md", "jane-doe"), ("no-letters", "?!", None), ("part", "Jane", None),
     ("index", "index", None)]])
 def test_page_name(name, slug, typed, ask):
     out = ask(typed, "--page", name)
@@ -219,7 +256,8 @@ def test_page_name(name, slug, typed, ask):
 @pytest.mark.parametrize("name,want", [pytest.param(n, w, id="pagelib/fold-" + i) for i, n, w in [
     ("punctuation", " Jane_Doe  (CEO) & co. ", "jane doe ceo co"), ("casefold", "STRAßE", "strasse"),
     ("compatibility", "ﬁle Ｎo ２", "file no 2"), ("composed", "Bjo\u0308rn", "björn"),
-    ("mark-kept", "क\u093f", "क\u093f"), ("none", "—?", "")]])
+    ("c", "C", "c"), ("c-plus-plus", "C++", "c++"), ("c-sharp", "(C#)", "c#"), ("sharp-number", "Offer #2", "offer 2"),
+    ("plus-inside", "a+b c++11", "a b c 11"), ("plus-alone", "a ++ # b", "a b"), ("mark-kept", "क\u093f", "क\u093f"), ("none", "—?", "")]])
 def test_fold(name, want):
     assert pagelib.fold(name) == want
 
@@ -295,6 +333,31 @@ def test_odd_pages(wiki, ask):
         "[[heating]] (topic) wiki/topics/heating.md: Heating"]
 
 
+@pytest.mark.checks("query/page-links-index-and-log")
+def test_index_and_log(wiki, ask):
+    page(wiki, "topics/a.md", "type: topic", "related:", '  - "[[index]]"', '  - "[[log]]"')
+    assert section(ask(wiki, "--page", "a"), "Related") == [
+        "- [[index]] wiki/index.md | listed here", "- [[log]] wiki/log.md | listed here"]
+    (wiki / "wiki" / "log.md").unlink()
+    assert "- [[log]] (no such page) | listed here\n" in ask(wiki, "--page", "a")
+
+
+@pytest.mark.checks("query/one-line-per-page")
+def test_control_characters(wiki, cli, ask):
+    """A file name or a value never breaks a line or reaches a terminal as a control."""
+    model = _wiki(MODEL, ("a\nb", {"type": "x", "title": "T\r\x1b[2J\u2028\x85"}))
+    lines = query_view.capped(query_view.found(query.find(model, Conditions("x", (), ()))))
+    assert lines[1:] == ["- [[a\\nb]] (x) wiki/a\\nb.md: T\\r\\x1b[2J\\u2028\\x85"]
+    assert query_view.duplicates("a\rb", model.pages).count("\n") == 1
+    page(wiki, "topics/a.md", "title: A\x1b[31m", "type: topic")
+    assert ask(wiki, "--page", "a").startswith("[[a]] (topic) wiki/topics/a.md: A\\x1b[31m\n")
+    assert ask(wiki, "--page", "no\nbody") == "no page named 'no\\nbody'\n"
+    assert "no question 'x\\ny'" in refused(cli, wiki, "--cq", "x\ny")
+    if os.name != "nt":
+        page(wiki, "topics/two\nlines.md", "type: topic")
+        assert "- [[two\\nlines]] (topic) wiki/topics/two\\nlines.md: two\\nlines\n" in ask(wiki, "--type", "topic")
+
+
 # --- without an ontology -----------------------------------------------------------
 
 @pytest.mark.checks("query/untyped")
@@ -339,14 +402,15 @@ def test_cq_unknown(typed, cli):
 @pytest.mark.checks("query/summary")
 def test_summary(wiki, ask):
     write(wiki / "templates" / "offer.md", "---\ntype: offer\nstatus_as_of: YYYY-MM-DD\n---\n")
+    write(wiki / "templates" / "old" / "note.md", "---\nstatus_as_of: YYYY-MM-DD\n---\n")
     write(wiki / "wiki" / "plain.md", "Only text.\n")
-    page(wiki, "topics/extra.md", "type: meeting", "about:", '  - "[[nowhere]]"', '  - "[[plain]]"')
+    page(wiki, "topics/extra.md", "type: meeting", "about:", '  - "[[nowhere]]"', '  - "[[plain]]"', '  - "[[index]]"')
     out = ask(wiki, "--summary")
     assert out.startswith("Pages: 19. Types: 6.\n\n## no type: 1\n- folders: wiki 1\n- keys: none\n\n## decision: 3\n")
     assert out.split("## meeting: ")[1].split("\n\n")[0] == "\n".join([
         "3", "- folders: wiki/meetings 2, wiki/topics 1",
         "- keys: about 3, type 3, created 2, held_on 2, related 2, sources 2, title 2, updated 2",
-        "- `about` links to: offer 2, no page 1, no type 1, topic 1", "- `related` links to: meeting 2"])
+        "- `about` links to: offer 2, no page 1, no type 1, topic 1, wiki/index.md 1", "- `related` links to: meeting 2"])
     assert out.endswith("\nTemplates with `status_as_of`: offer.\n")
 
 

@@ -7,8 +7,9 @@
 
 An option's value is the next argument; '@<file>' is the first line of that
 file. The conditions of the first form all hold for a page listed:
-- a type and a field's name are compared exactly, a value casefolded; a list
-  matches by any of its items, a link by the slug of its page;
+- a type and a field's name are compared exactly, a value casefolded and in
+  Unicode's composed form; a list matches by any of its items, a link (asked
+  for or on the page) as the slug of its page;
 - a deprecated term of `ontology.md` and its replacement are one term, and so
   are an enum's old and new value; a note names the old one. A term dropped
   with no replacement matches only the pages that still use it.
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import os
 import sys
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
@@ -88,6 +90,7 @@ class Page:
 class Wiki:
     pages: tuple[Page, ...]
     model: Ontology | None
+    not_pages: tuple[str, ...] = ()  # the paths of NOT_PAGES the wiki has
 
     @cached_property
     def by_slug(self) -> Mapping[str, tuple[Page, ...]]:
@@ -95,18 +98,25 @@ class Wiki:
         return {slug: tuple(pages) for slug, pages in groupby(ordered, key=lambda p: p.slug)}
 
     def at(self, slug: str) -> Target:
-        return Target(slug, self.by_slug.get(slug, ()))
+        return Target(slug, self.by_slug.get(slug, ()), next((p for p in self.not_pages if slug_of(p) == slug), ""))
 
 
 class Target(NamedTuple):
     """What a link names: no page, one, or several that share the slug."""
     slug: str
     pages: tuple[Page, ...]
+    not_page: str = ""  # the path of index.md or log.md, when the link names it
 
 
 def is_link(value: str) -> bool:
     """value is one [[link]] and nothing else."""
     return value.startswith("[[") and value.endswith("]]") and len(links_of(value)) == 1
+
+
+def comparable(value: str) -> str:
+    """A value as two values are compared, a link as the slug of its page."""
+    plain = links_of(value)[0] if is_link(value) else value
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", plain).casefold())
 
 
 def live_name(model: Ontology | None, name: str) -> str:
@@ -162,19 +172,17 @@ def _old_values(model: Ontology | None, field: str, value: str) -> dict[str, str
     """The enum values that a query for value also finds: old -> new."""
     enum = model.fields.get(live_name(model, field)) if model else None
     replaced = dict(enum.replaced_values) if enum else {}
-    asked = value.casefold()
-    live = next((new for old, new in replaced.items() if old.casefold() == asked), value).casefold()
-    return {old: new for old, new in replaced.items() if new.casefold() == live}
+    asked = comparable(value)
+    live = comparable(next((new for old, new in replaced.items() if comparable(old) == asked), value))
+    return {old: new for old, new in replaced.items() if comparable(new) == live}
 
 
 def _holds(model: Ontology | None, page: Page, field: str, value: str) -> bool:
     if field == "type":
         return page.type in same_names(model, value)
     old = _old_values(model, field, value)
-    wanted = {v.casefold() for v in (value, *old, *old.values())}
-    items = [v for k in _keys(model, page, field) for v in page.values(k)]
-    slugs = [links_of(v)[0] for v in items if is_link(v)]
-    return any(v.casefold() in wanted for v in (*items, *slugs))
+    wanted = set(map(comparable, (value, *old, *old.values())))
+    return any(comparable(v) in wanted for k in _keys(model, page, field) for v in page.values(k))
 
 
 def _matches(model: Ontology | None, wanted: Conditions, page: Page) -> bool:
@@ -195,11 +203,11 @@ def _name_note(model: Ontology, name: str) -> Note | None:
 
 def _value_notes(model: Ontology, wanted: Conditions, matches: Iterable[Match]) -> list[Note]:
     """A note per old enum value that was asked for or found."""
-    return [Note("old", f"{field}: {old}", f"{field}: {new}")
+    return [Note("old", f"{live_name(model, field)}: {old}", f"{live_name(model, field)}: {new}")
             for field, value in wanted.where
             for old, new in _old_values(model, field, value).items()
-            if old.casefold() in {value.casefold(), *(v.casefold() for m in matches
-                                                      for k in _keys(model, m.page, field) for v in m.page.values(k))}]
+            if comparable(old) in {comparable(value), *(comparable(v) for m in matches
+                                                        for k in _keys(model, m.page, field) for v in m.page.values(k))}]
 
 
 def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...]) -> tuple[Note, ...]:
@@ -259,7 +267,8 @@ class Neighbourhood(NamedTuple):
 
 def named(wiki: Wiki, name: str) -> tuple[Page, ...]:
     """The pages that answer to name: a page's path, else a slug, title or alias."""
-    if at_path := tuple(p for p in wiki.pages if p.path == name):
+    path = unicodedata.normalize("NFC", name.replace("\\", "/").removeprefix("./"))
+    if at_path := tuple(p for p in wiki.pages if unicodedata.normalize("NFC", p.path) == path):
         return at_path
     wanted = fold(name)
     return tuple(p for p in wiki.pages
@@ -343,15 +352,10 @@ class TypeSummary(NamedTuple):
     links: Mapping[str, Mapping[str, int]]  # a key whose items are all links -> type of the target -> links
 
 
-def _target_type(target: Target) -> str | None:
-    """The type of the page a link names, None without a page."""
-    return target.pages[0].type if target.pages else None
-
-
 def _type_summary(wiki: Wiki, page_type: str) -> TypeSummary:
     pages = [p for p in wiki.pages if p.type == page_type]
     keys = Counter(k for p in pages for k in p.props)
-    links = {k: Counter(query_view.type_name(_target_type(wiki.at(links_of(v)[0])))
+    links = {k: Counter(query_view.target_type(wiki.at(links_of(v)[0]))
                         for p in pages if all(map(is_link, p.values(k))) for v in p.values(k)) for k in keys}
     return TypeSummary(page_type, len(pages), Counter(p.folder for p in pages), keys,
                        {k: found for k, found in links.items() if found})
@@ -400,15 +404,19 @@ def _where(condition: str) -> tuple[str, str]:
     return field, value
 
 
-def read_pages(root: str) -> tuple[Page, ...]:
-    return tuple(Page(f"wiki/{p}", props(sourcelib.read_text(f"{root}/wiki/{p}")))
-                 for p in pages_of(f"{root}/wiki") if p not in NOT_PAGES)
+def read_wiki(root: str, model: Ontology | None) -> Wiki:
+    paths = pages_of(f"{root}/wiki")
+    return Wiki(tuple(Page(f"wiki/{p}", props(sourcelib.read_text(f"{root}/wiki/{p}")))
+                      for p in paths if p not in NOT_PAGES),
+                model, tuple(f"wiki/{p}" for p in NOT_PAGES if p in paths))
 
 
 def _status_templates(root: str) -> tuple[str, ...]:
-    """The templates whose frontmatter has status_as_of."""
+    """The templates whose frontmatter has status_as_of, by lint's idea of a
+    template: not in a subfolder, not hidden."""
     return tuple(p.removesuffix(".md") for p in pages_of(f"{root}/templates")
-                 if ontology.STATUS_FIELD in props(sourcelib.read_text(f"{root}/templates/{p}")))
+                 if "/" not in p and not p.startswith(".")
+                 and ontology.STATUS_FIELD in props(sourcelib.read_text(f"{root}/templates/{p}")))
 
 
 def _load(root: str) -> tuple[Ontology | None, list[str]]:
@@ -439,7 +447,7 @@ def _cq(wiki: Wiki, wanted: str) -> list[str]:
         raise Die(f"no usable {ontology.FILE}, so no questions to run.")
     question = next((q for q in wiki.model.cqs if q.id == wanted), None)
     if question is None:
-        raise Die(f"no question '{wanted}'; the questions are: {', '.join(q.id for q in wiki.model.cqs) or 'none'}.")
+        raise Die(f"no question '{query_view.one_line(wanted)}'; the questions are: {', '.join(q.id for q in wiki.model.cqs) or 'none'}.")
     return answer(wiki, question)
 
 
@@ -456,7 +464,7 @@ def _main(argv: list[str]) -> int:
         sourcelib.err(USAGE)
         return 2
     model, notice = _load(root)
-    wiki = Wiki(read_pages(root), model)
+    wiki = read_wiki(root, model)
     alone: dict[str, Callable[[str], list[str]]] = {
         "--page": lambda name: _page(wiki, name),
         "--cq": lambda wanted_id: _cq(wiki, wanted_id),

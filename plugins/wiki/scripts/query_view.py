@@ -3,6 +3,7 @@ to lines."""
 
 from __future__ import annotations
 
+import re
 from types import MappingProxyType
 
 TYPE_CHECKING = False
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
     from query import Found, Neighbourhood, Note, Page, Related, Target, TypeSummary, Version
 
 MAX_LINES = 200
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 NOTES = MappingProxyType({
     "old": "`{name}` is deprecated, now `{other}`.",
     "dropped": "`{name}` is deprecated, with no replacement.",
@@ -21,8 +23,15 @@ NOTES = MappingProxyType({
 _KEYS_ARE_UNTYPED = "a key that holds only [[links]] counts as a relation, `<-key` as its inverse."
 
 
+def one_line(text: str) -> str:
+    """text with its control characters and line breaks as escapes."""
+    return _CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), text)
+
+
 def capped(lines: list[str]) -> list[str]:
+    """What is printed of the lines, each kept to one line."""
     more = len(lines) - MAX_LINES
+    lines = [one_line(ln) for ln in lines]
     return [*lines[:MAX_LINES], f"… {more} more"] if more > 0 else lines
 
 
@@ -35,8 +44,13 @@ def malformed_notice(problems: int) -> list[str]:
             f"used: {_KEYS_ARE_UNTYPED}"]
 
 
-def type_name(page_type: str | None) -> str:
-    return "no page" if page_type is None else page_type or "no type"
+def type_name(page_type: str) -> str:
+    return page_type or "no type"
+
+
+def target_type(target: Target) -> str:
+    """What the summary counts a link's target as."""
+    return type_name(target.pages[0].type) if target.pages else target.not_page or "no page"
 
 
 def page_line(page: Page) -> str:
@@ -44,7 +58,9 @@ def page_line(page: Page) -> str:
 
 
 def _target(target: Target) -> str:
-    return " or ".join(map(page_line, target.pages)) or f"[[{target.slug}]] (no such page)"
+    if target.pages:
+        return " or ".join(map(page_line, target.pages))
+    return f"[[{target.slug}]] {target.not_page or '(no such page)'}"
 
 
 def _values(shown: Iterable[tuple[str, tuple[str, ...]]]) -> list[str]:
@@ -67,7 +83,7 @@ def answer(question: Question, result: Found | None) -> list[str]:
 
 
 def duplicates(name: str, pages: tuple[Page, ...]) -> str:
-    return "\n".join([f"{len(pages)} pages answer to '{name}', likely duplicates (one alone: --page with its path):",
+    return "\n".join([f"{len(pages)} pages answer to '{one_line(name)}', likely duplicates (one alone: --page with its path):",
                       *capped([f"- {page_line(p)}" for p in pages])])
 
 
