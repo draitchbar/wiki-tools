@@ -345,10 +345,10 @@ def pytest_terminal_summary(terminalreporter, config):
 # test count, which is not their time, so a long module with few tests picked
 # up last bounds the run; these start first. A stale list only costs time.
 HEAVY = [
-    "test_wiki_check", "test_save", "test_save_paths", "test_save_merge", "test_guard",
-    "test_save_github", "test_call_form", "test_cloud_update", "test_sync_status_unsaved",
-    "test_hooks_e2e", "test_codebase", "test_codebase_fetch", "test_codebase_grep",
-    "test_codebase_bulk", "test_codebase_cite", "test_sources",
+    "test_save", "test_codebase", "test_wiki_check", "test_guard", "test_save_paths",
+    "test_hooks_e2e", "test_save_merge", "test_save_github", "test_guard_denies",
+    "test_codebase_fetch", "test_call_form", "test_shared_helpers", "test_codebase_grep",
+    "test_pii_check", "test_cloud_update", "test_sync_status_unsaved", "test_dev_env",
 ]
 
 
