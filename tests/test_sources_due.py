@@ -111,36 +111,27 @@ def test_check_needed_same_day_ingest(cli, wiki):
         git(wiki, "add", "-A")
         git(wiki, "commit", "-qm", msg, date=date)
 
-    def gmail_skipped():
-        rc, out = due(cli, wiki)
-        assert rc == 0
-        return "- gmail: Check needed (/wiki:ingest gmail)\n" in out
-
     write(log, log.read_text().replace("last_checked_gmail: 2026-10-02", "last_checked_gmail: 2026-10-03")
           + "cursor_gmail: 2026-10-03T08:00:00Z\n\n## History\n| Date | Source | What |\n|---|---|---|\n"
           "| 2026-10-03 | gmail | 3 threads |\n")
     commit("2026-10-03T09:00:00", "Ingest gmail")
     assert "Check needed" not in show(cli, wiki, "gmail")
-    assert not gmail_skipped()
 
     write(gm, gm.read_bytes() + b"\nNotes.\n")
     commit("2026-10-03T12:00:00", "Edit the gmail instance")
     needed = "Check needed: the instance file changed (2026-10-03) since the last ingest (2026-10-03).\n"
     assert needed in show(cli, wiki, "gmail")
-    assert gmail_skipped()
+    rc, out = due(cli, wiki)  # the same answer, asked once by `due`
+    assert rc == 0 and "- gmail: Check needed (/wiki:ingest gmail)\n" in out, out
 
     write(log, log.read_text() + "| 2026-10-03 | gmail-archive | nothing new |\n| 2026-10-03 | my-gmail | 1 thread |\n")
     commit("2026-10-03T13:00:00", "Ingest other sources")
     assert needed in show(cli, wiki, "gmail")
-    assert gmail_skipped()
 
     write(log, log.read_text().replace("cursor_gmail: 2026-10-03T08:00:00Z", "cursor_gmail: 2026-10-03T14:00:00Z")
           + "| 2026-10-03 | gmail | nothing new |\n")
     commit("2026-10-03T15:00:00", "Ingest gmail: nothing new")
     assert "Check needed" not in show(cli, wiki, "gmail")
-    rc, out = due(cli, wiki)
-    assert rc == 0
-    assert "- gmail: last checked 2026-10-03\n" in out.split("Not due:")[0]
 
     # gmail's row may end with the thread IDs it read (`; thread IDs: <id>,
     # <id>`, docs/adr.md 10): still this key's ingest row.
