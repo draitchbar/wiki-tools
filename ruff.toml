@@ -5,22 +5,29 @@ line-length = 100
 [lint]
 # C901, PLR0911, PLR0912, PLR0913, PLR0915: size and complexity limits at
 # their defaults; a function over one carries a noqa on its def line
-# (docs/adr.md, 22). RUF100: a noqa no longer needed.
+# (docs/adr.md, 22). RUF100: a noqa no longer needed. A new noqa carries a
+# short reason after it (but E402: an import after its sys.path line).
 select = [
   "E", "F", "W", "B", "ANN", "C4", "PERF401",
   "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "RUF100",
+  "I", "UP", "PLE", "ISC004", "PLW0603", "PLW1510", "PLW2901",
+  "S602", "S604", "S605", "ERA001", "ARG", "FBT003", "T20", "RET",
 ]
 # C408: dict(a=1) is fine, and the tests build their payloads that way.
-ignore = ["E501", "C408"]
+# UP036: the version gates are deliberate (docs/adr.md, 4).
+ignore = ["E501", "C408", "UP036"]
 
 [lint.mccabe]
 max-complexity = 10
 
 [lint.per-file-ignores]
+# Parsed by an old Python up to the version gate, or the guard's
+# (docs/adr.md, 4 and 16): % formatting stays for good.
+"plugins/wiki/scripts/{wiki,guard,guard_copilot,contract,hookjson}.py" = ["UP031"]
 # The guard's code isn't rewritten for style (docs/adr.md, 16).
-"plugins/wiki/scripts/guard.py" = ["PERF401"]
-"plugins/wiki/scripts/contract.py" = ["PERF401"]
-"plugins/wiki/scripts/hookjson.py" = ["PERF401"]
-# The tests are outside type checking (docs/adr.md, 15) and the size
-# limits (docs/adr.md, 22).
-"tests/**" = ["ANN", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"plugins/wiki/scripts/{guard,guard_copilot,contract,hookjson}.py" = ["PERF401"]
+"scripts/pii_check.py" = ["T20", "UP031"]  # stand-alone: prints its own report
+# From before UP031: % formatting stays. A new module goes on neither list;
+# names only leave them.
+"plugins/wiki/scripts/{cloud_update,copilot_allows,decode_download,expand_saved,file_snapshot,install_source,lint,merge_rules,ocr,reader_checks,readers,save,save_merge,session_start,sourcelib,sources,sync_status,wiki_check,wiki_settings,wrapperlib}.py" = ["UP031"]
+"plugins/wiki/sources/{codebase/gh,codebase/git,codebase/gitcite,codebase/gitgrep,codebase/gitrepo,local-folder/read}.py" = ["UP031"]

@@ -78,7 +78,7 @@ def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
     def git(*args: str) -> tuple[int, str]:
         try:
             r = subprocess.run(g + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, env=env)
+                               stderr=subprocess.DEVNULL, env=env, check=False)
         except OSError:
             return 1, ""
         return r.returncode, r.stdout.decode("utf-8", "replace").strip()
@@ -125,7 +125,7 @@ def update(root: str) -> str | None:  # noqa: C901, PLR0911  # docs/adr.md, 22
     return None
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str]) -> int:  # noqa: ARG001  # every command's main takes argv
     """The hook: exit 0 on every path."""
     try:
         if os.environ.get("CLAUDE_CODE_REMOTE") != "true":

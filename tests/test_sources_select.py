@@ -9,11 +9,11 @@ In-process (docs/adr.md, 6): the core with a Session whose `which` is
 injected, the command through the `cli` fixture. Made-up servers, but for
 the cloud rules case (a paired connector)."""
 
-import pytest
-
 import contract
+import pytest
 import readers
 import sourcelib
+
 from conftest import PLUGIN, cloud_on, git, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
@@ -122,8 +122,8 @@ def test_required_in_out_group(core):
     reader = [*BASE, "list posts: mcp:ex_srv/posts"]
     assert c.lines(reader, NAMES) == [
         "out: items (list posts)",
-        "no reader in this session (claude-local): the cursor group 'items' is out ('list posts' has no item in "
-        "this session's tool list) and holds 'read item' (required)"]
+        ("no reader in this session (claude-local): the cursor group 'items' is out ('list posts' has no item in "
+         "this session's tool list) and holds 'read item' (required)")]
 
 
 @pytest.mark.checks("sources-select/all-in-out-groups")
@@ -134,8 +134,8 @@ def test_all_in_out_groups(core):
     reader = ["list posts: mcp:ex_srv/posts", "list replies: mcp:ex_srv/replies"]
     assert c.lines(reader, ["mcp__ex_srv__posts"]) == [
         "out: posts (list replies)",
-        "no reader in this session (claude-local): every operation in this session's tool list is in a cursor "
-        "group that is out"]
+        ("no reader in this session (claude-local): every operation in this session's tool list is in a cursor "
+         "group that is out")]
 
 
 @pytest.mark.checks("sources-select/probe")
@@ -397,13 +397,13 @@ def test_refused_no_root(cli, wiki, tmp_path):
     dirf = "---\nkey: dir\ntype: notes-dir\nroots:\n  - %s\nstate:\n  - last_checked\n---\n"
     w = wiki({"dir": dirf % posix(tmp_path / "nowhere")})
     rc, o, e = run(cli, w, "dir")
-    assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) isn't available here: no root is on this "
-                                 "machine.\nTo use it here, add this machine's path to its roots: (drafted, installed "
-                                 "with {wiki} install-source-file, committed); see {wiki} sources contract notes-dir.\n"), e
+    assert (rc, o, e) == (1, "", ("sources: source 'dir' (type notes-dir) isn't available here: no root is on this "
+                                  "machine.\nTo use it here, add this machine's path to its roots: (drafted, installed "
+                                  "with {wiki} install-source-file, committed); see {wiki} sources contract notes-dir.\n")), e
     write(w / ".claude/sources/instances/dir.md", dirf % posix(tmp_path))
     rc, o, e = run(cli, w, "dir")
-    assert (rc, o, e) == (1, "", "sources: source 'dir' (type notes-dir) has no reader to select "
-                                 "(access: filesystem).\n"), e
+    assert (rc, o, e) == (1, "", ("sources: source 'dir' (type notes-dir) has no reader to select "
+                                  "(access: filesystem).\n")), e
 
 
 @pytest.mark.checks("sources/probe-direct-call")

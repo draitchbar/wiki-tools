@@ -319,7 +319,7 @@ class Git:
         try:
             return subprocess.run(self.argv(*args),
                                   cwd=self.root, env=self.env, input=input,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                  capture_output=True, check=False)
         except OSError as e:
             raise Refused("git can't be started: %s" % e) from None
 
@@ -484,7 +484,7 @@ def gh_json(gh: str, env: dict[str, str], *args: str, body: object = None) -> ob
     try:
         r = subprocess.run(argv, env=env,
                            input=b"" if body is None else json.dumps(body).encode("utf-8"),
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+                           capture_output=True, timeout=120, check=False)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise _GhError("gh can't be run: %s" % e) from None
     if r.returncode != 0:

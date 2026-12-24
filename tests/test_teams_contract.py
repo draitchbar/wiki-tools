@@ -13,6 +13,7 @@ import contract
 import reader_checks
 import readers
 import sourcelib
+
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
 from test_guard_copilot_names import INST, copilot, deciding
 

@@ -11,8 +11,8 @@ import sys
 import pytest
 import save
 
-from conftest import IS_WIN, call_main, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, git, write
 import save_wiki
+from conftest import IS_WIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, call_main, git, write
 from save_wiki import GH_URL, PY, call_in, refused, se, so, stub_git
 
 # save_wiki's fixtures, which pytest looks up in this module.
@@ -284,8 +284,8 @@ def test_unattended_pr_error(monkeypatch, capsys):
     monkeypatch.setattr(save, "gh_json", lambda *_a, **_k: _raise(save._GhError("gh: Validation Failed (HTTP 422)")))
     monkeypatch.setattr(save, "_later", [])
     save.open_pr(stub_git(), GH_URL, "claude/wiki-0123456789ab", "main", ["CLAUDE.md"])
-    assert save._later == ["warning: no draft pull request opened (gh: Validation Failed (HTTP 422)); open one "
-                           "for claude/wiki-0123456789ab into main"]
+    assert save._later == [("warning: no draft pull request opened (gh: Validation Failed (HTTP 422)); open one "
+                            "for claude/wiki-0123456789ab into main")]
     assert capsys.readouterr().out == ""
 
 

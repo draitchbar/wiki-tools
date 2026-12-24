@@ -83,7 +83,7 @@ def clean_env() -> dict[str, str]:
 
 
 def _off(why: str, errors: list[str] | None = None) -> Cloud:
-    return Cloud(False, why, errors or [], [])
+    return Cloud(on=False, why=why, errors=errors or [], unknown=[])
 
 
 def cloud_of(blob: bytes | None) -> Cloud:  # noqa: PLR0911  # docs/adr.md, 22: one return per why-text
@@ -107,7 +107,7 @@ def cloud_of(blob: bytes | None) -> Cloud:  # noqa: PLR0911  # docs/adr.md, 22: 
     on = sec.get("enabled", False)
     if not isinstance(on, bool):
         err = "`cloud.enabled` must be true or false"
-        return Cloud(False, "%s is invalid: %s" % (_COMMITTED, err), [err], unknown)
+        return Cloud(on=False, why="%s is invalid: %s" % (_COMMITTED, err), errors=[err], unknown=unknown)
     return Cloud(on, "" if on else "`cloud.enabled` isn't true in the committed " + CONFIG, [], unknown)
 
 
@@ -118,7 +118,8 @@ def git_bytes(root: str, *args: str, input: bytes | None = None) -> bytes | None
     try:
         r = subprocess.run(["git", "-C", root, *args], input=input,
                            stdin=None if input is not None else subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_env(), timeout=10)
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_env(), timeout=10,
+                           check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
@@ -231,7 +232,7 @@ def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, s
                       "enforces Bash(...), PowerShell(...) and mcp__ rules in both clients; Copilot CLI reads no "
                       "settings deny):%s" % "".join(' "%s"' % r for r in free), ""))
     if wide:
-        lines.append(("INFO", "the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere "
-                      "in a command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for",
+        lines.append(("INFO", ("the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere "
+                       "in a command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for"),
                       ""))
     return lines

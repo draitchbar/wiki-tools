@@ -10,11 +10,11 @@ case, and only point HEAD at theirs."""
 import json
 import subprocess
 
-import pytest
-
 import ontology
 import ontology_check
 import pagelib
+import pytest
+
 from conftest import TESTS, copytree, git, posix, write
 
 WIKI = TESTS / "ontology-wiki"
@@ -131,8 +131,8 @@ ONE_PAGE = [
     ("target-itself", V1, [("status: dropped", 'supersedes:\n  - "[[heat-pump-offer-v1]]"\nstatus: dropped')],
      (*RELATION, "`supersedes` links to `[[heat-pump-offer-v1]]`, the page itself")),
     ("inverse-key", JANE, [("role:", 'offers:\n  - "[[kitchen-offer]]"\nrole:')],
-     (*RELATION, "`offers` is only the inverse name of `offered_by`: remove it here and write `offered_by` on the "
-                 "other page")),
+     (*RELATION, ("`offers` is only the inverse name of `offered_by`: remove it here and write `offered_by` on the "
+                 "other page"))),
     ("undeclared", JANE, [("role:", "tags: [a]\nheld_on: 2026-01-01\nrole:")],
      (*UNDECLARED, "`tags`, `held_on` not declared for type `person`")),
     ("date-kind", LOAN, [("decided_on: 2026-08-25", "decided_on: 2026-02-30")],
@@ -150,8 +150,8 @@ ONE_PAGE = [
     ("deprecated-type", VISIT, [("type: meeting", "type: meeting_note"), ("held_on:", "date:")],
      (*DEPRECATED, "type `meeting_note` is deprecated, use `meeting`; field `date` is deprecated, use `held_on`")),
     ("deprecated-type-lacks", VISIT, [("type: meeting", "type: meeting_note"), ("held_on:", "place:")],
-     (*DEPRECATED, "type `meeting_note` is deprecated, use `meeting` (which also requires `held_on` and doesn't "
-                   "declare `place`)")),
+     (*DEPRECATED, ("type `meeting_note` is deprecated, use `meeting` (which also requires `held_on` and doesn't "
+                   "declare `place`)"))),
 ]
 
 
@@ -202,8 +202,8 @@ def test_open_question(wiki):
 def test_ambiguous_target(wiki):
     write(wiki / "wiki/offers/old/Kitchen-Offer.md", page(
         "topic", title="Another"))
-    assert found(wiki) == [(*RELATION, "- `decisions/choose-kitchen.md`: `about` links to `[[kitchen-offer]]`, which is "
-                                       "ambiguous: `offers/kitchen-offer.md`, `offers/old/Kitchen-Offer.md`")]
+    assert found(wiki) == [(*RELATION, ("- `decisions/choose-kitchen.md`: `about` links to `[[kitchen-offer]]`, which is "
+                                       "ambiguous: `offers/kitchen-offer.md`, `offers/old/Kitchen-Offer.md`"))]
 
 
 @pytest.mark.checks("ontology-check/supersedes-cycle", "ontology-check/supersedes-two-cycles",
@@ -324,8 +324,8 @@ def test_malformed(wiki, cli):
     """One error, whatever is wrong with the pages."""
     edit(wiki, LOAN, ("status: decided", "status: maybe"))
     write(wiki / "ontology.md", "# Ontology\n")
-    assert check(cli, wiki) == (1, "### ERROR: ontology.md malformed (1)\n\n- must hold exactly one ```json block, not 0\n\n"
-                                   "Errors: 1. Warnings: 0.\n", "")
+    assert check(cli, wiki) == (1, ("### ERROR: ontology.md malformed (1)\n\n- must hold exactly one ```json block, not 0\n\n"
+                                   "Errors: 1. Warnings: 0.\n"), "")
     write(wiki / "ontology.md", model_text(version=0, extra=1))
     rc, out, _ = check(cli, wiki, "wiki/" + LOAN)
     assert rc == 1 and out.endswith("Errors: 1. Warnings: 0.\n")
@@ -370,8 +370,8 @@ def test_templates(wiki):
     write(wiki / "templates/meeting_note.md", "Body\n")
     root = posix(wiki)
     assert [(f.kind.severity, f.text) for f in ontology_check._templates(root, ontology.load(root))] == [
-        ("WARN", "- `templates/meeting_note.md`: `meeting_note` is no live type; `templates/meeting.md` is its "
-                 "replacement's"),
+        ("WARN", ("- `templates/meeting_note.md`: `meeting_note` is no live type; `templates/meeting.md` is its "
+                 "replacement's")),
         ("WARN", "- `templates/note.md`: `note` is no live type"),
         ("WARN", "- `templates/offer.md`: has frontmatter; with an ontology.md a template holds the body only")]
 

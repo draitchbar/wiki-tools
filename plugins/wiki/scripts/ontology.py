@@ -35,7 +35,9 @@ from types import MappingProxyType
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import sourcelib
-from ontology_rules import BUILTIN as BUILTIN, SAME as SAME, problems
+from ontology_rules import BUILTIN as BUILTIN
+from ontology_rules import SAME as SAME
+from ontology_rules import problems
 from sourcelib import Die
 
 TYPE_CHECKING = False
@@ -354,8 +356,8 @@ def show_type(model: Ontology, page_type: str) -> str:
         *_section("Relations from other pages, never written here", _incoming(model, t.name)),
         *_section("Deprecated, now part of this type", replaced),
         *_section("Frontmatter of a new page", ["```yaml", skeleton(model, t.name), "```", "",
-                  f"Only with a value: {_code((*t.optional, 'aliases', 'as_of'))}. "
-                  'A relation is always a list of quoted `"[[page]]"` items.'])])
+                  (f"Only with a value: {_code((*t.optional, 'aliases', 'as_of'))}. "
+                  'A relation is always a list of quoted `"[[page]]"` items.')])])
 
 
 # --- the command ---------------------------------------------------------------

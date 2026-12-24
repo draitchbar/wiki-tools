@@ -32,9 +32,26 @@ import guard
 import hookjson
 import pytest
 
-from conftest import (IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
-                      copytree, git, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, short_name,
-                      write)
+from conftest import (
+    IS_WIN,
+    PLUGIN,
+    PLUGIN_BASH,
+    PLUGIN_P,
+    SCRIPTS,
+    TESTS,
+    boundary_run,
+    call_main,
+    copytree,
+    git,
+    guard_verdict,
+    home_env,
+    hooks_guard_command,
+    msys,
+    norm,
+    posix,
+    short_name,
+    write,
+)
 
 FIXTURES = TESTS / "fixtures"
 GUARD_WIKI = TESTS / "guard-wiki"

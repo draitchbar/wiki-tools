@@ -5,9 +5,9 @@ recorded (tests/fixtures/clients/) run as guard fixtures, each a byte-for-byte
 copy in tests/fixtures/guard/ (test_guard.py's test_fixture runs them).
 """
 
+import hookjson
 import pytest
 
-import hookjson
 from conftest import TESTS, guard_verdict
 from test_guard import _bash_input, gw, subst  # noqa: F401
 

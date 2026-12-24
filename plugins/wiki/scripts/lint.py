@@ -350,9 +350,9 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
             pre.add(contract.field(c, "cite_prefix"))
         prefixes = [lower(x) for x in sorted(pre, key=_key) if x]
         for p in pages:
-            for s in contract.list_(wiki + "/" + p, "sources"):
-                dq = len(s) > 1 and s[0] == s[-1] == '"'
-                s = re.sub(r"[\"']$", "", re.sub(r"^[\"']", "", s))
+            for item in contract.list_(wiki + "/" + p, "sources"):
+                dq = len(item) > 1 and item[0] == item[-1] == '"'
+                s = re.sub(r"[\"']$", "", re.sub(r"^[\"']", "", item))
                 if dq:
                     s = _DQ_ESC.sub(r"\1", s)
                 if s.startswith(_SKIP_SRC):

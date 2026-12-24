@@ -96,7 +96,8 @@ def commit(plugin: str) -> str:
             # a repository further up.
             git_dir = rp[: -len(_CLONE_TAIL)] + "/.git"
             r = subprocess.run(["git", "--git-dir=" + git_dir, "rev-parse", "--short=12", "HEAD"],
-                               stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=env)
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=env,
+                               check=False)
             sha = r.stdout.decode("ascii", "replace").strip()
             if r.returncode == 0 and _HEX.fullmatch(sha):
                 return sha
@@ -118,8 +119,8 @@ def header(plugin: str) -> str:
                   % "holds a quote mark (' or a typographic one) or a control character"]
     elif os.name == "nt" and not _DRIVE.match(plugin):
         lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
-                  "Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "
-                  "{wiki} in skills). Do no wiki work; tell the user to install the plugin on a local drive."]
+                  ("Run the wiki's scripts as: no call is possible from a network or \\\\?\\ path (written "
+                   "{wiki} in skills). Do no wiki work; tell the user to install the plugin on a local drive.")]
     else:
         lines += ["Plugin root: '%s'   (written {plugin} in skills)" % plugin,
                   "Run the wiki's scripts as: %s -I -S -X utf8 '%s/scripts/wiki.py' <command> <args>   "

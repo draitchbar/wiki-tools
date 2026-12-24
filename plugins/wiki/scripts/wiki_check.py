@@ -195,7 +195,7 @@ class Check:
             try:
                 r = subprocess.run([exe] + (["-3"] if win else []) + ["-I", "-S", "-c", _PY_PROBE],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, timeout=30)
+                                   stderr=subprocess.DEVNULL, timeout=30, check=False)
                 out = r.stdout if r.returncode == 0 else b""
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -399,9 +399,8 @@ class Check:
         log = root + "/raw/sync-log.md"
         if os.path.isfile(log):
             keys = 0
-            for line in _read_lines(log):
-                if line.endswith("\r"):
-                    line = line[:-1]
+            for row in _read_lines(log):
+                line = row.removesuffix("\r")
                 if not line.startswith("last_checked_") or ":" not in line:
                     continue
                 keys += 1

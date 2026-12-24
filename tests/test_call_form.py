@@ -32,13 +32,13 @@ in halves until the case at fault is alone (_culprits).
 import itertools
 import json
 import os
-import shutil
 import re
+import shutil
 import subprocess
 
+import guard
 import pytest
 
-import guard
 from codebase_story import doc_regex_forms
 from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
 from test_guard import _link, _long_short, _place, gw, gw_read  # noqa: F401

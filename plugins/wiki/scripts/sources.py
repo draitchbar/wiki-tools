@@ -382,8 +382,8 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
 
 def contract_index(t: str, c: str) -> list[str]:
     """show's closing block: the contract's path and section names, and how to read them."""
-    return (["===== Contract %s =====" % c, "Not printed here. Its sections, in order (top: the frontmatter and "
-             "the text before the first ## heading):"] + ["- " + n for n in contract.section_names(c)]
+    return (["===== Contract %s =====" % c, ("Not printed here. Its sections, in order (top: the frontmatter and "
+                                           "the text before the first ## heading):")] + ["- " + n for n in contract.section_names(c)]
             + ["Read the ones a step needs with {wiki} sources contract %s --section <name> (repeatable; printed "
                "in contract order; quote a name with a space: --section 'List new'); the whole contract with "
                "{wiki} sources contract %s." % (t, t)])

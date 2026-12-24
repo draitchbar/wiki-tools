@@ -15,9 +15,9 @@ import contract
 import guard
 import pytest
 import sourcelib
-from test_guard_copilot_names import ARCHIVE, _inst, _wiki, claude, copilot, outcome
 
 from conftest import PLUGIN, TESTS, copytree, posix, write
+from test_guard_copilot_names import ARCHIVE, _inst, _wiki, claude, copilot, outcome
 
 FIXTURE = TESTS / "fixtures" / "google-mcp" / "tools.json"
 READS = "sources/copilot-reads.md"

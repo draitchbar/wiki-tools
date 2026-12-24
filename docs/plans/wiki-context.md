@@ -153,7 +153,7 @@ Linux and Windows; no bash in this design, so Copilot's PowerShell hook runner d
 | `.../ctx.py`, `SOURCE.md` | MCP-client wrapper; contract | 190 + 120 |
 | `plugins/wiki/agents/source-researcher.md`, `critic.md`, `plugins/wiki/skills/research/SKILL.md` | one sentence each | +3 |
 | tests (section 9) | | about 1,300 |
-| `mypy.ini`, `AGENTS.md`, `docs/adr.md`, `docs/setup.md`, `docs/sources.md`, `docs/layout.md`, `docs/roadmap.md`, `docs/plans/team-wiki.md`, new `docs/wiki-context.md` | lists, decisions, setup, the log, the trial's judging | about 170 |
+| `AGENTS.md`, `docs/adr.md`, `docs/setup.md`, `docs/sources.md`, `docs/layout.md`, `docs/roadmap.md`, `docs/plans/team-wiki.md`, new `docs/wiki-context.md` | lists, decisions, setup, the log, the trial's judging | about 170 |
 
 About 1,440 lines of maintained Python in 8 modules (review M5's estimate, after its cuts), each under ADR 22's 600. Module names carry a `wc_` prefix, unique among the plugin's and wrappers' module names, so `mypy` (strict, ADR 15) checks the folder like the other wrapper folders without a clash.
 

@@ -29,7 +29,19 @@ from unittest.mock import patch
 
 import pytest
 
-from conftest import BASH, IS_WIN, NO_MAINTENANCE, PLUGIN, SCRIPTS_P, TESTS, Story, call_main, git, posix, write
+from conftest import (
+    BASH,
+    IS_WIN,
+    NO_MAINTENANCE,
+    PLUGIN,
+    SCRIPTS_P,
+    TESTS,
+    Story,
+    call_main,
+    git,
+    posix,
+    write,
+)
 
 CODEBASE = PLUGIN / "sources" / "codebase"
 

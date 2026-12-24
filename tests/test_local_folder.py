@@ -22,8 +22,8 @@ import time
 from unittest.mock import patch
 
 import pytest
-
 import wiki
+
 from conftest import BASH, IS_WIN, PLUGIN, PLUGIN_P, SCRIPTS_P, call_main, git, norm, posix, write
 from test_call_form import _cf_root, _guard
 from test_guard import gw  # noqa: F401

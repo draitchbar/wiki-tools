@@ -13,9 +13,9 @@ import os
 import re
 import sys
 
+import contract
 import pytest
 
-import contract
 import sources
 from conftest import PLUGIN, PLUGIN_BASH, TESTS, call_main, copytree, git, posix, write
 

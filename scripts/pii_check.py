@@ -106,8 +106,8 @@ class Denylist:
     def __init__(self, text: str) -> None:
         self.terms: list[tuple[int, list[str]]] = []
         n = 0
-        for line in text.splitlines():
-            line = line.strip()
+        for row in text.splitlines():
+            line = row.strip()
             if not line or line.startswith("#"):
                 continue
             n += 1
@@ -191,7 +191,7 @@ def git(*args: str, binary: Literal[True]) -> bytes: ...
 
 def git(*args: str, binary: bool = False) -> bytes | str:
     r = subprocess.run(["git", "-c", "core.quotepath=off"] + list(args),
-                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                       stdin=subprocess.DEVNULL, capture_output=True, check=False)
     if r.returncode != 0:
         raise GitError("git %s: %s" % (" ".join(args[:2]),
                                        r.stderr.decode("utf-8", "replace").strip()))
@@ -271,7 +271,7 @@ def scan_pre_push(scan: Scan, remote: str, refs: str) -> None:
                 scan.text("tag %s line %d" % (lsha[:10], i), line)
         known = not ZERO.match(rsha) and subprocess.run(
             ["git", "cat-file", "-e", rsha + "^{commit}"], stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0
         if known:
             scan_range(scan, ["%s..%s" % (rsha, lsha)])
         else:

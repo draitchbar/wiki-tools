@@ -12,10 +12,23 @@ import pytest
 import save
 import save_merge
 
-from conftest import PLUGIN_P, git, guard_verdict, posix, write
-from test_guard import gbash, gw_read  # noqa: F401
 import save_wiki
-from save_wiki import CALL, Wiki, call_in, check, counted, file_url, names, out, refused, se, so, stub_git
+from conftest import PLUGIN_P, git, guard_verdict, posix, write
+from save_wiki import (
+    CALL,
+    Wiki,
+    call_in,
+    check,
+    counted,
+    file_url,
+    names,
+    out,
+    refused,
+    se,
+    so,
+    stub_git,
+)
+from test_guard import gbash, gw_read  # noqa: F401
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
@@ -312,7 +325,7 @@ def test_call_form_constants_match_guard():
 
 # Paths a save may need permission for that the call form or --allow
 # can't carry, and some it can (non-ASCII letters, , + % @ : inside).
-AWKWARD = ["_x/y.md", "a=b/c", "a=b.md", "@x.md", "a:b/c.md", "-x.md", "wiki/€.md", "wiki/a​b.md",
+AWKWARD = ["_x/y.md", "a=b/c", "a=b.md", "@x.md", "a:b/c.md", "-x.md", "wiki/€.md", "wiki/a\u200bb.md",
            "~x/y.md", "x/_y.md", "#x.md", "wiki/Æble.md", "wiki/a,b+c%d@e.test", ".hidden/x.md", "a:b.md",
            "x.md:y", "wiki/a..b.md", "1/2.md", "wiki/ünï cödé.md"]
 

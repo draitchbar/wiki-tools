@@ -6,13 +6,13 @@ import copy
 import dataclasses
 import json
 
-import pytest
-
 import ontology
 import pagelib
+import pytest
 import sourcelib
-from conftest import TESTS, copytree, git, posix, recorded, write
 from ontology import OntologyError
+
+from conftest import TESTS, copytree, git, posix, recorded, write
 
 WIKI = TESTS / "ontology-wiki"
 RECORDS = TESTS / "fixtures" / "ontology"
@@ -412,17 +412,17 @@ def test_show_none(wiki, cli):
 @pytest.mark.checks("ontology/show-unknown-type")
 def test_show_unknown(wiki, cli):
     r = cli("ontology", "show", "task", cwd=wiki)
-    assert (r.rc, r.out, r.err) == (1, b"", b"ontology: no type 'task'; the types are: person, organisation, offer, "
-                                            b"decision, meeting, topic.\n")
+    assert (r.rc, r.out, r.err) == (1, b"", (b"ontology: no type 'task'; the types are: person, organisation, offer, "
+                                            b"decision, meeting, topic.\n"))
 
 
 @pytest.mark.checks("ontology/show-malformed")
 def test_show_malformed(wiki, cli):
     write(wiki / "ontology.md", document(json.dumps(changed(("version", 0), ("cqs", 1)))))
     r = cli("ontology", "show", cwd=wiki)
-    assert (r.rc, r.out, r.err) == (1, b"", b"ontology: ontology.md has 2 problems:\n"
+    assert (r.rc, r.out, r.err) == (1, b"", (b"ontology: ontology.md has 2 problems:\n"
                                             b"- version: must be a whole number of 1 or more, not 0\n"
-                                            b"- cqs: must be a list, not 1\n")
+                                            b"- cqs: must be a list, not 1\n"))
 
 
 @pytest.mark.checks("ontology/outside-git")

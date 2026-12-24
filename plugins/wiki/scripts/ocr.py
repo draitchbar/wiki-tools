@@ -148,7 +148,7 @@ def _ocrmypdf(exe: str, langs: str, sidecar: str, pdf: str, tmp: str) -> int:
     # --skip-text leaves pages that already have text alone.
     try:
         return subprocess.run([exe, "--quiet", "-l", langs, "--skip-text", "--sidecar", sidecar,
-                               sourcelib.native(pdf), tmp], stdin=subprocess.DEVNULL, env=env).returncode
+                               sourcelib.native(pdf), tmp], stdin=subprocess.DEVNULL, env=env, check=False).returncode
     except OSError:
         return 1
 

@@ -2,9 +2,8 @@
 list, slugs and links are lint's, tested through its report (test_lint)."""
 
 import lint
-import pytest
-
 import pagelib
+import pytest
 
 
 def page(*lines):

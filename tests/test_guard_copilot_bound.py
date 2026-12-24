@@ -17,9 +17,9 @@ bound cases need a wiki of their own. Made-up servers only (docs/adr.md,
 
 import guard_copilot
 import pytest
-from test_guard_copilot_names import _inst, _wiki, claude, copilot, deciding, outcome
 
 from conftest import guard_verdict, posix, write
+from test_guard_copilot_names import _inst, _wiki, claude, copilot, deciding, outcome
 
 # Bound for Copilot: search by an @copilot item, read issue by a plain item
 # of a listed server (copilot_names), find project by a Claude literal and
@@ -267,6 +267,7 @@ def test_known_server_case(cp, tmp_path, guard_run):
 def _reads_plugin(tmp_path, monkeypatch, text):
     """The plugin with copilot-reads.md replaced by text (None: removed)."""
     import contract
+
     from test_copilot_reads import _plugin
 
     p = _plugin(tmp_path, [])

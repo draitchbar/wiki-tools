@@ -40,8 +40,8 @@ def untyped_notice() -> list[str]:
 
 
 def malformed_notice(problems: int) -> list[str]:
-    return [f"notice: ontology.md is malformed (problems: {problems}, listed by `{{wiki}} ontology show`) and not "
-            f"used: {_KEYS_ARE_UNTYPED}"]
+    return [(f"notice: ontology.md is malformed (problems: {problems}, listed by `{{wiki}} ontology show`) and not "
+            f"used: {_KEYS_ARE_UNTYPED}")]
 
 
 def type_name(page_type: str) -> str:

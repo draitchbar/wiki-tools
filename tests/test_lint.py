@@ -7,10 +7,10 @@ the call form, in both modes (docs/adr.md, 6)."""
 import datetime
 import re
 
-import pytest
-
 import lint
+import pytest
 import sourcelib
+
 from conftest import GMAIL_READER, TESTS, copytree, git, home_env, norm, posix, recorded, write
 
 TODAY = {"WIKI_LINT_TODAY": "2026-10-16"}
@@ -448,17 +448,17 @@ def q_out(tmp_path_factory, cli):
 
 
 @pytest.mark.parametrize("want", [pytest.param(t, id="lint/questions-" + n) for n, t in [
-    ("old", "### WARN: open questions older than 30 days (2)\n\n"
-            "- `q-2026-09-15-boundary` raised 2026-09-15 (31 days ago)\n"
-            "- `q-2026-09-01-vat-basis` raised 2026-09-01 (45 days ago)\n"),
-    ("markers", "### WARN: open question markers that don't match (2)\n\n"
-                "- `b.md`: marker q-2026-10-01-orphan-marker has no question in open-questions.md\n"
-                "- `q-2026-10-02-unmarked`: no page carries its marker\n"),
-    ("malformed", "### WARN: open-questions.md malformed (3)\n\n"
-                  "- `q-2026-09-01-vat-basis`: pages links to [[gone]], no such page\n"
-                  "- `q-2026-09-01-vat-basis`: duplicate ID; kind `guess` is not one of unclear, conflict, filing, suspicious; "
-                  "raised `soon` has no YYYY-MM-DD date\n"
-                  "- `Bad heading`: not a question ID (q-YYYY-MM-DD-<slug>)\n"),
+    ("old", ("### WARN: open questions older than 30 days (2)\n\n"
+             "- `q-2026-09-15-boundary` raised 2026-09-15 (31 days ago)\n"
+             "- `q-2026-09-01-vat-basis` raised 2026-09-01 (45 days ago)\n")),
+    ("markers", ("### WARN: open question markers that don't match (2)\n\n"
+                 "- `b.md`: marker q-2026-10-01-orphan-marker has no question in open-questions.md\n"
+                 "- `q-2026-10-02-unmarked`: no page carries its marker\n")),
+    ("malformed", ("### WARN: open-questions.md malformed (3)\n\n"
+                   "- `q-2026-09-01-vat-basis`: pages links to [[gone]], no such page\n"
+                   "- `q-2026-09-01-vat-basis`: duplicate ID; kind `guess` is not one of unclear, conflict, filing, suspicious; "
+                   "raised `soon` has no YYYY-MM-DD date\n"
+                   "- `Bad heading`: not a question ID (q-YYYY-MM-DD-<slug>)\n")),
     ("summary", "Errors: 0. Warnings: 7. Info: 0."),
 ]])
 def test_questions(want, q_out):

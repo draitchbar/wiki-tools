@@ -5,11 +5,11 @@ keep working; a both-client instance (the connector's literals plus Rovo
 v2's `mcp:` items and denies) selects the right names in each client.
 In-process (docs/adr.md, 6); made-up sites and server keys."""
 
-import pytest
-
 import contract
+import pytest
 import reader_checks
 import readers
+
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
 from test_guard_copilot_names import INST, copilot, deciding
 

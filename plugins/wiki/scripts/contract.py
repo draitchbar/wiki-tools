@@ -37,7 +37,7 @@ Output matches what the bash functions printed, byte for byte. --plugin
 names the plugin folder (default: this script's).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001  # the guard's modules get no style-only change (docs/adr.md, 16)
 
 import os
 import re

@@ -6,14 +6,14 @@ import dataclasses
 import json
 import os
 
-import pytest
-
 import ontology
 import pagelib
+import pytest
 import query
 import query_view
-from conftest import TESTS, copytree, git, posix, write
 from query import Conditions, Page, Wiki
+
+from conftest import TESTS, copytree, git, posix, write
 
 WIKI = TESTS / "ontology-wiki"
 MODEL = ontology.load(posix(WIKI))
@@ -90,8 +90,8 @@ def section(out, title):
     ("where-space", ["--where", "role:project manager"],
      ["- [[alex-sample]] (person) wiki/people/alex-sample.md: Alex Sample | role: project manager"]),
     ("where-first-colon", ["--where", "sources:web: example.com, about"],
-     ["- [[example-heat-ab]] (organisation) wiki/organisations/example-heat-ab.md: Example Heat AB"
-      " | sources: web: example.com, about"]),
+     [("- [[example-heat-ab]] (organisation) wiki/organisations/example-heat-ab.md: Example Heat AB"
+      " | sources: web: example.com, about")]),
     ("where-relation", ["--where", "about:heating"],
      [PUMP + " | about: [[heat-pump-offer-v3]], [[heating]] | status_as_of: 2026-10-12", VISIT + " | about: [[heating]]"]),
     *(("where-link-" + n, ["--where", "about:" + v, "--type", "meeting"], [VISIT + " | about: [[heating]]"])
@@ -108,8 +108,8 @@ def section(out, title):
     ("has-empty-list", ["--type", "offer", "--has", "related", "--where", "status:dropped"],
      ["- " + V2 + " | status: dropped | related: [[heating]] | status_as_of: 2026-10-10"]),
     ("has-inverse", ["--has", "offers"], [
-        "note: `offers` is the inverse of `offered_by`, the one pages hold: query `offered_by`, or `--page <name>` "
-        "for both.", "no pages"]),
+        ("note: `offers` is the inverse of `offered_by`, the one pages hold: query `offered_by`, or `--page <name>` "
+        "for both."), "no pages"]),
     ("deprecated-names", ["--type", "meeting_note", "--where", "date:2026-09-20"],
      ["note: `meeting_note` is deprecated, now `meeting`.", "note: `date` is deprecated, now `held_on`.",
       VISIT + " | held_on: 2026-09-20"]),
@@ -329,8 +329,8 @@ def test_odd_pages(wiki, ask):
                           "Heating offer\nsupersedes: v0\ndate: 2026-01-01\n")
     assert section(out, "Links to") == [
         "- offered_by: [[nobody]] (no such page)",
-        "- about: [[heating]] (offer) wiki/offers/heating.md: Heating offer or "
-        "[[heating]] (topic) wiki/topics/heating.md: Heating"]
+        ("- about: [[heating]] (offer) wiki/offers/heating.md: Heating offer or "
+        "[[heating]] (topic) wiki/topics/heating.md: Heating")]
 
 
 @pytest.mark.checks("query/page-links-index-and-log")

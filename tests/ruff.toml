@@ -1,0 +1,8 @@
+# The tests' lint: the parent's settings, fewer rules. They are outside type
+# checking (docs/adr.md, 15) and the size limits (docs/adr.md, 22). A nested
+# `select` drops the parent's `ignore`, so it is repeated here.
+extend = "../ruff.toml"
+
+[lint]
+select = ["E", "F", "W", "B", "C4", "PERF401", "I", "PLE", "ISC004", "RUF100"]
+ignore = ["E501", "C408"]

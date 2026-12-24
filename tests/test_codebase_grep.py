@@ -8,7 +8,7 @@ Each check is its own test, named by the literal first argument of
 has/chk/eq. A refusal one function of gitgrep.py decides without git is
 asked of that function (`direct`), with one whole call per function."""
 
-import shlex
+import shlex  # noqa: I001  # gitgrep needs codebase_story's sys.path
 import sys
 
 import pytest
@@ -279,7 +279,9 @@ def test_head_stops_a_slow_git(monkeypatch, capsys):
     its output blocks, and the call is refused (exit 1) with the subcommand
     and the limit, not left running."""
     import time
+
     import wrapperlib
+
     from codebase_story import gitrepo
     script = "import sys, time; print('a:1: x', flush=True); time.sleep(20)"
     real, kids = gitrepo.subprocess.Popen, []

@@ -324,8 +324,8 @@ def test_report_settings_broken(reported, tmp_path):
 def test_report_denies_wide(reported, tmp_path):
     """The widening note, only for a shell deny the guard enforces beyond the
     settings template's own (Bash(git push *))."""
-    wide = ("INFO", "the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a "
-            "command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for", "")
+    wide = ("INFO", ("the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a "
+             "command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for"), "")
     data = json.loads((PLUGIN / "templates/project-settings.json").read_text(encoding="utf-8"))
     assert "Bash(git push *)" in data["permissions"]["deny"]
     for more, want in (([], False), (["Read(./x/**)", "mcp__zz_srv__wipe"], False), (["Bash(rm *)"], True)):

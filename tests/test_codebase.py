@@ -225,8 +225,8 @@ def story(ctx):
     eq("codebase/refuse-range-rev", "codebase: 'ref..HEAD' is not a plain ref name.\n|1",
        direct(c, r.rev_name, "ref..HEAD"))
     # Through show: show-hash-range-bad.
-    eq("codebase/refuse-bad-range", ["codebase: 'L3-L1': the range must start at 1 or later and not end before it "
-                                     "starts.\n|1", "codebase: '3x' is not a line range Lx-Ly.\n|1"],
+    eq("codebase/refuse-bad-range", [("codebase: 'L3-L1': the range must start at 1 or later and not end before it "
+                                      "starts.\n|1"), "codebase: '3x' is not a line range Lx-Ly.\n|1"],
        [direct(c, gitrepo.rng, x) for x in ("L3-L1", "3x")])
     eq("codebase/refuse-unknown-rev", "1", cbx("code", "show", "deadbeef", "app/src/A.java"))
     eq("codebase/refuse-wrong-type", "1", cbx("mail", "status"))

@@ -57,7 +57,7 @@ def err(b: bytes) -> None:
 def run(argv: list[str], env: dict[str, str], data: bytes = b"") -> tuple[int, bytes, bytes]:
     """argv with env (never os.environ's changes), stdin data: (exit, out, err)."""
     try:
-        r = subprocess.run(argv, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        r = subprocess.run(argv, env=env, input=data, capture_output=True, check=False)
     except OSError as e:
         raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
     return r.returncode, r.stdout, r.stderr
@@ -422,7 +422,8 @@ def alive(pid: int) -> bool:
         if sys.platform == "win32":
             import ctypes
             k = ctypes.WinDLL("kernel32", use_last_error=True)
-            h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            # 0x1000: PROCESS_QUERY_LIMITED_INFORMATION
+            h = k.OpenProcess(0x1000, False, pid)  # noqa: FBT003  # a C function: no keywords
             if not h:
                 return ctypes.get_last_error() == 5  # access denied: it exists
             code = ctypes.c_ulong()

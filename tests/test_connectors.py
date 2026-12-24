@@ -10,16 +10,29 @@ form, and test_boundary_internal_error always does (docs/adr.md, 6)."""
 
 import sys
 
-import pytest
-
 import install_source
-import sources
+import pytest
 import sourcelib
 import wiki_check
 from wiki_settings import CLOUD_NOTE
-from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, call_main, cloud_on, copytree, git,
-                      home_env,
-                      msys, posix, reset_modules, write)
+
+import sources
+from conftest import (
+    GMAIL_DENY,
+    GMAIL_OPS,
+    GMAIL_T,
+    PLUGIN,
+    TESTS,
+    call_main,
+    cloud_on,
+    copytree,
+    git,
+    home_env,
+    msys,
+    posix,
+    reset_modules,
+    write,
+)
 
 P = posix(PLUGIN)
 GC = "mcp__Gmail__"
@@ -493,10 +506,10 @@ def test_show_unbound_cloud(tmp_path, cli):
     sessions on for the wiki)."""
     w = gw(tmp_path)
     cloud_on(w)
-    for remote, surface, hint in ((True, "cloud", "this instance has no reader binding yet; bind it in a local "
-                                                  "session.\n"),
-                                  (False, "local", "this instance has no reader binding yet; /wiki:bind-reader proton "
-                                                   "drafts it.\n")):
+    for remote, surface, hint in ((True, "cloud", ("this instance has no reader binding yet; bind it in a local "
+                                                   "session.\n")),
+                                  (False, "local", ("this instance has no reader binding yet; /wiki:bind-reader proton "
+                                                    "drafts it.\n"))):
         r = cli("sources", "show", "proton", cwd=w, env={"CLAUDE_CODE_REMOTE": "true"} if remote else None)
         o = r.out.decode("utf-8", "surrogateescape")
         assert r.rc == 0 and "Reader surface (this session: %s): " % surface in o and hint in o, o

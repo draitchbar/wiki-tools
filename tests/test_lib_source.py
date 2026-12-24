@@ -5,10 +5,10 @@ lib-source section; the bash library itself went in step K)."""
 
 import re
 
-import pytest
-
 import contract
+import pytest
 import sourcelib
+
 from conftest import TESTS, copytree, git, posix, write
 
 

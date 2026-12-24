@@ -533,7 +533,7 @@ def limited_denies(root: str, plugin: str | None) -> set[str]:
     pairs, free, on = sourcelib.cloud_setup(root, plugin)
     res: set[str] = set()
     for _, f in sourcelib.tools_instances(root, plugin) if pairs and not on else []:
-        res |= {sourcelib._fields(ln)[1] for ln in set(sourcelib.reader_rules(f, pairs, free, False))
+        res |= {sourcelib._fields(ln)[1] for ln in set(sourcelib.reader_rules(f, pairs, free, on=False))
                 - set(sourcelib.reader_rules(f))}
     return res
 
@@ -574,8 +574,8 @@ def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str])
         return full, []
     if wiki_settings.cloud(root).on:
         return full, ["cloud sessions: on for this wiki"]
-    res = ["cloud sessions: off for this wiki, so its bindings get no cloud-name rules but the denies of tools "
-           "bound only with a limit (.claude/settings.wiki.json, `cloud`)"]
+    res = [("cloud sessions: off for this wiki, so its bindings get no cloud-name rules but the denies of tools "
+            "bound only with a limit (.claude/settings.wiki.json, `cloud`)")]
     held = {tuple(ln.split("\t", 2)[:2]) for ln in have}
     gone: list[str] = []
     for ln in full:

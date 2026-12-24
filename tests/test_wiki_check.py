@@ -26,7 +26,19 @@ import save
 import session_start
 import wiki_check
 
-from conftest import GMAIL_READER, IS_WIN, PLUGIN, SCRIPTS, TESTS, cloud_on, copytree, git, home_env, posix, write
+from conftest import (
+    GMAIL_READER,
+    IS_WIN,
+    PLUGIN,
+    SCRIPTS,
+    TESTS,
+    cloud_on,
+    copytree,
+    git,
+    home_env,
+    posix,
+    write,
+)
 
 
 def text(r):
@@ -380,9 +392,9 @@ FAULTS = [  # name, change, text
      'FAIL permission rules missing from .claude/settings.json: "Bash(git push *)"'),
     ("plugin-disabled", _edit(SETTINGS, lambda s: s.replace('"wiki@wiki-tools": true', '"wiki@wiki-tools": false')),
      # The fix names both clients.
-     "- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
-     "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
-     "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it"),
+     ("- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
+      "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
+      "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it")),
     ("settings-uncommitted", _untrack(SETTINGS), "FAIL `.claude/settings.json` isn't committed"),
     ("roots-relative", _edit(".claude/sources/instances/scans.md", lambda s: s.replace("  - /x/scans", "  - relative/path")),
      "root 'relative/path' isn't an absolute path"),
@@ -565,11 +577,11 @@ def test_copilot_reads_broken_row(mk, tmp_path, monkeypatch):
     assert c.run() == 0
     warns = [ln for ln in c.out if "copilot-reads" in ln]
     assert warns == [
-        "- WARN the plugin's sources/copilot-reads.md: servers item 'server=b tools=' must be 'server=<key> "
-        "tools=<tool>[,<tool>...]' with an optional ' connector=<prefix><hex>-'; its tools don't pass; update "
-        "or reinstall the wiki plugin",
-        "- WARN the plugin's sources/copilot-reads.md: server 'a' is listed again in 'server=a tools=y'; that "
-        "row's tools don't pass; update or reinstall the wiki plugin"], warns
+        ("- WARN the plugin's sources/copilot-reads.md: servers item 'server=b tools=' must be 'server=<key> "
+         "tools=<tool>[,<tool>...]' with an optional ' connector=<prefix><hex>-'; its tools don't pass; update "
+         "or reinstall the wiki plugin"),
+        ("- WARN the plugin's sources/copilot-reads.md: server 'a' is listed again in 'server=a tools=y'; that "
+         "row's tools don't pass; update or reinstall the wiki plugin")], warns
 
 
 @pytest.mark.checks("wiki-check/lint-internal-error")

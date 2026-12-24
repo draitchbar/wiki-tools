@@ -17,7 +17,18 @@ import install_source
 import pytest
 import wiki
 
-from conftest import GMAIL_READER, IS_WIN, SCRIPTS, TESTS, call_main, git, norm, posix, recorded, write
+from conftest import (
+    GMAIL_READER,
+    IS_WIN,
+    SCRIPTS,
+    TESTS,
+    call_main,
+    git,
+    norm,
+    posix,
+    recorded,
+    write,
+)
 
 GM = "---\nkey: gmail\ntype: gmail\nlabels: X\n" + GMAIL_READER + "---\n"
 GM_FILE = ".claude/sources/instances/gmail.md"

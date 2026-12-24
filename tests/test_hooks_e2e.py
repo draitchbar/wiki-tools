@@ -31,8 +31,21 @@ from pathlib import Path
 import pytest
 import session_start
 
-from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
-                      hooks_guard_command, hooks_powershell_command, posix, write)
+from conftest import (
+    BASH,
+    IS_WIN,
+    PLUGIN_P,
+    TESTS,
+    call_main,
+    copytree,
+    git,
+    guard_verdict,
+    hooks_entries,
+    hooks_guard_command,
+    hooks_powershell_command,
+    posix,
+    write,
+)
 
 # The tails' message (M3), as hooks.json prints it on a failure.
 NO_PYTHON = (b"wiki guard: no Python 3.11 or later found as py -3 (Windows) or python3, "

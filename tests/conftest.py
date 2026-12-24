@@ -62,9 +62,10 @@ sys.path.insert(0, str(SCRIPTS))
 
 import contract  # noqa: E402
 import guard  # noqa: E402
-import process_starts  # noqa: E402
 import sourcelib  # noqa: E402
 import wiki_settings  # noqa: E402
+
+import process_starts  # noqa: E402
 
 
 def posix(p):

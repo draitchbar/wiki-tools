@@ -107,15 +107,14 @@ import wrapperlib  # noqa: E402
 
 # -I leaves this folder off sys.path: its sibling modules (docs/adr.md, 4).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gitcite  # noqa: E402
-import gitgrep  # noqa: E402
-import gitrepo  # noqa: E402
-
 import re  # noqa: E402
 import signal  # noqa: E402
 import time  # noqa: E402
 from collections.abc import Callable  # noqa: E402
 
+import gitcite  # noqa: E402
+import gitgrep  # noqa: E402
+import gitrepo  # noqa: E402
 from gitrepo import LOGIN, Repo, err, git_env, github_repo, lines, pick_account, tool  # noqa: E402
 from wrapperlib import Refused, out  # noqa: E402
 
@@ -130,8 +129,8 @@ _DASH = " (a regex that starts with - starts with a bracket instead: '[-]x')"
 FLAGS = {"grep": (*gitgrep.GREP, _DASH), "igrep": (*gitgrep.GREP, _DASH), "files": (*gitgrep.FILES, _DASH),
          "log": ({"-n": "a number of commits"}, "-n <k> (the newest k commits, k from 1 to 50) and no other flag",
                  ""),
-         "show": ({}, "no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
-                      "'<path>#Lx-Ly'", "")}
+         "show": ({}, ("no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
+                       "'<path>#Lx-Ly'"), "")}
 _VALUED = ("-e", "-x", "-A", "-B", "-C")
 SHOW_DEFAULT = 400
 SHOW_MAX = 600
@@ -148,7 +147,7 @@ _CITED = re.compile(r"(.+)#(L[0-9]{1,7}(?:-L?[0-9]{1,7})?)", re.ASCII | re.DOTAL
 
 # --- the operations ----------------------------------------------------------
 
-def op_status(r: Repo, args: list[str]) -> int:
+def op_status(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op so
     remote = r.remote()
     head = r.out1("rev-parse", "--verify", "--quiet", "HEAD") or "none"
     branch = r.out1("symbolic-ref", "--quiet", "--short", "HEAD") or "(detached)"
@@ -242,7 +241,7 @@ def gone(f: str) -> None:
         pass
 
 
-def op_fetch(r: Repo, args: list[str]) -> int:
+def op_fetch(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op so
     remote = r.remote()
     via, extra, env = _credentials(r, remote)
     cache, t0 = _marker(r)
@@ -504,7 +503,7 @@ def main(argv: list[str]) -> int:
     return wrapperlib.main("codebase", _main, argv)
 
 
-def _stop(signum: int, frame: object) -> None:
+def _stop(_signum: int, _frame: object) -> None:
     sys.exit(1)  # fetch's marker is removed on the way out
 
 
