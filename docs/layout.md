@@ -64,6 +64,11 @@ plugins/wiki/
     ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
     lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only)
+    pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, link targets, name folding, and `props`, the frontmatter as values
+    ontology.py                   `wiki.py ontology check|show`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
+    ontology_rules.py             the format of that JSON block, as rules; every problem names its JSON path
+    ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections
+    query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); the view holds the output text
     wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch
     merge_rules.py                the pure rules that resolve conflict hunks in raw/sync-log.md, wiki/index.md and page frontmatter dates (docs/adr.md, 27)

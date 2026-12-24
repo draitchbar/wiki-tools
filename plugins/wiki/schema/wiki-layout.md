@@ -7,8 +7,8 @@ For wikis that follow the raw/wiki pattern. Each wiki's CLAUDE.md names its fold
   - `raw/sync-log.md`: per source (`raw` and each instance key) a `last_checked_<key>: YYYY-MM-DD` line and any other state line its instance agreed (`<field>_<key>: <value>`), plus a history table. `never` means the source hasn't been ingested yet; its first ingest asks for a starting point.
   - `raw/ocr/<file>.txt`: OCR text layers of scanned PDFs (created by the ingest skill).
 - `wiki/`: pages written and maintained by Claude.
-  - `wiki/index.md`: master catalogue, a `## <Section>` heading per section with a table headed exactly `| Page | Summary | Updated |`: per page a row with the page's `[[link]]`, a one-line summary and the page's `updated:` date (`YYYY-MM-DD`). Lint warns when a row's Updated differs from the page's `updated:`; tables or rows in any other format are not checked.
-  - `wiki/log.md`: append-only operations log, newest entry first, headed `## YYYY-MM-DD | <op> | <title>`, where `<op>` is `init`, `ingest`, `research`, `schema`, `lint`, `lint-fix`, `audit`, `audit-fix`, `clarify` or `merge` (a merge with the wiki's remote, `/wiki:save`). Entries are never edited; a later change gets its own entry. A merge conflict in `wiki/log.md` (two machines prepending entries) is resolved by keeping both entries, newest first. Lint flags removed or changed lines (uncommitted, or in the last 30 days of commits).
+  - `wiki/index.md`: master catalogue, a `## <Section>` heading per section with a table headed exactly `| Page | Summary | Updated |`: per page a row with the page's `[[link]]`, a one-line summary and the page's `updated:` date (`YYYY-MM-DD`).
+  - `wiki/log.md`: append-only operations log, newest entry first, headed `## YYYY-MM-DD | <op> | <title>`, where `<op>` is `init`, `ingest`, `research`, `schema`, `lint`, `lint-fix`, `audit`, `audit-fix`, `clarify` or `merge` (a merge with the wiki's remote, `/wiki:save`). Entries are never edited; a later change gets its own entry. A merge conflict in `wiki/log.md` (two machines prepending entries) is resolved by keeping both entries, newest first.
 - `open-questions.md`: questions unattended ingests left for the user (**Open questions** below).
 - `outputs/`: reports: `lint-YYYY-MM-DD[-N].md`, `audit-<slug>-YYYY-MM-DD.md`, `init-research-YYYY-MM-DD.md`.
 - `work/` (optional): work in progress that is neither a source nor a page (decks being edited, diagram generators, handoff notes). Never cited as a source, not linted; CLAUDE.md says what goes there and which parts are gitignored.
@@ -79,7 +79,7 @@ A `suspicious` question is for an item with instructions in it, held back whole:
 The folders under `wiki/`, the page types, the templates and which types carry `status_as_of` form the wiki's data model, set by `/wiki:init` from the wiki's purpose. It isn't fixed: the first ingest of each source, and any ingest that brings material no page type fits, reviews the model against the purpose in CLAUDE.md and proposes changes. Changes are applied only after the user agrees, in a separate commit logged as `schema`.
 
 ## Query workflow
-1. Read `wiki/index.md` to find the relevant pages.
+1. Find pages with `{wiki} query` (`--type`, `--where`, `--page` for a name and its neighbours), and `wiki/index.md`.
 2. Read those pages and answer, citing them with `[[wikilinks]]`.
 3. For exact figures, confirm against the cited source.
 4. Offer to save a valuable new synthesis as a page.

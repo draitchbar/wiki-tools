@@ -1,0 +1,33 @@
+# Ontology v3
+
+## Types
+
+- `person` (`wiki/people/`): A named individual the project deals with. Required: `role`. Optional: `works_for`.
+- `organisation` (`wiki/organisations/`): A company or authority: supplier, bank, municipality.
+- `offer` (`wiki/offers/`): One version of a priced proposal from one organisation. Required: `offered_by`, `status`, `status_as_of`. Optional: `valid_until`, `supersedes`.
+- `decision` (`wiki/decisions/`): A choice made or pending, by whom and when. Required: `status`, `status_as_of`. Optional: `decided_on`, `decided_by`, `about`, `supersedes`.
+- `meeting` (`wiki/meetings/`): A dated meeting or call and what it settled. Required: `held_on`. Optional: `about`.
+- `topic` (`wiki/topics/`): A subject area that gathers pages: heating, financing.
+
+Types with `status_as_of`: `offer`, `decision`.
+
+## Relations
+
+- `supersedes`: `offer`, `decision` -> the same type, inverse `superseded_by`: This page replaces the target as current.
+- `offered_by`: `offer` -> `organisation`, inverse `offers`: The organisation that made the offer.
+- `decided_by`: `decision` -> `person`, inverse `decided`: Who took the decision.
+- `about`: `decision`, `meeting` -> `offer`, `topic`, inverse `discussed_in`: The offer or topic discussed.
+- `works_for`: `person` -> `organisation`, inverse `staff`: Employer or principal.
+
+## Questions the wiki must answer
+
+- `open-decisions`: Which decisions are still open, and since when? `{wiki} query --cq open-decisions`
+- `current-offers`: Which offers are current, and which version did each replace? `{wiki} query --cq current-offers`
+- `supplier-offers`: Which offers has a given supplier made? `{wiki} query --cq supplier-offers`
+- `who-decided`: Who decided what, and on which offer? `{wiki} query --cq who-decided`
+- `why-chosen`: Why did we pick one supplier over another? (no query: read the pages)
+
+## Deprecated
+
+- `meeting_note` (type, since v3): use `meeting`; one type for meetings and calls
+- `date` (field, since v3): use `held_on`; one date field per meaning

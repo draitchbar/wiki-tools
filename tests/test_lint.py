@@ -7,7 +7,9 @@ the call form, in both modes (docs/adr.md, 6)."""
 import datetime
 import re
 
+import lint
 import pytest
+import sourcelib
 
 from conftest import GMAIL_READER, TESTS, copytree, git, home_env, norm, posix, recorded, write
 
@@ -511,3 +513,59 @@ def test_questions_more(tmp_path, cli):
     assert "- `q-2026-10-05-later`: raised 2026-12-01 is in the future" in out
     assert out.count("`q-2026-10-09-dup`: no page carries its marker") == 1
     assert "has no question" not in out
+
+
+# --- a wiki with an ontology.md (ontology_check's findings: test_ontology_check.py) ---
+
+@pytest.fixture
+def onto(tmp_path, monkeypatch):
+    """The clean wiki, in a repository without commits: git answers nothing."""
+    for module in (lint, sourcelib):
+        monkeypatch.setattr(module, "git", lambda root, *args: (1, ""))
+    w = copytree(TESTS / "ontology-wiki", tmp_path / "onto")
+    git(w, "init", "-q")
+    return w
+
+
+def _swap(f, old, new):
+    t = f.read_text(encoding="utf-8")
+    assert old in t
+    write(f, t.replace(old, new, 1))
+
+
+@pytest.mark.checks("lint/ontology-clean", "lint/ontology-sections", "lint/ontology-status-once",
+                    "lint/ontology-broken-link-once")
+def test_ontology_sections(onto, cli):
+    """The ontology's findings come before the clusters and count in the
+    header; a missing required status_as_of, a missing target and a page
+    without a type are reported once."""
+    out = text(cli("lint", cwd=onto, env=TODAY))
+    assert re.search(r"Pages: \d+\. Errors: 0\. Warnings: \d+\. Info: 0\.", out), out
+    warnings = int(re.search(r"Warnings: (\d+)", out).group(1))
+    loan = onto / "wiki/decisions/choose-loan.md"
+    _swap(loan, "status_as_of: 2026-08-25\n", "")
+    _swap(loan, "status: decided", "status: maybe")
+    _swap(onto / "wiki/meetings/site-visit.md", "[[heating]]", "[[nowhere]]")
+    _swap(onto / "wiki/topics/financing.md", "type: topic\n", "")
+    out = text(cli("lint", cwd=onto, env=TODAY))
+    assert "Errors: 3. Warnings: %d. Info: 0." % (warnings + 1) in out, out
+    assert out.count("status_as_of") == 1 and out.count("nowhere") == 1 and out.count("financing.md`: ") == 1
+    assert ("### ERROR: missing fields the page type requires (1)\n\n- `decisions/choose-loan.md`: missing or empty "
+            "`status_as_of`, required for type `decision`\n\n### WARN: values of the wrong kind (1)\n\n"
+            "- `decisions/choose-loan.md`: `status` is `maybe`, not one of `open`, `decided`, `dropped`\n\n"
+            "## Clusters") in out
+
+
+@pytest.mark.checks("lint/ontology-status-types", "lint/ontology-malformed", "lint/ontology-malformed-templates")
+def test_ontology_status_types(onto, cli):
+    """The data model says which types may carry status_as_of, not the
+    templates; a malformed one is one error, and the templates say."""
+    write(onto / "templates/person.md", "---\nstatus_as_of: x\n---\n")
+    model = '"required": ["held_on"], "optional": ["about"'
+    _swap(onto / "ontology.md", model, model + ', "status_as_of"')
+    out = text(cli("lint", cwd=onto, env=TODAY))
+    assert "`meetings/site-visit.md` (meeting): no `status_as_of`" in out and "(person): no" not in out
+    write(onto / "ontology.md", "# Ontology\n")
+    out = text(cli("lint", cwd=onto, env=TODAY))
+    assert "Errors: 1. " in out and "### ERROR: ontology.md malformed (1)" in out
+    assert "(meeting): no" not in out and "`people/jane-doe.md` (person): no `status_as_of`" in out

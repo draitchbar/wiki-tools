@@ -1,6 +1,6 @@
 # Plan: a wiki ontology (wiki-ontology)
 
-Status: design, 2026-12-13, approved by the owner; from three competing designs (A smallest change, B one shared module, C ontology notes in the vault), graded and distilled with A as the backbone, then reviewed in three rounds until no blocker or major was left (see [Review outcomes](#review-outcomes)). Indexed in [the roadmap](../roadmap.md) as **A wiki ontology**. Deleted when phase P4 is done; the decisions then go to `docs/adr.md` as a new decision.
+Status: **P1 and P2 built** (2026-12-24, in one pull request; what differs from the text below: [As built](#as-built)), P3 and P4 left. Design 2026-12-13, approved by the owner; from three competing designs (A smallest change, B one shared module, C ontology notes in the vault), graded and distilled with A as the backbone, then reviewed in three rounds until no blocker or major was left (see [Review outcomes](#review-outcomes)). Indexed in [the roadmap](../roadmap.md) as **A wiki ontology**. Deleted when phase P4 is done; the decisions then go to `docs/adr.md` as a new decision.
 
 **TL;DR**
 - A wiki may describe its data model in `ontology.md` at its root, one JSON block: page types, fields, typed relations, competency questions and deprecations. A wiki without one behaves as today.
@@ -10,6 +10,18 @@ Status: design, 2026-12-13, approved by the owner; from three competing designs 
 - Delivery: P1 format and checks, P2 query, P3 creation, change and review, P4 drift signals. No spike.
 
 AGENTS.md names no modules any more, so the five new ones need no change there (section 10).
+
+## As built
+What P1 and P2 settled differently or more exactly, for P3 and P4:
+- **Modules:** `ontology_rules.py` (the format's rules) and `query_view.py` (output text) are split off, by responsibility. `AGENTS.md` no longer lists modules by name, so P3's needs no change there.
+- **No message names `migrate`, `/wiki:init review` or `data-model.md`** yet; "deprecated in use" names the replacement. P3 adds the pointers.
+- **A CQ's `query` may name deprecated terms and replaced enum values** (section 1's text, not the table's "only live terms"): deprecating a term must not make the file unloadable. `query --cq` follows the chain; P4 adds the signal.
+- **Also refused:** a type named `same`; a `folder` that starts with `wiki/`; an empty CQ `query`; a `where` value outside its enum; a `replaced_values` target that is not in `values` (so a later rename also updates the older entries).
+- **Names** compare through `pagelib.fold`; a `+` or `#` that ends a word counts, so C, C++ and C# are three names.
+- **A page of a deprecated type** gets one WARN with the replacement and what the page lacks for it, no ERROR for missing fields.
+- **The log entry** must name `ontology v<N>` in its heading, which P3's init and change procedure must write.
+- **`props`** drops YAML comments (`#` after a space, outside quotes) and doesn't report keys it can't read (one with a space); derive needs those (P3).
+- **The fixture** `tests/ontology-wiki/` is a clean wiki; tests plant their problems in copies.
 
 ## Goal and requirements
 Formalize each wiki's logical schema (today: prose in CLAUDE.md "Pages" plus `templates/<type>.md`, from which lint learns the `status_as_of` types, `plugins/wiki/scripts/lint.py:150-167`) into an explicit, machine-readable **ontology** created by `/wiki:init`, for more scalable and intelligent search and upkeep; and define how it is **reviewed and updated** as the wiki evolves.

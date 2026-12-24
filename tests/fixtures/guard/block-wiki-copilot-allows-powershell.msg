@@ -1,1 +1,1 @@
-wiki guard: wiki.py copilot-allows can't be run from a tool call: the user writes Copilot's saved approvals, in a terminal outside the session. A session runs only: decode-download expand-saved file-snapshot lint ocr run save sources sync-status wiki-check.
+wiki guard: wiki.py copilot-allows can't be run from a tool call: the user writes Copilot's saved approvals, in a terminal outside the session. A session runs only: decode-download expand-saved file-snapshot lint ocr ontology query run save sources sync-status wiki-check.

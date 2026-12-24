@@ -62,6 +62,8 @@ ACCEPTED = [
     # A contract section name with a space (sources contract --section, #228).
     ("text-with-space", "sources contract jira --section 'List new'",
      ["sources", "contract", "jira", "--section", "List new"]),
+    # A page's name as query takes it: a quoted space and a non-ASCII letter.
+    ("query-page-name", "query --page 'Søren Example'", ["query", "--page", "Søren Example"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
     ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",

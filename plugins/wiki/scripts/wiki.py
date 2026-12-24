@@ -6,7 +6,7 @@
 <py> is `py -3` on Windows, `python3` elsewhere. Commands:
 
   sources, lint, wiki-check, save, file-snapshot, sync-status,
-  decode-download, expand-saved, ocr
+  decode-download, expand-saved, ocr, ontology, query
                       the module's main(argv), in-process, argv unchanged
   copilot-allows [--write]
                       the user's: the wiki's allows as Copilot CLI's saved
@@ -116,6 +116,7 @@ sys.path.insert(0, HERE)
 MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
            "file-snapshot": "file_snapshot", "sync-status": "sync_status",
            "decode-download": "decode_download", "expand-saved": "expand_saved", "ocr": "ocr",
+           "ontology": "ontology", "query": "query",
            "copilot-allows": "copilot_allows"}
 # The variable `run` sets for every wrapper: this folder (wrapperlib's).
 WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
