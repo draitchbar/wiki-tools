@@ -38,6 +38,9 @@ schema in schema/wiki-layout.md):
          templates/<type>.md, has a status_as_of field), `sources:`
          entries that match no source of the wiki (only once it has
          .claude/sources/instances/)
+In a wiki with an ontology.md, ontology_check.lint_sections adds its findings,
+and the data model, not the templates, says which types carry status_as_of (a
+missing required one is that module's ERROR, not an INFO).
 A status_as_of older than 90 days is a warning on any page but one with
 as_of: (a dated analysis, historical by design: no stale findings).
 
@@ -262,11 +265,13 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
         today = parse_today(today_s)
     except ValueError:
         raise Die("bad WIKI_LINT_TODAY '%s'" % today_s) from None
-    stypes = status_types(root)
 
     all_ = pages_of(wiki)
     pages = [p for p in all_ if p not in ("index.md", "log.md")]
     texts = {p: read_text(wiki + "/" + p) for p in all_}
+    import ontology_check
+    onto = ontology_check.lint_sections(root, texts)
+    stypes = status_types(root) if onto.status_types is None else onto.status_types
     slugs = [(slug_of(p), p) for p in all_]
     links = [(p, t) for p in all_ for t in links_of(texts[p])]
     known = {s for s, _ in slugs}
@@ -402,10 +407,10 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                  % (le.hash, le.when, le.lines, le.ages_out)
                  for le in (log_history(root) if history is None else history))
 
-    n_err = len(e_nofm) + len(e_fields) + len(e_broken) + len(e_log)
+    n_err = len(e_nofm) + len(e_fields) + len(e_broken) + len(e_log) + onto.errors
     n_warn = (len(w_orphan) + len(w_noindex) + len(w_idxdate) + len(w_nosrc) + len(w_dates)
-              + len(w_stale) + len(w_qold) + len(w_qmark) + len(w_qbad))
-    n_info = len(i_status) + len(i_srcprefix)
+              + len(w_stale) + len(w_qold) + len(w_qmark) + len(w_qbad) + onto.warnings)
+    n_info = len(i_status) + len(i_srcprefix) + onto.infos
     o = ["## Mechanical checks: %s (%s)" % (root.rstrip("/").rsplit("/", 1)[-1], today_s), "",
          "Pages: %d. Errors: %d. Warnings: %d. Info: %d." % (len(pages), n_err, n_warn, n_info)]
     for lines, title in ((e_nofm, "ERROR: missing frontmatter"),
@@ -425,6 +430,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                          (i_srcprefix, "INFO: citations with no matching source")):
         if lines:
             o += ["", "### %s (%d)" % (title, len(lines)), ""] + lines
+    o += onto.lines
 
     # Clusters for the judgement pass: one per top-level folder of wiki/.
     cl: dict[str, list[str]] = {}

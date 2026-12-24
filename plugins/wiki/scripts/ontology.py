@@ -1,5 +1,6 @@
 """ontology.py: a wiki's data model, `ontology.md` at the wiki's root.
 
+  {wiki} ontology check ['<page>'...]
   {wiki} ontology show [<type>]
 
 `ontology.md` holds prose for the reader and exactly one ```json block: the
@@ -16,8 +17,9 @@ BUILTIN fields) is in one namespace. A relation is written on the page in
 its own direction only; its inverse is the name of the same link seen from
 the target.
 
-Exit 0, also without an ontology.md; 1 for a malformed one or an unknown
-type; 2 for bad usage; 3 for an internal error.
+Exit 0, also without an ontology.md; 1 for a malformed one, an unknown type
+or page, or an error `check` (ontology_check.py) finds; 2 for bad usage; 3
+for an internal error.
 """
 
 from __future__ import annotations
@@ -358,7 +360,12 @@ def show_type(model: Ontology, page_type: str) -> str:
 
 # --- the command ---------------------------------------------------------------
 
-USAGE = "usage: {wiki} ontology show [<type>]"
+USAGE = "usage: {wiki} ontology check ['<page>'...] | show [<type>]"
+
+
+def _check(root: str, args: list[str]) -> int:
+    import ontology_check  # it imports this module
+    return ontology_check.check(root, args)
 
 
 def _show(root: str, args: list[str]) -> int:
@@ -375,7 +382,8 @@ def _show(root: str, args: list[str]) -> int:
 
 
 # Subcommand -> (the most arguments it takes, None for any number; its function of the root and them).
-COMMANDS: dict[str, tuple[int | None, Callable[[str, list[str]], int]]] = {"show": (1, _show)}
+COMMANDS: dict[str, tuple[int | None, Callable[[str, list[str]], int]]] = {
+    "check": (None, _check), "show": (1, _show)}
 
 
 def _main(argv: list[str]) -> int:

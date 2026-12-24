@@ -388,7 +388,7 @@ def test_skeleton():
     ("none", []), ("unknown", ["migrate"]), ("too-many", ["show", "offer", "meeting"]), ("option", ["show", "--all"]))])
 def test_usage(args, wiki, cli):
     r = cli("ontology", *args, cwd=wiki)
-    assert (r.rc, r.out, r.err) == (2, b"", b"usage: {wiki} ontology show [<type>]\n")
+    assert (r.rc, r.out, r.err) == (2, b"", b"usage: {wiki} ontology check ['<page>'...] | show [<type>]\n")
 
 
 @pytest.mark.checks("ontology/show-no-ontology")

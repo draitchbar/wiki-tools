@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import unicodedata
 from typing import NamedTuple
 
 # -I leaves this folder off sys.path.
@@ -73,6 +74,14 @@ def slug_of(p: str) -> str:
     if b.endswith(".md"):
         b = b[:-3]
     return lower(b)
+
+
+def fold(name: str) -> str:
+    """The name as names are compared: NFKC, casefolded, every run of
+    characters that are not letters, digits or marks one space, stripped."""
+    folded = unicodedata.normalize("NFKC", name).casefold()
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LM" or unicodedata.category(c) == "Nd" else " "
+                            for c in folded).split())
 
 
 def links_of(text: str) -> list[str]:
