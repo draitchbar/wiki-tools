@@ -2,7 +2,14 @@
 fault fails (formerly the wiki-check section of run-tests.sh). The good
 wiki is built once; each fault gets its own copy. Every case runs
 in-process in both modes; the tests marked boundary also run through the
-call form in both modes (docs/adr.md, 6)."""
+call form in both modes (docs/adr.md, 6).
+
+To start few git processes, slow on Windows (#123): tests that only read
+the good wiki's report share one run (`good_out`); a case one method of
+Check decides calls that method (`bare`), with one case per method through
+the command; and the parts in _REAL answer without a process, but for the
+tests about them. The `cloud` section's and the settings denies' lines are
+wiki_settings.report's, tested in test_wiki_settings.py."""
 
 import datetime
 import json
@@ -12,6 +19,7 @@ import shutil
 import subprocess
 import sys
 
+import contract
 import lint
 import pytest
 import save
@@ -81,22 +89,58 @@ def wc(cli, w, env=None):
     return cli("wiki-check", cwd=w, env=env)
 
 
-# The tests about check 10, the hooks' Python, probe it for real; every other
-# in-process run gets the answer hook_python's shim would give, without
-# starting it (a `py.cmd` start on Windows). Launcher runs keep the real probe.
-# A name here that is no test of this module fails every test (a renamed probe
-# test would otherwise be stubbed and still pass).
-_PROBED = {"test_good", "test_hooks_python", "test_hooks_python_real"}
+@pytest.fixture(scope="module")
+def good_out(good, cli, tmp_path_factory):
+    """The report on the good wiki, unchanged, with an empty HOME: one run,
+    nothing stubbed, for the tests that look for a line in it (or for none)."""
+    home = tmp_path_factory.mktemp("good-home")
+    (home / ".claude").mkdir()
+    r = wc(cli, good[1], env=dict(home_env(posix(home)), HOME=posix(home)))
+    assert r.rc == 0 and r.err == b"", r
+    return text(r)
+
+
+def bare(root, files=(), dirty=()):
+    """A Check of the folder root for calling one of its methods: the
+    fields __init__ asks git for are given (files: the tracked paths, dirty:
+    those with uncommitted changes)."""
+    c = wiki_check.Check.__new__(wiki_check.Check)
+    c.plugin_shown = c.plugin = posix(PLUGIN)
+    c.here = c.plugin + "/scripts"
+    c.root, c.files, c.dirty, c.fails, c.out = posix(root), list(files), set(dirty), 0, []
+    return c
+
+
+# What starts a process in every run but only these tests look at; every
+# other in-process run gets the answer the good wiki would, without the
+# process. Launcher runs keep the real ones. A name here that is no test of
+# this module fails every test (a renamed test would otherwise be stubbed
+# and still pass).
+_REAL = {
+    # Check 10, the hooks' Python (a `py.cmd` start on Windows).
+    "probe": {"test_good", "test_hooks_python", "test_hooks_python_real"},
+    # lint's git calls: wiki/log.md's past commits and its uncommitted change.
+    "log": {"test_good", "test_git_calls", "test_log_history", "test_copilot_approvals_git_call"},
+    # The plugin's commit, in the last line.
+    "commit": {"test_good", "test_git_calls", "test_plugin_root"},
+}
 
 
 @pytest.fixture(autouse=True)
-def _hooks_probe(request, monkeypatch):
-    missing = sorted(n for n in _PROBED if not callable(getattr(request.module, n, None)))
-    assert not missing, "_PROBED names no test of this module: %s" % missing
-    if request.node.originalname not in _PROBED:
+def _stubs(request, monkeypatch):
+    missing = sorted(n for ns in _REAL.values() for n in ns if not callable(getattr(request.module, n, None)))
+    assert not missing, "_REAL names no test of this module: %s" % missing
+    name = request.node.originalname
+    if name not in _REAL["probe"]:
         v = sys.version_info
         line = "the hooks find Python %d.%d.%d %s" % (v[0], v[1], v[2], posix(sys.executable))
         monkeypatch.setattr(wiki_check.Check, "hooks_python", lambda self: self.ok(line))
+    if name not in _REAL["log"]:
+        real = lint.git
+        monkeypatch.setattr(lint, "git", lambda root, *args: (0, "") if args[0] in ("log", "diff")
+                            else real(root, *args))
+    if name not in _REAL["commit"]:
+        monkeypatch.setattr(session_start, "commit", lambda plugin: "0" * 12)
 
 
 @pytest.fixture(autouse=True)
@@ -195,12 +239,6 @@ def test_renamed(mk, cli, monkeypatch):
 @pytest.mark.parametrize("body,fails", [
     pytest.param('. "${0%/*}/../../../../../plugin/scripts/lib-source.sh"\necho x\n', True,
                  id="wiki-check/local-sh-sources-lib-source"),
-    pytest.param('#!/usr/bin/env bash\n  source "$HOME/x/lib-source.sh"\n', True,
-                 id="wiki-check/local-sh-sources-lib-source-source"),
-    pytest.param('#!/usr/bin/env bash\ncd "${0%/*}" && . ../lib-source.sh\n', True,
-                 id="wiki-check/local-sh-sources-lib-source-after-and"),
-    pytest.param('#!/usr/bin/env bash\nset -u; source lib-source.sh\n', True,
-                 id="wiki-check/local-sh-sources-lib-source-after-semicolon"),
     pytest.param('#!/usr/bin/env bash\n# once used lib-source.sh\necho "lib-source.sh"; echo . lib\n', False,
                  id="wiki-check/local-sh-plain"),
 ])
@@ -220,6 +258,20 @@ def test_local_sh_lib_source(body, fails, mk, cli):
             "has. Fix: port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)\n")
     assert (line in out) == fails, out
     assert ("FAIL" in out) == fails, out
+
+
+@pytest.mark.parametrize("body", [
+    pytest.param('#!/usr/bin/env bash\n  source "$HOME/x/lib-source.sh"\n',
+                 id="wiki-check/local-sh-sources-lib-source-source"),
+    pytest.param('#!/usr/bin/env bash\ncd "${0%/*}" && . ../lib-source.sh\n',
+                 id="wiki-check/local-sh-sources-lib-source-after-and"),
+    pytest.param('#!/usr/bin/env bash\nset -u; source lib-source.sh\n',
+                 id="wiki-check/local-sh-sources-lib-source-after-semicolon"),
+])
+def test_lib_source_spellings(body, tmp_path):
+    """The other spellings, on the check's own expression."""
+    f = write(tmp_path / "fetch.sh", body)
+    assert any(wiki_check._LIB_SOURCE.search(ln) for ln in contract._lines(posix(f)))
 
 
 def _fake_python(d, sh, cmd):
@@ -242,40 +294,48 @@ def _git_only(d):
 
 
 @pytest.mark.checks("wiki-check/hooks-python-real")
-def test_hooks_python_real(good, cli):
+def test_hooks_python_real(tmp_path):
     """The one case with the machine's own `py -3` / `python3` (every other
-    wiki-check runs with hook_python's, or in-process with _hooks_probe's
-    answer): found, 3.11 or later, as the hooks need it."""
-    out = text(wc(cli, good[1], {"PATH": os.environ.get("PATH", "")}))
-    assert re.search(r"^- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ ", out, re.M), out
+    wiki-check runs with hook_python's, or in-process with _stubs' answer):
+    found, 3.11 or later, as the hooks need it."""
+    c = bare(tmp_path)
+    c.hooks_python()
+    assert len(c.out) == 1 and re.match(r"- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ ", c.out[0]), c.out
 
 
 @pytest.mark.checks("wiki-check/hooks-python-found", "wiki-check/hooks-python-old",
                     "wiki-check/hooks-python-fails", "wiki-check/hooks-python-missing")
-def test_hooks_python(good, cli, tmp_path, hook_python):
+def test_hooks_python(tmp_path, hook_python, monkeypatch):
     """Check 10: the Python the hooks start (`py -3` on Windows, `python3`
     elsewhere, from PATH), found, too old, failing or missing; each failure
     with the fix."""
     label = "py -3" if IS_WIN else "python3"
     path = os.environ.get("PATH", "")
-    out = text(wc(cli, good[1], hook_python.env()))
+
+    def probe(path):
+        monkeypatch.setenv("PATH", path)
+        c = bare(tmp_path)
+        c.hooks_python()
+        assert len(c.out) == 1, c.out
+        return c.fails, c.out[0]
+
+    fails, line = probe(hook_python.env()["PATH"])
     exe = re.escape(posix(sys.executable))
-    assert re.search(r"^- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ %s$" % exe, out, re.M), out
-    assert "Failures: 0." in out
+    assert fails == 0 and re.fullmatch(r"- PASS the hooks find Python 3\.[0-9]+\.[0-9]+ %s" % exe, line), line
     old = _fake_python(tmp_path / "old", 'echo "3.9.0 /opt/py/python3"', "echo 3.9.0 /opt/py/python3")
-    out = text(wc(cli, good[1], {"PATH": str(old) + os.pathsep + path}))
-    assert ("- FAIL the hooks find Python 3.9.0 as `%s` (/opt/py/python3), older than 3.11. Fix: install "
-            "Python 3.11" % label) in out
-    assert "until then the guard refuses every call and the SessionStart hooks fail" in out
-    assert "Failures: 1." in out
-    fails = _fake_python(tmp_path / "fails", "exit 1", "exit /b 1")
-    out = text(wc(cli, good[1], {"PATH": str(fails) + os.pathsep + path}))
-    assert "- FAIL the hooks find no Python as `%s`. Fix: install Python 3.11" % label in out
-    out = text(wc(cli, good[1], {"PATH": _git_only(tmp_path / "gitonly")}))
-    assert "- FAIL the hooks find no Python as `%s`. Fix: install Python 3.11" % label in out
+    fails, line = probe(str(old) + os.pathsep + path)
+    assert fails == 1 and line.startswith(
+        "- FAIL the hooks find Python 3.9.0 as `%s` (/opt/py/python3), older than 3.11. Fix: install "
+        "Python 3.11" % label), line
+    assert "until then the guard refuses every call and the SessionStart hooks fail" in line
+    failing = _fake_python(tmp_path / "fails", "exit 1", "exit /b 1")
+    for p in (str(failing) + os.pathsep + path, _git_only(tmp_path / "gitonly")):
+        fails, line = probe(p)
+        assert fails == 1 and line.startswith(
+            "- FAIL the hooks find no Python as `%s`. Fix: install Python 3.11" % label), line
     if IS_WIN:
         assert ("with its py launcher (a Python without the launcher, from conda, scoop or uv, needs the "
-                "launcher installed too)") in out
+                "launcher installed too)") in line
 
 
 @pytest.mark.checks("wiki-check/hooks-python-floor")
@@ -319,7 +379,10 @@ FAULTS = [  # name, change, text
     ("missing-permission", _drop_line(SETTINGS, "Bash(git push *)"),
      'FAIL permission rules missing from .claude/settings.json: "Bash(git push *)"'),
     ("plugin-disabled", _edit(SETTINGS, lambda s: s.replace('"wiki@wiki-tools": true', '"wiki@wiki-tools": false')),
-     "FAIL plugin `wiki@wiki-tools` is not enabled"),
+     # The fix names both clients.
+     "- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
+     "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
+     "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it"),
     ("settings-uncommitted", _untrack(SETTINGS), "FAIL `.claude/settings.json` isn't committed"),
     ("roots-relative", _edit(".claude/sources/instances/scans.md", lambda s: s.replace("  - /x/scans", "  - relative/path")),
      "root 'relative/path' isn't an absolute path"),
@@ -353,7 +416,12 @@ FAULTS = [  # name, change, text
 ]
 
 
-@pytest.mark.parametrize("change,want", [pytest.param(c, t, id="wiki-check/" + n) for n, c, t in FAULTS])
+# A fault whose text covers a second check carries both names.
+_ALSO = {"plugin-disabled": [pytest.mark.checks("wiki-check/plugin-disabled", "wiki-check/not-enabled-both-clients")]}
+
+
+@pytest.mark.parametrize("change,want", [pytest.param(c, t, id="wiki-check/" + n, marks=_ALSO.get(n, []))
+                                         for n, c, t in FAULTS])
 def test_fault(change, want, mk, cli, tmp_path):
     w = mk("f")
     change(w)
@@ -530,12 +598,10 @@ SAVE_GOOD = '{"save": {"enabled": true, "url": "https://example.com/wiki.git", "
 
 
 @pytest.mark.checks("wiki-check/save-off", "wiki-check/save-gitignore-line")
-def test_save_off(good, cli):
-    out = text(wc(cli, good[1]))
-    assert "- INFO saving to the wiki's remote is off (no `.claude/settings.wiki.json`)" in out
+def test_save_off(good_out):
+    assert "- INFO saving to the wiki's remote is off (no `.claude/settings.wiki.json`)" in good_out
     assert ("- INFO `.gitignore` lacks `!.claude/settings.wiki.json`, so it can't be committed; add the line "
-            "before turning saving or cloud sessions on") in out
-    assert "Failures: 0." in out
+            "before turning saving or cloud sessions on") in good_out
 
 
 def _saving(w, cfg=SAVE_GOOD, attrs=True, commit=True):
@@ -548,10 +614,12 @@ def _saving(w, cfg=SAVE_GOOD, attrs=True, commit=True):
         git(w, "commit", "-qm", "save")
 
 
-@pytest.mark.checks("wiki-check/save-on", "wiki-check/save-committed")
+@pytest.mark.checks("wiki-check/save-on", "wiki-check/save-committed", "wiki-check/save-other-sections-ignored")
 def test_save_on(mk, cli):
+    """Saving on, committed. Another top-level key is reserved for later
+    features: no message."""
     w = mk("s1")
-    _saving(w)
+    _saving(w, '{"later": {"x": 1}, ' + SAVE_GOOD[1:])
     r = wc(cli, w)
     out = text(r)
     assert r.rc == 0, out
@@ -559,27 +627,34 @@ def test_save_on(mk, cli):
     assert "- PASS `.claude/settings.wiki.json` is committed" in out
     assert "settings.wiki.json`, so" not in out and "merge=union" not in out
     assert "INFO saving to the wiki's remote is off" not in out
+    assert "later" not in out and "unknown" not in out
+
+
+def _save_config(w, cfg, attrs=True, dirty=False, tracked=True):
+    """Check.save_config on a folder with only the files it reads."""
+    write(w / ".gitignore", "!" + SAVE + "\n")
+    write(w / SAVE, cfg)
+    if attrs:
+        write(w / ".gitattributes", "wiki/log.md  merge=union\n")
+    c = bare(w, files=[SAVE] if tracked else [], dirty=[SAVE] if dirty else [])
+    c.save_config(c.root)
+    return c
 
 
 @pytest.mark.checks("wiki-check/save-gitattributes-line")
-def test_save_no_union(mk, cli):
-    w = mk("s2")
-    _saving(w, attrs=False)
-    r = wc(cli, w)
-    assert r.rc == 0
-    assert "- INFO `.gitattributes` lacks `wiki/log.md merge=union`" in text(r)
+def test_save_no_union(tmp_path):
+    c = _save_config(tmp_path, SAVE_GOOD, attrs=False)
+    assert c.fails == 0
+    assert any(ln.startswith("- INFO `.gitattributes` lacks `wiki/log.md merge=union`") for ln in c.out), c.out
 
 
 @pytest.mark.checks("wiki-check/gitattributes-lf-line")
-def test_gitattributes_lf_line(mk, cli):
-    w = mk("lf1")
-    r = wc(cli, w)
-    assert r.rc == 0
-    assert "- INFO `.gitattributes` lacks `* text=auto eol=lf`" in text(r)
-    write(w / ".gitattributes", "*  text=auto   eol=lf\n")
-    r = wc(cli, w)
-    assert r.rc == 0
-    assert "text=auto eol=lf" not in text(r)
+def test_gitattributes_lf_line(good_out, tmp_path):
+    assert "- INFO `.gitattributes` lacks `* text=auto eol=lf`" in good_out
+    write(tmp_path / ".gitattributes", "*  text=auto   eol=lf\n")
+    c = bare(tmp_path)
+    c.gitattributes_lf(c.root)
+    assert c.out == []
 
 
 @pytest.mark.parametrize("cfg,want", [
@@ -590,8 +665,6 @@ def test_gitattributes_lf_line(mk, cli):
                  "- FAIL `.claude/settings.wiki.json` is invalid: `save.enabled` must be true or false; "
                  "`save.base` must be a branch name; `save.content_paths` must be a list of paths. "
                  "Fix: correct it (you, not Claude)", id="wiki-check/save-bad-fields"),
-    pytest.param("{enabled}\n", "- FAIL `.claude/settings.wiki.json` is not valid JSON: ",
-                 id="wiki-check/save-not-json"),
     pytest.param('[{"save": {"enabled": true}}]\n',
                  "- FAIL `.claude/settings.wiki.json` is invalid: not a JSON object", id="wiki-check/save-not-object"),
     pytest.param('{"save": true}\n',
@@ -607,34 +680,19 @@ def test_gitattributes_lf_line(mk, cli):
                  "- INFO saving to the wiki's remote is off (no `save` section in `.claude/settings.wiki.json`)",
                  id="wiki-check/save-no-section"),
 ])
-def test_save_config(cfg, want, mk, cli):
-    w = mk("s3")
-    _saving(w, cfg)
-    assert want in text(wc(cli, w))
-
-
-@pytest.mark.checks("wiki-check/save-other-sections-ignored")
-def test_save_other_sections(mk, cli):
-    """Other top-level keys are reserved for later features: no message."""
-    w = mk("s5")
-    _saving(w, '{"later": {"x": 1}, "save": {"enabled": true, "url": "https://example.com/wiki.git", '
-               '"base": "main"}}\n')
-    r = wc(cli, w)
-    out = text(r)
-    assert r.rc == 0, out
-    assert "- PASS saving is on: `main` at https://example.com/wiki.git" in out
-    assert "later" not in out and "unknown" not in out
+def test_save_config(cfg, want, tmp_path):
+    c = _save_config(tmp_path, cfg)
+    assert any(ln.startswith(want) for ln in c.out), c.out
+    assert c.fails == want.startswith("- FAIL"), c.out
 
 
 @pytest.mark.checks("wiki-check/save-flat-format")
-def test_save_flat_format(mk, cli):
+def test_save_flat_format(tmp_path):
     """The first, flat format: saving is off, and a FAIL says to move the
     fields under `save`."""
-    w = mk("s6")
-    _saving(w, SAVE_GOOD.replace('{"save": ', "")[:-2] + "\n")
-    r = wc(cli, w)
-    out = text(r)
-    assert r.rc == 1, out
+    c = _save_config(tmp_path, SAVE_GOOD.replace('{"save": ', "")[:-2] + "\n")
+    out = "\n".join(c.out)
+    assert c.fails == 1, out
     assert "- INFO saving to the wiki's remote is off (no `save` section in `.claude/settings.wiki.json`)" in out
     assert ("- FAIL `.claude/settings.wiki.json` has `enabled` `url` `base` at its top level, where saving "
             "ignores them. Fix: move them into a `save` object (you, not Claude)") in out
@@ -642,18 +700,16 @@ def test_save_flat_format(mk, cli):
 
 
 @pytest.mark.checks("wiki-check/save-uncommitted", "wiki-check/save-dirty")
-def test_save_uncommitted(mk, cli):
-    w = mk("s4")
-    _saving(w, commit=False)
-    out = text(wc(cli, w))
-    assert "- FAIL `.claude/settings.wiki.json` isn't committed" in out
-    git(w, "add", "-A")
-    git(w, "commit", "-qm", "save")
-    write(w / SAVE, SAVE_GOOD.replace("main", "trunk"))
-    assert "- FAIL `.claude/settings.wiki.json` has uncommitted changes" in text(wc(cli, w))
+def test_save_uncommitted(tmp_path):
+    c = _save_config(tmp_path, SAVE_GOOD, tracked=False)
+    assert c.fails == 1 and c.out[-1].startswith("- FAIL `.claude/settings.wiki.json` isn't committed"), c.out
+    c = _save_config(tmp_path, SAVE_GOOD, dirty=True)
+    assert c.fails == 1 and c.out[-1].startswith("- FAIL `.claude/settings.wiki.json` has uncommitted changes"), c.out
 
 
 # --- cloud sessions (the `cloud` section, wiki_settings.report) -------------------
+# report's lines, each level printed as wiki-check does; its other cases are
+# in test_wiki_settings.py.
 
 CLOUD_INFO = ("- INFO cloud sessions are off (%s); turn them on only for a wiki that runs at claude.ai/code or in a "
               "routine (the plugin's cloud/SETUP.md); `{wiki} sources check-settings` lists cloud-name rules no "
@@ -662,30 +718,16 @@ CLOUD_PASS = "- PASS cloud sessions are on (the committed `.claude/settings.wiki
 
 
 @pytest.mark.parametrize("cfg,want,rc", [
-    pytest.param(None, CLOUD_INFO % "no committed .claude/settings.wiki.json", 0, id="wiki-check/cloud-no-file"),
     pytest.param('{"cloud": {"enabled": true}}\n', CLOUD_PASS, 0, id="wiki-check/cloud-on"),
-    pytest.param(SAVE_GOOD, CLOUD_INFO % "no `cloud` section in the committed .claude/settings.wiki.json", 0,
-                 id="wiki-check/cloud-no-section"),
-    pytest.param('{"cloud": {"enabled": false}}\n',
-                 CLOUD_INFO % "`cloud.enabled` isn't true in the committed .claude/settings.wiki.json", 0,
-                 id="wiki-check/cloud-disabled"),
     pytest.param('{"cloud": {"enabled": "true"}}\n',
                  "- FAIL `.claude/settings.wiki.json` is invalid: `cloud.enabled` must be true or false. Fix: "
                  "correct it (you, not Claude); until then cloud sessions are off\n", 1,
                  id="wiki-check/cloud-enabled-not-boolean"),
-    pytest.param('{"cloud": "on"}\n',
-                 "- FAIL `.claude/settings.wiki.json` is invalid: `cloud` must be a JSON object. Fix: "
-                 "correct it (you, not Claude); until then cloud sessions are off\n", 1,
-                 id="wiki-check/cloud-not-object"),
-    pytest.param('{"cloud": {"enabled": true, "x": 1}}\n',
-                 CLOUD_PASS + "- INFO `.claude/settings.wiki.json` has unknown key(s) `cloud.x`; cloud sessions "
-                 "ignore them\n", 0, id="wiki-check/cloud-unknown-key"),
 ])
 def test_cloud(cfg, want, rc, mk, cli):
     """The setting's line, from HEAD's file, after the save config's."""
     w = mk("c0")
-    if cfg is not None:
-        _saving(w, cfg)
+    _saving(w, cfg)
     r = wc(cli, w)
     out = text(r)
     assert r.rc == rc, out
@@ -694,87 +736,28 @@ def test_cloud(cfg, want, rc, mk, cli):
     assert "this session" not in out and "working-tree" not in out, out
 
 
-@pytest.mark.checks("wiki-check/cloud-not-json-one-fail")
+@pytest.mark.checks("wiki-check/save-not-json", "wiki-check/cloud-not-json-one-fail")
 def test_cloud_not_json(mk, cli):
     """The file's JSON error is save_config's FAIL; the cloud line only says off."""
     w = mk("c1")
     _saving(w, "{enabled}\n")
     out = text(wc(cli, w))
+    assert "- FAIL `.claude/settings.wiki.json` is not valid JSON: " in out, out
     assert CLOUD_INFO % "the committed .claude/settings.wiki.json is not UTF-8 JSON" in out, out
     assert out.count("- FAIL ") == 1, out
 
 
-@pytest.mark.checks("wiki-check/cloud-worktree-on", "wiki-check/cloud-worktree-off")
-def test_cloud_worktree_differs(mk, cli):
-    """Only the committed file counts; an uncommitted copy that turns cloud
-    sessions on or off is named, beside the FAIL for the uncommitted file."""
-    w = mk("c2")
-    _saving(w, '{"cloud": {"enabled": false}}\n')
-    write(w / SAVE, '{"cloud": {"enabled": true}}\n')
-    out = text(wc(cli, w))
-    assert CLOUD_INFO % "`cloud.enabled` isn't true in the committed .claude/settings.wiki.json" in out, out
-    assert ("- INFO the working-tree `.claude/settings.wiki.json` turns cloud sessions on, the committed one "
-            "doesn't: commit it (you, not Claude); only the committed file counts\n") in out, out
-    assert "- FAIL `.claude/settings.wiki.json` has uncommitted changes" in out, out
-    git(w, "commit", "-qam", "on")
-    write(w / SAVE, '{"cloud": {"enabled": false}}\n')
-    out = text(wc(cli, w))
-    assert CLOUD_PASS in out, out
-    assert "- INFO the working-tree `.claude/settings.wiki.json` turns cloud sessions off, the committed" in out, out
-
-
-@pytest.mark.checks("wiki-check/cloud-session-off", "wiki-check/cloud-session-on")
-def test_cloud_session(mk, cli):
-    """In a cloud session with cloud sessions off, one more INFO: no source
-    runs here; none with them on, and none locally."""
-    line = "- INFO no source runs in this session: cloud sessions are off for this wiki\n"
-    w = mk("c3")
-    assert line not in text(wc(cli, w))
-    assert line in text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "TRUE"}))
-    cloud_on(w)
-    out = text(wc(cli, w, {"CLAUDE_CODE_REMOTE": "true"}))
-    assert CLOUD_PASS in out and line not in out, out
-
-
-@pytest.mark.checks("wiki-check/cloud-on-helper", "wiki-check/cloud-on-keeps-save")
-def test_cloud_on_helper(mk, cli):
-    """conftest's cloud_on: the wiki passes with the file committed (the
-    .gitignore line added, as the good wiki ignores .claude/*), and an
-    existing `save` section is kept."""
-    w = mk("c4")
-    cloud_on(w)
-    r = wc(cli, w)
-    out = text(r)
-    assert r.rc == 0, out
-    assert CLOUD_PASS in out and "- PASS `.claude/settings.wiki.json` is committed" in out, out
-    assert (w / ".gitignore").read_text().endswith("\n!.claude/settings.wiki.json\n")
-    w = mk("c5")
-    _saving(w)
-    cloud_on(w)
-    out = text(wc(cli, w))
-    assert CLOUD_PASS in out and "- PASS saving is on: `main` at https://example.com/wiki.git" in out, out
-    assert (w / ".gitignore").read_text().count("!.claude/settings.wiki.json") == 1
-
-
-# --- the wiki's settings denies as the guard reads them (wiki_settings.report) ---
-
-def _deny_lines(w, *rules):
-    st = w / ".claude/settings.json"
-    data = json.loads(st.read_text(encoding="utf-8"))
-    data["permissions"]["deny"] += list(rules)
-    write(st, json.dumps(data, indent=2) + "\n")
-    git(w, "add", "-A")
-    git(w, "commit", "-qm", "deny")
-
-
 @pytest.mark.checks("wiki-check/settings-denies-unenforced")
-def test_settings_denies_unenforced(mk, cli):
+def test_settings_denies_unenforced(good_out, mk, cli):
     """INFO for the wiki's deny lines the guard doesn't enforce (only
     Claude Code holds them); none for the template's or shell and MCP rules."""
+    assert "only Claude Code holds" not in good_out, good_out
     w = mk("sd0")
-    out = text(wc(cli, w))
-    assert "only Claude Code holds" not in out, out
-    _deny_lines(w, "Read(./secret/**)", "WebFetch", "Bash(rm *)", "mcp__zz_srv__wipe")
+    st = w / SETTINGS
+    data = json.loads(st.read_text(encoding="utf-8"))
+    data["permissions"]["deny"] += ["Read(./secret/**)", "WebFetch", "Bash(rm *)", "mcp__zz_srv__wipe"]
+    write(st, json.dumps(data, indent=2) + "\n")
+    git(w, "commit", "-qam", "deny")
     write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Edit(./x/**)", "WebFetch"]}}\n')
     r = wc(cli, w)
     out = text(r)
@@ -784,91 +767,55 @@ def test_settings_denies_unenforced(mk, cli):
             '"Read(./secret/**)" "WebFetch" "Edit(./x/**)"\n') in out, out
 
 
-@pytest.mark.checks("wiki-check/settings-local-broken")
-def test_settings_local_broken(mk, cli):
-    """A settings file the guard can't use is a FAIL naming it: the guard
-    treats the wiki as broken."""
-    w = mk("sd1")
-    write(w / ".claude/settings.local.json", '{"permissions": {"deny": "Bash(rm *)"}}\n')
-    r = wc(cli, w)
-    out = text(r)
-    assert r.rc == 1, out
-    assert ("- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't a JSON object whose "
-            "`permissions.deny` is a list of UTF-8 strings; until it is fixed, the guard refuses every shell command "
-            "and Write/Edit but a few read-only diagnostics, and Copilot MCP tools no binding opens. Fix: correct it in an editor (you, not Claude)\n") in out, out
-    write(w / ".claude/settings.local.json", "{\n")
-    assert "- FAIL `.claude/settings.local.json` can't be used by the wiki guard: it isn't UTF-8 JSON;" in text(wc(cli, w))
-    # A lone surrogate in a deny line: the file is broken, wiki-check runs on.
-    write(w / ".claude/settings.local.json", '{"permissions": {"deny": ["Read(\\ud800)"]}}\n')
-    r = wc(cli, w)
-    assert r.rc == 1 and "can't be used by the wiki guard: it isn't a JSON object whose `permissions.deny` is a " \
-        "list of UTF-8 strings" in text(r), text(r)
-    assert "Traceback" not in text(r)
-
-
-WIDE = ("- INFO the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a command: "
-        "`Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for\n")
-
-
-@pytest.mark.checks("wiki-check/settings-denies-wide")
-def test_settings_denies_wide(mk, cli):
-    """The widening note, only for a shell deny the guard enforces beyond the
-    settings template's own (Bash(git push *))."""
-    w = mk("sd2")
-    assert WIDE not in text(wc(cli, w))
-    _deny_lines(w, "Read(./x/**)", "mcp__zz_srv__wipe")
-    assert WIDE not in text(wc(cli, w))
-    _deny_lines(w, "Bash(rm *)")
-    assert WIDE in text(wc(cli, w))
-
-
 # --- Copilot's saved approvals (#311, copilot_allows.report) --------------------
-
-def _approvals_line(w, cli, env):
-    return [ln for ln in text(wc(cli, w, env)).split("\n") if "Copilot's saved approvals" in ln]
-
 
 @pytest.mark.checks("wiki-check/copilot-approvals-no-folder", "wiki-check/copilot-approvals-missing",
                     "wiki-check/copilot-approvals-complete", "wiki-check/copilot-approvals-unreadable",
-                    "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-git-call",
-                    "wiki-check/copilot-approvals-malformed-approval")
-@pytest.mark.usefixtures("real_git")
-def test_copilot_approvals(mk, cli, tmp_path, monkeypatch):
+                    "wiki-check/copilot-approvals-in-session", "wiki-check/copilot-approvals-malformed-approval")
+def test_copilot_approvals(good_out, mk, cli, tmp_path):
     """No Copilot folder: no line. Approvals missing: INFO with the terminal
     line, also inside a session (read-only: only the write command refuses
     there), never a failure. After `copilot-allows --write`: OK. A file it
-    can't read: INFO with why. A Copilot folder costs one git call (the key)."""
+    can't read: INFO with why."""
+    assert "Copilot's saved approvals" not in good_out
     w = mk("ca0")
     cop = tmp_path / "cop"
     env = dict(_empty_home(tmp_path), COPILOT_HOME=posix(cop))
-    assert _approvals_line(w, cli, env) == []
+
+    def approvals(**more):
+        r = wc(cli, w, dict(env, **more))
+        assert r.rc == 0 and "internal error" not in text(r), text(r)
+        return [ln for ln in text(r).split("\n") if "Copilot's saved approvals" in ln]
+
     cop.mkdir()
     line = "%s copilot-allows --write" % save.wiki_call(save.call_root(posix(PLUGIN))[0])
     want = ["- INFO Copilot's saved approvals lack 3 approvals the wiki's allows and bindings give; Copilot will ask "
             "for them. Run in a terminal outside the session, from inside the wiki: `%s`" % line]
-    assert _approvals_line(w, cli, env) == want
-    r = wc(cli, w, dict(env, CLAUDECODE="1"))
-    assert r.rc == 0 and want[0] + "\n" in text(r), text(r)
+    assert approvals() == want
+    assert approvals(CLAUDECODE="1") == want
     assert not (cop / "permissions-config.json").exists()
     assert cli("copilot-allows", "--write", cwd=w, env=env).rc == 0
-    assert _approvals_line(w, cli, env) == ["- PASS Copilot's saved approvals (%s) have the wiki's allows"
-                                            % posix(cop / "permissions-config.json")]
-    before = (cop / "permissions-config.json").read_bytes()
+    assert approvals() == ["- PASS Copilot's saved approvals (%s) have the wiki's allows"
+                           % posix(cop / "permissions-config.json")]
     write(cop / "permissions-config.json", "{")
-    r = wc(cli, w, env)
-    assert r.rc == 0, text(r)
-    got = _approvals_line(w, cli, env)
+    got = approvals()
     assert len(got) == 1 and got[0].startswith("- INFO Copilot's saved approvals can't be compared with the wiki's "
                                                "allows: %s isn't UTF-8 JSON (" % posix(cop / "permissions-config.json")), got
     assert got[0].endswith(").") and "nothing written" not in got[0], got
     raw = json.dumps({"locations": {"/x.invalid": {"tool_approvals": [{"kind": "mcp", "serverName": [1], "toolName": "x"}]}}})
     write(cop / "permissions-config.json", raw)
-    r = wc(cli, w, env)
-    got = _approvals_line(w, cli, env)
-    assert r.rc == 0 and "internal error" not in text(r) and len(got) == 1, text(r)
+    got = approvals()
+    assert len(got) == 1, got
     assert got[0].startswith("- INFO Copilot's saved approvals can't be compared") and "isn't the shape Copilot writes" in got[0], got
-    write(cop / "permissions-config.json", before.decode())
-    _, calls = _counted(cli, w, monkeypatch, env)
+
+
+@pytest.mark.checks("wiki-check/copilot-approvals-git-call")
+@pytest.mark.usefixtures("real_git")
+def test_copilot_approvals_git_call(good, cli, tmp_path, monkeypatch):
+    """A Copilot folder costs one git call (the key)."""
+    (tmp_path / "cop").mkdir()
+    out, calls = _counted(cli, good[1], monkeypatch, dict(_empty_home(tmp_path), COPILOT_HOME=posix(tmp_path / "cop")))
+    assert "- INFO Copilot's saved approvals lack " in out, out
     assert len([c for c in calls if not c[1].startswith("--git-dir=")]) == GIT_CALLS + 1, calls
 
 
@@ -889,10 +836,10 @@ def test_marketplace_template():
 
 
 @pytest.mark.checks("wiki-check/marketplace-present", "wiki-check/marketplace-missing")
-def test_marketplace(good, mk, cli):
+def test_marketplace(good_out, mk, cli):
     """A wiki made from the template has the entry; without it, an INFO with
     the lines to add, not a failure."""
-    assert "extraKnownMarketplaces" not in text(wc(cli, good[1]))
+    assert "extraKnownMarketplaces" not in good_out
     w = mk("m1")
     s = json.loads((w / SETTINGS).read_text())
     del s["extraKnownMarketplaces"]
@@ -909,21 +856,20 @@ def test_marketplace(good, mk, cli):
 
 
 @pytest.mark.checks("wiki-check/stale-launcher-rule", "wiki-check/stale-not-failure")
-def test_stale_read_sh(mk, cli, tmp_path):
+def test_stale_read_sh(good, good_out, mk, cli, tmp_path):
     """local-folder's old read.sh allow rule (its contract's read_tools are
     empty now: the call form needs no rule) is reported as no longer
     needed, as INFO; the wiki still passes."""
-    env = _empty_home(tmp_path)
     # Nor are gmail's cloud-name allow lines, with cloud sessions off (stale
     # counts them as needed with cloud sessions on; check-settings lists them).
-    out = text(wc(cli, mk("st0"), env))
-    assert '"mcp__Gmail__search_threads"' in (tmp_path / "st0" / SETTINGS).read_text(), out
-    assert "allow rules in .claude/settings.json no longer needed" not in out and "cloud sessions are off" in out, out
+    assert '"mcp__Gmail__search_threads"' in (good[1] / SETTINGS).read_text()
+    assert "allow rules in .claude/settings.json no longer needed" not in good_out
+    assert "cloud sessions are off" in good_out, good_out
     w = mk("st1")
     s = (w / SETTINGS).read_text().replace('"allow": [', '"allow": ["Bash(bash */sources/local-folder/read.sh *)", ', 1)
     write(w / SETTINGS, s)
     git(w, "commit", "-qam", "old rule")
-    r = wc(cli, w, env)
+    r = wc(cli, w, _empty_home(tmp_path))
     out = text(r)
     assert r.rc == 0, out
     assert ('- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run '
@@ -931,9 +877,9 @@ def test_stale_read_sh(mk, cli, tmp_path):
             "nothing else needs\n") in out, out
 
 
-def _with_code(w, cli, allow=()):
+def _with_code(w, cli, allow=(), commit=True):
     """A codebase instance (root /x/code, not on this machine) with its
-    settings rules, plus the allow rules given; committed."""
+    settings rules, plus the allow rules given; committed unless commit=False."""
     _code_rules(w)
     _append("raw/sync-log.md", "last_checked_code: never\n")(w)
     rules = text(cli("sources", "settings", "codebase", "--key", "code", cwd=w))
@@ -941,8 +887,8 @@ def _with_code(w, cli, allow=()):
     s = s.replace('"allow": [', '"allow": [' + ",".join(['"%s"' % a for a in allow] + _rules(rules, "allow")) + ",", 1)
     s = s.replace('"deny": [', '"deny": [' + ",".join(_rules(rules, "deny")) + ",", 1)
     write(w / SETTINGS, s)
-    git(w, "add", "-A")
-    git(w, "commit", "-qm", "code")
+    if commit:
+        _commit(w, "code")
 
 
 NO_ROOT_INFO = ("- INFO source `%s` (type %s) isn't available here: no root is on this machine; to use it here, add "
@@ -1018,18 +964,18 @@ def test_no_root_tools_type(mk, cli):
 
 
 @pytest.mark.checks("wiki-check/stale-codebase-sh-rules")
-def test_stale_codebase_sh(mk, cli, tmp_path):
+def test_stale_codebase_sh(mk, cli):
     """The allow rules of codebase's retired bash wrappers (its contract
     lists none since step K2) are reported as no longer needed, as INFO."""
     w = mk("sc")
     old = ["Bash(bash */sources/codebase/git.sh *)", "Bash(bash */sources/codebase/gh.sh *)"]
-    _with_code(w, cli, old)
-    r = wc(cli, w, _empty_home(tmp_path))
-    out = text(r)
-    assert r.rc == 0, out
-    assert ("- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run "
-            "as `{wiki} ...` needs no rule):%s; remove any that nothing else needs\n"
-            % "".join(' "%s"' % o for o in old)) in out, out
+    _with_code(w, cli, old, commit=False)
+    c = bare(w)
+    c.stale(c.root, (w / SETTINGS).read_text())
+    assert c.fails == 0
+    assert c.out == ["- INFO allow rules in .claude/settings.json no longer needed (no source uses them; a script run "
+                     "as `{wiki} ...` needs no rule):%s; remove any that nothing else needs"
+                     % "".join(' "%s"' % o for o in old)], c.out
 
 
 @pytest.mark.checks("wiki-check/local-sh-run-hint")
@@ -1069,14 +1015,13 @@ GUARD_SECTION = ("## Wiki guard\n\nIf your context lacks the line `Wiki guard: a
 
 
 @pytest.mark.checks("wiki-check/guard-section-missing", "wiki-check/guard-section-present")
-def test_guard_section(mk, cli):
+def test_guard_section(good_out, mk, cli):
     """CLAUDE.md without init's `## Wiki guard` section (its heading and the
     marker line it names): INFO; with it, nothing."""
-    w = mk("g1")
-    out = text(wc(cli, w))
     assert ("- INFO CLAUDE.md lacks the `## Wiki guard` section (the first one in /wiki:init's CLAUDE.md "
-            "template): without it a session the wiki plugin didn't load doesn't stop") in out, out
-    assert "Failures: 0." in out
+            "template): without it a session the wiki plugin didn't load doesn't stop") in good_out, good_out
+    assert "Failures: 0." in good_out
+    w = mk("g1")
     cm = w / "CLAUDE.md"
     write(cm, cm.read_text().replace("## Purpose", GUARD_SECTION + "## Purpose"))
     git(w, "commit", "-qam", "guard section")
@@ -1092,13 +1037,13 @@ def _root_line(root, commit):
 
 
 @pytest.mark.checks("wiki-check/plugin-root")
-def test_plugin_root(good, cli):
+def test_plugin_root(good_out):
     """The last line: the plugin root as the call form names it (C:/... on
     Windows), its commit, and nothing else (no start-command advice); not
     a failure."""
-    out = text(wc(cli, good[1]))
-    assert out.rstrip("\n").split("\n")[-1] == _root_line(posix(PLUGIN), session_start.commit(posix(PLUGIN))), out
-    assert "Failures: 0." in out
+    last = good_out.rstrip("\n").split("\n")[-1]
+    assert last == _root_line(posix(PLUGIN), session_start.commit(posix(PLUGIN))), good_out
+    assert "Failures: 0." in good_out
 
 
 @pytest.mark.checks("wiki-check/plugin-root-call-form")
@@ -1125,11 +1070,10 @@ def test_plugin_root_quote(good, tmp_path, monkeypatch):
 
 @pytest.mark.checks("wiki-check/plugin-root-not-drive")
 @pytest.mark.parametrize("root", ["//server/share/plugins/wiki", "//?/C:/plugins/wiki"])
-def test_plugin_root_not_drive(root, good, monkeypatch):
+def test_plugin_root_not_drive(root, tmp_path, monkeypatch):
     """On Windows a network or \\\\?\\ root has no call form (the guard takes
     only a drive path): a FAIL, as the context's header says."""
-    monkeypatch.chdir(good[1])
-    c = wiki_check.Check(posix(PLUGIN))
+    c = bare(tmp_path)
     c.plugin_shown = root
     with monkeypatch.context() as m:
         m.setattr(os, "name", "nt")
@@ -1159,16 +1103,13 @@ def _commit(w, msg):
 
 
 @pytest.mark.checks("wiki-check/recommended-warn", "wiki-check/warn-exit-unchanged")
-def test_recommended_warn(mk, cli, tmp_path):
+def test_recommended_warn(good_out, mk, cli, tmp_path):
     """The good wiki binds download attachment: a WARN, exit 0; with a
     planted failure too, exit 1 as before."""
-    env = _empty_home(tmp_path)
+    assert "Failures: 0." in good_out and "- WARN " + REC in good_out, good_out  # good_out checks exit 0
     w = mk("r1")
-    r = wc(cli, w, env)
-    out = text(r)
-    assert r.rc == 0 and "Failures: 0." in out and "- WARN " + REC in out, out
     FAULTS[0][1](w)
-    r = wc(cli, w, env)
+    r = wc(cli, w, _empty_home(tmp_path))
     assert r.rc == 1 and "- WARN " + REC in text(r), text(r)
 
 
@@ -1248,17 +1189,6 @@ def test_legacy_helper(mk, cli, tmp_path):
             'as `{wiki} ...` needs no rule): "%s"' % snap) in out, out
 
 
-@pytest.mark.checks("wiki-check/not-enabled-both-clients")
-def test_not_enabled_fix(mk, cli):
-    """The fix for a disabled plugin names both clients."""
-    w = mk("e1")
-    FAULTS[[n for n, *_ in FAULTS].index("plugin-disabled")][1](w)
-    out = text(wc(cli, w))
-    assert ("- FAIL plugin `wiki@wiki-tools` is not enabled. Fix: run `claude plugin install wiki@wiki-tools "
-            "--scope project` in the wiki (Claude Code), or set `\"enabledPlugins\": {\"wiki@wiki-tools\": true}` "
-            "in `.claude/settings.json` by hand (Copilot CLI reads the same line), then commit it") in out, out
-
-
 @pytest.mark.checks("wiki-check/local-reader-cloud", "wiki-check/local-reader-local")
 def test_local_reader_in_cloud(mk, cli):
     """An access: tools instance whose reader items are all shell rules is
@@ -1285,16 +1215,14 @@ def test_local_reader_in_cloud(mk, cli):
 
 
 @pytest.mark.checks("wiki-check/no-reader-copilot")
-def test_no_reader_copilot(mk, cli):
+def test_no_reader_copilot(good, good_out, cli, tmp_path):
     """In a Copilot session the good wiki's gmail (Claude tool names) has no
     reader: an INFO line, no failure."""
-    w = mk("nc")
     line = ("- INFO source `gmail` (type gmail) isn't available in this session: no reader in this session "
             "(copilot): none of its reader items can be used here")
-    outs = {c: text(wc(cli, w, env={"COPILOT_CLI": "1"} if c else None)) for c in (False, True)}
-    assert line not in outs[False] and line in outs[True], outs[True]
-    fails = [re.search(r"Failures: \d+", o).group() for o in outs.values()]
-    assert fails[0] == fails[1], outs[True]
+    r = wc(cli, good[1], env=dict(_empty_home(tmp_path), COPILOT_CLI="1"))
+    assert line not in good_out and line in text(r), text(r)
+    assert r.rc == 0 and "Failures: 0." in text(r), text(r)
 
 
 def _jira(key, reader):
