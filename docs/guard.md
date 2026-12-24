@@ -2,6 +2,13 @@
 
 A wiki session lets Claude read your sources, write wiki pages and commit them. This page says what keeps that session from changing the sources, the guard machinery or the remote, what the guard blocks, and its known false positives and gaps. The reasons behind the design are in `docs/adr.md`, 3.
 
+**TL;DR**
+- The guard is a hook that sees every tool call and refuses it, asks you or lets it pass. The permission rules, the client's prompt and the remote's ruleset work beside it; there is no OS sandbox.
+- It protects the sources, its own files, files that run code later and the remote, where only `/wiki:save` pushes. It refuses nested Claude and Copilot sessions.
+- It is a guardrail against accidents, not a security boundary: it matches command text. When it can't parse a call, or crashes, the call is blocked.
+- The plugin's scripts run only in one exact form, "The call form".
+- A harmless call refused: see "Known false positives". What gets past: "Known gaps".
+
 ## The model
 
 There is no OS sandbox: Claude runs with your file system and network access. What protects a wiki is four layers, each matching what a tool call says:
@@ -13,6 +20,7 @@ There is no OS sandbox: Claude runs with your file system and network access. Wh
 
 ```mermaid
 flowchart TD
+    %% part: guard
     call["Claude's tool call"] --> gates
     subgraph gates["Must pass both"]
         guard["Guard hook (guard.py)<br/>refuse · ask · pass"]

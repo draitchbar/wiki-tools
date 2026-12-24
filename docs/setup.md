@@ -2,6 +2,14 @@
 
 Installing wiki-tools on a machine, setting up a wiki, and the known limits.
 
+**TL;DR**
+- Per machine: git, Python 3.11 or later (Windows: more, see the table), and this marketplace added to Claude Code or Copilot CLI. Enable the plugin per wiki, never for your user.
+- A new wiki in Claude Code: `claude plugin install wiki@wiki-tools --scope project` in its folder, then `/wiki:init <what the wiki is for>`. Without Claude Code, follow "Copilot only".
+- You install and commit `.claude/settings.json` and the files under `.claude/sources/`: the guard keeps Claude from them.
+- Saving to a remote and cloud sessions are off until you turn each on in the wiki's committed `.claude/settings.wiki.json`.
+- Unattended runs use Claude Code; Copilot CLI is supported interactively only.
+- OCR: Linux only.
+
 ## Per machine
 
 Install from GitHub: `claude plugin marketplace add draitchbar/wiki-tools` (Claude Code) or `copilot plugin marketplace add draitchbar/wiki-tools` (GitHub Copilot CLI; see Copilot only, below). Claude Code keeps its own copy of the plugin. To update it, run `claude plugin marketplace update wiki-tools` (refreshes the marketplace's listing), then `claude plugin update wiki@wiki-tools --scope project` in each wiki, and restart `claude` there. Copilot CLI may run Claude Code's copy: in a wiki whose `.claude/settings.json` enables the plugin, on a machine where Claude Code has it installed for that wiki, a Copilot session ran the copy under `~/.claude/plugins/cache/` (seen 2026-12-06, Copilot CLI 1.0.121 on Windows, with Copilot's own `wiki@wiki-tools` off; inferred from which copy's guard answered, and from the claude update fixing it). There `claude plugin update wiki@wiki-tools --scope project` updates both clients, and `copilot plugin update` changes nothing. Copilot's own copy, where it runs one: `copilot plugin marketplace update wiki-tools`, then `copilot plugin update wiki@wiki-tools`, and restart `copilot` (a marketplace added from a clone's folder is loaded live: nothing to update). Which copy a session runs: the first line of its session context, `Wiki guard: active (<commit>)`, names its commit, and the plugin root is its folder. Copilot's copy installed from GitHub shows `unknown`: it holds only `plugins/wiki/`, with no git folder and no commit in its folder name; its root is under `~/.copilot/installed-plugins/` (live check L8). If the two clients run different copies, keep them about as new: an older copy reads a binding's newer forms as broken (`/wiki:bind-reader` prints the update lines). Automatic updates are off by default for a marketplace like this one; `/plugin`, tab Marketplaces, turns them on. To change the plugin, run it from a clone instead (`docs/development.md`, "Running the plugin from a clone").

@@ -2,6 +2,14 @@
 
 Changing wiki-tools itself. The decisions behind the code are under `docs/adr/`, indexed in `docs/adr.md`; plans are indexed in `docs/roadmap.md`, detailed ones in `docs/plans/`; the files are listed in `docs/layout.md`.
 
+**TL;DR**
+- A change to a script, hook or wrapper comes with a test; `bash tests/run-tests.sh` (some changes also `--e2e`) and `bash scripts/dev-lint.sh` pass before the pull request.
+- Once per clone, `git config core.hooksPath .githooks`; once per clone and worktree, `uv sync --locked`. Never `uv run`.
+- Test every case in-process, the process boundary in a few chosen cases, with fakes, never a real source.
+- Every change works in Claude Code and Copilot CLI; "Agents" says what each supports.
+- Nothing personal in a commit, branch name or pull request: a push to a public repo can't be taken back.
+- A new rule that code, tests or contributors follow is a decision, one short file under `docs/adr/`.
+
 ## Workflow
 
 Edit this repo in an agent session opened in the clone, Claude Code or Copilot CLI ("Agents", below). The `wiki` plugin isn't enabled here, so the guards don't get in the way.
@@ -19,6 +27,10 @@ Edit this repo in an agent session opened in the clone, Claude Code or Copilot C
 A change gets a new decision under `docs/adr/` only when it sets a rule of its own that code, tests or contributors will follow and no existing decision covers: a new mechanism, guard check, dependency, layer or way of working. A change that applies, extends or narrows an existing decision edits that decision in place, keeping its number; the rule it changes goes in the decision, the history in the commit. A type's or reader's details go in its `SOURCE.md`, how-to in the `docs/` page, not in the ADR. Keep each decision to a 1–2 sentence **Decision**, short **Why** and **Consequences**, about 200 words.
 
 A decision is one file, `NN-slug.md` with the heading `# N. Title`, in `docs/adr/general/` (how the repo is built and changed) or `docs/adr/wiki/` (the plugin and the wikis), with a row in that folder's table in `docs/adr.md`. Numbers are consecutive across both; other files cite them as `docs/adr.md, N`. `tests/test_adr_refs.py` checks the files, the index and every citation, and allows at most 220 words without the heading and mermaid diagrams. A longer decision up to 27 has a ceiling there, which only follows the file down; a later one gets none.
+
+### Writing a docs page
+
+`tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` line after the title and at most one paragraph, with its text or list right below it, at most 120 words in all. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
 
 ## Running the plugin from a clone
 

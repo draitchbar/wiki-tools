@@ -2,6 +2,12 @@
 
 What lives where in this repository. Everything the wikis need is under `plugins/wiki/`.
 
+**TL;DR**
+- In `plugins/wiki/`, `skills/`, `agents/` and `schema/` are what the model reads, `sources/` the standard source types, `hooks/hooks.json` the hooks and `templates/` the starting files.
+- `plugins/wiki/scripts/` is the code. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
+- The rest is for developing this repo: `tests/`, `scripts/` (lint and the personal-data check), `.claude/skills/` (the repo's own skills), `.github/workflows/` (CI and the review).
+- Decisions are in `docs/adr/`, plans in `docs/plans/`.
+
 ## Files
 
 ```

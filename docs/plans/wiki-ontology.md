@@ -2,6 +2,13 @@
 
 Status: design, 2026-12-13, approved by the owner; from three competing designs (A smallest change, B one shared module, C ontology notes in the vault), graded and distilled with A as the backbone, then reviewed in three rounds until no blocker or major was left (see [Review outcomes](#review-outcomes)). Indexed in [the roadmap](../roadmap.md) as **A wiki ontology**. Deleted when phase P4 is done; the decisions then go to `docs/adr.md` as a new decision.
 
+**TL;DR**
+- A wiki may describe its data model in `ontology.md` at its root, one JSON block: page types, fields, typed relations, competency questions and deprecations. A wiki without one behaves as today.
+- `{wiki} ontology` checks, shows and migrates; `{wiki} query` finds pages by type, field, name and relation, on any wiki.
+- Scripts check pages: ingest and research before each commit, lint for the rest. The guard enforces nothing.
+- The model changes only after the user's yes, by one procedure: new version, deprecation, migration, a `schema` commit.
+- Delivery: P1 format and checks, P2 query, P3 creation, change and review, P4 drift signals. No spike.
+
 AGENTS.md names no modules any more, so the five new ones need no change there (section 10).
 
 ## Goal and requirements

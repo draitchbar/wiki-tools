@@ -2,9 +2,34 @@
 
 How the wikis read their sources: types, instances, and how to add one. The reasons behind the design are in `docs/adr.md`, 2 and 5.
 
+**TL;DR**
+- A source is a **type**, whose contract `SOURCE.md` says how to read it, and an **instance**, one file per key in the wiki with that wiki's parameters.
+- To add one, run `/wiki:add-source <type>`; Claude drafts the files and you install them. A tool-neutral type (`access: tools`) names no tools, so `/wiki:bind-reader <key>` then binds it to a reader you have.
+- Sources are read-only. For a tool-neutral type that rests on the reader's connection or operations and on deny rules for its write tools.
+- A research type, such as `codebase`, isn't ingested: `/wiki:research` answers questions from it.
+- `{wiki} sources list` and `show <key>` print what the skills see.
+
 ## Types and instances
 
 The wiki skills know no particular source. They talk to every source through its **contract**.
+
+From a type to a source the wiki can read:
+
+```mermaid
+flowchart TD
+    %% part: source
+    type["Type: SOURCE.md<br/>operations, parameters, state"] -->|"/wiki:add-source"| draft["Claude drafts the instance:<br/>this wiki's parameters"]
+    draft --> install["You install it: install_source.py<br/>checks it and shows the diff"]
+    install --> access{"access: tools?"}
+    access -->|"no"| own["The contract's own tools<br/>or wrapper script"]
+    access -->|"yes: /wiki:bind-reader"| bind["Claude adds the binding to the draft:<br/>reader items, write tools denied"]
+    bind --> again["You install it the same way:<br/>reader_checks.py checks the items"]
+    again --> test["Each operation tested<br/>with one small read-only call"]
+    test --> select["Each run, sources.py picks<br/>the items this session has"]
+    select -->|"found"| read["The source is read"]
+    select -->|"no reader"| skip["The source is skipped,<br/>nothing changed"]
+    own --> read
+```
 
 - **Source type**: a `SOURCE.md` contract (template: `plugins/wiki/templates/source-type/SOURCE.md`). Frontmatter (flat, bash-parseable): access kind, platforms, the parameters an instance must supply, the state it needs, `cite_prefix`, allowed read and bookkeeping tools, forbidden tools, guard words and wrapper scripts. Body: one section per operation, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, **Resolve citation**, plus **Caveats**.
   - **Standard types** live in `plugins/wiki/sources/<type>/`: `gmail`, `google-drive`, `ms-teams`, `jira`, `proton-files`, `local-folder`, `codebase`, `onenote`. `gmail` (tool-neutral, below; seen working with the claude.ai Gmail connector, connected once in claude.ai and then on every platform; it also binds Google's own MCP server, in Copilot CLI and by choice in Claude Code, without attachment downloads; ingests seen in Copilot CLI on Windows and Claude Code on Linux, 2026-12-20) ingests the threads under an instance's `labels`, `senders` and `recipients`, read-only, with a date state (a 7-day overlap, thread IDs in the sync log). `ms-teams` (tool-neutral, below; seen working with the claude.ai Microsoft 365 connector, connected once in claude.ai and then on every platform; in Copilot CLI, Work IQ (done runs on Windows, 2026-12-09; files over 4 MB and small inline results skipped)) needs, for that connector, the Graph permissions `ChannelMessage.Read.All`, `Channel.ReadBasic.All`, `Chat.Read` and `Files.Read.All` or `Sites.Read.All` granted to the Microsoft 365 connector; `Team.ReadBasic.All` is usually missing and not needed (take a team id from the `groupId=` part of a channel link). `jira` (tool-neutral, below; seen working with the claude.ai "Atlassian MCP" connector; in Copilot CLI it binds Atlassian's remote MCP server on `/v2/mcp`, which shares the connector's tool names (checked in the spike, its live ingest still open); its probe is `site access`, or `search` for a binding without it) ingests the issues matched by an instance's named `scopes` (clauses AND-ed within a scope, scopes OR-ed; a new scope is backfilled) into project pages; comments and remote links only when needed; attachments aren't downloaded. `google-drive` (tool-neutral, below; seen working with the claude.ai Google Drive connector, connected once in claude.ai and then on every platform; it also binds Google's own MCP server, in Copilot CLI and by default in Claude Code; ingests seen in both on Linux, 2026-12-20, a new file not yet fetched) ingests the files below an instance's `folders` (`<folder path> (<folder id>)`, subfolders included), walking every folder each run and comparing the walk by file ID with its state in the repo (`raw/state/<key>.tsv`, `snapshot: repo`), with a date state beside it; formats it can't read as text are downloaded into the cache.

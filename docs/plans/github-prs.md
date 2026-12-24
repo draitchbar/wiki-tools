@@ -2,6 +2,13 @@
 
 Status: design 2026-12-24, from three competing designs (graded below), distilled; reviewed in two rounds; the owner's decisions taken (rule changes accepted 2026-12-24). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. Nothing is built. Building waits for ontology P1 and P2 to merge (team-wiki.md, Decided 1, kept by the owner 2026-12-24), although no phase uses their code.
 
+**TL;DR**
+- A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
+- One wrapper, `prs.py`, reads GitHub through `gh api graphql`, locally. The code enforces the team filter and the hold-out date, and prints roles, never logins.
+- Which review comments count as addressed is one paragraph in the contract, settled from the owner's labelled sample.
+- The guard is unchanged.
+- Delivery: a spike (S1 to S5), then four phases: shared `gh` helpers, the type, calibration, the team wiki's first ingest. Waits for the ontology's P1 and P2.
+
 This repository is public: no employer names, tickets, code or examples from work in it.
 
 ## Goal and requirements
