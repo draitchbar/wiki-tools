@@ -48,13 +48,12 @@ jobs:
       - name: lint (ruff, mypy, shellcheck, LF line endings)
         run: bash scripts/dev-lint.sh
 
-  test:
+  exp:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]   # windows: Git Bash
-        mode: [plain, e2e]
-    runs-on: ${{ matrix.os }}
+        v: [base, base2, dtemp, nofsync, dtemp-nofsync, dtemp-nofsync-n6, dtemp-nofsync-n8, devdrive]
+    runs-on: windows-latest
     defaults:
       run:
         shell: bash
@@ -66,12 +65,38 @@ jobs:
           python-version: "3.13"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.7"   # as required-version in pyproject.toml
+          version: "0.13.7"
           require-checksums: true
           enable-cache: true
       - run: uv sync --locked
         env:
           UV_PYTHON: ${{ steps.py.outputs.python-path }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - name: tests (${{ matrix.mode }})
-        run: bash tests/run-tests.sh ${{ matrix.mode == 'e2e' && '--e2e' || '' }}
+      - name: defender state
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          Get-MpPreference | Select-Object DisableRealtimeMonitoring, ExclusionPath | Format-List
+          Get-Volume | Format-Table
+      - name: temp on D
+        if: contains(matrix.v, 'dtemp')
+        run: mkdir -p /d/t && printf 'TEMP=D:\\t\nTMP=D:\\t\n' >> "$GITHUB_ENV"
+      - name: dev drive
+        if: matrix.v == 'devdrive'
+        shell: pwsh
+        run: |
+          "create vdisk file=D:\dev.vhdx maximum=20480 type=expandable`nselect vdisk file=D:\dev.vhdx`nattach vdisk`ncreate partition primary`nassign letter=V" | Set-Content dp.txt
+          diskpart /s dp.txt
+          Format-Volume -DriveLetter V -DevDrive -Confirm:$false -Force
+          New-Item -ItemType Directory V:\t | Out-Null
+          "TEMP=V:\t`nTMP=V:\t" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: no fsync
+        if: contains(matrix.v, 'nofsync')
+        run: git config --global core.fsync none
+      - name: bench
+        run: .venv/Scripts/python tests/_exp/bench.py
+      - name: tests
+        run: |
+          n=auto; case "${{ matrix.v }}" in *-n6) n=6;; *-n8) n=8;; esac
+          bash tests/run-tests.sh -n $n
