@@ -434,3 +434,19 @@ def test_skill_unheaded_reader_notes():
     hand = text[text.index("## 8. Hand over"):]
     assert "contradicts the contract, for the user to drop" in hand
     assert not _SOURCE_WORDS.search(para), _SOURCE_WORDS.search(para)
+
+
+@pytest.mark.checks("bind-reader/settings-valid-json")
+def test_skill_settings_must_parse():
+    """Issue #337: a pasted settings file that no longer parses is ignored
+    whole, denies included. Step 4 tells the user the file must stay valid
+    JSON; step 5 names invalid JSON as the cause and check-settings as the
+    check (it reports NOT valid JSON)."""
+    text = " ".join(SKILL.read_text(encoding="utf-8").split())
+    step4 = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
+    step5 = text[text.index("## 5. Verify the install"):text.index("## 6. Test each operation")]
+    assert "must still be valid JSON after the paste" in step4
+    assert "denied tools leave the session only once it parses" in step4
+    assert "invalid JSON, such as a trailing comma" in step5
+    assert "`check-settings` prints `NOT valid JSON`" in step5
+    assert "Don't test anything until both are clean" in step5
