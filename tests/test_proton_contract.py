@@ -199,6 +199,9 @@ def test_probe_paragraph():
     assert "a failed Check" in probe and "never in this session" in probe
     assert "`never` when this run checks the source (Check's step 2), otherwise `\"<last_checked_<key>>\"`" in probe
     assert "`proton-drive auth login` (in a terminal, by the user)" in probe
+    assert "can't tell a missing sign-in from another error" in head
+    assert "show the reader's whole message" in head
+    assert "if it gives no other cause" in head
 
 
 def test_changed_since_timeout():
@@ -209,6 +212,7 @@ def test_changed_since_timeout():
     assert "one call per root, each with that one root" in op
     assert "only when it still times out after the client's restart" in op
     assert "the walk is incomplete" in op
+    assert "merging the lists by date" in op
 
 
 def test_caveats_text():
@@ -254,3 +258,12 @@ def test_caveats_text():
     refuses = next(ln for ln in section("Caveats").splitlines() if ln.startswith("- If the reader refuses"))
     assert "stop and show the user the message. One exception: a download refused as a Proton Doc" in refuses
     assert DOC_REFUSAL in refuses and "in Resolve citation, mark it `source-missing`" in refuses
+    assert "treat a sign-in as the likely cause, not a certain one" in seen
+    assert "run `status` to tell" in seen
+    assert "on a large root), call it once per root" in seen
+    assert "only after a restart does a timeout on one root mean" in seen
+    assert "is the user's to raise" in seen
+    assert "remove it by hand" in caveat("Settings")
+    assert "Allow the reader's command yourself" not in TEXT
+    # The clone script's rule appears only where it is to be removed.
+    assert all("remove it by hand" in ln for ln in TEXT.splitlines() if "drive.sh *" in ln)

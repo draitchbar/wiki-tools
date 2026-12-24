@@ -318,6 +318,7 @@ def test_review_text():
     """The text-only rules a session acts on: note keys, commands, tool
     names, and what keeps an item from being lost."""
     bind, new, fetch, mark = section("Bind"), section("List new"), section("Fetch"), section("Mark ingested")
+    check, resolve = section("Check"), section("Resolve citation")
     assert "recorded in the notes as `folder <label>: /drives/<driveId>/items/<id>`" in bind
     assert "With the folders group `out:`, read no attachment" in fetch
     # The cursor's cap.
@@ -342,6 +343,32 @@ def test_review_text():
     assert "a `fetch_blob` result goes to `decode-download` unread" in bind
     # A downloaded file is whole.
     assert "must equal the listed `size`" in fetch and "must equal the `size` step 9 listed" in bind
+    assert 'with Work IQ it is "not provided"' in fetch
+    assert "only when its base64 is under about 4,000 characters" in fetch
+    assert "a list-channels probe stands as this call" in check
+    assert "a chats probe doesn't stand" in check
+    assert "A folder probe doesn't stand" in check
+    assert "one not there is resolved as **Bind** says" in check
+    assert "a recorded `/drives/<driveId>/root` is not used" in check
+    assert "and the two fixes (unlist it" in check
+    assert "an older `/drives/<driveId>/root` is not used: re-bind" in bind
+    assert "Step 9 resolves every listed folder" in bind
+    assert "a folder given as an item id, allowed anywhere" in bind
+    assert "from the listed channel whose files folder holds it: `filesFolder` on that listed channel" in bind
+    assert "below the channel folder one at a time: **list folder** on the current id to its last page" in bind
+    assert "below the channel folder one at a time" in bind
+    assert "equals the segment (ignoring case)" in bind
+    assert "it ends only at a page without one, never at a short or empty page" in bind
+    assert "at most 20 channel posts or chat messages a page" in bind
+    assert "for Work IQ one over about 20 KB" in bind.split("\n1. ")[0]
+    assert "installed after the tests" in bind
+    assert "(`### mcp:workiq`): channel posts in activity order: no" in bind
+    assert "a folder with no `folder <label>: <path>` notes line is resolved as **Bind** says" in new
+    assert "The snapshot mode leaves it alone" in mark
+    assert "walk from the listed folder's recorded id (none recorded: first resolve the folder as **Bind** says)" \
+        in resolve
+    assert "first look the cited path" in resolve
+    assert "the drive root is out of scope" in section("Caveats")
 
 
 def test_t3_workiq_text():

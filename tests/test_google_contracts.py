@@ -365,6 +365,7 @@ def test_drive_probe_and_choice_text():
     assert "or unclear" in other and "isn't enabled" in other and "a failed Check" in other
     choice = next(ln for ln in bind.splitlines() if ln.startswith("**The order is the choice.**"))
     assert "recommend the connector instead" in choice
+    assert "and be skipped" in choice
 
 
 @each
@@ -384,6 +385,8 @@ def test_gmail_attachment_text():
     assert "otherwise ask the user to save it to `raw/`" in section(GMAIL, "Fetch")
     assert con_both(DRIVE) == con_names(DRIVE)
     assert set(con_names(GMAIL)) - set(con_both(GMAIL)) == {"download attachment"}
+    assert "with Google's server no attachment can be fetched" in choice
+    assert "**no attachment download** in any client" in bind
 
 
 def test_gmail_labels_every_ingest():
@@ -415,6 +418,7 @@ def test_gmail_already_held_text():
     assert "rows that read threads but name no thread IDs and the citation is older than its first row with them" in new
     assert "1 skipped (reader: claude.ai connector); thread IDs: 18f0a1b2c3d4e5f6" in head
     assert "`(reader: google_gmail)`" in head
+    assert "it is read again, once" in rows
 
 
 def test_gmail_list_new_text():
@@ -500,3 +504,8 @@ def test_drive_state_in_repo():
     state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
     assert "`2026-12-01T09:30:00Z`" in state and "whole seconds" in state
     assert "report the citation as ambiguous" in section(DRIVE, "Resolve citation")
+    assert "**Candidates**, when the saved state exists," in new
+    assert "every row is `new`), in place of step 3" in new
+    assert "is **not seen by an earlier ingest** (the case the date filter missed): report their count and names" in new
+    assert "up in the state file `raw/state/<key>.tsv`, if it exists" in section(DRIVE, "Resolve citation")
+    assert "modifiedTime >=" not in DRIVE.text  # issue #196

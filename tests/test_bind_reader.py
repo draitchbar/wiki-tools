@@ -394,6 +394,9 @@ def test_skill_searches_before_no_reader():
     assert "Call none of them yet" in para
     stop = next(ln for ln in pick.splitlines() if "If none can do the contract's **required** operations" in ln)
     assert "repeat the search once" in stop
+    assert "`## Bind` or its Caveats name" in para
+    assert "counts as in this session's tool list" in para
+    assert "with the names you searched for" in stop
 
 
 @pytest.mark.checks("bind-reader/unheaded-notes")
@@ -424,3 +427,5 @@ def test_skill_settings_must_parse():
     assert "must still be valid JSON after the paste" in step4
     assert "`check-settings` prints `NOT valid JSON`" in step5
     assert "Don't test anything until both are clean" in step5
+    assert "leave the session only once it parses" in step4
+    assert "only for the wiki's own file" in step5

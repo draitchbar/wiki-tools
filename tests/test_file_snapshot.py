@@ -156,15 +156,23 @@ def test_boundary(key, op, walk, rc, stream, text, fs):
 
 @pytest.mark.checks("file-snapshot/crlf-path-spaces", "file-snapshot/save-strips-cr",
                     "file-snapshot/empty-walk-warns", "file-snapshot/empty-walk-removed",
-                    "file-snapshot/refuse-bad-snapshot")
+                    "file-snapshot/refuse-bad-snapshot", "file-snapshot/refuse-bad-size",
+                    "file-snapshot/refuse-duplicate-uri")
 def test_story(fs):
-    """What no other test shows: a CRLF walk is saved without CRs, an empty
-    walk warns, and a damaged files.tsv is refused without --merge."""
+    """What no other test shows: without --merge, a cache-mode walk with a
+    size that is no number or a URI twice is refused; a CRLF walk is saved
+    without CRs, an empty walk warns, and a damaged files.tsv is refused."""
     t, cache, fss, _ = fs
 
     def walk(text):
         write(cache / "walk.tsv", text)
 
+    walk("file:///b!d/1\tFiles/a.pdf\tten\n")
+    out, rc = fss("teams", "compare")
+    assert rc == 1 and "walk.tsv line 1 is not URI<TAB>path<TAB>size: file:///b!d/1\tFiles/a.pdf\tten" in out
+    walk("file:///b!d/1\tFiles/a.pdf\t10\nfile:///b!d/1\tFiles/copy.pdf\t10\n")
+    out, rc = fss("teams", "compare")
+    assert rc == 1 and "walk.tsv line 2 repeats URI file:///b!d/1" in out
     walk("file:///b!d/1\tFiles/a.pdf\t10\r\nfile:///b!d/2\tFiles/AP/plan 2026.pptx\t20\r\n\r\n")
     assert fss("teams", "save")[1] == 0
     assert (cache / "files.tsv").read_bytes() == (b"file:///b!d/1\tFiles/a.pdf\t10\n"
@@ -180,8 +188,7 @@ def test_story(fs):
 
 # The core, with plain values (docs/adr.md, 22).
 
-@pytest.mark.checks("file-snapshot/core-clean", "file-snapshot/refuse-bad-size",
-                    "file-snapshot/refuse-two-fields", "file-snapshot/refuse-duplicate-uri")
+@pytest.mark.checks("file-snapshot/core-clean", "file-snapshot/refuse-two-fields")
 def test_core_clean(tmp_path):
     p = write(tmp_path / "walk.tsv", "u1\tF/a\t1\r\n\r\nu2\tF/b\nu1\tF/c\t2\n \nu3\tF/d\tten\n")
     rows, lines, bad = file_snapshot.clean("walk.tsv", str(p))

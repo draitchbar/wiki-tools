@@ -254,6 +254,20 @@ def test_caveats_text():
     assert "`ONENOTE_REFRESH_TOKEN=network-secret`" in cloud and "`ONENOTE_REFRESH_TOKEN=<the token>`" in cloud
     assert "`MCP_TOOL_TIMEOUT=900000`" in cloud
     assert "`graph.microsoft.com` and `login.microsoftonline.com` allowed" in cloud
+    assert "`recent` and `search` are not bound" in seen
+    assert "**Sign-in is the user's, in a terminal**, never in this session" in seen
+    assert "if it is null, take the sign-in line" in seen
+    assert "`signedIn` is always true there, so read `working`" in cloud
+    assert "re-seed by day 80" in cloud
+    assert "in the user's own terminal" in cloud
+    assert "never in a session" in cloud
+    assert "only if the secret form has no Body parameter, the fallback" in cloud
+    assert "No titles, no text" in cloud
+    for old in ("bash <clone>", "onenote.sh <command>", "hence the clone", "the read rules are",
+                "allow it one rule per read command"):
+        assert old not in TEXT, old
+    # The clone script's rule appears only where it is to be removed.
+    assert all("remove them by hand" in ln for ln in TEXT.splitlines() if "onenote.sh status" in ln)
 
 
 def test_probe_bind_and_state_text():
@@ -271,6 +285,7 @@ def test_probe_bind_and_state_text():
     assert "`raw/state/<key>.tsv`" in state and "`{wiki} file-snapshot`" in state
     assert "No titles, no text" in state and "a row no wiki page cites is a skipped page" in state
     assert "`<cache>/walk.tsv`" in state and "the cache keeps no page copies" in state
+    assert "**Known reader: the `onenote` plugin's MCP server**" in bind
 
 
 # --- W2: the state in the repo (plan 2.6) ------------------------------------
@@ -402,6 +417,7 @@ def test_two_sided_edit_and_skips():
     assert "only rendering, save the walk (step 4)" in ln
     assert "they get their rows with this ingest" in ln
     assert "**move to repo state**, once, attended and local" in ln
+    assert "**or** a statement the citing pages make from it is no longer in it" in ln
 
 
 def test_retry_and_left_for_later():
@@ -433,6 +449,7 @@ def test_unreadable_cursor_rules():
     assert "unattended, an uncited one goes to the report only, never ingested" in ln
     assert "attended, it is proposed as new" in ln
     assert "a page whose failure holds the cursor (step 2), or a page left for later," in ln
+    assert "in an attended run, the user moves on from it" in ln
 
 
 def test_unattended_left_out_and_empty_sections():
