@@ -654,3 +654,25 @@ Step J's deferred check, in a real Jira wiki on Rovo `/v2/mcp`, the plugin at `d
 - **Deny:** `atlassian-rovo-executeWrite` with `{}` refused by the guard, naming the instance's `reader_deny`; no prompt shown.
 
 **Found:** an instruction outside the wiki that forbids a contract's probe stops the ingest; the binding without `site access` is the workaround, and the instruction was narrowed so a wiki's probe runs.
+
+## Step D: `google-drive` on Google's server, Windows (2026-12-24, Copilot CLI 1.0.129, Claude Code)
+A personal wiki's `google-drive` instance, bound in Claude Code on Windows 11 to Google's server (`google_drive`) with Google's items first and the connector's after them, all plain `mcp:google_drive/…` items; the plugin at `152a747`. The owner typed each ingest and the audit; another Claude Code session drove the checks. Claude Code's version wasn't read (the guard refuses `claude --version` in a wiki session). Wiki, account, folder, file and page names left out.
+
+**Passed.**
+- **Setup:** `google_drive` added at user scope in Claude Code on Windows and signed in read-only with `/mcp`; every item reports `canEdit` and `canAddChildren` false.
+- **Bind (Claude Code):** `check-settings` clean, the five read tools allowed and ten write tools denied (`get_file_permissions` among them), none found by ToolSearch. Probe, list folder (one page), search by name, list revisions (only the newest downloadable), and a 285,961-byte `.drawio` saved raw as `tool-results/mcp-google_drive-blob-….bin` and copied with `--raw` at Drive's `fileSize`.
+- **Ingest in Copilot CLI** on that binding: nothing new, 7 files listed; the instance file unchanged, the history row naming the reader.
+- **Second ingest (Claude Code):** `guard-canary` refused; `select` picked `google_drive` for every operation (the connector wasn't in the session; it comes after Google's items anyway); the probe ok, no Check needed. It continued from Copilot's `last_checked` and history row: the walk by file ID found 8 files on one page and wrote the state file (none before), only the new file was a candidate, nothing taken in twice.
+- **A download under 37 KB:** a 20,212-byte `.svg` came back saved raw as `tool-results/mcp-google_drive-blob-….svg`, with the file's own extension, not inline, and was copied with `--raw` at its size.
+- **Audit:** every Drive citation on one page checked, six `.drawio` files downloaded fresh, saved raw and copied at exactly Drive's `fileSize` (286 to 394 KB), with the page's Gmail (connector) and OneNote (plugin) citations; 2 mismatches found and fixed with the owner's yes.
+- **Google's server alone:** the connector's items, notes and settings lines removed at the owner's request (the instance's 10 denies kept), the broad cache rule gone from settings with them; `check-settings` valid. The next ingest: Check needed (instance changed), the probe ok, "read-only not verified" (no show scope), 8 files on one page, no subfolders, nothing new, the state file saved.
+
+**Found:**
+- Copilot's ingest listed 7 files while the new `.svg` was already in the folder (uploaded about 50 minutes before its commit): it listed before the upload, or Google's listing lagged.
+- Copilot's history row went into the middle of the sync log's table, not at its end; it says "six read tools selected" where the binding has five tools for six operations (`search_files` does two).
+- An ingest after a run with no state file goes through List new's "ingested before" branch: it worked, but every older file is new in the comparison and is matched against the history by hand.
+- Search by name returned a next-page token for a single exact result, as on Linux.
+- A hand edit of `.claude/settings.json` during the bind left a trailing comma: Claude Code then ignored the whole file (denied Gmail write tools came back into the session), and the guard failed closed with a clear message.
+- The wiki's `proton-files` instance doesn't validate (a `reader_allow` rule narrowed by hand, issue #260's case), so the audit couldn't check its citations.
+
+**Not seen:** **read file** on Google's server; in Copilot, a bind, a new file fetched and a download decoded; the 50,788-byte test `.drawio` (not in the folder at either ingest).
