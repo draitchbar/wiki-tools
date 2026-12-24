@@ -114,8 +114,8 @@ def index_problems(index, decisions):
         rows = tables[group]
         bad.extend("%s table lacks %s" % (group, w) for w in want if w not in rows)
         bad.extend("%s table has a row with no such file: %s" % (group, r) for r in rows if r not in want)
-        if sorted(rows) == want and rows != want:
-            bad.append("%s table isn't in number order" % group)
+        if rows != want and set(rows) == set(want):
+            bad.append("%s table repeats a row or isn't in number order" % group)
     return bad
 
 
@@ -258,12 +258,13 @@ ROW_A, ROW_B = "| 1 | [A](adr/wiki/01-a.md) | x |", "| 2 | [B](adr/wiki/02-b.md)
     (["## Wiki", ROW_A], True),
     (["## General", ROW_A, "## Wiki", ROW_B], True),
     (["## Wiki", ROW_B, ROW_A], True),
+    (["## Wiki", ROW_A, ROW_A, ROW_B], True),
     (["## Wiki", ROW_A.replace("[A]", "[a]"), ROW_B], True),
     (["## Wiki", ROW_A.replace("01-a", "01-z"), ROW_B], True),
     (["## Wiki", ROW_A, ROW_B, "| 3 | C | z |"], True),
     (["## Wiki", ROW_A, ROW_B, "## 3. C"], True),
 ], ids=["adr/index-ok", "adr/index-row-missing", "adr/index-wrong-table", "adr/index-order",
-        "adr/index-title", "adr/index-link", "adr/index-row-unlinked", "adr/index-decision-inline"])
+        "adr/index-row-twice", "adr/index-title", "adr/index-link", "adr/index-row-unlinked", "adr/index-decision-inline"])
 def test_index_problems(index, flagged):
     assert bool(index_problems("\n".join(index), TWO)) == flagged
 

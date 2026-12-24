@@ -41,7 +41,7 @@ Every top-level name in `sourcelib.py` is in the table (checked 2026-11-28; `TYP
 - `test_no_copies`: the guard's ban on importing `sourcelib` extends to every new module.
 - A test of the import direction (an AST pass, like `test_no_copies`).
 - Docs that name `sourcelib.py` for what moves: `plugins/wiki/sources/connectors.md` (line 17) and `docs/layout.md` (lines 30, 40, 42); ADR 17 (only `sourcelib.py` reads the table: now `connectors.py`) and ADR 12 (`sourcelib.open_questions`: now `questions.open_questions`), through ADR N's amendment.
-- `mypy.ini`'s `files` and AGENTS.md's list of Python modules.
+- `mypy.ini`'s `files`.
 
 Measure a script's start before and after on Windows (Git Bash): five more imports should cost little, but ADR 4 exists because process time there matters.
 
@@ -56,4 +56,4 @@ Open: whether `connectors.py` and `permissions.py` are one module (connector nam
 ## The ADR text for phase 4
 Added to `docs/adr.md`, 22, when it lands:
 
-*Phase 4:* Amends 12 and 17: `sourcelib.py` keeps the scripts' shared helpers; `questions.py`, `settings_json.py`, `connectors.py`, `permissions.py` and `validation.py` take its other concerns, each in `mypy.ini` and AGENTS.md's list, imports going one way (checked by a test). `connectors.py` is now the only reader of the pair table (17), `questions.py` parses the deferred questions (12), and `lib-source.sh` calls `validation.py`.
+*Phase 4:* Amends 12 and 17: `sourcelib.py` keeps the scripts' shared helpers; `questions.py`, `settings_json.py`, `connectors.py`, `permissions.py` and `validation.py` take its other concerns, each in `mypy.ini`, imports going one way (checked by a test). `connectors.py` is now the only reader of the pair table (17), `questions.py` parses the deferred questions (12), and `lib-source.sh` calls `validation.py`.
