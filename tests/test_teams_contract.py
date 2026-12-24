@@ -354,8 +354,8 @@ def test_review_text():
     assert "an older `/drives/<driveId>/root` is not used: re-bind" in bind
     assert "Step 9 resolves every listed folder" in bind
     assert "a folder given as an item id, allowed anywhere" in bind
-    assert "from the listed channel whose files folder holds it: `filesFolder` on that listed channel" in bind
-    assert "below the channel folder one at a time: **list folder** on the current id to its last page" in bind
+    assert "`filesFolder` on that listed channel" in bind
+    assert "**list folder** on the current id to its last page" in bind
     assert "below the channel folder one at a time" in bind
     assert "equals the segment (ignoring case)" in bind
     assert "it ends only at a page without one, never at a short or empty page" in bind

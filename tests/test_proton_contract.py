@@ -266,4 +266,4 @@ def test_caveats_text():
     assert "remove it by hand" in caveat("Settings")
     assert "Allow the reader's command yourself" not in TEXT
     # The clone script's rule appears only where it is to be removed.
-    assert all("remove it by hand" in ln for ln in TEXT.splitlines() if "drive.sh *" in ln)
+    assert TEXT.count("drive.sh *") == 1

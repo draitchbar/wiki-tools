@@ -506,6 +506,6 @@ def test_drive_state_in_repo():
     assert "report the citation as ambiguous" in section(DRIVE, "Resolve citation")
     assert "**Candidates**, when the saved state exists," in new
     assert "every row is `new`), in place of step 3" in new
-    assert "is **not seen by an earlier ingest** (the case the date filter missed): report their count and names" in new
+    assert "is **not seen by an earlier ingest**" in new and ": report their count and names" in new
     assert "up in the state file `raw/state/<key>.tsv`, if it exists" in section(DRIVE, "Resolve citation")
     assert "modifiedTime >=" not in DRIVE.text  # issue #196

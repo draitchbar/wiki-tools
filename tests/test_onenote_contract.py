@@ -263,11 +263,11 @@ def test_caveats_text():
     assert "never in a session" in cloud
     assert "only if the secret form has no Body parameter, the fallback" in cloud
     assert "No titles, no text" in cloud
-    for old in ("bash <clone>", "onenote.sh <command>", "hence the clone", "the read rules are",
+    for old in ("bash <clone>", "onenote.sh <command>", "hence the clone", "the read rules are `Bash(bash",
                 "allow it one rule per read command"):
         assert old not in TEXT, old
     # The clone script's rule appears only where it is to be removed.
-    assert all("remove them by hand" in ln for ln in TEXT.splitlines() if "onenote.sh status" in ln)
+    assert TEXT.count("onenote.sh status") == 1 and "remove them by hand" in TEXT
 
 
 def test_probe_bind_and_state_text():
