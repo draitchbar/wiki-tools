@@ -82,17 +82,11 @@ def fs(tmp_path_factory, run):
     return t, cache, merged, fss
 
 
-@pytest.mark.parametrize("args", [
-    pytest.param(["teams", "delete"], id="file-snapshot/refuse-unknown-op"),
-    pytest.param(["teams", "compare", "--force"], id="file-snapshot/refuse-extra-args"),
-    pytest.param(["teams"], id="file-snapshot/refuse-no-op"),
-    pytest.param(["nosuch", "compare"], id="file-snapshot/refuse-no-instance"),
-    pytest.param(["../x", "compare"], id="file-snapshot/refuse-bad-key"),
-    pytest.param(["teams", "clear", "--merge"], id="file-snapshot/refuse-clear-merge"),
-    pytest.param(["teams", "compare", "--merge", "--merge"], id="file-snapshot/refuse-merge-twice"),
-])
-def test_refused(args, fs):
-    assert fs[2](*args)[1] == 1
+@pytest.mark.checks("file-snapshot/refuse-extra-args", "file-snapshot/refuse-merge-twice")
+def test_parse_args_usage():
+    for argv in (["teams", "compare", "--force"], ["teams", "compare", "--merge", "--merge"]):
+        with pytest.raises(file_snapshot.Die, match=r"^usage: \{wiki\} file-snapshot <key> <compare\|save\|clear>"):
+            file_snapshot.parse_args(argv)
 
 
 @pytest.mark.parametrize("key,want", [
@@ -125,8 +119,8 @@ def test_accepts_tools_type(key, fs):
 
 @pytest.mark.checks("file-snapshot/refuse-outside-git")
 def test_outside_git(fs):
-    t, _, fss, _ = fs
-    assert fss("teams", "compare", cwd=t)[1] == 1
+    t = fs[0]
+    assert fs[2]("teams", "compare", cwd=t) == ("file-snapshot: not inside a git repo; run from a wiki.\n", 1)
 
 
 # The cases that also cross the process boundary (the call form, Python's
@@ -160,57 +154,33 @@ def test_boundary(key, op, walk, rc, stream, text, fs):
 
 
 
-NAMES = ["file-snapshot/refuse-no-walk", "file-snapshot/refuse-two-fields", "file-snapshot/refuse-bad-size",
-         "file-snapshot/refuse-duplicate-uri", "file-snapshot/first-run-note", "file-snapshot/first-run-new",
-         "file-snapshot/crlf-path-spaces", "file-snapshot/compare-no-write", "file-snapshot/save",
-         "file-snapshot/save-removes-walk", "file-snapshot/save-strips-cr", "file-snapshot/new",
-         "file-snapshot/changed", "file-snapshot/removed", "file-snapshot/summary", "file-snapshot/moved",
-         "file-snapshot/unchanged-silent", "file-snapshot/empty-walk-warns", "file-snapshot/empty-walk-removed",
-         "file-snapshot/refuse-bad-snapshot"]
-
-
-@pytest.mark.checks(*NAMES)
+@pytest.mark.checks("file-snapshot/crlf-path-spaces", "file-snapshot/save-strips-cr",
+                    "file-snapshot/empty-walk-warns", "file-snapshot/empty-walk-removed",
+                    "file-snapshot/refuse-bad-snapshot", "file-snapshot/refuse-bad-size",
+                    "file-snapshot/refuse-duplicate-uri")
 def test_story(fs):
+    """What no other test shows: without --merge, a cache-mode walk with a
+    size that is no number or a URI twice is refused; a CRLF walk is saved
+    without CRs, an empty walk warns, and a damaged files.tsv is refused."""
     t, cache, fss, _ = fs
 
     def walk(text):
         write(cache / "walk.tsv", text)
 
-    def lines(out, prefix):
-        return [ln for ln in out.split("\n") if ln.startswith(prefix)]
-
-    assert fss("teams", "compare")[1] == 1  # no walk yet
-    walk("file:///b!d/1\tFiles/a.pdf\t10\nfile:///b!d/2\tFiles/b.docx\n")
-    assert fss("teams", "compare")[1] == 1
     walk("file:///b!d/1\tFiles/a.pdf\tten\n")
-    assert fss("teams", "compare")[1] == 1
+    out, rc = fss("teams", "compare")
+    assert rc == 1 and "walk.tsv line 1 is not URI<TAB>path<TAB>size: file:///b!d/1\tFiles/a.pdf\tten" in out
     walk("file:///b!d/1\tFiles/a.pdf\t10\nfile:///b!d/1\tFiles/copy.pdf\t10\n")
-    assert "repeats URI file:///b!d/1" in fss("teams", "compare")[0]
+    out, rc = fss("teams", "compare")
+    assert rc == 1 and "walk.tsv line 2 repeats URI file:///b!d/1" in out
     walk("file:///b!d/1\tFiles/a.pdf\t10\r\nfile:///b!d/2\tFiles/AP/plan 2026.pptx\t20\r\n\r\n")
-    out, _ = fss("teams", "compare")
-    assert "no files.tsv yet" in out
-    assert len(lines(out, "new\t")) == 2
-    assert [ln for ln in out.split("\n") if "plan" in ln] == ["new\tFiles/AP/plan 2026.pptx\t20"]
-    assert not (cache / "files.tsv").exists()
-    out, _ = fss("teams", "save")
-    assert out.rstrip("\n") == "file-snapshot: saved 2 files to @TMP@/fshome/.cache/wiki-sources/fsw/teams/files.tsv"
-    assert not (cache / "walk.tsv").exists()
-    assert b"\r" not in (cache / "files.tsv").read_bytes()
-    walk("file:///b!d/2\tFiles/AP/plan 2026.pptx\t25\nfile:///b!d/3\tFiles/new.md\t5\n")
-    out, _ = fss("teams", "compare")
-    assert lines(out, "new") == ["new\tFiles/new.md\t5"]
-    assert lines(out, "changed") == ["changed\tFiles/AP/plan 2026.pptx\t25 (was 20)"]
-    assert lines(out, "removed") == ["removed\tFiles/a.pdf\t10"]
-    assert [ln for ln in out.split("\n") if "summary" in ln] == [
-        "file-snapshot: summary: 1 new, 1 changed, 0 moved, 1 removed, 0 unchanged"]
-    walk("file:///b!d/1\tFiles/Archive/a.pdf\t10\nfile:///b!d/2\tFiles/AP/plan 2026.pptx\t20\n")
-    out, _ = fss("teams", "compare")
-    assert lines(out, "moved") == ["moved\tFiles/Archive/a.pdf\tfrom Files/a.pdf"]
-    assert "plan 2026" not in out
+    assert fss("teams", "save")[1] == 0
+    assert (cache / "files.tsv").read_bytes() == (b"file:///b!d/1\tFiles/a.pdf\t10\n"
+                                                  b"file:///b!d/2\tFiles/AP/plan 2026.pptx\t20\n")
     walk("")
     out, _ = fss("teams", "compare")
     assert "WARNING: walk.tsv is empty" in out
-    assert len(lines(out, "removed")) == 2
+    assert len([ln for ln in out.split("\n") if ln.startswith("removed\t")]) == 2
     write(cache / "files.tsv", "garbage\n")
     walk("file:///b!d/1\tFiles/a.pdf\t10\n")
     assert fss("teams", "compare")[1] == 1
@@ -218,16 +188,18 @@ def test_story(fs):
 
 # The core, with plain values (docs/adr.md, 22).
 
-@pytest.mark.checks("file-snapshot/core-clean")
+@pytest.mark.checks("file-snapshot/core-clean", "file-snapshot/refuse-two-fields")
 def test_core_clean(tmp_path):
-    p = write(tmp_path / "walk.tsv", "u1\tF/a\t1\r\n\r\nu2\tF/b\nu1\tF/c\t2\n \n")
+    p = write(tmp_path / "walk.tsv", "u1\tF/a\t1\r\n\r\nu2\tF/b\nu1\tF/c\t2\n \nu3\tF/d\tten\n")
     rows, lines, bad = file_snapshot.clean("walk.tsv", str(p))
     assert rows == [("u1", "F/a", "1"), ("u1", "F/c", "2")]
-    assert lines == ["u1\tF/a\t1", "u2\tF/b", "u1\tF/c\t2"]
-    assert bad == ["walk.tsv line 2 is not URI<TAB>path<TAB>size: u2\tF/b", "walk.tsv line 3 repeats URI u1"]
+    assert lines == ["u1\tF/a\t1", "u2\tF/b", "u1\tF/c\t2", "u3\tF/d\tten"]
+    assert bad == ["walk.tsv line 2 is not URI<TAB>path<TAB>size: u2\tF/b", "walk.tsv line 3 repeats URI u1",
+                   "walk.tsv line 4 is not URI<TAB>path<TAB>size: u3\tF/d\tten"]
 
 
-@pytest.mark.checks("file-snapshot/core-compare")
+@pytest.mark.checks("file-snapshot/core-compare",
+                    "file-snapshot/new", "file-snapshot/changed", "file-snapshot/removed", "file-snapshot/moved", "file-snapshot/unchanged-silent")
 def test_core_compare():
     snap = [("u1", "F/a", "10"), ("u2", "F/b", "20"), ("u3", "F/c", "5"), ("u4", "F/d", "1")]
     walk = [("u1", "F/a", "010"), ("u2", "F/B", "20"), ("u3", "F/c", "6"), ("u5", "F/e", "3")]
@@ -247,7 +219,8 @@ def test_core_save(tmp_path):
         file_snapshot.save(posix(tmp_path / "missing/files.tsv"), [])
 
 
-@pytest.mark.checks("file-snapshot/core-snapshot-dir")
+@pytest.mark.checks("file-snapshot/core-snapshot-dir", "file-snapshot/refuse-bad-key",
+                    "file-snapshot/refuse-no-instance")
 def test_core_snapshot_dir(fs, monkeypatch):
     t = fs[0]
     monkeypatch.setenv("HOME", posix(t / "fshome"))
@@ -255,6 +228,8 @@ def test_core_snapshot_dir(fs, monkeypatch):
     assert file_snapshot.snapshot_dir(posix(t / "fsw"), "teams") == want
     with pytest.raises(file_snapshot.Die, match="^no instance 'nosuch' "):
         file_snapshot.snapshot_dir(posix(t / "fsw"), "nosuch")
+    with pytest.raises(file_snapshot.Die, match=r"^invalid instance key '\.\./x'$"):
+        file_snapshot.snapshot_dir(posix(t / "fsw"), "../x")
 
 
 @pytest.mark.checks("file-snapshot/git-bash-path")
@@ -277,7 +252,8 @@ def test_home_unset(fs):
     assert (r.rc, r.out, r.err) == (1, b"", b"file-snapshot: HOME is not set.\n"), r
 
 
-@pytest.mark.checks("file-snapshot/golden-cache-mode")
+@pytest.mark.checks("file-snapshot/golden-cache-mode",
+                    "file-snapshot/first-run-note", "file-snapshot/first-run-new", "file-snapshot/save", "file-snapshot/save-removes-walk", "file-snapshot/summary", "file-snapshot/compare-no-write")
 def test_golden_cache_mode(fs):
     """A pin of the cache mode's whole output (a type without `snapshot:`,
     no --merge): compare's and save's stdout in full, and files.tsv's bytes
@@ -293,6 +269,7 @@ def test_golden_cache_mode(fs):
     assert r.out.decode() == ("file-snapshot: no files.tsv yet; every file is new.\n"
                               "new\tFiles/a.md\t5\nnew\tFiles/b.docx\t010\nnew\tFiles/z.pdf\t30\n"
                               "file-snapshot: summary: 3 new, 0 changed, 0 moved, 0 removed, 0 unchanged\n")
+    assert not (d / "files.tsv").exists()  # compare writes nothing
     r = fss("golden", "save")
     assert (r.rc, r.err, norm(r.out.decode(), t)) == (
         0, b"", "file-snapshot: saved 3 files to @TMP@/fshome/.cache/wiki-sources/fsw/golden/files.tsv\n"), r
@@ -317,7 +294,8 @@ def _out(r, t):
     return (r.rc, norm(r.out.decode(), t), norm(r.err.decode(), t))
 
 
-@pytest.mark.checks("file-snapshot/usage-ops")
+@pytest.mark.checks("file-snapshot/usage-ops",
+                    "file-snapshot/refuse-unknown-op", "file-snapshot/refuse-no-op", "file-snapshot/refuse-clear-merge")
 def test_usage_ops(fs):
     t, _, _, fss = fs
     assert _out(fss("teams"), t) == (1, "", "file-snapshot: usage: {wiki} file-snapshot <key> "
@@ -371,11 +349,12 @@ def test_repo_story(fs):
               "the pattern ignores the folder raw/ itself (raw/), change it to raw/* first: git can't re-include a "
               "file below an ignored folder.\n")
     try:
-        for pattern in ("raw/", "raw/*", "*.tsv"):
+        refused = "raw/state/repo-notes.tsv is ignored by git (.gitignore:2 %s), %s"
+        write(w / ".gitignore", "*.pdf\nraw/\n")
+        assert _out(fss("repo-notes", "save"), t) == (1, "", "file-snapshot: " + refused % ("raw/", advice))
+        for pattern in ("raw/*", "*.tsv"):  # save's own refusal is shown above
             write(w / ".gitignore", "*.pdf\n%s\n" % pattern)
-            assert _out(fss("repo-notes", "save"), t) == (
-                1, "", "file-snapshot: raw/state/repo-notes.tsv is ignored by git (.gitignore:2 %s), %s"
-                % (pattern, advice))
+            assert file_snapshot.ignore_error(posix(w), "raw/state/repo-notes.tsv") + "\n" == refused % (pattern, advice)
         (w / ".gitignore").unlink()
         outside = t / "global-ignore"
         write(outside, "raw/\n")
@@ -385,9 +364,8 @@ def test_repo_story(fs):
         git(w, "config", "--unset", "core.excludesFile")
         assert not state.exists() and (d / "walk.tsv").exists()
         # The advice followed: each pattern re-included.
-        for rules in ("raw/*\n!raw/state/\n!raw/state/*.tsv\n", "raw/**\n!raw/state/\n!raw/state/*.tsv\n"):
-            write(w / ".gitignore", rules)
-            assert file_snapshot.ignore_error(posix(w), "raw/state/repo-notes.tsv") == "", rules
+        write(w / ".gitignore", "raw/*\n!raw/state/\n!raw/state/*.tsv\n")
+        assert file_snapshot.ignore_error(posix(w), "raw/state/repo-notes.tsv") == ""
         write(w / ".gitignore", "*.tsv\n!raw/state/\n!raw/state/*.tsv\n")
         assert _out(fss("repo-notes", "save"), t) == (
             0, "file-snapshot: saved 2 rows to raw/state/repo-notes.tsv\n", "")

@@ -11,9 +11,9 @@ import sys
 import pytest
 import save
 
-from conftest import IS_WIN, call_main, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, git
+from conftest import IS_WIN, call_main, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, git, write
 import save_wiki
-from save_wiki import GH_URL, PY, call_in, refused, se, so
+from save_wiki import GH_URL, PY, call_in, refused, se, so, stub_git
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw
@@ -35,51 +35,72 @@ def test_github_ok(ghw):
     assert se(r) == ""
 
 
-# The first case in all three forms that check (save calls protection the
-# same way in each); the others once.
-@pytest.mark.parametrize("mode,why", [
-    pytest.param("no-deletion", "example/wiki doesn't protect main: no deletion rule",
-                 id="save/refuse-github-no-deletion-rule"),
-    pytest.param("bypass", "example/wiki's ruleset 1 lets you bypass it (current_user_can_bypass: always)",
-                 id="save/refuse-github-bypass"),
-    pytest.param("error", "can't check example/wiki's protection of main: gh: Not Found (HTTP 404)",
-                 id="save/refuse-github-api-error"),
-    pytest.param("pull-requests-only", "example/wiki's ruleset 1 lets you bypass it (current_user_can_bypass: "
-                 "pull_requests_only)", id="save/refuse-github-bypass-pull-requests"),
-    pytest.param("no-bypass-field", "example/wiki's ruleset 1 doesn't say whether you can bypass it "
-                 "(no current_user_can_bypass)", id="save/refuse-github-bypass-absent"),
-    pytest.param("no-ruleset-id", "example/wiki's non_fast_forward rule names no ruleset",
-                 id="save/refuse-github-no-ruleset-id"),
-    pytest.param("many-rules", "example/wiki has 100 or more rules on main; too many to check",
-                 id="save/refuse-github-too-many-rules"),
-])
-def test_github_refused(mode, why, ghw):
+FIX = 'Set up the ruleset as docs/setup.md, "Optional: the wiki on GitHub" shows.'
+ACCOUNT = ("gh's active account may have no access to example/wiki (GitHub answers 404 then too): "
+           "check `gh auth status` and switch with `gh auth switch -u <account>`.")
+
+
+@pytest.mark.checks("save/refuse-github-no-deletion-rule")
+def test_github_refused(ghw):
+    """In all three forms that check (save calls protection the same way
+    in each); the other refusals: test_protection_refused."""
     before = ghw.remote()
     ghw.commit("page", "wiki/page.md")
-    forms = ([], ["--check"], ["--unattended"]) if mode == "no-deletion" else ([],)
-    for args in forms:
-        r = ghw.save(*args, env={"FAKE_GH_MODE": mode})
-        refused(r, why)
-        assert 'Set up the ruleset as docs/setup.md, "Optional: the wiki on GitHub" shows.' in se(r)
+    for args in ([], ["--check"], ["--unattended"]):
+        r = ghw.save(*args, env={"FAKE_GH_MODE": "no-deletion"})
+        refused(r, "example/wiki doesn't protect main: no deletion rule")
+        assert se(r).split("\n")[1:] == [FIX, ""]
     assert ghw.remote() == before
 
 
-@pytest.mark.parametrize("mode,why,hint", [
-    pytest.param("error", "gh: Not Found (HTTP 404)", True, id="save/refuse-github-404-account-hint"),
-    pytest.param("forbidden", "gh: Forbidden (HTTP 403)", False, id="save/refuse-github-403-no-account-hint"),
-])
-def test_github_api_error_hint(mode, why, hint, ghw):
+@pytest.mark.checks("save/refuse-github-api-error", "save/refuse-github-404-account-hint")
+def test_github_api_error(ghw):
     """GitHub answers 404 also when gh's active account can't see the
-    repository: that hint comes before the ruleset fix; other errors keep
-    only the ruleset fix (issue #216)."""
+    repository: that hint comes before the ruleset fix (issue #216)."""
     ghw.commit("page", "wiki/page.md")
-    r = ghw.save(env={"FAKE_GH_MODE": mode})
-    refused(r, "can't check example/wiki's protection of main: " + why)
-    lines = se(r).split("\n")
-    fix = 'Set up the ruleset as docs/setup.md, "Optional: the wiki on GitHub" shows.'
-    account = ("gh's active account may have no access to example/wiki (GitHub answers 404 then too): "
-               "check `gh auth status` and switch with `gh auth switch -u <account>`.")
-    assert lines[1:3] == ([account, fix] if hint else [fix, ""]), se(r)
+    r = ghw.save(env={"FAKE_GH_MODE": "error"})
+    refused(r, "can't check example/wiki's protection of main: gh: Not Found (HTTP 404)")
+    assert se(r).split("\n")[1:] == [ACCOUNT, FIX, ""]
+
+
+RULES = [{"type": "non_fast_forward", "ruleset_id": 1}, {"type": "deletion", "ruleset_id": 1}]
+
+
+def _raise(e):
+    raise e
+
+
+@pytest.mark.parametrize("rules,ruleset,why", [
+    pytest.param(RULES, {"current_user_can_bypass": "always"},
+                 "example/wiki's ruleset 1 lets you bypass it (current_user_can_bypass: always)",
+                 id="save/refuse-github-bypass"),
+    pytest.param(RULES, {"current_user_can_bypass": "pull_requests_only"},
+                 "example/wiki's ruleset 1 lets you bypass it (current_user_can_bypass: pull_requests_only)",
+                 id="save/refuse-github-bypass-pull-requests"),
+    pytest.param(RULES, {"id": 1}, "example/wiki's ruleset 1 doesn't say whether you can bypass it "
+                 "(no current_user_can_bypass)", id="save/refuse-github-bypass-absent"),
+    pytest.param([{"type": "non_fast_forward"}, RULES[1]], None, "example/wiki's non_fast_forward rule names no "
+                 "ruleset, so who can bypass it can't be checked", id="save/refuse-github-no-ruleset-id"),
+    pytest.param(RULES + [{"type": "creation", "ruleset_id": 2}] * 98, None,
+                 "example/wiki has 100 or more rules on main; too many to check",
+                 id="save/refuse-github-too-many-rules"),
+    # The ruleset fix only: the account hint is for a 404.
+    pytest.param(save._GhError("gh: Forbidden (HTTP 403)"), None, "can't check example/wiki's protection of main: "
+                 "gh: Forbidden (HTTP 403)", id="save/refuse-github-403-no-account-hint"),
+])
+def test_protection_refused(rules, ruleset, why, monkeypatch):
+    """What protection makes of GitHub's replies; test_github_refused and
+    test_github_api_error have a refusal through save and gh."""
+    replies = {"repos/example/wiki/rules/branches/main?per_page=100": rules, "repos/example/wiki/rulesets/1": ruleset}
+
+    def gh_json(gh, env, path):
+        r = replies[path]
+        return _raise(r) if isinstance(r, Exception) else r
+    monkeypatch.setattr(shutil, "which", lambda _name: "gh")
+    monkeypatch.setattr(save, "gh_json", gh_json)
+    with pytest.raises(save.Refused) as e:
+        save.protection(stub_git(), GH_URL, "main")
+    assert (e.value.reason, e.value.details) == (why, (FIX,))
 
 
 @pytest.mark.checks("save/refuse-github-no-gh")
@@ -148,7 +169,8 @@ def test_github_update(ghw):
 def test_unattended_hold(ghw):
     """A holding branch and its draft pull request; then the next unattended
     save (a plain one doesn't stack on it either) is refused while it
-    waits, and an attended --update isn't held up."""
+    waits (also after a squash merge, which leaves its tip out of main),
+    and an attended --update isn't held up."""
     before = ghw.remote()
     ghw.commit("rules", "CLAUDE.md")
     first = ghw.head()
@@ -176,46 +198,33 @@ def test_unattended_hold(ghw):
     assert ghw.save("--update").rc == 0
 
 
-@pytest.mark.parametrize("how,blocks", [
-    pytest.param("merge", False, id="save/held-merged-ignored"),
-    pytest.param("squash", True, id="save/held-squash-merged-blocks"),
-])
-def test_held_merged(how, blocks, wk):
+@pytest.mark.checks("save/held-merged-ignored")
+def test_held_merged(wk):
     """A holding branch the base already has (a real merge) no longer
-    holds runs up; after a squash merge it does, until it is deleted."""
+    holds runs up."""
     wk.commit("rules", "CLAUDE.md")
     assert wk.save("--unattended").rc == 0
-    branch = "claude/wiki-" + wk.head()[:12]
-    git(wk.other, "fetch", "-q", "origin", branch)
-    if how == "merge":
-        git(wk.other, "merge", "-q", "--no-ff", "--no-edit", "FETCH_HEAD")
-    else:
-        git(wk.other, "merge", "-q", "--squash", "FETCH_HEAD")
-        git(wk.other, "commit", "-qm", "squashed")
+    git(wk.other, "fetch", "-q", "origin", "claude/wiki-" + wk.head()[:12])
+    git(wk.other, "merge", "-q", "--no-ff", "--no-edit", "FETCH_HEAD")
     git(wk.other, "push", "-q", "origin", "HEAD:main")
     r = wk.save("--update", "--unattended")
-    if blocks:
-        refused(r, "a holding branch is on the wiki's remote (%s): merge it, then delete the branch" % branch)
-        git(wk.other, "push", "-q", "origin", ":refs/heads/" + branch)
-        r = wk.save("--update", "--unattended")
     assert r.rc == 0, r
-    assert so(r).startswith("updated main: ")
+    assert so(r) == "updated main: ff\n"
+    assert wk.head() == wk.remote()
 
 
 @pytest.mark.checks("save/hold-name-exact")
-def test_hold_name_exact(wk):
-    """Only claude/wiki-<12 hex> is a holding branch."""
-    wk.commit("side", "wiki/side.md", d=wk.other)  # a tip main doesn't have
-    for name in ("claude/wiki-notes", "claude/wiki-0123456789AB", "claude/wiki-0123456789abc",
-                 "claude/wiki-0123456789a", "x/claude/wiki-0123456789ab"):
-        git(wk.other, "push", "-q", "origin", "HEAD:refs/heads/" + name)
+def test_hold_name_exact(wk, monkeypatch):
+    """Only claude/wiki-<12 hex> is a holding branch. The names are added to
+    what the remote lists, at a commit its main doesn't have
+    (test_unattended_hold has a real one)."""
+    real, more = save.remote_heads, ["claude/wiki-notes", "claude/wiki-0123456789AB", "claude/wiki-0123456789abc",
+                                     "claude/wiki-0123456789a", "x/claude/wiki-0123456789ab"]
+    monkeypatch.setattr(save, "remote_heads",
+                        lambda g, u: dict(real(g, u), **{"refs/heads/" + n: "1" * 40 for n in more}))
     r = wk.save("--update", "--unattended")
     assert so(r) == "updated main: up to date\n", r
-    # Upper case hex isn't a holding branch. Its own step, then deleted: on
-    # Windows a remote's loose refs are files on a case-insensitive file
-    # system, where it and the lower-case name can't both exist.
-    git(wk.other, "push", "-q", "origin", ":refs/heads/claude/wiki-0123456789AB")
-    git(wk.other, "push", "-q", "origin", "HEAD:refs/heads/claude/wiki-0123456789ab")
+    more.append("claude/wiki-0123456789ab")
     refused(wk.save("--update", "--unattended"), "a holding branch is on the wiki's remote "
             "(claude/wiki-0123456789ab)")
 
@@ -267,20 +276,27 @@ def test_non_utf8_path(wk, run):
 
 
 @pytest.mark.checks("save/unattended-pr-fails")
-def test_unattended_pr_error(ghw):
-    ghw.commit("rules", "CLAUDE.md")
-    r = ghw.save("--unattended", env={"FAKE_GH_MODE": "pr-error"})
-    assert r.rc == 0, r
-    branch = "claude/wiki-" + ghw.head()[:12]
-    assert so(r) == "held %s\nneeds your permission: CLAUDE.md\n" % branch
-    assert "save: warning: no draft pull request opened" in se(r)
+def test_unattended_pr_error(monkeypatch, capsys):
+    """A pull request that can't be opened is a warning, never a failure:
+    the holding branch is pushed already. (test_unattended_hold has the
+    pull request, test_unattended_other_host prints open_pr's line.)"""
+    monkeypatch.setattr(shutil, "which", lambda _name: "gh")
+    monkeypatch.setattr(save, "gh_json", lambda *_a, **_k: _raise(save._GhError("gh: Validation Failed (HTTP 422)")))
+    monkeypatch.setattr(save, "_later", [])
+    save.open_pr(stub_git(), GH_URL, "claude/wiki-0123456789ab", "main", ["CLAUDE.md"])
+    assert save._later == ["warning: no draft pull request opened (gh: Validation Failed (HTTP 422)); open one "
+                           "for claude/wiki-0123456789ab into main"]
+    assert capsys.readouterr().out == ""
 
 
-@pytest.mark.checks("save/unattended-free-paths-push")
+@pytest.mark.checks("save/unattended-free-paths-push", "save/dirty-work-tree-warns")
 def test_unattended_free(wk):
+    """Content only: pushed; what isn't committed is left, with a warning."""
     wk.commit("page", "wiki/page.md")
+    write(wk.w / "wiki/draft.md", "x\n")
     r = wk.save("--unattended")
     assert so(r) == "saved %s to main\n" % wk.short()
+    assert "save: warning: uncommitted changes aren't saved, only commits (`git status` lists them)\n" in se(r)
     assert wk.remote() == wk.head()
 
 

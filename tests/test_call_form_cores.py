@@ -76,10 +76,13 @@ def _main(fn, argv, cwd, tmp):
 
 @pytest.mark.parametrize("arg", [pytest.param("@" + s, id="cores/at-file-" + n) for n, s in (
     ("drive", "C:\\p.txt"), ("unc", "\\\\srv.invalid\\share\\p.txt"), ("rootrel-backslash", "\\p.txt"),
-    ("dotdot-backslash", "..\\p.txt"), ("dotdot-inner-backslash", "a\\..\\p.txt"))])
+    ("dotdot-backslash", "..\\p.txt"), ("dotdot-inner-backslash", "a\\..\\p.txt"))]
+    + [pytest.param(a, id="ocr/at-file-refuse-" + n) for n, a in (
+        ("absolute", "@/x/p.txt"), ("drive", "@C:/x/p.txt"), ("home", "@~/p.txt"), ("empty", "@"))])
 def test_at_file(arg, cw):
-    """'@..\\x' and the other shapes: a file argument is a relative path
-    below the wiki or the key's cache folder, `\\` read as `/` first."""
+    """'@..\\x' and the other shapes, '@/x', '@C:/x', '@~/x' and a bare '@':
+    a file argument is a relative path below the wiki or the key's cache
+    folder, `\\` read as `/` first."""
     with pytest.raises(Die, match="a file argument is a relative path"):
         sourcelib.at_file(posix(cw), "k", arg)
 

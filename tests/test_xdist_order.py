@@ -15,8 +15,7 @@ def test_heavy_names_are_test_modules():
 
 
 def test_heavy_first_orders_heavy_scopes_first():
-    scopes = ["tests/test_zzz.py", "tests/test_sources.py", "tests/test_aaa.py", "tests/test_guard.py", "tests/test_save.py"]
-    assert heavy_first(scopes) == [
-        "tests/test_save.py", "tests/test_guard.py", "tests/test_sources.py",
-        "tests/test_zzz.py", "tests/test_aaa.py",
-    ]
+    """HEAVY's modules in its order, then the others as they came."""
+    first, second, last = ("tests/%s.py" % n for n in (HEAVY[0], HEAVY[1], HEAVY[-1]))
+    scopes = ["tests/test_zzz.py", last, "tests/test_aaa.py", second, first]
+    assert heavy_first(scopes) == [first, second, last, "tests/test_zzz.py", "tests/test_aaa.py"]

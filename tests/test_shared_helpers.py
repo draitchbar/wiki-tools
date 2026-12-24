@@ -1,12 +1,18 @@
 """The helpers the scripts share: lower() in hookjson.py (the
 guard's lean import), read_text(), git(), git_out(), toplevel(), and the
 one main (run_main, Die, home, cache_dir) in sourcelib.py; and a check
-that no script defines its own copy again."""
+that no script defines its own copy again. And conftest.py's own shared
+setup: its stand-ins for toplevel() and guard.git_top() against the real
+ones (which every other test here gets), its copied repositories, its
+Git Bash paths."""
 
 import ast
 import os
+import stat
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +20,7 @@ import copilot_allows
 import decode_download
 import expand_saved
 import file_snapshot
+import guard
 import hookjson
 import install_source
 import lint
@@ -21,8 +28,11 @@ import ocr
 import sourcelib
 import sources
 import wiki_check
-from conftest import SCRIPTS, call_main, git, posix, write
+import conftest
+from conftest import IS_WIN, SCRIPTS, call_main, cloud_on, git, msys, norm, posix, short_name, write
 from sourcelib import home
+
+pytestmark = pytest.mark.usefixtures("real_git")
 
 
 @pytest.fixture
@@ -101,6 +111,416 @@ def test_toplevel(repo, outside, monkeypatch):
     assert os.path.samefile(sourcelib.toplevel(None), repo)
     monkeypatch.chdir(outside)
     assert sourcelib.toplevel(None) == ""
+
+
+# --- conftest.py's stand-ins for toplevel() and guard.git_top() -------------
+
+def _repo(d):
+    d.mkdir(parents=True, exist_ok=True)
+    assert git(d, "init", "-q") == 0
+    return d
+
+
+def _config(text):
+    def make(t):
+        d = _repo(t / "r")
+        with open(d / ".git/config", "ab") as f:
+            f.write(text.replace("@T@", posix(t)).encode())
+        return d
+    return make
+
+
+def _in_outer(name, fill):
+    """A folder in a repository (r), its content made by fill."""
+    def make(t):
+        d = _repo(t / "r") / name
+        d.mkdir()
+        fill(d)
+        return d
+    return make
+
+
+def _outer(t):
+    return t / "r"
+
+
+def _sub(t):
+    d = _repo(t / "r") / "sub" / "deep"
+    d.mkdir(parents=True)
+    return d
+
+
+def _committed(t):
+    d = _repo(t / "r")
+    git(d, "commit", "-q", "--allow-empty", "-m", "x")
+    return d
+
+
+def _worktree(t):
+    git(_committed(t), "worktree", "add", "-q", posix(t / "wt"))
+    (t / "wt" / "sub").mkdir()
+    return t / "wt"
+
+
+def _submodule(t):
+    _committed(t)
+    git(_repo(t / "super"), "-c", "protocol.file.allow=always", "submodule", "add", "-q", posix(t / "r"), "mod")
+    return t / "super" / "mod"
+
+
+def _link(target, link, folder=True):
+    try:
+        os.symlink(target, link, target_is_directory=folder)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    return link
+
+
+def _git_link(t):
+    _repo(t / "r")
+    (t / "other").mkdir()
+    _link(t / "r" / ".git", t / "other" / ".git")
+    return t / "other"
+
+
+def _elsewhere(t):
+    (t / "elsewhere").mkdir()
+    return _config("[core]\n\tworktree = @T@/elsewhere\n")(t)
+
+
+def _bad_head(t):
+    write(_repo(t / "r") / ".git/HEAD", "not a ref\n")
+    return t / "r"
+
+
+def _head_link(t):
+    """HEAD a link to a file with a ref: git takes only a link to refs/..."""
+    gd = _repo(t / "r") / ".git"
+    (gd / "HEAD").rename(gd / "head-file")
+    _link("head-file", gd / "HEAD", folder=False)
+    return t / "r"
+
+
+def _commondir(t):
+    write(_repo(t / "r") / ".git/commondir", posix(_repo(t / "main")) + "/.git\n")
+    return t / "r"
+
+
+def _config_worktree(t):
+    write(_worktree(t).parent / "r/.git/worktrees/wt/config.worktree", "[core]\n\tbare = false\n")
+    return t / "wt"
+
+
+def _dotdot(t):
+    _sub(t)
+    return posix(t) + "/r/sub/../sub/"
+
+
+# (id, make(t) -> the folder asked about, want(t) -> its top or None for
+# none, by). by "python": work_tree answers; "git": it must leave it to git.
+LAYOUTS = [
+    ("top", lambda t: _repo(t / "r"), _outer, "python"),
+    ("subfolder", _sub, _outer, "python"),
+    ("dotdot", _dotdot, _outer, "python"),
+    ("detached", lambda t: git(_committed(t), "checkout", "-q", "--detach") or t / "r", _outer, "python"),
+    ("nested", lambda t: _repo(_repo(t / "r") / "nested"), lambda t: t / "r" / "nested", "python"),
+    ("worktree", _worktree, lambda t: t / "wt", "python"),
+    ("worktree-subfolder", lambda t: _worktree(t) / "sub", lambda t: t / "wt", "python"),
+    ("submodule", _submodule, lambda t: t / "super" / "mod", "git"),
+    ("link-to-subfolder", lambda t: _link(_sub(t), t / "link"), _outer, "python"),
+    ("git-folder-link", _git_link, lambda t: t / "other", "python"),
+    ("empty-git", _in_outer("in", lambda d: (d / ".git").mkdir()), _outer, "python"),
+    ("no-repo", lambda t: t, None, "python"),
+    ("missing-folder", lambda t: _repo(t / "r") / "gone", None, "python"),
+    ("a-file", lambda t: write(_repo(t / "r") / "f", "x"), None, "python"),
+    # Left to git: anything but a full .git folder or a linked worktree.
+    ("bare-below", _in_outer("bare.git", lambda d: git(d, "init", "-q", "--bare")), None, "git"),
+    ("bare-below-inside", lambda t: _in_outer("bare.git", lambda d: git(d, "init", "-q", "--bare"))(t) / "refs",
+     None, "git"),
+    ("head-only", _in_outer("in", lambda d: write(d / ".git/HEAD", "ref: refs/heads/main\n")), _outer, "git"),
+    ("no-refs", _in_outer("in", lambda d: _repo(d) and (d / ".git/refs").rename(d / ".git/gone")), _outer, "git"),
+    ("junk-git-file", _in_outer("in", lambda d: write(d / ".git", "junk\n")), None, "git"),
+    ("dangling-git-file", _in_outer("in", lambda d: write(d / ".git", "gitdir: ../gone\n")), None, "git"),
+    ("head-no-ref", _bad_head, None, "git"),
+    ("head-link", _head_link, None, "git"),
+    ("commondir", _commondir, _outer, "git"),
+    ("config-worktree", _config_worktree, lambda t: t / "wt", "git"),
+    ("core-bare", _config("[core]\n\tbare = true\n"), None, "git"),
+    ("core-bare-no-value", _config("[core]\n\tbare\n"), None, "git"),
+    ("core-worktree", _elsewhere, lambda t: t / "elsewhere", "git"),
+    ("bad-config", _config("[core\n"), None, "git"),
+    ("inside-git", lambda t: _repo(t / "r") / ".git", None, "git"),
+    ("inside-git-refs", lambda t: _repo(t / "r") / ".git" / "refs", None, "git"),
+]
+
+
+def _agree(p, want, by):
+    """The two stand-ins and the two real functions say want for folder p."""
+    p, want = posix(p), posix(os.path.realpath(want)) if want else ""
+    assert [real(p) for real in (conftest.real_toplevel, conftest.real_git_top)] == [want, want]
+    assert (conftest.fast_toplevel(p), conftest.fast_git_top(p)) == (want, want)
+    assert conftest.work_tree(p) == (want if by == "python" else None)
+
+
+@pytest.fixture
+def ceiling(tmp_path, monkeypatch):
+    """tmp_path, above which git doesn't look."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", posix(os.path.realpath(tmp_path.parent)))
+    return tmp_path
+
+
+@pytest.mark.parametrize("make, want, by", [pytest.param(*c[1:], id="shared/top-" + c[0]) for c in LAYOUTS])
+def test_top_parity(ceiling, make, want, by):
+    p = make(ceiling)
+    _agree(p, want and want(ceiling), by)
+
+
+@pytest.mark.checks("shared/top-current-folder")
+def test_top_current_folder(ceiling, monkeypatch):
+    monkeypatch.chdir(_sub(ceiling))
+    want = posix(os.path.realpath(ceiling / "r"))
+    for root in (None, "", "."):
+        assert conftest.real_toplevel(root) == conftest.fast_toplevel(root) == want, root
+    assert conftest.real_git_top("") == conftest.fast_git_top("") == ""
+
+
+@pytest.mark.checks("shared/top-ceiling")
+def test_top_ceiling(ceiling, monkeypatch):
+    """A ceiling and the folders above it are not looked at, unless it is
+    the folder asked about; a relative entry is left to git."""
+    d = _sub(ceiling)
+    real = posix(os.path.realpath(d))
+    for stop, want, by in ((real, _outer, "python"), (os.path.dirname(real), None, "python"), ("r", _outer, "git")):
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", stop)
+        _agree(d, want and want(ceiling), by)
+
+
+@pytest.mark.checks("shared/top-environment")
+def test_top_environment(ceiling, monkeypatch):
+    """GIT_DIR, GIT_WORK_TREE alone, or no git on PATH: not the lookup's answer."""
+    d, other = _repo(ceiling / "r"), _repo(ceiling / "other")
+    with monkeypatch.context() as m:
+        m.setenv("GIT_DIR", str(other / ".git"))
+        m.setenv("GIT_WORK_TREE", str(other))
+        _agree(d, other, "git")
+        m.delenv("GIT_DIR")
+        _agree(d, other, "git")
+    monkeypatch.setenv("PATH", str(ceiling))
+    assert conftest.work_tree(posix(d)) is None
+
+
+@pytest.mark.checks("shared/top-git-bash-native")
+def test_top_git_bash_native(ceiling, monkeypatch):
+    """git_top opens a Git Bash folder (/c/x) through guard.native, and so
+    does its stand-in: with native as on Windows, on every system."""
+    d = _sub(ceiling)
+    monkeypatch.setattr(guard, "native", lambda p: posix(d) if p == "/c/x" else p)
+    want = posix(os.path.realpath(ceiling / "r"))
+    assert guard.git_top("/c/x") == conftest.fast_git_top("/c/x") == want
+
+
+@pytest.mark.checks("shared/top-git-bash-windows")
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash's /c/... form is Windows only")
+def test_top_git_bash_windows(ceiling, monkeypatch):
+    """The guard opens /c/...; toplevel, which has no such step, takes a
+    path from / as Windows does: on the current drive."""
+    d = posix(os.path.realpath(_sub(ceiling)))
+    want = posix(os.path.realpath(ceiling / "r"))
+    assert msys(d).startswith("/")
+    assert guard.git_top(msys(d)) == conftest.fast_git_top(msys(d)) == want
+    monkeypatch.chdir(ceiling)
+    assert d[1:3] == ":/"
+    assert conftest.real_toplevel(d[2:]) == conftest.fast_toplevel(d[2:]) == want
+
+
+@pytest.mark.checks("shared/top-short-name-windows")
+@pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
+def test_top_short_name_windows(short_names_tmp):
+    d = _repo(short_names_tmp("top") / "a folder with a long name")
+    _agree(short_name(d), d, "python")
+
+
+@pytest.mark.checks("shared/top-drive-case-windows")
+@pytest.mark.skipif(not IS_WIN, reason="drive letters are Windows only")
+def test_top_drive_case_windows(ceiling):
+    d = posix(_repo(ceiling / "r"))
+    for p in (d[0].lower() + d[1:], d[0].upper() + d[1:]):
+        _agree(p, d, "python")
+
+
+@pytest.mark.checks("shared/top-real-call")
+def test_top_real_call(repo, monkeypatch):
+    """The real functions, which the stand-ins hide from most tests, ask
+    git and return its answer; the stand-ins don't start it here."""
+    seen = []
+
+    def run(argv, **kw):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, b"/the/answer\n", b"")
+    monkeypatch.setattr(subprocess, "run", run)
+    d = posix(repo)
+    assert (sourcelib.toplevel(d), guard.git_top(d)) == ("/the/answer", "/the/answer")
+    assert seen == [["git", "-C", d, "rev-parse", "--show-toplevel"]] * 2
+    assert conftest.fast_toplevel(d) == conftest.fast_git_top(d) == posix(os.path.realpath(repo))
+    assert len(seen) == 2
+
+
+# --- conftest.py's copied repositories and paths ----------------------------
+
+def _git_out(d, *args):
+    return subprocess.run(["git", "-C", str(d)] + list(args), stdout=subprocess.PIPE, check=True).stdout.decode()
+
+
+@pytest.mark.checks("shared/init-copy")
+def test_init_copy(tmp_path):
+    """git(d, "init", "-q"): a copy of git's own new repository, that git's
+    maintenance settings aside; each its own."""
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    a.mkdir()
+    assert git(a, "init", "-q") == git(tmp_path, "init", "-q", "b") == git(tmp_path, "init", "-q", "--template=", "c") == 0
+    assert conftest._but_config(a / ".git") == conftest._but_config(b / ".git") == conftest._but_config(c / ".git")
+    assert (a / ".git/config").read_text() == (c / ".git/config").read_text() + conftest.NO_MAINTENANCE
+    git(a, "commit", "-q", "--allow-empty", "-m", "x")
+    git(tmp_path, "init", "-q", "d")
+    assert conftest._but_config(tmp_path / "d" / ".git") == conftest._but_config(b / ".git")
+    assert git(a, "init", "-q") == 0 and _git_out(a, "log", "--format=%s") == "x\n"  # a repository stays
+
+
+# Each attributes file after the same files without it, on a file whose
+# committed bytes it changes: the line ends, the $Id$ text.
+_NOTE = '{"note": "$Id: x$"}\n'
+CLOUD_FILES = [
+    ({}, None),
+    ({".gitignore": ".claude/settings.wiki.json\n"}, ".claude/settings.wiki.json\n!.claude/settings.wiki.json\n"),
+    ({".gitignore": "x"}, "x"),
+    ({".gitignore": "x\r\n"}, "x\n"),
+    ({".gitignore": "x\r\n", ".gitattributes": "* text\n"}, "x\n"),
+    ({".claude/settings.wiki.json": _NOTE}, None),
+    ({".claude/settings.wiki.json": _NOTE, ".claude/.gitattributes": "*.json ident\n"}, None),
+    ({".claude/.gitignore": "settings.wiki.json\n"}, "!.claude/settings.wiki.json\n"),
+]
+
+
+@pytest.mark.checks("shared/cloud-on-copy")
+def test_cloud_on_copy(tmp_path):
+    """The copied commit is the one git makes, for each set of files; a wiki
+    with an edited .git gets the real one, and nothing passes from one wiki
+    to the next with the same files."""
+    seen = set()
+    for i, (files, ignore) in enumerate(CLOUD_FILES):
+        ds = [_repo(tmp_path / ("%s%d" % (n, i))) for n in ("edited", "first", "second")]
+        write(ds[0] / ".git/hooks/post-commit", "#!/bin/sh\n")
+        write(ds[0] / ".git/info/exclude", "secret\n")
+        for d in ds:
+            for name, text in files.items():
+                write(d / name, text)
+            cloud_on(d)
+            assert ((d / ".gitignore").read_text() if (d / ".gitignore").exists() else None) == ignore
+            if d is ds[1]:
+                write(d / ".git/hooks/post-commit", "#!/bin/sh\n")
+                write(d / ".git/info/exclude", "secret\n")
+        commits = [_git_out(d, "log", "--format=%an %s", "--root", "--raw", "--no-abbrev") for d in ds]
+        assert commits[0] == commits[1] == commits[2] and commits[0].startswith("t cloud sessions on\n"), commits
+        assert "settings.wiki.json" in commits[0]
+        seen.add(commits[0])
+        assert _git_out(ds[2], "status", "--porcelain", "--", ".claude/settings.wiki.json", ".gitignore") == ""
+        assert [(d / ".git/hooks/post-commit").exists() and (d / ".git/info/exclude").read_text() == "secret\n"
+                for d in ds] == [True, True, False]
+        assert not (ds[2] / ".git/info").exists()
+    assert len(seen) == len(CLOUD_FILES)  # each file in the key counts
+    # The files of the first set, with a line of its own in .git/config.
+    d = _repo(tmp_path / "configured")
+    with open(d / ".git/config", "ab") as f:
+        f.write(b"[own]\n\tline = 1\n")
+    config = (d / ".git/config").read_bytes()
+    cloud_on(d)
+    assert (d / ".git/config").read_bytes() == config
+    assert _git_out(d, "log", "--format=%s") == "cloud sessions on\n"
+    # The same, but its own .git ignores the settings file.
+    d = _repo(tmp_path / "excluded")
+    write(d / ".git/info/exclude", ".claude/settings.wiki.json\n")
+    cloud_on(d)
+    assert (d / ".gitignore").read_text() == "!.claude/settings.wiki.json\n"
+
+
+def _short_names(monkeypatch, tmp_path, makes):
+    """conftest's short_names_tmp as on Windows: makes(folder) says whether
+    the folder's volume makes 8.3 names; the system's temp folder is
+    tmp_path/system, pytest's tmp_path/pytest."""
+    monkeypatch.setattr(conftest, "IS_WIN", True)
+    monkeypatch.setattr(conftest, "_makes_short_names", lambda d: makes(posix(d)))
+    (tmp_path / "system").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "system"))
+
+    def mktemp(name):
+        (tmp_path / "pytest" / name).mkdir(parents=True)
+        return tmp_path / "pytest" / name
+    return conftest._short_names(mktemp)
+
+
+@pytest.mark.checks("shared/short-names-pytest")
+def test_short_names_pytest(monkeypatch, tmp_path):
+    new = next(_short_names(monkeypatch, tmp_path, lambda d: True))
+    assert new("a") == tmp_path / "pytest" / "a"
+    assert not list((tmp_path / "system").iterdir())
+
+
+@pytest.mark.checks("shared/short-names-fallback")
+def test_short_names_fallback(monkeypatch, tmp_path):
+    """Only the system's volume makes them (not pytest's, asked in its
+    short-names folder): new folders there, removed at the
+    end, a read-only file too (deleting one fails, as on Windows)."""
+    gen = _short_names(monkeypatch, tmp_path, lambda d: not d.endswith("/short-names"))
+    new = next(gen)
+    a, b = new("a"), new("a")
+    assert a != b and a.is_dir() and b.is_dir()
+    assert a.parent.parent == b.parent.parent == Path(os.path.realpath(tmp_path / "system"))
+    write(a / "object", "x").chmod(stat.S_IREAD)
+    real = os.unlink
+
+    def unlink(p, *, dir_fd=None):
+        if not os.stat(p, **({} if dir_fd is None else {"dir_fd": dir_fd})).st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "read-only", p)
+        real(p, **({} if dir_fd is None else {"dir_fd": dir_fd}))
+    monkeypatch.setattr(os, "unlink", unlink)
+    assert next(gen, None) is None
+    assert not list((tmp_path / "system").iterdir())
+
+
+@pytest.mark.checks("shared/short-names-long-spelling")
+def test_short_names_long_spelling(monkeypatch, tmp_path):
+    """The system's temp folder under another name (a link here, an 8.3 name
+    on a Windows runner): the new folder comes back resolved."""
+    gen = _short_names(monkeypatch, tmp_path, lambda d: not d.endswith("/short-names"))
+    monkeypatch.setattr(tempfile, "tempdir", str(_link(tmp_path / "system", tmp_path / "alias")))
+    a = next(gen)("a")
+    assert posix(a) == posix(os.path.realpath(a))
+    gen.close()
+
+
+@pytest.mark.checks("shared/short-names-none")
+def test_short_names_none(monkeypatch, tmp_path):
+    """No volume makes them: a failure in CI, a skip elsewhere."""
+    new = next(_short_names(monkeypatch, tmp_path, lambda d: False))
+    for ci, want in (("true", pytest.fail.Exception), (None, pytest.skip.Exception)):
+        if ci:
+            monkeypatch.setenv("CI", ci)
+        else:
+            monkeypatch.delenv("CI")
+        # Both caught: a skip let through would skip this test, not fail it.
+        with pytest.raises((pytest.fail.Exception, pytest.skip.Exception), match="8.3") as e:
+            new("a")
+        assert e.type is want, ci
+
+
+@pytest.mark.checks("shared/cygpath-windows")
+@pytest.mark.skipif(not IS_WIN, reason="Git Bash's paths are Windows only")
+def test_cygpath_windows(tmp_path):
+    """A path below the worker's temp folder, spelled without asking cygpath."""
+    p = posix(tmp_path) + "/a b/f"
+    assert conftest._BASE and p.startswith(posix(conftest._BASE) + "/")
+    assert conftest._cygpath(p) == conftest._cygpath_ask(p) != ""
+    assert norm(conftest._cygpath_ask(p), tmp_path) == "@TMP@/a b/f"
 
 
 @pytest.mark.checks("shared/wiki-root")

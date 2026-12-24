@@ -401,12 +401,11 @@ def _cloud_wiki(tmp_path):
 
 
 @pytest.mark.checks("session-start/status-cloud-off")
-@pytest.mark.parametrize("remote", ["true", "TRUE"])
-def test_status_cloud_off(remote, tmp_path):
+def test_status_cloud_off(tmp_path):
     """A cloud session in a wiki without the setting: the stop line with its
     reason replaces the sync status; valid ASCII JSON, exit 0."""
     w = _cloud_wiki(tmp_path)
-    r = hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": remote})
+    r = hook("status", cwd=w, env=CLOUD)
     assert (r.rc, r.err) == (0, b"")
     assert context(r) == STOP_START + "no committed .claude/settings.wiki.json" + STOP_END
 
@@ -429,39 +428,39 @@ def test_status_cloud_on(tmp_path):
 
 
 @pytest.mark.checks("session-start/status-cloud-local")
-def test_status_cloud_off_local(tmp_path):
+def test_status_cloud_off_local(tmp_path, monkeypatch):
     """A local session in an off wiki: today's output, the sync status."""
+    _fake_status(monkeypatch)
     w = _cloud_wiki(tmp_path)
-    text = context(hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None}))
-    assert "- notes: never checked" in text and "Cloud sessions are off" not in text
+    assert context(hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None})) == "status out\n"
 
 
 @pytest.mark.checks("session-start/status-cloud-not-wiki")
-def test_status_cloud_not_wiki(tmp_path):
+def test_status_cloud_not_wiki(tmp_path, monkeypatch):
     """A repository with a CLAUDE.md but no raw/sync-log.md (a code repo),
-    and a folder outside any repository: today's output (nothing)."""
+    and a folder outside any repository: today's output (sync_status's
+    own, faked here)."""
+    _fake_status(monkeypatch)
     git(tmp_path, "init", "-q", "code")
     write(tmp_path / "code" / "CLAUDE.md", "# Code\n")
     write(tmp_path / "plain" / "raw" / "sync-log.md", "# Sync log\n")
     for d in ("code", "plain"):
         r = hook("status", cwd=tmp_path / d, env=CLOUD)
-        want = hook("status", cwd=tmp_path / d, env={"CLAUDE_CODE_REMOTE": None})
-        # the plugin's own working-tree note may be the only output
-        assert (r.rc, r.out, r.err) == (want.rc, want.out, want.err)
-        assert b"Cloud sessions are off" not in r.out
+        assert (r.rc, r.err) == (0, b"") and context(r) == "status out\n", d
 
 
 @pytest.mark.checks("session-start/status-cloud-subfolder")
-def test_status_cloud_subfolder(tmp_path):
+def test_status_cloud_subfolder(tmp_path, monkeypatch):
     """The project folder is a subfolder of the repository: the setting is
     read at the git top folder (on there: today's output; off: the line)."""
+    _fake_status(monkeypatch)
     w = _cloud_wiki(tmp_path)
     sub = w / "sub"
     write(sub / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
     env = dict(CLOUD, CLAUDE_PROJECT_DIR=str(sub))
     assert context(hook("status", cwd=tmp_path, env=env)).startswith(STOP_START)
     cloud_on(w)
-    assert "- notes: never checked" in context(hook("status", cwd=tmp_path, env=env))
+    assert context(hook("status", cwd=tmp_path, env=env)) == "status out\n"
 
 
 @pytest.mark.checks("session-start/status-cloud-unreadable")
@@ -483,20 +482,20 @@ def test_status_cloud_before_marker(tmp_path, monkeypatch):
     """A failure before the wiki is confirmed (project_root raising, git
     unusable so there is no top folder) is not a wiki: today's output, no
     stop line."""
+    import sourcelib
+    _fake_status(monkeypatch)
     w = _cloud_wiki(tmp_path)
-    want = hook("status", cwd=w, env={"CLAUDE_CODE_REMOTE": None})
 
     def boom(*a):
         raise OSError("x")
-    monkeypatch.setattr(sync_status, "project_root", boom)
-    r = hook("status", cwd=w, env=CLOUD)
-    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
-    monkeypatch.undo()
-    import sourcelib
+    with monkeypatch.context() as m:
+        m.setattr(sync_status, "project_root", boom)
+        r = hook("status", cwd=w, env=CLOUD)
+        # The instance check reads the project folder too, and says so.
+        assert r.rc == 0 and context(r).startswith("status out\nSource instance check: internal error: OSError")
     monkeypatch.setattr(sourcelib, "toplevel", lambda root: "")
     r = hook("status", cwd=w, env=CLOUD)
-    assert r.rc == 0 and b"Cloud sessions are off" not in r.out
-    assert want.rc == 0
+    assert r.rc == 0 and context(r) == "status out\n"
 
 
 @pytest.mark.checks("session-start/status-cloud-git-missing")

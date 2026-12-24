@@ -50,6 +50,15 @@ def dw_read(tmp_path_factory):
     return _deny_wiki(tmp_path_factory.mktemp("dw-read"))
 
 
+@pytest.fixture(scope="module")
+def dw_git(tmp_path_factory):
+    """dw_read as a git repository, for calls in the call form, which run
+    only in the wiki's git work tree."""
+    w = _deny_wiki(tmp_path_factory.mktemp("dw-git"))
+    git(w, "init", "-q")
+    return w
+
+
 def claude(tool, ti, cwd="/home/u/wikis/mywiki", agent=""):
     d = {"session_id": "t", "cwd": cwd, "hook_event_name": "PreToolUse", "tool_name": tool,
          "tool_input": ti, "tool_use_id": "x"}
@@ -421,13 +430,11 @@ def test_igrep_pipe_beside_signin_deny(shape, dw_read, guard_run):
 
 
 @pytest.mark.parametrize("shape", ["claude-bash", "copilot-bash"])
-def test_igrep_dash_e_pass_beside_signin_deny(shape, tmp_path, guard_run):
-    dw = _deny_wiki(tmp_path)
-    git(dw, "init", "-q")  # the call form runs only in the wiki's git work tree
+def test_igrep_dash_e_pass_beside_signin_deny(shape, dw_git, guard_run):
     make = claude if shape == "claude-bash" else copilot
     data = make("Bash", {"command": _IGREP % guard.C.PLUGIN + "-e 'foo' -e 'bar'", "description": "x"},
-                cwd=posix(dw), agent="a1")
-    check_case(guard_run, data, dw, "allow")
+                cwd=posix(dw_git), agent="a1")
+    check_case(guard_run, data, dw_git, "allow")
 
 
 # A core helper in its old form (a .sh script, gone) is refused with the
@@ -523,12 +530,14 @@ def test_connector_pairs(text, pairs, broken, tmp_path):
 
 # --- only an instance's contract denies -------------------------------------
 
-@pytest.fixture
-def no_code(tmp_path):
-    """guard-wiki without its codebase instance: codebase's forbidden_tools
-    don't apply (as sources settings makes no rules for them)."""
-    w = copytree(GUARD_WIKI, tmp_path / "nc")
+@pytest.fixture(scope="module")
+def no_code(tmp_path_factory):
+    """guard-wiki without its codebase instance, a git repository:
+    codebase's forbidden_tools don't apply (as sources settings makes no
+    rules for them). The cases only read it."""
+    w = copytree(GUARD_WIKI, tmp_path_factory.mktemp("no-code") / "nc")
     (w / INST / "code.md").unlink()
+    git(w, "init", "-q")
     return w
 
 
@@ -555,7 +564,6 @@ def test_gh_wrapper_text_without_instance(call_form, no_code):
     gh.py in the call form, and the plain .sh path on the guard wiki's
     local agent_only type."""
     if call_form:
-        git(no_code, "init", "-q")
         c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' run codebase gh.py code pr-search 'gh api'" % guard.C.PLUGIN
         data = bash(c, cwd=posix(no_code), agent="a1")
     else:
@@ -884,15 +892,14 @@ def test_spellings_round2(shape, cmd, want, dw_read, guard_run):
     "'x" + RQ + "'", "'x" + NBSP + "y'", "'x" + LS + "y'", "x" + NBSP + "y", "'a" + LDQ + "b'",
     "'x" + NEL + "y'", "'x–y'",
 ])
-def test_call_form_refuses_unicode_readings(arg, dw, guard_run):
+def test_call_form_refuses_unicode_readings(arg, dw_git, guard_run):
     """A wiki.py call holding a character PowerShell reads as space, quote
     or dash is never allowed (hookjson appends a reading, the grammar
     refuses the character)."""
-    from conftest import PLUGIN_P, git
-    git(dw, "init", "-q")
+    from conftest import PLUGIN_P
     cmd = "python3 -I -S -X utf8 '%s/scripts/wiki.py' lint %s" % (PLUGIN_P, arg)
-    data = claude("Bash", {"command": cmd, "description": "x"}, cwd=str(dw).replace("\\", "/"))
-    assert verdict(guard_run, data, dw) == "deny"
+    data = claude("Bash", {"command": cmd, "description": "x"}, cwd=posix(dw_git))
+    assert verdict(guard_run, data, dw_git) == "deny"
 
 
 def test_readings_round2():
@@ -965,6 +972,7 @@ def test_ps_active(cmd, want):
     assert guard.ps_active(cmd) is want
 
 
+@pytest.mark.usefixtures("real_git")
 def test_wiki_call_project_dir_in_wiki(dw, guard_run):
     """CLAUDE_PROJECT_DIR may be a folder in the wiki: a wiki.py call run
     from the wiki's top level is in the wiki."""

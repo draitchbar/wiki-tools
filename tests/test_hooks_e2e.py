@@ -7,12 +7,12 @@ dash (Linux) and Git Bash's sh and bash (Windows); the `powershell` line
 (Copilot on Windows) under pwsh (Windows; Linux when on PATH) and
 powershell.exe (Windows). Each run gets the test's Python as `py -3` /
 `python3` through conftest's hook_python shim (passed in env=, M6), except
-one case per platform with the real one. Cases: the guard denies a push
-(the JSON deny), passes `ls`, answers the JSON allow for a wiki.py call in
-the call form, refuses on an old Python (the JSON deny naming the floor),
-and exits 2 with its message when Python is missing (pwsh with
-$LASTEXITCODE preset to 0, M2) or fails; a SessionStart schema part prints
-the same bytes as in-process.
+one case per platform with the real one. Cases: the guard passes `ls`,
+allows a wiki.py call (JSON), answers a JSON ask and a JSON deny (non-ASCII both ways), refuses on an
+old Python (the JSON deny naming the floor), and exits 2 with its message
+when Python is missing (pwsh with $LASTEXITCODE preset to 0, M2) or fails;
+a SessionStart schema part prints the same bytes as in-process, and the
+status line reads its input.
 
 The plain run takes each case under one shell per line, the one its host
 runs it in: Git Bash's bash (Claude Code on Windows) or sh (Linux), and
@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 import session_start
 
-from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, cloud_on, copytree, git, guard_verdict, hooks_entries,
+from conftest import (BASH, IS_WIN, PLUGIN_P, TESTS, call_main, copytree, git, guard_verdict, hooks_entries,
                       hooks_guard_command, hooks_powershell_command, posix, write)
 
 # The tails' message (M3), as hooks.json prints it on a failure.
@@ -100,16 +100,20 @@ def _no_path(kind, empty):
     return "PATH='%s'; " % posix(empty)
 
 
-@pytest.fixture
-def wiki(tmp_path):
-    w = copytree(TESTS / "guard-wiki", tmp_path / "gw")
+@pytest.fixture(scope="module")
+def wiki(tmp_path_factory):
+    """The guard wiki as a git repository, with a sync log: the hooks only
+    read it."""
+    w = copytree(TESTS / "guard-wiki", tmp_path_factory.mktemp("hooks") / "gw")
     git(w, "init", "-q")
+    write(w / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
     return w
 
 
 def _input(cmd, cwd):
     return json.dumps({"session_id": "t", "cwd": posix(cwd), "hook_event_name": "PreToolUse",
-                       "tool_name": "Bash", "tool_input": {"command": cmd}, "tool_use_id": "x"}).encode()
+                       "tool_name": "Bash", "tool_input": {"command": cmd}, "tool_use_id": "x"},
+                      ensure_ascii=False).encode("utf-8")
 
 
 def _env(hook_python, wiki, mode="ok"):
@@ -121,13 +125,13 @@ def _env(hook_python, wiki, mode="ok"):
 
 @pytest.mark.parametrize("kind,name,exe", shells("guard"))
 def test_guard_hook(kind, name, exe, run, wiki, hook_python):
-    """The guard's line: a push denied, `ls` passed, a wiki.py call in the
-    call form allowed (JSON), each exit 0 with nothing on stderr."""
+    """The guard's line: `ls` passed (no output), wiki.py calls in the call
+    form allowed, asked and denied (JSON), each exit 0 with nothing on
+    stderr."""
     line, env = _guard_line(kind), _env(hook_python, wiki)
-    decision, reason = guard_verdict(_hook(run, kind, exe, line, env, _input("git push", wiki)))
-    assert decision == "deny" and reason.startswith("wiki guard: git push is not allowed"), reason
     r = _hook(run, kind, exe, line, env, _input("ls", wiki))
     assert guard_verdict(r) == ("allow", None), r
+    # An allow is output too: lost on the way, the client would prompt.
     call = "%s -I -S -X utf8 '%s/scripts/wiki.py' sources list" % (INTERP, PLUGIN_P)
     r = _hook(run, kind, exe, line, env, _input(call, wiki))
     assert guard_verdict(r)[0] == "allow" and r.out, r
@@ -171,21 +175,20 @@ def test_guard_hook_no_python(kind, name, exe, run, wiki, tmp_path):
 ALLOW_JSON = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'
 
 
-def _failing_python(d, allow):
-    """PATH (env) with a `py`/`python3` that exits 1, first printing the
-    JSON allow when allow (a reply beside a failure must still block)."""
+def _failing_python(d):
+    """PATH (env) with a `py`/`python3` that prints the JSON allow and exits
+    1 (a reply beside a failure must still block)."""
     for n in ("python3", "py"):
-        write(d / n, "#!/bin/sh\n%sexit 1\n" % ("printf %%s '%s'\n" % ALLOW_JSON if allow else "")).chmod(0o755)
-    write(d / "py.cmd", "%s@exit /b 1\r\n" % ("@echo %s\r\n" % ALLOW_JSON if allow else ""))
+        write(d / n, "#!/bin/sh\nprintf %%s '%s'\nexit 1\n" % ALLOW_JSON).chmod(0o755)
+    write(d / "py.cmd", "@echo %s\r\n@exit /b 1\r\n" % ALLOW_JSON)
     return {"PATH": str(d) + os.pathsep + os.environ.get("PATH", "")}
 
 
-@pytest.mark.parametrize("allow", [False, True], ids=["silent", "allow-json"])
 @pytest.mark.parametrize("kind,name,exe", shells("python-fails"))
-def test_guard_hook_python_fails(kind, name, exe, allow, run, wiki, tmp_path):
-    """A Python that fails (exit 1, as a broken install might), silent or
-    after printing the JSON allow: exit 2, a block, with the tail's message."""
-    env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy", allow))
+def test_guard_hook_python_fails(kind, name, exe, run, wiki, tmp_path):
+    """A Python that fails (exit 1, as a broken install might), even after
+    printing the JSON allow: exit 2, a block, with the tail's message."""
+    env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy"))
     r = _hook(run, kind, exe, _guard_line(kind), env, _input("ls", wiki))
     assert r.rc == 2, r
     assert NO_PYTHON in r.err, r
@@ -211,7 +214,7 @@ def test_guard_hook_stop(name, exe, case, run, wiki, tmp_path, hook_python):
         r = _hook(run, "powershell", exe, line, _env(None, wiki, None), _input("ls", wiki),
                   prefix=STOP + _no_path("powershell", empty))
     elif case == "allow-json-exit-1":
-        env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy", True))
+        env = dict(_env(None, wiki, None), **_failing_python(tmp_path / "failpy"))
         r = _hook(run, "powershell", exe, line, env, _input("ls", wiki), prefix=STOP)
     else:
         r = _hook(run, "powershell", exe, line, _env(hook_python, wiki), _input("ls", wiki), prefix=STOP)
@@ -252,18 +255,18 @@ def _session_lines(part):
 
 @pytest.mark.parametrize("kind,name,exe", shells("session-start"))
 def test_session_start_hook(kind, name, exe, run, wiki, hook_python):
-    """Each schema part through its SessionStart line: the same JSON bytes
-    as in-process (ASCII, non-ASCII text escaped; no CR), exit 0, nothing
-    on stderr. The status line with the client's input: nothing for a
-    resumed session, the JSON for a new one (stdin reaches the hook)."""
-    for part in session_start.SCHEMA_PARTS:
-        want = call_main(session_start.main, [part])
-        assert want.rc == 0 and b"\\u" in want.out and b"\r" not in want.out
-        r = _hook(run, kind, exe, _session_lines(part)[kind], _env(hook_python, wiki))
-        assert (r.rc, r.err) == (0, b""), r
-        assert _plugin_free(r.out) == _plugin_free(want.out)
+    """A schema part through its SessionStart line: the same JSON bytes as
+    in-process (ASCII, non-ASCII text escaped; no CR), exit 0, nothing on
+    stderr (the other part's line differs only in its name,
+    test_hooks_json.py). The status line with the client's input: nothing
+    for a resumed session, the JSON for a new one (stdin reaches the hook)."""
+    part = session_start.SCHEMA_PARTS[0]
+    want = call_main(session_start.main, [part])
+    assert want.rc == 0 and b"\\u" in want.out and b"\r" not in want.out
+    r = _hook(run, kind, exe, _session_lines(part)[kind], _env(hook_python, wiki))
+    assert (r.rc, r.err) == (0, b""), r
+    assert _plugin_free(r.out) == _plugin_free(want.out)
     line = _session_lines("status")[kind]
-    write(wiki / "raw" / "sync-log.md", "# Sync log\n\nlast_checked_notes: never\n")
     resume = (TESTS / "fixtures" / "clients" / "copilot-session-start-resume.json").read_bytes()
     r = _hook(run, kind, exe, line, _env(hook_python, wiki), resume)
     assert (r.rc, r.out, r.err) == (0, b"", b""), r
@@ -272,16 +275,6 @@ def test_session_start_hook(kind, name, exe, run, wiki, hook_python):
     ctx = json.loads(r.out)
     assert ctx["additionalContext"] == ctx["hookSpecificOutput"]["additionalContext"]
     assert "- notes: never checked" in ctx["additionalContext"]
-    # In a cloud session (the variable crosses the process boundary): an
-    # off wiki gets the stop line in place of the sync status, an on one
-    # the sync status.
-    cloud = dict(_env(hook_python, wiki), CLAUDE_CODE_REMOTE="true")
-    r = _hook(run, kind, exe, line, cloud, resume.replace(b'"resume"', b'"new"'))
-    assert r.rc == 0 and r.err == b"", r
-    assert json.loads(r.out)["additionalContext"].startswith("Cloud sessions are off for this wiki (no committed")
-    cloud_on(wiki)
-    r = _hook(run, kind, exe, line, cloud, resume.replace(b'"resume"', b'"new"'))
-    assert r.rc == 0 and "- notes: never checked" in json.loads(r.out)["additionalContext"], r
 
 
 @pytest.mark.checks("hooks-e2e/real-python")

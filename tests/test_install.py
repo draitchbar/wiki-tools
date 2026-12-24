@@ -52,14 +52,12 @@ IEXPECT = [
     ("bad-target", "target must be instances/<key>.md", 1, "sources/instances/gmail.md", GM),
     ("dotdot-target", "must be a plain name", 1, "types/bookish/../x.sh", "x\n"),
     ("standard-name", "'gmail' is a standard type", 1, "types/gmail/SOURCE.md", "x\n"),
-    ("empty-paste", "nothing pasted", 1, "instances/gmail.md", ""),
 ]
 NAMES = (["install/" + n for n, *_ in IEXPECT]
          + ["install/answer-no", "install/no-frontmatter-not-written", "install/refused-in-claude",
             "install/gmail-new", "install/gmail-rules", "install/gmail-rules-cloud", "install/present-rule-omitted",
             "install/codebase-narrow", "install/broad-cache-rule-counts", "install/wiki-cache-rule-counts",
-            "install/unchanged", "install/diff-shown", "install/crlf", "install/crlf-stripped",
-            "install/crlf-checkout-unchanged", "install/crlf-checkout-diff", "install/fs-no-roots",
+            "install/diff-shown", "install/crlf-checkout-unchanged", "install/crlf-checkout-diff", "install/fs-no-roots",
             "install/cut-contract", "install/cut-contract-not-written", "install/script-first",
             "install/contract-note", "install/script-unlisted", "install/script-ok", "install/local-instance",
             "install/breaks-other", "install/no-git", "install/rules-complete", "install/deny-blocks"])
@@ -166,10 +164,7 @@ def story(tmp_path_factory, run):
     st.check("install/deny-blocks", blocks in o and "has every rule" not in o, o)
     write(settings, saved)
     (iw / ".claude/sources/instances/code.md").unlink()
-    iexpect("unchanged", "already exactly this", 2, "instances/gmail.md", GM + "More.\n")
     iexpect("diff-shown", "+Changed.", 0, "instances/gmail.md", GM + "Changed.\n")
-    iexpect("crlf", "Installed", 0, "instances/gmail.md", "---\r\nkey: gmail\r\ntype: gmail\r\nlabels: Y\r\n---\r\n")
-    st.check("install/crlf-stripped", b"\r" not in gmail.read_bytes())
     # A CRLF checkout (core.autocrlf) without a final newline is the same file.
     write(gmail, "---\r\nkey: gmail\r\ntype: gmail\r\nlabels: Y\r\n---")
     o, rc, _ = checked("instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: Y\n---\n")

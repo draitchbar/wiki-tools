@@ -61,25 +61,22 @@ def test_index_lists_every_decision():
     assert rows == sorted(decisions().items())
 
 
-@pytest.mark.checks("adr/references-resolve")
+@pytest.mark.checks("adr/references-resolve", "adr/references-found")
 def test_references_in_the_repo_resolve():
     known = decisions()
     titles = set(known.values())
     bad = []
+    found = 0
     for name, text in tracked_text_files():
         for m in FILE_REF.finditer(text):
+            found += 1
             bad.extend("%s: %s (no decision %d)" % (name, m.group(0), n)
                        for n in numbers(m.group(1)) if n not in known)
         bad.extend("%s: %s (no such title)" % (name, m.group(0))
                    for m in TITLE_REF.finditer(text) if m.group(1) not in titles)
     assert not bad, "\n".join(bad)
-
-
-@pytest.mark.checks("adr/references-found")
-def test_reference_scan_finds_references():
     # Guards the scan itself: a pattern that stopped matching would pass the
-    # test above with nothing checked.
-    found = sum(len(FILE_REF.findall(text)) for _, text in tracked_text_files())
+    # line above with nothing checked.
     assert found > 50, found
 
 

@@ -42,13 +42,17 @@ def exe(path, body):
     return p
 
 
+def copy_scripts(root):
+    for f in COPY:
+        write(root / f, (REPO / f).read_bytes())
+
+
 @pytest.fixture
 def dev(tmp_path):
     """A copy of the scripts at r/, the fake uv in uvbin/, logs beside them.
     Returns (root, env) for the `run` fixture."""
     root = tmp_path / "r"
-    for f in COPY:
-        write(root / f, (REPO / f).read_bytes())
+    copy_scripts(root)
     exe(tmp_path / "uvbin" / "uv", FAKE_UV)
     env = {"PATH": str(tmp_path / "uvbin") + os.pathsep + os.environ.get("PATH", ""),
            "FAKE_UV_LOG": posix(tmp_path / "uv.log"), "FAKE_LOG": posix(tmp_path / "tools.log"),
@@ -257,11 +261,12 @@ def test_layout(unix, run, dev, tmp_path):
 
 # --- dev-lint.sh ------------------------------------------------------------
 
-@pytest.fixture
-def lint(dev, tmp_path):
-    """The copy as a git repo, with fake tools in .venv/bin, two tracked
-    .sh files and one untracked."""
-    root, env = dev
+@pytest.fixture(scope="module")
+def lint_repo(tmp_path_factory):
+    """The copy of the scripts as a git repo, with fake tools in .venv/bin,
+    two tracked .sh files and one untracked; built once, only copied."""
+    root = tmp_path_factory.mktemp("lint") / "r"
+    copy_scripts(root)
     venv(root)
     for t in ("ruff", "mypy", "shellcheck"):
         exe(root / ".venv" / "bin" / t, FAKE_TOOL)
@@ -271,6 +276,14 @@ def lint(dev, tmp_path):
     git(root, "add", "-A")
     write(root / "untracked.sh", "echo u\n")
     git(root, "commit", "-q", "-m", "c")
+    return root
+
+
+@pytest.fixture
+def lint(dev, lint_repo):
+    """dev, its folder now a copy of lint_repo."""
+    root, env = dev
+    shutil.copytree(lint_repo, root, dirs_exist_ok=True)
     return root, env
 
 

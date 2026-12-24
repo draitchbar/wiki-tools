@@ -275,7 +275,6 @@ def test_home_copilot(w):
 
 
 @pytest.mark.parametrize("raw", [
-    pytest.param(b"{not json", id="copilot-allows/malformed-json"),
     pytest.param(b"\xff\xfe{}", id="copilot-allows/malformed-utf8"),
     pytest.param(b"[]", id="copilot-allows/malformed-array"),
     pytest.param(b'{"locations": []}', id="copilot-allows/malformed-locations"),
@@ -292,14 +291,32 @@ def test_home_copilot(w):
     pytest.param(b'{"locations": {"/x.invalid": {"tool_approvals": [{"kind": {"k": 1}}]}}}', id="copilot-allows/malformed-kind"),
     pytest.param(b'{"locations": {}, "n": NaN}', id="copilot-allows/malformed-nan"),
 ])
-def test_malformed_untouched(raw, w):
-    """Refused, exit 2, the file byte for byte, no .bak."""
+def test_malformed(raw, tmp_path):
+    f = write(tmp_path / "permissions-config.json", raw)
+    with pytest.raises(CA.Die, match="(isn't UTF-8 JSON|isn't the shape Copilot writes) .*; nothing written"):
+        CA.load(str(f))
+
+
+@pytest.mark.checks("copilot-allows/surrogate-key")
+def test_surrogate_key(tmp_path):
+    f = write(tmp_path / "permissions-config.json", b'{"locations": {"/x\\udc80.invalid": {"tool_approvals": []}}}')
+    with pytest.raises(CA.Die, match="lone surrogate"):
+        CA.load(str(f))
+
+
+@pytest.mark.parametrize("raw,part", [
+    pytest.param(b"{not json", b"isn't UTF-8 JSON", id="copilot-allows/malformed-json"),
+    pytest.param(b'{"locations": {}, "x": "\\ud800"}', b"lone surrogate", id="copilot-allows/surrogate-value"),
+])
+def test_malformed_untouched(raw, part, w):
+    """The whole run on a file load refuses: exit 2, the file byte for
+    byte, no .bak."""
     d, env, f = w
     write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
     f.write_bytes(raw)
     for args in ((), ("--write",)):
         r = ca(d, env, *args)
-        assert r.rc == 2 and r.out == b"" and r.err.startswith(b"copilot-allows: "), r
+        assert r.rc == 2 and r.out == b"" and r.err.startswith(b"copilot-allows: ") and part in r.err, r
     assert f.read_bytes() == raw and [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]
 
 
@@ -325,13 +342,21 @@ def test_session_refused(var, w):
     pytest.param("/", id="copilot-allows/home-root"),
     pytest.param("@HOME@", id="copilot-allows/home-is-home"),
     pytest.param("@TMP@", id="copilot-allows/home-above-home"),
-    pytest.param("@WIKI@", id="copilot-allows/home-is-wiki"),
 ])
-def test_copilot_home_refused(value, w):
+def test_copilot_home_refused(value, tmp_path, monkeypatch):
+    home = posix(tmp_path / "home")
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("COPILOT_HOME", value.replace("@HOME@", home).replace("@TMP@", posix(tmp_path)))
+    with pytest.raises(CA.Die, match="isn't a folder the wiki guard protects"):
+        CA._folder(posix(tmp_path / "w"))
+
+
+@pytest.mark.checks("copilot-allows/home-is-wiki")
+def test_copilot_home_is_wiki(w):
+    """The whole run on a folder _folder refuses: exit 2, nothing written."""
     d, env, f = w
     write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
-    v = value.replace("@HOME@", env["HOME"]).replace("@TMP@", posix(d.parent)).replace("@WIKI@", posix(d))
-    r = ca(d, env, "--write", extra={"COPILOT_HOME": v})
+    r = ca(d, env, "--write", extra={"COPILOT_HOME": posix(d)})
     assert r.rc == 2 and b"isn't a folder the wiki guard protects" in r.err, r
     assert not any(p.name.startswith("permissions-config") for p in (d, d.parent, d.parent / "home") for p in p.iterdir())
 
@@ -423,12 +448,12 @@ def test_user_deny_covers(w):
 
 @pytest.mark.parametrize("rule", [
     pytest.param(r, id="copilot-allows/runner-" + r.split("(")[1].split(" ")[0])
-    for r in ("Bash(timeout *)", "Bash(sudo *)", "Bash(env:*)", "PowerShell(pwsh *)", "Bash(npx *)", "Bash(xargs *)",
-              "PowerShell(CMD *)", "Bash(python3 *)", "Bash(py:*)", "PowerShell(node *)", "Bash(uv *)",
-              "Bash(perl *)", "Bash(python3.12 *)", "Bash(pythonw *)", "PowerShell(Python.EXE *)", "Bash(node22 *)",
-              "PowerShell(Invoke-Expression *)", "PowerShell(iex *)", "Bash(ssh *)", "Bash(find *)", "Bash(make *)",
-              "Bash(wsl *)", "Bash(java *)")])
+    for r in ("PowerShell(CMD *)", "Bash(py:*)", "Bash(uv *)", "Bash(perl *)", "Bash(python3.12 *)",
+              "Bash(pythonw *)", "PowerShell(Python.EXE *)", "Bash(node22 *)", "Bash(ssh *)", "Bash(find *)",
+              "Bash(make *)", "Bash(wsl *)", "Bash(java *)")])
 def test_runner_skipped(rule):
+    """Each way a runner is written (upper case, :*, a version, .exe), and
+    the names test_runners_cover_guard_wrappers doesn't pin."""
     assert CA.map_allow(rule) == (None, "runs another command: Copilot asks")
 
 
@@ -475,19 +500,6 @@ def test_mcp_extra_key(w):
     f.write_text(json.dumps({"locations": {key(d): {"tool_approvals": have}}}), encoding="utf-8")
     r = ca(d, env, "--write")
     assert r.rc == 0 and "Up to date" in r.out.decode(), r
-
-
-@pytest.mark.parametrize("raw", [
-    pytest.param(b'{"locations": {}, "x": "\\ud800"}', id="copilot-allows/surrogate-value"),
-    pytest.param(b'{"locations": {"/x\\udc80.invalid": {"tool_approvals": []}}}', id="copilot-allows/surrogate-key"),
-])
-def test_surrogate_refused(raw, w):
-    d, env, f = w
-    write(d / ".claude/settings.json", settings(["Bash(git add *)"]))
-    f.write_bytes(raw)
-    r = ca(d, env, "--write")
-    assert r.rc == 2 and b"lone surrogate" in r.err, r
-    assert f.read_bytes() == raw and [p.name for p in f.parent.iterdir()] == ["permissions-config.json"]
 
 
 @pytest.mark.checks("copilot-allows/surrogate-path")

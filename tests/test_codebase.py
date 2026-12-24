@@ -6,19 +6,44 @@ test_codebase_fetch.py, the grep patterns in test_codebase_grep.py.
 The steps run in order on one repository and wiki (`codebase_story.Ctx`):
 later steps depend on the history and the cache the earlier ones leave.
 Each check is its own test, named by the literal first argument of
-has/chk/eq."""
+has/chk/eq. A refusal one function decides without git is asked of that
+function (`direct`), with one whole call per kind for the way there."""
 
 import os
 import re
 import shutil
 import subprocess
+from unittest.mock import patch
 
 import pytest
+import wrapperlib
 
-from codebase_story import build, names, rev
+from codebase_story import build, cb_git, gitrepo, names, rev
 from conftest import BASH, IS_WIN, PLUGIN_P, git, posix, story_assert, write
 
 NAMES = names(__file__)
+
+
+def repo(c, key="code"):
+    """The instance's Repo, as git.py builds it."""
+    got = []
+    c.call(lambda _: got.append(gitrepo.Repo(wrapperlib.instance(key, "codebase"))) or 0, [])
+    return got[0]
+
+
+def direct(c, fn, *args):
+    """fn(*args), a function git.py calls, where a whole call runs it: its
+    refusal as that call gives it, `<output>|<exit code>`."""
+    def body(_):
+        fn(*args)
+        return 0
+    return "%s|%d" % c.call(lambda _: wrapperlib.main("codebase", body, []), [])
+
+
+NOT_REL = ("codebase: '%s' must be a path relative to the repository's top folder (no leading -, :, / or ~, no "
+           "backslashes).\n|1")
+DRIVE = "codebase: '%s' must be relative to the repository's top folder.\n|1"
+DOTS = "codebase: '.' and '..' are not allowed in paths.\n|1"
 
 
 @pytest.fixture(scope="module")
@@ -37,9 +62,12 @@ def story(ctx):
     o = out("code", "status")
     has("codebase/status-checkout", o, "checkout: local-work @")
     has("codebase/status-dirty", o, "1 uncommitted changes in the root")
-    has("codebase/status-ref", o, "ref: origin/main @")
+    has("codebase/status-ref", out("two", "status"), "ref: origin/main @")  # no ref: the default branch
     has("codebase/status-shallow", o, "shallow: no")
-    has("codebase/resolve", out("code", "resolve", s1), "%s %s" % (s1, c1))
+    resolved, rc, asked = verifies(c, "code", "resolve", s1)
+    has("codebase/resolve", resolved, "%s %s" % (s1, c1))
+    # The choice of the root looked the SHA up: its answer is used, not asked for again.
+    eq("codebase/resolve-one-rev-parse", (0, 1), (rc, asked))
     has("codebase/resolve-ref", out("code", "resolve", "ref"), "ref " + rev(clone, "origin/main"))
     has("codebase/grep", out("code", "grep", c1, "fo+"), "app/src/A.java#L2: foo")
     has("codebase/igrep", out("code", "igrep", "ref", "foo"), "app/src/A.java#L3: FOO")
@@ -54,7 +82,7 @@ def story(ctx):
     o, rc = cbn("code", "grep", "ref", "-q")
     chk("codebase/grep-dash-positional-refused", rc == 1 and o.startswith("codebase: '-q': grep takes -i -l ")
         and "(a regex that starts with - starts with a bracket instead: '[-]x')" in o, o)
-    o = out("code", "show", c1, "app/src/A.java", "L2-L3")
+    o = shown = out("code", "show", c1, "app/src/A.java", "L2-L3")
     has("codebase/show-header", o, "app/src/A.java#L2-L3 @%s (6 lines in the file)" % s1)
     has("codebase/show-lines", o, "     3  l3")
     has("codebase/show-more", o, "(more: show %s app/src/A.java L4-L6)" % c1)
@@ -63,7 +91,7 @@ def story(ctx):
     o, rc = cbn("code", "show", "ref", "lib/N.txt", "L3")
     chk("codebase/show-past-end", rc == 1 and o == "codebase: 'lib/N.txt' has only 2 lines.\n", o)
     # K3: the range as two numbers, or on the path as a citation has it.
-    want = out("code", "show", c1, "app/src/A.java", "L2-L3")
+    want = shown
     eq("codebase/show-two-numbers", want, out("code", "show", c1, "app/src/A.java", "2", "3"))
     o, rc = cbn("code", "show", c1, "app/src/A.java", "2", "L3")
     eq("codebase/show-two-numbers-bad", "codebase: '2 L3': 'show' takes the range as Lx-Ly or as two line numbers "
@@ -84,9 +112,10 @@ def story(ctx):
     has("codebase/ls", out("code", "ls", "ref", "lib"), "f 6 lib/B2.java")
     o, rc_file = cbn("code", "log", "ref", "app/src/A.java")
     has("codebase/log", o, "three: change foo")
-    o, rc_range = cbn("code", "log", "ref", "app/src/A.java", "L3-L3")
-    has("codebase/log-range", o, "three: change foo")
-    eq("codebase/log-exit", "0 0 0", " ".join([cbx("code", "log", "ref"), str(rc_file), str(rc_range)]))
+    o_range, rc_range = cbn("code", "log", "ref", "app/src/A.java", "L3-L3")
+    has("codebase/log-range", o_range, "three: change foo")
+    o_all, rc_all = cbn("code", "log", "ref")
+    eq("codebase/log-exit", (0, 0, 0), (rc_all, rc_file, rc_range))
     # K3: -n <k>, anywhere after the operation: the newest k commits.
     rs = rev(clone, "origin/main")[:12]
 
@@ -96,25 +125,28 @@ def story(ctx):
     eq("codebase/log-n", "@%s log of .|['six: change last line']|0" % rs,
        "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
     eq("codebase/log-hash-12", rev(clone, "origin/main")[:12], o.splitlines()[1].split(" ", 1)[0])
-    o2, _ = cbn("code", "log", "ref", "app/src/A.java", "L3-L3")
-    eq("codebase/log-range-hash-12", 12, len(o2.splitlines()[1].split(" ", 1)[0]))
+    eq("codebase/log-range-hash-12", 12, len(o_range.splitlines()[1].split(" ", 1)[0]))
     o, rc = cbn("code", "log", "ref", "app/src/A.java", "-n", "2")
     eq("codebase/log-n-with-path", "@%s log of app/src/A.java|['six: change last line', 'three: change foo']|0" % rs,
        "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
     o, rc = cbn("code", "log", "ref", "-n", "1", "app/src/A.java", "L3-L3")
     eq("codebase/log-n-with-range", "@%s log of app/src/A.java#L3-L3|['three: change foo']|0" % rs,
        "%s|%s|%d" % (o.splitlines()[0], subjects(o), rc))
-    eq("codebase/log-n-50-is-the-default", out("code", "log", "ref"), out("code", "log", "ref", "-n", "50"))
+    eq("codebase/log-n-50-is-the-default", o_all, out("code", "log", "ref", "-n", "50"))
     want = ("codebase: '%s': log -n takes a number of commits from 1 to 50 (at most 50 commits per call; narrow the "
             "path or the range for older ones).\n|1")
     o, rc = cbn("code", "log", "ref", "-n", "51")
     eq("codebase/log-n-over-50-refused", want % "51", "%s|%d" % (o, rc))
-    eq("codebase/log-n-not-a-number-refused", " ".join([want % "0", want % "x"]),
-       " ".join("%s|%d" % cbn("code", "log", "ref", "-n", k) for k in ("0", "x")))
+
+    def log_n(*args):
+        """_log_n on the flags git.py's normalising gives it for these arguments of log."""
+        opts = cb_git._flags("log", cb_git._no_bare(["code", "log", *args])[2:])[1]
+        return direct(c, cb_git._log_n, opts)
+    eq("codebase/log-n-not-a-number-refused", [want % "0", want % "x"], [log_n("ref", "-n", k) for k in ("0", "x")])
     o, rc = cbn("code", "log", "ref", "-n")
     eq("codebase/log-n-needs-number", "codebase: -n needs a number of commits after it.\n|1", "%s|%d" % (o, rc))
     # A `--` right after -n is its value, as after grep's flags that take one.
-    eq("codebase/log-n-double-dash-is-its-value", want % "--", "%s|%d" % cbn("code", "log", "ref", "-n", "--", "5"))
+    eq("codebase/log-n-double-dash-is-its-value", want % "--", log_n("ref", "-n", "--", "5"))
     o, rc = cbn("code", "log", "ref", "--oneline")
     eq("codebase/refuse-log-flag", "codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) "
        "and no other flag; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
@@ -174,21 +206,28 @@ def story(ctx):
     eq("codebase/refuse-all-paths", "1 1 1", " ".join(cbx("code", "verify-all", p) for p in
                                                    ("@runs/../../x", "/etc/passwd", "wiki/none.md")))
     has("codebase/sub-ls", out("sub", "ls", "ref"), "d - app/src")
-    eq("codebase/sub-outside", "1", cbx("sub", "show", "ref", "lib/B2.java"))
-    eq("codebase/sub-sibling", "1", cbx("sub", "show", "ref", "apples/x"))
+    outside = "codebase: '%s' is outside the root of 'sub' (app/).\n|1"
+    eq("codebase/sub-outside", outside % "lib/B2.java", "%s|%d" % cbn("sub", "show", "ref", "lib/B2.java"))
+    eq("codebase/sub-sibling", outside % "apples/x", direct(c, repo(c, "sub").path_ok, "apples/x"))
     has("codebase/sub-grep-scoped", out("sub", "grep", "ref", "b1"), "no matches")
     eq("codebase/refuse-unknown-op", "1", cbx("code", "checkout", "ref"))
     eq("codebase/refuse-extra-args", "1", cbx("code", "show", "ref", "app/src/A.java", "L1-L2", "--output=x"))
     eq("codebase/refuse-few-args", "1", cbx("code", "show", "ref"))
-    eq("codebase/refuse-dotdot", "1", cbx("code", "show", "ref", "app/../lib/B2.java"))
-    eq("codebase/refuse-abs", "1", cbx("code", "show", "ref", "/etc/passwd"))
-    eq("codebase/refuse-drive", "1", cbx("code", "show", "ref", "C:/x"))
-    eq("codebase/refuse-option-path", "1", cbx("code", "show", "ref", "--output=x"))
-    eq("codebase/refuse-magic-spec", "1", cbx("code", "grep", "ref", "x", ":(top)"))
-    eq("codebase/refuse-option-rev", "1", cbx("code", "show", "--output=x", "app/src/A.java"))
-    eq("codebase/refuse-range-rev", "1", cbx("code", "show", "ref..HEAD", "app/src/A.java"))
-    eq("codebase/refuse-bad-range", "1 1", cbx("code", "show", "ref", "app/src/A.java", "L3-L1") + " "
-       + cbx("code", "show", "ref", "app/src/A.java", "3x"))
+    r = repo(c)
+    eq("codebase/refuse-dotdot", DOTS, "%s|%d" % cbn("code", "show", "ref", "app/../lib/B2.java"))
+    eq("codebase/refuse-abs", NOT_REL % "/etc/passwd", direct(c, r.path_ok, "/etc/passwd"))
+    # show and grep refuse a word with a leading - as a flag (refuse-show-flag);
+    # ls, blame, verify and drift take it to these two.
+    eq("codebase/refuse-option-path", NOT_REL % "--output=x", direct(c, r.path_ok, "--output=x"))
+    eq("codebase/refuse-option-rev", "codebase: '--output=x' is not a SHA or a plain ref name.\n|1",
+       direct(c, r.rev_name, "--output=x"))
+    eq("codebase/refuse-magic-spec", NOT_REL % ":(top)", direct(c, r.path_ok, ":(top)", True))
+    eq("codebase/refuse-range-rev", "codebase: 'ref..HEAD' is not a plain ref name.\n|1",
+       direct(c, r.rev_name, "ref..HEAD"))
+    # Through show: show-hash-range-bad.
+    eq("codebase/refuse-bad-range", ["codebase: 'L3-L1': the range must start at 1 or later and not end before it "
+                                     "starts.\n|1", "codebase: '3x' is not a line range Lx-Ly.\n|1"],
+       [direct(c, gitrepo.rng, x) for x in ("L3-L1", "3x")])
     eq("codebase/refuse-unknown-rev", "1", cbx("code", "show", "deadbeef", "app/src/A.java"))
     eq("codebase/refuse-wrong-type", "1", cbx("mail", "status"))
     eq("codebase/refuse-no-instance", "1", cbx("nosuch", "status"))
@@ -203,12 +242,25 @@ def story(ctx):
     has("codebase/root-expanded", out("bs", "status"), "root: %s/clone/app (folder app of" % CB)
     (inst / "bs.md").unlink()
     roots(c)
-    bare_double_dash(c)
-    call_form_core(c)
+    bare_double_dash(c, resolved)
+    call_form_core(c, r)
     shallow(c)
     no_cache_folder(c)
     contains_filter(c)
     return c.st
+
+
+def verifies(c, *args):
+    """One git.py call: (output, exit code, how many `git rev-parse
+    --verify` it started)."""
+    argvs, real = [], subprocess.Popen
+
+    def counting(argv, **kw):
+        argvs.append(argv)
+        return real(argv, **kw)
+    with patch.object(subprocess, "Popen", counting):
+        o, rc = c.cbn(*args)
+    return o, rc, sum("--verify" in a for a in argvs)
 
 
 def rev_first(c):
@@ -242,7 +294,7 @@ def contains_filter(c):
     has, eq, out, cbn, clone, c1 = c.has, c.eq, c.out, c.cbn, c.clone, c.c1
     names = ["feature/b%02d" % i for i in range(52)] + ["release/1.0", "release/2.0"]
     for n in names:
-        git(clone, "update-ref", "refs/remotes/origin/" + n, c1)
+        write(clone / ".git/refs/remotes/origin" / n, c1 + "\n")  # as update-ref would, without a process each
     every = ["origin/" + n for n in names] + ["origin/main"]  # as git sorts them
     o = out("code", "contains", c1)
     eq("codebase/contains-cut", every[:50] + ["(5 more; give a filter)"], o.splitlines())
@@ -294,8 +346,9 @@ def roots(c):
         "remote: origin " % missing)
     # A commit only in the clone (not pushed, so not in ghclone): the later root.
     local = rev(clone, "local-work")
-    o, rc = cbn("alt", "resolve", local[:12])
+    o, rc, asked = verifies(c, "alt", "resolve", local[:12])
     eq("codebase/roots-sha-in-later-clone", "%s %s|0" % (local[:12], local), "%s|%d" % (o.split(" (")[0], rc))
+    eq("codebase/roots-sha-in-later-clone-rev-parses", 2, asked)  # one per root
     # verify-all and drift-all pick the clone per citation, as verify and
     # drift do: c1 is in both clones, local only in the later one.
     cited = "app/src/A.java#L1-L2 @%s" % local[:12]
@@ -318,9 +371,10 @@ def roots(c):
     o, rc = cbn("alt", "grep", "-i", local[:12], "foo", "app/*")
     eq("codebase/grep-flag-before-rev-second-root", "@%s grep foo in app/*\napp/src/A.java#L3: FOO\n|0" % local[:12],
        "%s|%d" % (o, rc))
-    o, rc = cbn("alt", "resolve", "deadbeefdead")
+    o, rc, asked = verifies(c, "alt", "resolve", "deadbeefdead")
     eq("codebase/roots-sha-in-none", "codebase: 'deadbeefdead' is not a commit in this clone (fetch first?).\n|1",
        "%s|%d" % (o, rc))
+    eq("codebase/roots-sha-in-none-asked-again", 3, asked)  # one per root, then the first root's own answer
     other = "/home/u/src/clone" if IS_WIN else "C:/src/clone"
     write(inst / "plat.md", "---\nkey: plat\ntype: codebase\nroots:\n  - %s\n  - %s\n---\n" % (other, C))
     # A /home/... item on Windows, a C:/... item on Linux.
@@ -341,12 +395,12 @@ def roots(c):
     has("codebase/roots-fetch-by-path", o + "|%d" % rc, "fetched origin (using the user's git credentials")
 
 
-def bare_double_dash(c):
+def bare_double_dash(c, resolved):
     """R1: a bare `--` is ignored anywhere, but right after a -e, where it
-    is that -e's regex (an option's value is taken first)."""
+    is that -e's regex (an option's value is taken first). resolved: what
+    `resolve <s1>` gave."""
     s1 = c.c1[:12]
-    c.eq("codebase/bare-double-dash", c.out("code", "resolve", s1),
-         c.out("--", "code", "--", "resolve", "--", s1, "--"))
+    c.eq("codebase/bare-double-dash", resolved, c.out("--", "code", "--", "resolve", "--", s1, "--"))
     write(c.clone / "lib/dd.txt", "a -- b\nfoo\n-e\n")
     git(c.clone, "add", "lib/dd.txt")
     git(c.clone, "commit", "-qm", "dd")
@@ -372,26 +426,26 @@ def bare_double_dash(c):
     c.eq("codebase/double-dash-only-regex", "0 True", "%d %s" % (rc, "lib/dd.txt#L1: a -- b" in o))
 
 
-def call_form_core(c):
+def call_form_core(c, r):
     """git.py is the boundary for what the call form's quoted text lets
-    through (`\\`, drives, UNC paths, `..` with backslashes, `:` magic)."""
+    through (`\\`, drives, UNC paths, `..` with backslashes, `:` magic):
+    path_ok (r's), with one whole call each for show, ls and grep."""
     eq, cbn = c.eq, c.cbn
 
-    def refused(*args):
-        o, rc = cbn("code", *args)
-        return "%d %s" % (rc, "must be" in o or "not allowed" in o)
-    eq("codebase/backslash-path-refused", "1 True", refused("show", "ref", "app\\src\\A.java"))
-    eq("codebase/drive-path-refused", "1 True 1 True", refused("show", "ref", "C:/x") + " "
-       + refused("grep", "ref", "x", "C:x"))
-    eq("codebase/unc-path-refused", "1 True 1 True", refused("show", "ref", "\\\\srv\\share\\x") + " "
-       + refused("ls", "ref", "//srv/share"))
-    eq("codebase/dotdot-backslash-refused", "1 True 1 True", refused("show", "ref", "..\\x") + " "
-       + refused("show", "ref", "a\\..\\b"))
-    eq("codebase/rootrel-backslash-refused", "1 True", refused("show", "ref", "\\x"))
+    def path(p, glob=False):
+        return direct(c, r.path_ok, p, glob)
+    eq("codebase/backslash-path-refused", NOT_REL % "app\\src\\A.java", path("app\\src\\A.java"))
+    eq("codebase/drive-path-refused", [DRIVE % "C:/x", DRIVE % "C:x"],
+       ["%s|%d" % cbn("code", "show", "ref", "C:/x"), path("C:x", glob=True)])
+    eq("codebase/unc-path-refused", [NOT_REL % "\\\\srv\\share\\x", NOT_REL % "//srv/share"],
+       [path("\\\\srv\\share\\x"), "%s|%d" % cbn("code", "ls", "ref", "//srv/share")])
+    eq("codebase/dotdot-backslash-refused", [NOT_REL % "..\\x", NOT_REL % "a\\..\\b"],
+       [path("..\\x"), path("a\\..\\b")])
+    eq("codebase/rootrel-backslash-refused", NOT_REL % "\\x", path("\\x"))
     o, rc = cbn("code", "grep", "ref", "@..\\x")
     eq("codebase/pattern-file-dotdot-backslash-refused", "1 True", "%d %s" % (rc, "a pattern file is @<path" in o))
-    eq("codebase/colon-magic-refused", "1 True 1 True", refused("grep", "ref", "x", ":^lib") + " "
-       + refused("grep", "ref", "x", ":(exclude)lib"))
+    eq("codebase/colon-magic-refused", [NOT_REL % ":^lib", NOT_REL % ":(exclude)lib"],
+       ["%s|%d" % cbn("code", "grep", "ref", "x", ":^lib"), path(":(exclude)lib", glob=True)])
 
 
 @pytest.mark.parametrize("name", [pytest.param(n, id=n) for n in NAMES])

@@ -241,9 +241,16 @@ def _reads(names, tools, research):
     return {k: v for k, v in ((k, [n for n in v if n in names]) for k, v in reads.items()) if v}
 
 
+@pytest.fixture(scope="module")
+def repo(tmp_path_factory):
+    """An empty git repository, for the reads of a contract."""
+    d = tmp_path_factory.mktemp("repo")
+    git(d, "init", "-q")
+    return d
+
+
 @pytest.mark.parametrize("t", [pytest.param(t, id="contract-py/read-size-" + t) for t in CONTRACTS])
-def test_read_size(tmp_path, t):
-    git(tmp_path, "init", "-q")
+def test_read_size(repo, t):
     c = posix(PLUGIN / "sources" / t / "SOURCE.md")
     contract._cache.clear()
     reads = _reads(contract.section_names(c), contract.field(c, "access") == "tools",
@@ -251,5 +258,5 @@ def test_read_size(tmp_path, t):
     assert reads
     for k, sel in reads.items():
         r = call_main(sources.main, ["--plugin", PLUGIN_BASH, "contract", t] + [a for n in sel for a in ("--section", n)],
-                      cwd=tmp_path)
+                      cwd=repo)
         assert r.rc == 0 and 0 < len(r.out) < READ_MAX, (k, sel, r.rc, len(r.out))

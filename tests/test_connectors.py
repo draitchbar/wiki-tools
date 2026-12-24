@@ -5,19 +5,19 @@ refusal of a binding that names one connector under both names, a broken
 table, and `sources show`'s cloud names. check-settings' cloud-name
 lines on the test wiki are in test_reader_binding.py. Every case runs
 in-process in both modes; the tests marked boundary also run in the call
-form, and test_boundary_internal_error and the install tests always do
-(docs/adr.md, 6)."""
+form, and test_boundary_internal_error always does (docs/adr.md, 6)."""
 
 
 import sys
 
 import pytest
 
+import install_source
 import sources
 import sourcelib
 import wiki_check
 from wiki_settings import CLOUD_NOTE
-from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, SCRIPTS_P, TESTS, call_main, cloud_on, copytree, git,
+from conftest import (GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, call_main, cloud_on, copytree, git,
                       home_env,
                       msys, posix, reset_modules, write)
 
@@ -29,8 +29,6 @@ GD = "mcp__claude_ai_Google_Drive__"
 GMAIL = posix(PLUGIN / "sources/gmail/SOURCE.md")
 JIRA_OK = ["search: %ssearchJiraIssuesUsingJql", "read issue: %sgetJiraIssue", "list comments: %slistJiraIssueComments"]
 BOTH = "name one connector under both its local name"
-# The user's installer in the call form, the content on stdin.
-ISF = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "install-source-file"]
 SHELL = "Bash(bash ~/.claude/skills/example-drive/drive.sh *)"
 
 
@@ -39,6 +37,12 @@ def _fresh():
     reset_modules()
     yield
     reset_modules()
+
+
+def install(w, target, text, home):
+    """The user's installer in wiki w, the content on stdin, answered y."""
+    return call_main(install_source.main, ["terminal", target], cwd=w, input=text.encode(),
+                     env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(home)})
 
 
 def pairs():
@@ -232,7 +236,7 @@ def test_limited_cloud_binding_off(tmp_path):
 
 
 @pytest.mark.checks("connectors/install-limited-off")
-def test_install_limited_off(tmp_path, run):
+def test_install_limited_off(tmp_path):
     """install-source-file, cloud sessions off (no commit, so no committed
     setting): a limited tool's cloud-name denies among the lines to add,
     with the note on where cloud names go; no other cloud name."""
@@ -240,8 +244,7 @@ def test_install_limited_off(tmp_path, run):
     w = tmp_path / "lw"
     write(w / "CLAUDE.md", "# W\n")
     text = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
-    r = run(ISF + ["instances/t1.md"], cwd=w, input=text.encode(),
-            env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
+    r = install(w, "instances/t1.md", text, tmp_path / "home")
     o = r.out.decode("utf-8", "surrogateescape")
     assert r.rc == 0 and "Installed .claude/sources/instances/t1.md." in o, (r, r.err)
     deny = o.split('under "permissions" -> "deny":\n', 1)[1]
@@ -301,13 +304,12 @@ def test_both_forms_refused(reader, deny, tmp_path):
 
 
 @pytest.mark.checks("connectors/install-refuses-both-forms")
-def test_install_refuses_both_forms(tmp_path, run):
+def test_install_refuses_both_forms(tmp_path):
     git(tmp_path, "init", "-q", "iw")
     w = tmp_path / "iw"
     write(w / "CLAUDE.md", "# W\n")
     text = gmail(GMAIL_T).replace("  - %ssend_message\n" % GMAIL_T, "  - %ssend_message\n" % GC)
-    r = run(ISF + ["instances/gmail.md"], cwd=w, input=text.encode(),
-            merged=True, env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
+    r = install(w, "instances/gmail.md", text, tmp_path / "home")
     o = r.merged.decode("utf-8", "surrogateescape")
     assert r.rc == 1 and BOTH in o and not (w / ".claude/sources/instances/gmail.md").exists(), o
 
@@ -362,7 +364,7 @@ def _mixed_forms(case, tmp_path, cli):
 
 
 @pytest.mark.checks("connectors/install-mixed-forms")
-def test_install_mixed_forms(tmp_path, run):
+def test_install_mixed_forms(tmp_path):
     """An instance valid alone, in cloud names, beside one in local names:
     installed, then the settings rules can't be given; the message is the
     user's to act on, not an internal error, and the exit is 1."""
@@ -370,8 +372,7 @@ def test_install_mixed_forms(tmp_path, run):
     w = tmp_path / "iw"
     write(w / "CLAUDE.md", "# W\n")
     write(w / ".claude/sources/instances/tracker.md", jira("tracker", AT))
-    r = run(ISF + ["instances/b.md"], cwd=w, input=jira("b", AC).encode(),
-            env={"CLAUDECODE": None, "WIKI_INSTALL_ANSWER": "y", "HOME": posix(tmp_path / "home")})
+    r = install(w, "instances/b.md", jira("b", AC), tmp_path / "home")
     err = r.err.decode("utf-8", "surrogateescape")
     assert r.rc == 1 and (w / ".claude/sources/instances/b.md").is_file(), r
     assert err == "install-source-file: %s\n" % _mix_msg("instances tracker, b name"), err

@@ -29,7 +29,7 @@ from unittest.mock import patch
 
 import pytest
 
-from conftest import BASH, IS_WIN, PLUGIN, SCRIPTS_P, TESTS, Story, call_main, git, posix, write
+from conftest import BASH, IS_WIN, NO_MAINTENANCE, PLUGIN, SCRIPTS_P, TESTS, Story, call_main, git, posix, write
 
 CODEBASE = PLUGIN / "sources" / "codebase"
 
@@ -144,18 +144,22 @@ class Ctx:
         self.cbw = cbw = cb / "cbw"
         self.inst = inst = cbw / ".claude/sources/instances"
         self.C, self.CB = C, CB = posix(clone), posix(cb)
-        write(inst / "code.md", "---\nkey: code\ntype: codebase\nroots:\n  - %s\n---\n" % C)
+        # code and hub give a ref, so a call needn't ask git for the default
+        # branch; two has none.
+        write(inst / "code.md", "---\nkey: code\ntype: codebase\nroots:\n  - %s\nref: origin/main\n---\n" % C)
         write(inst / "sub.md", "---\nkey: sub\ntype: codebase\nroots:\n  - %s/app\nref: origin/main\n---\n" % C)
-        write(inst / "hub.md", "---\nkey: hub\ntype: codebase\nroots:\n  - %s/ghclone\ngh_user: reader\n---\n" % CB)
+        write(inst / "hub.md", "---\nkey: hub\ntype: codebase\nroots:\n  - %s/ghclone\nref: origin/main\n"
+              "gh_user: reader\n---\n" % CB)
         # Alternatives: the same repository on two machines; both are here.
         write(inst / "two.md", "---\nkey: two\ntype: codebase\nroots:\n  - %s\n  - %s/ghclone\n---\n" % (C, CB))
         write(inst / "mail.md", "---\nkey: mail\ntype: gmail\nlabels: X\n---\n")
         # HOME is a test folder: the instance cache (pattern files, last-fetch)
         # and a .gitconfig that sends the https GitHub remote of "hub" to the
-        # local bare repo.
+        # local bare repo and turns git's background maintenance off.
         self.cbhome = cbhome = cb / "home"
         self.cache = cbhome / ".cache/wiki-sources/cbw/code"
         self.cache.mkdir(parents=True)
+        write(cbhome / ".gitconfig", NO_MAINTENANCE)
         git(cb, "config", "-f", posix(cbhome / ".gitconfig"), "url.%s.insteadOf" % posix(remote),
             "https://github.com/acme/widgets.git")
         # Git's global and system config: the test home's only, so a
