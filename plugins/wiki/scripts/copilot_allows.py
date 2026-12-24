@@ -267,7 +267,7 @@ def location_key(root: str) -> str:
     def git(*args: str) -> str:
         try:
             r = subprocess.run(["git", "-C", root, *args], stdin=subprocess.DEVNULL, capture_output=True,
-                               env=wiki_settings.clean_env(), timeout=30)
+                               env=wiki_settings.clean_env(), timeout=30, check=False)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Die("git can't be run: %s" % e) from None
         if r.returncode != 0:

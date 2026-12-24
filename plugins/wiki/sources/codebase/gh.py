@@ -45,11 +45,10 @@ import wrapperlib  # noqa: E402
 
 # -I leaves this folder off sys.path: its sibling modules (docs/adr.md, 4).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gitrepo  # noqa: E402
-
 import json  # noqa: E402
 import re  # noqa: E402
 
+import gitrepo  # noqa: E402
 from gitrepo import LOGIN, err, github_repo, run, text, tool  # noqa: E402
 from wrapperlib import Refused, out  # noqa: E402
 

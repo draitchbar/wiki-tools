@@ -301,12 +301,12 @@ def target(root: str, key: str, d: str, repo: bool) -> Target:
     repo raw/state/<key>.tsv (state_file)."""
     if not repo:
         snap = d + "/files.tsv"
-        return Target(snap, "files.tsv", snap, False, "no files.tsv yet; every file is new.",
-                      "%s is malformed; delete it to start over (every file then counts as new)." % snap)
+        return Target(snap, "files.tsv", snap, repo=False, none_yet="no files.tsv yet; every file is new.",
+                      fix="%s is malformed; delete it to start over (every file then counts as new)." % snap)
     rel = "raw/state/%s.tsv" % key
-    return Target(state_file(root, key), rel, rel, True, "no saved state %s yet; every row is new." % rel,
-                  "%s is malformed; restore it from git (git checkout -- %s, or an earlier commit;"
-                  " in an unfinished merge, resolve its conflict first)." % (rel, rel))
+    return Target(state_file(root, key), rel, rel, repo=True, none_yet="no saved state %s yet; every row is new." % rel,
+                  fix="%s is malformed; restore it from git (git checkout -- %s, or an earlier commit;"
+                      " in an unfinished merge, resolve its conflict first)." % (rel, rel))
 
 
 def parse_args(argv: list[str]) -> tuple[str, str, bool]:

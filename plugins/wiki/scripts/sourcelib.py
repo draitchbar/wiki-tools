@@ -52,10 +52,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import datetime
-import re
-import subprocess
 import difflib
 import json
+import re
+import subprocess
 
 import contract
 import wiki_settings
@@ -148,7 +148,7 @@ def err(s: str) -> None:
 def quietly(fn: Callable[[*Ts], T], *args: *Ts) -> tuple[T, list[str]]:
     """fn(*args) with its err() lines collected: (result, lines). The bash
     callers' `2>/dev/null` and `errs=$(... 2>&1)`."""
-    global _sink
+    global _sink  # noqa: PLW0603  # err's one redirect, restored below
     lines: list[str] = []
     saved, _sink = _sink, lines
     try:
@@ -189,7 +189,7 @@ def git(root: str | None, *args: str) -> tuple[int, str]:
     try:
         r = subprocess.run(["git"] + (["-C", root] if root else []) + list(args),
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL)
+                           stderr=subprocess.DEVNULL, check=False)
     except OSError:
         return 1, ""
     return r.returncode, r.stdout.decode("utf-8", errors="surrogateescape")
@@ -337,9 +337,8 @@ def open_questions(text: str) -> tuple[list[Question], bool]:  # noqa: C901  # d
     qs: list[Question] = []
     cur: Question | None = None
     conflict = fence = False
-    for ln in text.split("\n"):
-        if ln.endswith("\r"):
-            ln = ln[:-1]
+    for row in text.split("\n"):
+        ln = row.removesuffix("\r")
         if _Q_FENCE.match(ln):
             fence = not fence
             continue
@@ -784,11 +783,11 @@ def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[st
             "settings %s --key %s` narrows it to the wiki and key"
             % (", ".join(rec), contract.field(f, "type"), contract.field(f, "key"))) if rec else ""
     seen: set[str] = set()
-    for r in allow:
-        if _quoted(r):
+    for item in allow:
+        if _quoted(item):
             res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % r)
-            r = r[1:-1]
+                       "YAML: quotes become part of the item)" % item)
+        r = _unquoted(item)
         if not allow_ok(r):
             res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
                        "Edit(~/.cache/wiki-sources/*/*/<path>)%s" % (r, hint))
@@ -810,8 +809,8 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
     items, deny = contract.list_(f, "reader"), contract.list_(f, "reader_deny")
     allow = contract.list_(f, "reader_allow")
     if contract.field(c, "access") != "tools":
-        return (["only an access: tools instance has a reader binding ('reader', 'reader_deny', "
-                 "'reader_allow')"] if items or deny or allow else [])
+        return ([("only an access: tools instance has a reader binding ('reader', 'reader_deny', "
+                  "'reader_allow')")] if items or deny or allow else [])
     res: list[str] = []
     ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
     bound: set[tuple[str, str]] = set()  # (operation, tool): alternatives are different tools
@@ -821,8 +820,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
         if _quoted(it):
             res.append("reader item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % it)
-            it = it[1:-1]
-        p = contract.reader_entry(it)
+        p = contract.reader_entry(_unquoted(it))
         if isinstance(p, str):
             res.append(p)
             continue
@@ -841,11 +839,11 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
         res.extend("reader doesn't bind '%s', a required operation" % o
                    for o, lvl in ops.items() if lvl == "required" and o not in {b for b, _ in bound})
     rules = limited | free
-    for r in deny:
-        if _quoted(r):
+    for item in deny:
+        if _quoted(item):
             res.append("reader_deny item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % r)
-            r = r[1:-1]
+                       "YAML: quotes become part of the item)" % item)
+        r = _unquoted(item)
         e = contract.deny_entry(r)
         if isinstance(e, str):
             res.append(e)

@@ -152,9 +152,8 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
 
     out: list[str] = []
     # `while read`: a last line without a newline isn't read.
-    for line in text.split("\n")[:-1]:
-        if line.endswith("\r"):
-            line = line[:-1]
+    for row in text.split("\n")[:-1]:
+        line = row.removesuffix("\r")
         if not line.startswith("last_checked_") or ":" not in line:
             continue
         key, _, rest = line.partition(":")

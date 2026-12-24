@@ -45,14 +45,13 @@ d = os.environ.get("WIKI_PLUGIN_SCRIPTS")
 if not d:
     sys.exit("local-folder: run it as {wiki} run local-folder read.py ...")
 sys.path.insert(0, d)
-import wrapperlib  # noqa: E402
-
 import datetime  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
 import stat  # noqa: E402
 import time  # noqa: E402
 
+import wrapperlib  # noqa: E402
 from wrapperlib import Refused, Root, out  # noqa: E402
 
 OPS = ("list", "info", "new", "copy")
@@ -117,8 +116,8 @@ def new(roots: list[Root], arg: str, several: bool) -> None:  # noqa: C901, PLR0
         if r.is_file():
             files.append((r.path, r.shown_self()))
         else:
-            for d0, dirs, names in os.walk(r.path):
-                d0 = d0.replace("\\", "/")
+            for folder, dirs, names in os.walk(r.path):
+                d0 = folder.replace("\\", "/")
                 # find without -L: never into a linked folder (a junction
                 # on Windows included, which os.walk follows on 3.11).
                 dirs[:] = sorted(x for x in dirs if not wrapperlib.is_link(d0 + "/" + x))

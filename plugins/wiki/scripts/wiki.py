@@ -185,9 +185,9 @@ def spawn(argv: list[str], stdin: bytes | None = None, env: dict[str, str] | Non
     sys.stdout.flush()
     sys.stderr.flush()
     if stdin is None:
-        rc = subprocess.run(argv, env=full).returncode
+        rc = subprocess.run(argv, env=full, check=False).returncode
     else:
-        rc = subprocess.run(argv, env=full, input=stdin).returncode
+        rc = subprocess.run(argv, env=full, input=stdin, check=False).returncode
     return 128 - rc if rc < 0 else rc
 
 

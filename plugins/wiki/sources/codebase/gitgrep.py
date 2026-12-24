@@ -139,8 +139,8 @@ def _patfile(r: Repo, arg: str) -> tuple[list[str], str]:
                       "starting with @, use -e)." % (r.cshow, pf))
     pats: list[str] = []
     with open(f, "rb") as fh:
-        for ln in lines(fh.read()):
-            ln = ln[:-1] if ln.endswith("\r") else ln
+        for row in lines(fh.read()):
+            ln = row.removesuffix("\r")
             if not ln:
                 continue
             if len(ln) > 500:
@@ -196,15 +196,17 @@ def op_grep(r: Repo, args: list[str], opts: list[Opt], op: str) -> int:
     # git's error (a regex it can't compile).
     found, more = r.head(GREP_CAP * (1 if names else 2), *argv, *bulk, ok=(0, 1))
     head, path, n = sha + ":", "", 0
-    for ln in found:
-        name = ln[len(head):] if ln.startswith(head) else ln
+    for row in found:
+        name = row[len(head):] if row.startswith(head) else row
         if names:
             ln = "%s @%s" % (name, sha[:12])
-        elif name is ln and (m := _HIT.fullmatch(ln)):
+        elif name is row and (m := _HIT.fullmatch(row)):
             ln = "%s#L%s%s %s" % (path, m.group(1), m.group(2), cut(m.group(3)))
-        elif ln != "--":  # the file's heading: <sha>:<path>
+        elif row != "--":  # the file's heading: <sha>:<path>
             path = name
             continue
+        else:
+            ln = row
         if n == GREP_CAP:
             more = True
             break

@@ -132,7 +132,7 @@ class Refused(Exception):
 
 
 def main(label: str, body: Callable[[list[str]], int], argv: list[str]) -> int:
-    global _label
+    global _label  # noqa: PLW0603  # one wrapper a process: note()'s prefix
     _label = label
     try:
         return body(argv)

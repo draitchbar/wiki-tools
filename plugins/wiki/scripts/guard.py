@@ -222,7 +222,7 @@ if sys.version_info < (3, 11):
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import json
+import json  # noqa: I001  # no style-only change here (docs/adr.md, 16)
 import re
 
 import contract as C
@@ -350,7 +350,7 @@ _GH_CMD = re.compile(
     + WS + r"""+["']?(?:""" + "|".join(_GH_SUBCOMMANDS) + r""")["']?(?=[ \t\n\v\f\r;&|)`]|\Z)""",
     re.ASCII)
 # git as a command word (_CMD_LEAD, _CMD_WRAPPERS), in the command with its
-# case kept (git's options are case-sensitive: -C is not -c); group 1 the
+# case kept, as git's options are case-sensitive (-C is not -c); group 1 the
 # quote opened before a bare git (bash -c "git ..."), which ends its
 # arguments. git_words reads them from the match's end.
 _GIT_CMD = re.compile(
@@ -766,7 +766,7 @@ def _cf_value_problem(a: str, v: str) -> str:
     if "/" in v:
         # Git Bash rewrites what looks like a POSIX path or path list in a
         # native program's argument, behind a leading run of punctuation
-        # (#/x, +-L/usr), after "=" (k=_/etc) or around ":" (a/b:.md).
+        # (as in #/x, +-L/usr), after "=" (k=_/etc) or around ":" (a/b:.md).
         why = _cf_slash_problem(v)
         if why:
             return "'%s' holds a '/' and %s (Git Bash rewrites that as a path)" % (a, why)
@@ -2074,14 +2074,14 @@ def source_denies(call: HookCall, ctx: Context) -> str | None:
             "SOURCE.md says; a source's write tools are never called." % (call.tool, why))
 
 
-def shell_has_command(call: HookCall, ctx: Context) -> str | None:
+def shell_has_command(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check so
     """A shell call without a command (fail closed)."""
     if call.kind == "shell" and not call.command:
         return "%s call without a command; refusing (fail closed)." % call.tool
     return None
 
 
-def write_has_path(call: HookCall, ctx: Context) -> str | None:
+def write_has_path(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check so
     """A write call without file_path (fail closed)."""
     if call.kind == "write" and not call.paths:
         field = "notebook_path" if call.tool == "NotebookEdit" else "file_path"

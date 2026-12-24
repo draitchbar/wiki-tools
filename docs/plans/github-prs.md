@@ -205,7 +205,7 @@ Nothing changes for them: a new type folder; no instance, state line, citation o
 - **Read-only**: the query constants start with `query`; no `mutation` in `ghql.py`.
 - **Shared helpers**: `tests/test_wrapperlib.py` gains cases for the six names; the codebase suites run unchanged.
 - **Guard fixtures**: `run github-prs prs.py` allowed for the main session and a subagent; a typed `gh api graphql` still refused. A contract test like `tests/test_jira_contract.py`.
-- `--e2e` only for the boundary cases. `mypy.ini` gains the three modules. Never a real gh or account.
+- `--e2e` only for the boundary cases. Never a real gh or account.
 
 ## 12. Delivery
 
