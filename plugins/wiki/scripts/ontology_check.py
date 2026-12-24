@@ -7,6 +7,9 @@ them, each page still judged against the whole wiki (its link targets, pages
 of the same name), and nothing about templates or history. `lint_sections`
 is lint's part of it: what lint reports itself is left out there.
 
+A relation to a page without a type of the data model is that page's finding
+in a check that shows it, else the linking page's.
+
 A page of a deprecated type is judged as a page of the live type that
 replaces it, and what it lacks for that type is part of its one warning.
 """
@@ -17,13 +20,14 @@ import datetime
 import os
 import re
 import sys
+from collections import deque
 from dataclasses import dataclass
-from graphlib import CycleError, TopologicalSorter
 from typing import NamedTuple
 
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import lint
 import ontology
 import pagelib
 import sourcelib
@@ -52,6 +56,7 @@ class Kind(NamedTuple):
 
 MALFORMED = Kind("ERROR", f"{FILE} malformed")
 TYPE = Kind("ERROR", "page type not in the data model")
+BUILTIN = Kind("ERROR", "missing fields every page has")
 REQUIRED = Kind("ERROR", "missing fields the page type requires")
 RELATION = Kind("ERROR", "bad relations")
 TARGET = Kind("ERROR", "relations to no page")
@@ -64,8 +69,8 @@ VALUE = Kind("WARN", "values of the wrong kind")
 TEMPLATE = Kind("WARN", "templates that don't fit the data model")
 HISTORY = Kind("WARN", f"{FILE} history")
 MERGED = Kind("INFO", f"{FILE} merged")
-KINDS = (MALFORMED, TYPE, REQUIRED, RELATION, TARGET, CYCLE, SAME_NAME, WAITS, DEPRECATED, UNDECLARED,
-         VALUE, TEMPLATE, HISTORY, MERGED)
+KINDS = (MALFORMED, TYPE, BUILTIN, REQUIRED, RELATION, TARGET, CYCLE, SAME_NAME, WAITS, DEPRECATED,
+         UNDECLARED, VALUE, TEMPLATE, HISTORY, MERGED)
 
 
 class Finding(NamedTuple):
@@ -73,6 +78,7 @@ class Finding(NamedTuple):
     text: str
     pages: tuple[str, ...] = ()  # below wiki/
     by_lint: bool = False  # lint has a finding of its own for it
+    echoes: str = ""  # the page whose own finding is the cause
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,8 @@ class Page:
     values: Mapping[str, list[str] | str]
     type_name: str
     untyped: str  # why it has no type ("": it has one)
+    untyped_in_lint: bool  # lint reports that too
+    lacks: tuple[str, ...]  # the other fields lint wants on every page
     waits_for: tuple[str, ...]  # the open questions that excuse a missing value
 
     def has(self, key: str) -> bool:
@@ -119,18 +127,22 @@ def _waiting(root: str) -> frozenset[str]:
     return frozenset(q.id for q in questions if q.valid and q.kind in WAITING)
 
 
-def _untyped(text: str) -> str:
-    lines = [ln.rstrip() for ln in text.removeprefix("\ufeff").split("\n")]
-    if lines[0] != _FENCE:
+def _untyped(text: str, has_frontmatter: bool, type_name: str) -> str:
+    if not has_frontmatter:
         return "no YAML frontmatter"
-    return "no `type:`" if _FENCE in lines[1:] else _UNCLOSED
+    if _FENCE not in (ln.rstrip() for ln in text.split("\n")[1:]):
+        return _UNCLOSED
+    return "" if type_name else "no `type:`"
 
 
 def _page(path: str, text: str, waiting: frozenset[str]) -> Page:
     raw = pagelib.raw_props(text)
     type_name = pagelib.unquoted(raw["type"].value) if "type" in raw else ""
+    has_frontmatter, facts, sources = lint.facts(text)
+    untyped = _untyped(text, has_frontmatter, type_name)
+    lacks = tuple(k for k in lint.missing_fields(facts, sources) if k != "type") if has_frontmatter else ()
     marked = dict.fromkeys(m.group(1) for m in sourcelib.MARKER.finditer(text))
-    return Page(path, raw, pagelib.props(text), type_name, "" if type_name else _untyped(text),
+    return Page(path, raw, pagelib.props(text), type_name, untyped, untyped != _UNCLOSED and not facts["type"], lacks,
                 tuple(q for q in marked if q in waiting))
 
 
@@ -161,6 +173,10 @@ def _is_old_key(model: Ontology, key: str) -> bool:
     return key in model.deprecated and model.deprecated[key].kind != "type"
 
 
+def _is_old_type(model: Ontology, name: str) -> bool:
+    return name in model.deprecated and model.deprecated[name].kind == "type"
+
+
 def _code(names: Iterable[str]) -> str:
     return ", ".join(f"`{n}`" for n in names)
 
@@ -181,11 +197,17 @@ def _undeclared(wiki: Wiki, page: Page, page_type: str) -> list[str]:
 # --- one page ----------------------------------------------------------------
 
 def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
+    if page.lacks:
+        yield page.finding(BUILTIN, f"missing {_code(page.lacks)}", by_lint=True)
     if page.untyped:
-        yield page.finding(TYPE, page.untyped, by_lint=page.untyped != _UNCLOSED)
-        return
+        yield page.finding(TYPE, page.untyped, by_lint=page.untyped_in_lint)
+    else:
+        yield from _typed_findings(wiki, page)
+
+
+def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     page_type = wiki.live_type(page)
-    old_type = page.type_name in wiki.model.deprecated and wiki.model.deprecated[page.type_name].kind == "type"
+    old_type = _is_old_type(wiki.model, page.type_name)
     if page_type is None and not old_type:
         yield page.finding(TYPE, f"no type `{page.type_name}`; the types are {_code(wiki.model.types)}")
         return
@@ -240,9 +262,9 @@ def _relations(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
         if key in inverses:
             yield page.finding(RELATION, f"`{key}` is only the inverse name of `{inverses[key]}`: remove it here and "
                                          f"write `{inverses[key]}` on the other page")
-        elif key in wiki.model.relations and page.has(key):
+        elif key in wiki.model.relations and (page.has(key) or raw.nested or raw.value.startswith("{")):
             links = [pagelib.links_of(i) if _LINK_ITEM.fullmatch(i) else [] for i in raw.items]
-            if raw.value or not all(links):
+            if raw.value or raw.nested or not all(links):
                 yield page.finding(RELATION, f'`{key}` must be a block list of quoted links: `{key}:`, then a line '
                                              f'`  - "[[<page>]]"` for each')
                 continue
@@ -252,8 +274,8 @@ def _relations(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
 
 
 def _link(wiki: Wiki, page: Page, link: str, slug: str, allowed: tuple[str, ...]) -> Iterator[Finding]:
-    """What is wrong with one relation's target. A target without a live
-    type is that page's own finding."""
+    """What is wrong with one relation's target. A dropped type is only the
+    target's own warning."""
     targets = wiki.by_slug.get(slug, ())
     if not targets:
         yield (page.finding(RELATION, f"{link}, which has no page type") if slug in wiki.other_slugs
@@ -262,8 +284,12 @@ def _link(wiki: Wiki, page: Page, link: str, slug: str, allowed: tuple[str, ...]
         yield page.finding(RELATION, f"{link}, which is ambiguous: {_code(t.path for t in targets)}")
     elif targets[0] is page:
         yield page.finding(RELATION, f"{link}, the page itself")
-    elif (found := wiki.live_type(targets[0])) and found not in allowed:
-        yield page.finding(RELATION, f"{link} of type `{found}`, but takes only {_code(allowed)}")
+    elif found := wiki.live_type(targets[0]):
+        if found not in allowed:
+            yield page.finding(RELATION, f"{link} of type `{found}`, but takes only {_code(allowed)}")
+    elif not _is_old_type(wiki.model, targets[0].type_name):
+        what = f"of type `{targets[0].type_name}`, not in the data model" if targets[0].type_name else "without a type"
+        yield page.finding(RELATION, f"{link} {what}")._replace(echoes=targets[0].path)
 
 
 def _is_date(value: str) -> bool:
@@ -325,27 +351,36 @@ def _superseded(wiki: Wiki, page: Page) -> tuple[str, ...]:
     return tuple(dict.fromkeys(t[0].path for t in targets if len(t) == 1 and t[0].path != page.path))
 
 
-def _a_cycle(edges: Mapping[str, tuple[str, ...]]) -> tuple[str, ...]:
-    """The nodes of one cycle, each before the one it points to, the first
-    by name in front; () without a cycle."""
-    try:
-        TopologicalSorter(edges).prepare()
-    except CycleError as e:
-        nodes: list[str] = e.args[1][:0:-1]
-        start = nodes.index(min(nodes))
-        return (*nodes[start:], *nodes[:start])
+def _cycle_through(edges: Mapping[str, tuple[str, ...]], start: str) -> tuple[str, ...]:
+    """The pages of a shortest cycle through start, each before the one it
+    points to; () when no path leads back."""
+    before: dict[str, str] = {}
+    queue = deque([start])
+    while queue:
+        at = queue.popleft()
+        if start in edges[at]:
+            path = [at]
+            while path[-1] != start:
+                path.append(before[path[-1]])
+            return tuple(reversed(path))
+        new = [t for t in edges[at] if t not in before]
+        before.update(dict.fromkeys(new, at))
+        queue.extend(new)
     return ()
 
 
 def _cycles(wiki: Wiki) -> Iterator[Finding]:
+    """Cycles that together hold every page on one, not every cycle there is."""
     edges = {p.path: _superseded(wiki, p) for p in wiki.pages}
-    while cycle := _a_cycle(edges):
-        yield Finding(CYCLE, f"- {' -> '.join(f'`{p}`' for p in (*cycle, cycle[0]))}", cycle)
-        edges = {p: targets for p, targets in edges.items() if p not in cycle}
+    covered: set[str] = set()
+    for page in edges:
+        if page not in covered and (cycle := _cycle_through(edges, page)):
+            covered.update(cycle)
+            yield Finding(CYCLE, f"- {' -> '.join(f'`{p}`' for p in (*cycle, page))}", cycle)
 
 
 def page_findings(root: str, model: Ontology, texts: Mapping[str, str]) -> list[Finding]:
-    """Every finding about the pages; texts: read_texts(root)."""
+    """Every finding about the pages, echoes too; texts: read_texts(root)."""
     wiki = _wiki(model, texts, _waiting(root))
     return [*(f for p in wiki.pages for f in _page_findings(wiki, p)), *_cycles(wiki), *_same_names(wiki)]
 
@@ -434,7 +469,8 @@ def _malformed(e: OntologyError) -> Finding:
 
 
 def all_findings(root: str, model: Ontology, texts: Mapping[str, str]) -> list[Finding]:
-    return [*page_findings(root, model, texts), *_templates(root, model), *history(root, model, texts.get(LOG, ""))]
+    pages = (f for f in page_findings(root, model, texts) if not f.echoes)
+    return [*pages, *_templates(root, model), *history(root, model, texts.get(LOG, ""))]
 
 
 # --- the report --------------------------------------------------------------
@@ -500,7 +536,8 @@ def check(root: str, args: Sequence[str]) -> int:
             return 0
         texts = read_texts(root)
         if named := _named(root, args, texts):
-            findings = [f for f in page_findings(root, model, texts) if named.intersection(f.pages)]
+            findings = [f for f in page_findings(root, model, texts)
+                        if named.intersection(f.pages) and f.echoes not in named]
         else:
             findings = all_findings(root, model, texts)
     errors = _count(findings, "ERROR")

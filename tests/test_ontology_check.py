@@ -51,7 +51,8 @@ def edit(w, page, *changes):
 
 
 def page(page_type, *lines, title="New"):
-    return "\n".join(["---", "title: " + title, "type: " + page_type, *lines, "---", "", "Text.", ""])
+    return "\n".join(["---", "title: " + title, "type: " + page_type, "sources: []", "created: 2026-01-01",
+                      "updated: 2026-01-01", *lines, "---", "", "Text.", ""])
 
 
 def found(w):
@@ -64,6 +65,7 @@ def found(w):
 REQUIRED = ("ERROR", "missing fields the page type requires")
 RELATION = ("ERROR", "bad relations")
 TARGET = ("ERROR", "relations to no page")
+BUILTIN = ("ERROR", "missing fields every page has")
 TYPE = ("ERROR", "page type not in the data model")
 SAME_NAME = ("ERROR", "pages of one type with the same name")
 CYCLE = ("ERROR", "supersedes cycles")
@@ -83,6 +85,12 @@ ABOUT = 'about:\n  - "[[financing]]"'
 
 ONE_PAGE = [
     ("no-frontmatter", LOAN, [("---\ntitle", "title")], (*TYPE, "no YAML frontmatter")),
+    ("byte-order-mark", LOAN, [("---\ntitle", "\ufeff---\ntitle")], (*TYPE, "no YAML frontmatter")),
+    ("missing-title", LOAN, [("title: Choose the loan", "title:")], (*BUILTIN, "missing `title`")),
+    ("missing-built-in", LOAN, [("title: Choose the loan\n", ""), ("created: 2026-08-25\nupdated: 2026-08-25\n", ""),
+                                ('sources:\n  - "User statement (2026-08-25)"\n', "")],
+     (*BUILTIN, "missing `title`, `sources`, `created`, `updated`")),
+    ("sources-empty", LOAN, [('sources:\n  - "User statement (2026-08-25)"', "sources: []")], None),
     ("no-type", LOAN, [("type: decision\n", "")], (*TYPE, "no `type:`")),
     ("empty-type", LOAN, [("type: decision", "type:")], (*TYPE, "no `type:`")),
     ("unclosed", LOAN, [("2026-08-25\n---", "2026-08-25")],
@@ -98,6 +106,8 @@ ONE_PAGE = [
     ("optional-relation-empty", LOAN, [(ABOUT, "about:")], None),
     ("relation-scalar", LOAN, [(ABOUT, 'about: "[[financing]]"')], (*RELATION, SHAPE % ("about", "about"))),
     ("relation-inline", LOAN, [(ABOUT, 'about: ["[[financing]]"]')], (*RELATION, SHAPE % ("about", "about"))),
+    ("relation-inline-map", LOAN, [(ABOUT, 'about: {a: "[[financing]]"}')], (*RELATION, SHAPE % ("about", "about"))),
+    ("relation-nested-map", LOAN, [(ABOUT, 'about:\n  a: "[[financing]]"')], (*RELATION, SHAPE % ("about", "about"))),
     ("relation-unquoted", LOAN, [(ABOUT, "about:\n  - [[financing]]")], (*RELATION, SHAPE % ("about", "about"))),
     ("relation-text", LOAN, [(ABOUT, 'about:\n  - "[[financing]]"\n  - "heating"')],
      (*RELATION, SHAPE % ("about", "about"))),
@@ -141,7 +151,6 @@ ONE_PAGE = [
 @pytest.mark.parametrize("name,changes,want", [pytest.param(*c, id="ontology-check/" + n) for n, *c in ONE_PAGE])
 def test_one_page(name, changes, want, wiki):
     edit(wiki, name, *changes)
-    # Pages that link to the changed one are never blamed for its type.
     assert found(wiki) == ([(want[0], want[1], "- `%s`: %s" % (name, want[2]))] if want else [])
 
 
@@ -164,7 +173,7 @@ def test_other_model(wiki):
 
 
 @pytest.mark.checks("ontology-check/waits-for-question", "ontology-check/conflict-question-no-excuse",
-                    "ontology-check/answered-question-no-excuse")
+                    "ontology-check/answered-question-no-excuse", "ontology-check/built-in-no-excuse")
 def test_open_question(wiki):
     """A missing required field is a warning while an open `unclear` or
     `filing` question is marked on the page, an error again without."""
@@ -177,6 +186,9 @@ def test_open_question(wiki):
             ("conflict", error)):
         write(wiki / "open-questions.md", "### q-2026-10-01-loan\n- kind: %s\n- raised: 2026-10-01, raw\n" % kind)
         assert found(wiki) == want, kind
+    edit(wiki, LOAN, ("title: Choose the loan\n", ""), ("status_as_of", "status: open\nstatus_as_of"))
+    write(wiki / "open-questions.md", "### q-2026-10-01-loan\n- kind: unclear\n- raised: 2026-10-01, raw\n")
+    assert found(wiki) == [(*BUILTIN, "- `%s`: missing `title`" % LOAN)]
 
 
 @pytest.mark.checks("ontology-check/ambiguous-target")
@@ -200,6 +212,39 @@ def test_cycles(wiki):
         "- `decisions/choose-kitchen.md` -> `%s` -> `decisions/choose-kitchen.md`" % LOAN,
         "- `%s` -> `%s` -> `%s` -> `%s`" % (V1, V3, V2, V1)]
     assert len(got) == 3
+
+
+@pytest.mark.checks("ontology-check/cycles-share-a-page", "ontology-check/cycles-share-an-edge")
+def test_cycles_that_overlap(wiki, cli):
+    """Every page on a cycle is in some finding; a page that only leads to
+    one is in none."""
+    below = {"aa": "bb cc", "bb": "aa dd", "cc": "aa", "dd": "aa", "ee": "aa"}
+    for name, targets in below.items():
+        write(wiki / f"wiki/topics/{name}.md", page("topic", "supersedes:", *('  - "[[%s]]"' % t for t in targets.split()),
+                                                    title=name))
+    for name in below:
+        rc, out, _ = check(cli, wiki, f"wiki/topics/{name}.md")
+        assert (rc, "supersedes cycles" in out) == ((0, False) if name == "ee" else (1, True)), (name, out)
+
+
+@pytest.mark.checks("ontology-check/target-unknown-type", "ontology-check/target-without-type",
+                    "ontology-check/target-type-shown-once")
+def test_target_without_live_type(wiki, cli):
+    """An error of the linking page when only that is checked; the target's
+    own finding, and no second one, when that is shown."""
+    heating = "wiki/topics/heating.md"
+    for old, new, what, own in (
+            ("type: topic\n", "type: subject\n", "of type `subject`, not in the data model", "no type `subject`"),
+            ("type: subject\n", "", "without a type", "no `type:`")):
+        edit(wiki, "topics/heating.md", (old, new))
+        link = "- `%s`: `about` links to `[[heating]]` %s\n" % (VISIT, what)
+        rc, out, _ = check(cli, wiki, "wiki/" + VISIT)
+        assert rc == 1 and link in out and out.endswith("Errors: 1. Warnings: 0.\n"), out
+        for args in ((), ("wiki/" + VISIT, heating)):
+            rc, out, _ = check(cli, wiki, *args)
+            assert rc == 1 and own in out and "Errors: 1. " in out and "[[heating]]" not in out, out
+    root = posix(wiki)
+    assert ontology_check.lint_sections(root, ontology_check.read_texts(root)).errors == 0
 
 
 @pytest.mark.parametrize("new,names", [
@@ -329,13 +374,13 @@ def test_templates(wiki):
 def test_lint_sections(wiki):
     """Without what lint reports itself: a page without a type, a missing
     target, a bad status_as_of date."""
-    edit(wiki, LOAN, ("type: decision\n", ""))
+    edit(wiki, LOAN, ("type: decision\ns", "s"), ("created: 2026-08-25\n", ""))
     edit(wiki, KITCHEN, ("status_as_of: 2026-09-10", "status_as_of: soon"), ("example-kitchens", "nowhere"))
     root = posix(wiki)
     texts = ontology_check.read_texts(root)
     part = ontology_check.lint_sections(root, texts)
     assert part == ([], 0, 0, 0, frozenset())  # both types with a status_as_of require it
-    assert len(ontology_check.page_findings(root, ontology.load(root), texts)) == 3
+    assert len(ontology_check.page_findings(root, ontology.load(root), texts)) == 4
     write(wiki / "ontology.md", "x\n")
     part = ontology_check.lint_sections(root, texts)
     assert part.lines[1] == "### ERROR: ontology.md malformed (1)" and part[1:] == (1, 0, 0, None)

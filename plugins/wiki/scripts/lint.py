@@ -165,6 +165,11 @@ def facts(text: str) -> tuple[bool, dict[str, str], int]:
     return True, f, (nsrc if seen else -1)
 
 
+def missing_fields(f: dict[str, str], nsrc: int) -> list[str]:
+    """The REQUIRED fields that facts() found no value for; of sources, no key."""
+    return [k for k in REQUIRED if (nsrc == -1 if k == "sources" else not f[k])]
+
+
 def body_lines(text: str) -> list[str]:
     """awk 'BEGIN{n=0} /^---/{n++; next} n>=2'."""
     n = 0
@@ -295,7 +300,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
         if not hasfm:
             e_nofm.append("- `%s`: no YAML frontmatter" % p)
             continue
-        missing = [k for k in REQUIRED if (nsrc == -1 if k == "sources" else not f[k])]
+        missing = missing_fields(f, nsrc)
         if missing:
             e_fields.append("- `%s`: missing %s" % (p, " ".join(missing)))
         if nsrc == 0:

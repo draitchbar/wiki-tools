@@ -112,9 +112,11 @@ def _uncommented(s: str) -> str:
 
 class RawProp(NamedTuple):
     """A frontmatter key as written, quotes kept and comments dropped: the
-    text after its colon and the `- ` items below it."""
+    text after its colon, the `- ` items below it, and whether a nested map
+    is there instead."""
     value: str
     items: tuple[str, ...]
+    nested: bool = False
 
 
 def frontmatter(text: str) -> list[str]:
@@ -145,6 +147,7 @@ def raw_props(text: str) -> dict[str, RawProp]:
             if item.group(1) == indent:
                 found[key] = raw._replace(items=(*raw.items, _uncommented(item.group(2) or "")))
         elif not found[key].items and _NESTED.match(ln):
+            found[key] = found[key]._replace(nested=True)
             key = ""
     return found
 

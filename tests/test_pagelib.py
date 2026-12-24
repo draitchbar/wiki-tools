@@ -77,8 +77,9 @@ def test_page(text, want):
 def test_raw_props():
     """As written, so a caller can tell a block list of quoted links from
     any other spelling."""
-    raw = pagelib.raw_props(page("about:", '  - "[[a]]"', "  - [[b]]", 'by: ["[[c]]"]', "role: 'x'"))
-    assert raw == {"about": ("", ('"[[a]]"', "[[b]]")), "by": ('["[[c]]"]', ()), "role": ("'x'", ())}
+    raw = pagelib.raw_props(page("about:", '  - "[[a]]"', "  - [[b]]", 'by: ["[[c]]"]', "role: 'x'", "to:", "  a: b"))
+    assert raw == {"about": ("", ('"[[a]]"', "[[b]]"), False), "by": ('["[[c]]"]', (), False), "role": ("'x'", (), False),
+                   "to": ("", (), True)}
 
 
 @pytest.mark.checks("pagelib/lint-shares-the-helpers")
