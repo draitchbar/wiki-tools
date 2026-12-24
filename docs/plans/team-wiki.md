@@ -1,6 +1,6 @@
 # Plan: a team wiki for coding agents
 
-Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24. Nothing is built. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
+Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Nothing is built. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
 
 This repository is public: no employer names, tickets, code or examples from work in it.
 
@@ -19,7 +19,11 @@ Question to answer: does the wiki make coding agents do better work on the produ
 2. Then the pull request source is built and simply tried out, rather than running a formal test first.
 3. The wiki also uses the `codebase`, `jira` and `ms-teams` sources.
 4. After a quick check of the pages, a simple MCP server is built, before a longer trial. It should eventually run in a local container (e.g. Docker Desktop), preferably always on.
-5. Other wikis' agents reach the team wiki through that MCP server too, not only coding agents.
+5. Other wikis' agents reach the team wiki through that MCP server too, not only coding agents: through a standard source type, `wiki-context`, whose wrapper is an MCP client of the server, already within the experiment (2026-12-24).
+6. Page shape (2026-12-24): `component` pages carry a `paths` list (matched longest prefix first) and the sections `## Decisions`, `## Conventions`, `## Pitfalls`; decisions are pages of their own with `explains`, `supersedes`, `status` (`current | rejected | superseded`) and `status_as_of`. A pull request is cited as `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)`, inline `(GitHub PR <key> #<n>, <path>)`; no line numbers, no SHA. No names of people on pages.
+7. `github-prs` (2026-12-24): a standard type from the start, one code repository per instance; only PRs authored by a team list kept in the instance (updatable; new listings only); a backfill of about 30 PRs before a cut-off date, with everything later held out as a test set; every review comment that was addressed counts, from a bot or a human, with what "addressed" means settled from real data during implementation; read with `gh` GraphQL locally, the GitHub MCP kept as a later route to cloud ingest.
+8. `wiki-context` (2026-12-24): a second plugin here, `plugins/wiki-context/`, with skills the coding agent discovers and a research agent working through the server's tools; nothing committed to the code repository; both clients, both systems; everything through the MCP server.
+9. Designs are graded by a gate (the owner's requirements met), then maintenance 50%, requirements 30%, setup 20%.
 
 ## Order of work
 
@@ -35,15 +39,7 @@ Use the team wiki as a test case. Competency questions:
 Candidate page types: `component`, `decision`, `convention`, `pitfall`. Candidate relations: `applies_to`, and the planned `supersedes`.
 
 ### 2. Pull request source (`github-prs`)
-A wiki-local source type first, so the plugin doesn't change; promoted to a standard type if it proves useful.
-
-- **List new:** merged pull requests since a cursor (model: `jira`), starting with about the latest 30.
-- **Fetch:** title, description, changed files, reviews, and inline review comments with file and line.
-- **Skip:** bot comments (a review bot's output must not feed back into the wiki) and pull requests with no real discussion.
-- **Save:** decisions, conventions and pitfalls on the relevant component page, citing the pull request and the files it changed. Never one page per pull request, and never who made a mistake.
-- Prefer review comments that led to a code change.
-
-What exists: `plugins/wiki/sources/codebase/gh.py` reads a pull request's description, files, reviews (each body cut to 500 characters) and general comments. It does not read inline review comments, and `codebase` is research-only, so nothing picks up merged pull requests.
+Design: [`github-prs`](github-prs.md). Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
 
 ### 3. Quick check
 In the code repository, run `claude --add-dir <wiki folder>` on a few real tasks, with a line in its `AGENTS.md` or `CLAUDE.md`: check the wiki's index before changing code, never edit the wiki from here. (`--add-dir` also allows edits, so only that line and the permission prompts prevent them.)
@@ -51,6 +47,8 @@ In the code repository, run `claude --add-dir <wiki folder>` on a few real tasks
 This checks the pages, not the lookup: if they don't help when read, fix the content before building step 4.
 
 ### 4. A simple `wiki-context` MCP server
+Design: [`wiki-context`](wiki-context.md), which supersedes the sketch below where they differ (it reads the wiki through git at one commit, adds `wiki_info`, a call log and the research agent).
+
 Built before a longer trial (owner's decision, 2026-12-24): with `--add-dir` the agent must remember to look and then pick the right page, so a poor result wouldn't say whether the wiki or the lookup failed. The server also gives no write access to the wiki, and one server can serve Claude Code and Copilot.
 
 Named `wiki-context` because "reader" (`/wiki:bind-reader`) and `wiki-query` (`docs/plans/wiki-source.md`) are taken. Connections are named after the wiki.
@@ -104,8 +102,6 @@ A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `
 - [Evaluating AGENTS.md](https://arxiv.org/pdf/2602.11988): context files raised cost without a significant change in success rate, so store only what the code doesn't already say.
 
 ## Open questions
-- How another wiki uses the server: ad hoc, or as a source with a contract, a reader binding and a citation format that can be checked later.
 - Whether [A wiki as a research source for another wiki](wiki-source.md) is still needed for the team wiki. There, the other wiki's agent does the research and answers; this server has no model and only returns pages.
 - Which code repository to use.
 - Whether P2 is really needed before the pull request source.
-- How pull request citations look, and how `context_for_files` finds changed files from them.
