@@ -7,7 +7,7 @@ import subprocess
 import pytest
 import wiki_settings
 
-from conftest import cloud_on, git, write
+from conftest import PLUGIN, cloud_on, git, write
 
 COMMITTED = "the committed .claude/settings.wiki.json"
 
@@ -196,8 +196,8 @@ def test_off_here(repo, monkeypatch):
 
 @pytest.mark.checks("settings/report-levels")
 def test_report(repo):
-    """report's lines: (level, text, fix); the wording is checked through
-    wiki-check (test_wiki_check.py, wiki-check/cloud-*)."""
+    """report's levels on a real repository, from HEAD; the wording is
+    checked below, on given bytes."""
     write(repo / "CLAUDE.md", "x\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "init")
@@ -230,20 +230,123 @@ def test_root_is_a_subfolder(repo):
         ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")]
 
 
+# --- report's lines (wiki-check prints them; one of each level through it
+# is in test_wiki_check.py) ---
+
+@pytest.fixture
+def reported(tmp_path, monkeypatch):
+    """reported(head, here=None, env={}) -> report's lines for the wiki at
+    tmp_path, with the settings file's bytes head at HEAD (None: no file)
+    and here in the working tree (None: no file)."""
+    def _reported(head, here=None, env=None):
+        monkeypatch.setattr(wiki_settings, "head_blob", lambda root: head)
+        wiki_settings._cloud.clear()
+        f = tmp_path / wiki_settings.CONFIG
+        f.unlink(missing_ok=True)
+        if here is not None:
+            write(f, here)
+        return wiki_settings.report(str(tmp_path), env or {})
+    yield _reported
+    wiki_settings._cloud.clear()
+
+
+ON = ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")
+
+
+def off(why):
+    return ("INFO", "cloud sessions are off (%s); turn them on only for a wiki that runs at claude.ai/code or in a "
+            "routine (the plugin's cloud/SETUP.md); `{wiki} sources check-settings` lists cloud-name rules no "
+            "longer needed" % why, "")
+
+
+@pytest.mark.parametrize("blob, want", [
+    pytest.param(None, [off("no committed .claude/settings.wiki.json")], id="wiki-check/cloud-no-file"),
+    pytest.param(_j({"save": {"enabled": True, "url": "https://example.com/wiki.git", "base": "main"}}),
+                 [off("no `cloud` section in the committed .claude/settings.wiki.json")],
+                 id="wiki-check/cloud-no-section"),
+    pytest.param(_j({"cloud": {"enabled": False}}),
+                 [off("`cloud.enabled` isn't true in the committed .claude/settings.wiki.json")],
+                 id="wiki-check/cloud-disabled"),
+    pytest.param(_j({"cloud": "on"}),
+                 [("FAIL", "`.claude/settings.wiki.json` is invalid: `cloud` must be a JSON object",
+                   "correct it (you, not Claude); until then cloud sessions are off")],
+                 id="wiki-check/cloud-not-object"),
+    pytest.param(_j({"cloud": {"enabled": True, "x": 1}}),
+                 [ON, ("INFO", "`.claude/settings.wiki.json` has unknown key(s) `cloud.x`; cloud sessions ignore them",
+                       "")], id="wiki-check/cloud-unknown-key"),
+])
+def test_report_cloud(blob, want, reported):
+    """The setting's line, committed and unchanged in the working tree."""
+    assert reported(blob, blob) == want
+
+
+@pytest.mark.checks("wiki-check/cloud-worktree-on", "wiki-check/cloud-worktree-off")
+def test_report_worktree_differs(reported):
+    """Only the committed file counts; an uncommitted copy that turns cloud
+    sessions on or off is named."""
+    on, no = _j({"cloud": {"enabled": True}}), _j({"cloud": {"enabled": False}})
+    line = ("the working-tree `.claude/settings.wiki.json` turns cloud sessions %s, the committed one doesn't: "
+            "commit it (you, not Claude); only the committed file counts")
+    assert reported(no, on) == [off("`cloud.enabled` isn't true in the committed .claude/settings.wiki.json"),
+                                ("INFO", line % "on", "")]
+    assert reported(on, no) == [ON, ("INFO", line % "off", "")]
+
+
+@pytest.mark.checks("wiki-check/cloud-session-off", "wiki-check/cloud-session-on")
+def test_report_cloud_session(reported):
+    """In a cloud session with cloud sessions off, one more INFO: no source
+    runs here; none with them on, and none locally."""
+    none = off("no committed .claude/settings.wiki.json")
+    assert reported(None) == [none]
+    assert reported(None, env={"CLAUDE_CODE_REMOTE": "TRUE"}) == [
+        none, ("INFO", "no source runs in this session: cloud sessions are off for this wiki", "")]
+    on = _j({"cloud": {"enabled": True}})
+    assert reported(on, on, {"CLAUDE_CODE_REMOTE": "true"}) == [ON]
+
+
+@pytest.mark.checks("wiki-check/settings-local-broken")
+def test_report_settings_broken(reported, tmp_path):
+    """A settings file the guard can't use is a FAIL naming it: the guard
+    treats the wiki as broken."""
+    shape = "it isn't a JSON object whose `permissions.deny` is a list of UTF-8 strings"
+    for data, why in ((b'{"permissions": {"deny": "Bash(rm *)"}}\n', shape),
+                      (b"{\n", "it isn't UTF-8 JSON"),
+                      # A lone surrogate in a deny line; not repeated in a line printed.
+                      (b'{"permissions": {"deny": ["Read(\\ud800)"]}}\n', shape)):
+        write(tmp_path / ".claude/settings.local.json", data)
+        assert reported(None)[1:] == [
+            ("FAIL", "`.claude/settings.local.json` can't be used by the wiki guard: %s; until it is fixed, the guard "
+             "refuses every shell command and Write/Edit but a few read-only diagnostics, and Copilot MCP tools no "
+             "binding opens" % why, "correct it in an editor (you, not Claude)")], data
+
+
+@pytest.mark.checks("wiki-check/settings-denies-wide")
+def test_report_denies_wide(reported, tmp_path):
+    """The widening note, only for a shell deny the guard enforces beyond the
+    settings template's own (Bash(git push *))."""
+    wide = ("INFO", "the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere in a "
+            "command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for", "")
+    data = json.loads((PLUGIN / "templates/project-settings.json").read_text(encoding="utf-8"))
+    assert "Bash(git push *)" in data["permissions"]["deny"]
+    for more, want in (([], False), (["Read(./x/**)", "mcp__zz_srv__wipe"], False), (["Bash(rm *)"], True)):
+        data["permissions"]["deny"] += more
+        write(tmp_path / ".claude/settings.json", json.dumps(data))
+        assert (wide in reported(None)) is want, more
+
+
 @pytest.mark.checks("settings/report-worktree-deleted")
-def test_report_worktree_deleted(repo):
+def test_report_worktree_deleted(reported):
     """A deleted (or unreadable) working-tree copy gives no working-tree
     line: the save config reports the uncommitted change."""
-    cloud_on(repo)
-    (repo / wiki_settings.CONFIG).unlink()
-    assert wiki_settings.report(str(repo), {}) == [
-        ("OK", "cloud sessions are on (the committed `.claude/settings.wiki.json`)", "")]
+    assert reported(_j({"cloud": {"enabled": True}})) == [ON]
 
 
-@pytest.mark.checks("settings/cloud-on-path-limited")
+@pytest.mark.checks("settings/cloud-on-path-limited", "wiki-check/cloud-on-keeps-save")
 def test_cloud_on_path_limited(repo):
     """conftest's cloud_on commits only the settings file (and .gitignore):
-    other staged changes stay staged, also for a first commit."""
+    other staged changes stay staged, also for a first commit; the file's
+    `save` section stays."""
+    write(repo / wiki_settings.CONFIG, '{"save": {"enabled": false}}\n')
     write(repo / "other.md", "x\n")
     git(repo, "add", "other.md")
     cloud_on(repo)
@@ -251,3 +354,5 @@ def test_cloud_on_path_limited(repo):
                             capture_output=True, check=True).stdout.decode().split()
     assert staged == ["other.md"]
     assert _read(repo).on
+    data = json.loads(wiki_settings.head_blob(str(repo)))
+    assert data == {"save": {"enabled": False}, "cloud": {"enabled": True}}

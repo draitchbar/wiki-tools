@@ -19,7 +19,8 @@ import cloud_update
 import pytest
 import wiki
 
-from conftest import PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
+from conftest import NO_MAINTENANCE, PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
+from save_wiki import append, commit_at
 
 REMOTE = {"CLAUDE_CODE_REMOTE": "true"}
 # The clone's scripts: the hook as hooks.json starts it.
@@ -27,9 +28,8 @@ FILES = {n: (SCRIPTS / n).read_bytes() for n in ("wiki.py", "cloud_update.py")}
 FAILED = "wiki plugin: update check failed; this session runs %s\n"
 
 
-def head(repo, ref="HEAD"):
-    return subprocess.run(["git", "-C", str(repo), "rev-parse", ref], stdout=subprocess.PIPE,
-                          check=True).stdout.decode().strip()
+def head(repo):
+    return commit_at(repo, repo / ".git", "HEAD")
 
 
 def commit(work, files, msg, push=True):
@@ -45,10 +45,12 @@ def commit(work, files, msg, push=True):
 @pytest.fixture(scope="module")
 def cu_template(tmp_path_factory):
     """upstream work tree, its bare origin, and the setup script's clone of
-    it (on main), built once per module; `cu` copies it for each test."""
+    it (on main), one commit behind origin; built once per module, `cu`
+    copies it for each test. Returns the folder and the two commits."""
     t = tmp_path_factory.mktemp("cu")
     bare, work, clone = (t / n for n in ("origin.git", "work", "clone"))
     git(t, "init", "-q", "--bare", "-b", "main", posix(bare))
+    append(bare / "config", NO_MAINTENANCE)
     git(t, "clone", "-q", posix(bare), posix(work))
     # No line-ending conversion in the clone, whatever git config the
     # machine has (the hook drops the tests' core.autocrlf=false).
@@ -61,15 +63,19 @@ def cu_template(tmp_path_factory):
         "plugins/wiki/sources/old/SOURCE.md": "a type removed upstream later\n",
         "README.md": "not the plugin\n"}), "first")
     git(t, "clone", "-q", posix(bare), posix(clone))
-    return t, first
+    append(clone / ".git/config", NO_MAINTENANCE)
+    git(work, "rm", "-q", "plugins/wiki/sources/old/SOURCE.md")
+    second = commit(work, {"plugins/wiki/schema/a.md": "new a\n", "plugins/wiki/new.md": "added\n"}, "second")
+    return t, first, second
 
 
 @pytest.fixture
 def cu(cu_template, tmp_path):
     """A fresh copy of the template in tmp_path/cu; root is the clone's
-    plugins/wiki. The clones' origin is an absolute path, so their config
-    is pointed at the copy's origin.git."""
-    t, first = cu_template
+    plugins/wiki, first the clone's commit, second origin's. The clones'
+    origin is an absolute path, so their config is pointed at the copy's
+    origin.git."""
+    t, first, second = cu_template
     d = copytree(t, tmp_path / "cu")
     for repo in ("work", "clone"):
         cfg = d / repo / ".git" / "config"
@@ -77,7 +83,7 @@ def cu(cu_template, tmp_path):
         assert posix(t / "origin.git") in text
         cfg.write_text(text.replace(posix(t / "origin.git"), posix(d / "origin.git")), encoding="utf-8")
     return {"bare": d / "origin.git", "work": d / "work", "clone": d / "clone",
-            "root": d / "clone" / "plugins" / "wiki", "first": first}
+            "root": d / "clone" / "plugins" / "wiki", "first": first, "second": second}
 
 
 @pytest.fixture
@@ -101,12 +107,6 @@ def hook_process(run, cu, env=REMOTE):
     return r.merged.decode()
 
 
-def new_commit(cu):
-    git(cu["work"], "rm", "-q", "plugins/wiki/sources/old/SOURCE.md")
-    return commit(cu["work"], {"plugins/wiki/schema/a.md": "new a\n", "plugins/wiki/new.md": "added\n"},
-                  "second")
-
-
 def unchanged(cu):
     assert head(cu["clone"]) == cu["first"]
     assert (cu["root"] / "schema/a.md").read_text() == "old a\n"
@@ -115,7 +115,7 @@ def unchanged(cu):
 
 @pytest.mark.checks("cloud-update/updates")
 def test_updates(hook, cu):
-    new = new_commit(cu)
+    new = cu["second"]
     assert hook() == "wiki plugin updated %s -> %s\n" % (cu["first"][:7], new[:7])
     root = cu["root"]
     assert (root / "schema/a.md").read_text() == "new a\n"
@@ -149,6 +149,7 @@ def test_self_overwrite(run, cu, size):
 
 @pytest.mark.checks("cloud-update/current")
 def test_current(hook, cu):
+    write(cu["bare"] / "refs/heads/main", cu["first"] + "\n")  # origin has nothing newer
     assert hook() == ""
     unchanged(cu)
 
@@ -158,7 +159,6 @@ def test_current(hook, cu):
     pytest.param({"CLAUDE_CODE_REMOTE": "false"}, id="cloud-update/remote-false"),
 ])
 def test_not_remote(hook, cu, env):
-    new_commit(cu)
     assert hook(env) == ""
     unchanged(cu)
 
@@ -168,7 +168,6 @@ def test_not_remote(hook, cu, env):
 def test_pinned(hook, cu):
     """A detached clone (a commit checked out) is left alone."""
     git(cu["clone"], "checkout", "-q", "--detach")
-    new_commit(cu)
     assert hook() == ""
     unchanged(cu)
 
@@ -178,10 +177,9 @@ def test_main_only(hook, cu):
     """main is the only branch followed: a clone on another branch, even
     one origin has with newer commits, is left alone."""
     git(cu["clone"], "checkout", "-q", "-b", "other")
-    commit(cu["clone"], {"plugins/wiki/schema/a.md": "other a\n"}, "on other")
+    commit(cu["clone"], {"plugins/wiki/schema/a.md": "other a\n"}, "on other", push=False)
     git(cu["clone"], "push", "-q", "origin", "other")
     git(cu["clone"], "reset", "-q", "--hard", cu["first"])
-    new_commit(cu)
     assert hook() == ""
     unchanged(cu)
 
@@ -192,7 +190,6 @@ def test_not_a_clone(hook, cu, tmp_path):
     copy, a plugin directory elsewhere): nothing."""
     root = tmp_path / "copy" / "plugins" / "wiki"
     shutil.copytree(cu["root"], root)
-    new_commit(cu)
     assert hook(root=root) == ""
     assert (root / "schema/a.md").read_text() == "old a\n"
 
@@ -201,28 +198,23 @@ def test_not_a_clone(hook, cu, tmp_path):
 def test_not_at_plugins_wiki(hook, cu, tmp_path):
     """A clone whose plugin folder is somewhere else in it: nothing."""
     other = tmp_path / "other"
-    git(tmp_path, "clone", "-q", posix(cu["bare"]), posix(other))
+    copytree(cu["clone"], other)
     root = other / "vendor" / "plugins" / "wiki"
     shutil.copytree(cu["root"], root)
-    new_commit(cu)
     assert hook(root=root) == ""
     assert head(other) == cu["first"]
 
 
-@pytest.mark.parametrize("env,out", [
-    pytest.param(REMOTE, "wiki plugin: this environment copies the plugin, so it can't update; "
-                 "see the setup script in cloud/SETUP.md\n", id="cloud-update/old-style-copy"),
-    pytest.param({}, "", id="cloud-update/old-style-copy-not-remote"),
-])
-def test_old_style_copy(hook, cu, tmp_path, env, out):
+@pytest.mark.checks("cloud-update/old-style-copy")
+def test_old_style_copy(hook, cu, tmp_path):
     """An environment made with the first setup script (a copy of the
     plugin with .wiki-tools-ref, beside its clone): a hint, nothing else."""
     root = tmp_path / "wiki-plugin"
     shutil.copytree(cu["root"], root)
     write(root / ".wiki-tools-ref", cu["first"] + "\n")
     write(root / ".wiki-tools-setup", "clone=%s\nkind=branch\n" % posix(cu["clone"]))
-    new_commit(cu)
-    assert hook(env, root=root) == out
+    assert hook(root=root) == ("wiki plugin: this environment copies the plugin, so it can't update; "
+                               "see the setup script in cloud/SETUP.md\n")
     assert (root / "schema/a.md").read_text() == "old a\n"
     unchanged(cu)
 
@@ -239,7 +231,6 @@ def test_diverged(hook, cu):
     """A clone with a commit of its own can't fast-forward: it says so and
     leaves the clone's files."""
     mine = commit(cu["clone"], {"plugins/wiki/schema/a.md": "local a\n"}, "local", push=False)
-    new_commit(cu)
     assert hook() == FAILED % mine[:7]
     assert head(cu["clone"]) == mine
     assert (cu["root"] / "schema/a.md").read_text() == "local a\n"
@@ -251,7 +242,6 @@ def test_clone_unreadable(hook, cu):
     """git can't read the clone (as with dubious ownership): not a silent
     no-op, the check failed."""
     write(cu["clone"] / ".git/HEAD", "not a ref\n")
-    new_commit(cu)
     assert hook() == FAILED % "an unreadable clone"
 
 
@@ -282,8 +272,7 @@ def test_import_fails(monkeypatch):
 def test_usage_extra(hook, cu):
     """An extra argument: silent, exit 0, nothing done (a SessionStart hook
     never fails)."""
-    assert hook() == ""  # the module's plugin folder is the clone's from here
-    new_commit(cu)
+    assert hook({}) == ""  # the module's plugin folder is the clone's from here
     r = call_main(wiki.main, ["hook", "cloud-update", "x"], env=REMOTE)
     assert (r.rc, r.out, r.err) == (0, b"", b"")
     unchanged(cu)
@@ -333,7 +322,6 @@ def test_timeout_terminate_first(hook, cu, monkeypatch, stubborn, want):
     monkeypatch.setattr(_HangingFetch, "calls", [])
     monkeypatch.setattr(_HangingFetch, "stubborn", stubborn)
     monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
-    new_commit(cu)
     assert hook(dict(REMOTE, **{cloud_update.TEST_TIMEOUT: None})) == FAILED % cu["first"][:7]
     assert _HangingFetch.calls == want
     unchanged(cu)
@@ -344,16 +332,17 @@ def test_test_timeout_only_shortens(hook, cu, monkeypatch):
     """The test seam WIKI_CLOUD_UPDATE_TEST_TIMEOUT takes only one or two
     ASCII digits below the default: any other value keeps the 15 s limit,
     so the variable can't raise or remove it, nor stop the update (a digit
-    string too long for int() would raise)."""
-    monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
-    monkeypatch.setattr(_HangingFetch, "stubborn", False)
-    new_commit(cu)
+    string too long for int() would raise). One value through the hook."""
     for value, limit in [("2", 2), ("14", 14), ("15", 15), ("16", 15), ("60", 15), ("0", 15),
                          ("-1", 15), ("2.5", 15), (" 2", 15), ("1e1", 15), ("２", 15), ("", 15),
                          ("x", 15), ("02", 2), ("002", 15), ("9" * 5000, 15)]:
-        monkeypatch.setattr(_HangingFetch, "calls", [])
-        assert hook(dict(REMOTE, **{cloud_update.TEST_TIMEOUT: value})) == FAILED % cu["first"][:7]
-        assert _HangingFetch.calls[0] == ("wait", limit), value[:10]
+        monkeypatch.setenv(cloud_update.TEST_TIMEOUT, value)
+        assert cloud_update._fetch_timeout() == limit, value[:10]
+    monkeypatch.setattr(cloud_update.subprocess, "Popen", _HangingFetch)
+    monkeypatch.setattr(_HangingFetch, "stubborn", False)
+    monkeypatch.setattr(_HangingFetch, "calls", [])
+    assert hook(dict(REMOTE, **{cloud_update.TEST_TIMEOUT: "2"})) == FAILED % cu["first"][:7]
+    assert _HangingFetch.calls[0] == ("wait", 2)
     unchanged(cu)
 
 
@@ -364,7 +353,6 @@ def test_no_git_hooks(hook, cu, tmp_path):
     for h in ("post-merge", "post-checkout", "reference-transaction"):
         write(cu["clone"] / ".git/hooks" / h, "#!/bin/sh\necho x > '%s'\n" % posix(mark))
         (cu["clone"] / ".git/hooks" / h).chmod(0o755)
-    new_commit(cu)
     assert hook().startswith("wiki plugin updated ")
     assert not mark.exists()
 
@@ -390,30 +378,6 @@ def test_fetch_timeout(run, cu):
 
 # --- the cleaned git environment ------------------------------------------
 
-@pytest.mark.checks("cloud-update/env-config-global")
-def test_env_config_global(hook, cu, tmp_path):
-    """An inherited GIT_CONFIG_GLOBAL can't redirect the fetch."""
-    g = write(tmp_path / "gitconfig", "[url \"%s\"]\n\tinsteadOf = %s\n"
-              % (posix(tmp_path / "elsewhere.git"), posix(cu["bare"])))
-    new = new_commit(cu)
-    out = hook(dict(REMOTE, GIT_CONFIG_GLOBAL=posix(g)))
-    assert out == "wiki plugin updated %s -> %s\n" % (cu["first"][:7], new[:7])
-
-
-@pytest.mark.checks("cloud-update/env-config-count")
-def test_env_config_count(hook, cu, tmp_path):
-    """Config from GIT_CONFIG_COUNT/KEY/VALUE doesn't apply: an fsmonitor
-    command never runs."""
-    mark = tmp_path / "fsmonitor-ran"
-    script = write(tmp_path / "fsmon.sh", "#!/bin/sh\necho x > '%s'\n" % posix(mark))
-    script.chmod(0o755)
-    new_commit(cu)
-    env = dict(REMOTE, GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_1="core.fsmonitor",
-               GIT_CONFIG_VALUE_1=posix(script))
-    assert hook(env).startswith("wiki plugin updated ")
-    assert not mark.exists()
-
-
 @pytest.mark.checks("cloud-update/env-git-dir")
 def test_env_git_dir(hook, cu, tmp_path):
     """Inherited GIT_DIR/GIT_WORK_TREE, run from another repo: that repo is
@@ -424,11 +388,10 @@ def test_env_git_dir(hook, cu, tmp_path):
     git(other, "add", "f.txt")
     git(other, "commit", "-q", "-m", "other")
     before = head(other)
-    new = new_commit(cu)
     env = dict(REMOTE, GIT_DIR=posix(other / ".git"), GIT_WORK_TREE=posix(other))
     assert hook(env, cwd=str(other)).startswith("wiki plugin updated ")
     assert head(other) == before and (other / "f.txt").read_text() == "mine\n"
-    assert head(cu["clone"]) == new
+    assert head(cu["clone"]) == cu["second"]
 
 
 @pytest.mark.checks("cloud-update/env-kept")
@@ -436,6 +399,9 @@ def test_env_kept(monkeypatch):
     """Git's environment: every GIT_* dropped but the proxy's CA, no prompt,
     no replace objects; the rest kept."""
     monkeypatch.setenv("GIT_DIR", "x")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "gitconfig")
+    for k, v in (("COUNT", "1"), ("KEY_0", "core.fsmonitor"), ("VALUE_0", "x")):
+        monkeypatch.setenv("GIT_CONFIG_" + k, v)
     monkeypatch.setenv("GIT_SSL_CAINFO", "ca.pem")
     monkeypatch.setenv("GIT_SSL_CAPATH", "ca")
     monkeypatch.setenv("WIKI_TEST_OTHER", "kept")
