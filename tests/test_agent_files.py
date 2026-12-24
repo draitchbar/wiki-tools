@@ -224,7 +224,9 @@ def test_no_model_names():
     (live results, plans) are out of scope."""
     paths = SKILLS + sorted((REPO / ".claude" / "skills").glob("*/**/*.md")) + \
         [REPO / "docs" / "agent-pr-flow.md", REPO / "docs" / "adr.md"] + \
+        sorted((REPO / "docs" / "adr").glob("**/*.md")) + \
         sorted((REPO / "plugins" / "wiki").glob("**/*.md"))
+    assert {p.parent.name for p in paths} >= {"general", "wiki"}
     bad = ["%s:%d: %s" % (path.relative_to(REPO).as_posix(), n, m.group(0))
            for path in sorted(set(paths))
            for n, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)

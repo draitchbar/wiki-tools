@@ -177,5 +177,5 @@ Good to know:
 | [`docs/guard.md`](docs/guard.md) | The security model, what the guard blocks, known false positives |
 | [`docs/development.md`](docs/development.md) | Changing wiki-tools: tests, lint, pull requests |
 | [`docs/layout.md`](docs/layout.md) | What lives where in this repository |
-| [`docs/adr.md`](docs/adr.md), [`docs/roadmap.md`](docs/roadmap.md) | Design decisions; plans and parked work |
+| [`docs/adr.md`](docs/adr.md), [`docs/roadmap.md`](docs/roadmap.md) | Index of the design decisions (one file each in `docs/adr/`); plans and parked work |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`LICENSE`](LICENSE) | Contributing (by invitation); MIT license |

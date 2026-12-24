@@ -74,6 +74,7 @@ pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, 
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)
 .github/workflows/                ci.yml (lint, tests), pii.yml (personal-data check), claude-review.yml
 tests/                            run-tests.sh (runs pytest from .venv), conftest.py and test_*.py, codebase_story.py (the codebase modules' shared setup), fixtures and fixture wikis, fakes
-docs/                             these pages, the ADR, the roadmap, a security review; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share
+docs/                             these pages, adr.md (the index of the decisions), the roadmap, a security review; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share
+docs/adr/{general,wiki}/          one file per decision: how the repo is built and changed; the plugin and the wikis
 docs/plans/                       one file per detailed plan, indexed in the roadmap
 ```

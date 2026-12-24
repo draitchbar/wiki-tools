@@ -1,0 +1,11 @@
+# 12. Unattended ingest defers its questions to a file
+**Decision.** `/wiki:ingest <key|all> --unattended` never asks and never guesses: what it would ask becomes a question in `open-questions.md` at the wiki root (`unclear`, `conflict` or `filing`), with a marker `^[open: <id>]` on each page, and `/wiki:clarify` (manual-only) walks them with the user.
+
+**Why.** A scheduled ingest is only useful if it can't stall on a question and can't write a guess into the wiki. One file, with markers where the facts belong, keeps what is missing visible and brings every answer back through the user. The format is fixed bullets so scripts can count it; IDs avoid source names, since commit messages carry them and the guard refuses those words.
+
+**Consequences.**
+- A run starts only on a clean `wiki/`, `raw/sync-log.md` and `open-questions.md`; it refuses first ingests and **Check needed**, and where a contract asks the user it takes the choice that fetches and writes nothing extra.
+- One commit and one `clarify` log entry per answered or dismissed question. Any ingest closes a question its material settles; none applies a typed `answer:` line, and such an uncommitted edit makes scheduled runs refuse until `/wiki:clarify` applies it.
+- `sourcelib.open_questions` parses the file for the sync status (also after `/clear`) and lint.
+- **Reader selection and the probe:** every ingest (unattended too), audit, research run or clarify re-read of an `access: tools` instance first selects its readers against the session's tool list (`sources select`, 11) and makes the probe call (the first operation of the contract's `probe:` the instance binds and the session has), before any state, cursor or cache change: the names go as arguments, not into a file, so nothing at all changes before the probe. No reader in this session (exit 4): the source is skipped with nothing changed and reported, also by `/wiki:ingest all`; a probe error is a failed Check. An instance with no binding goes to Check, which starts `/wiki:bind-reader`. The steps are a plugin file the skills read (`skills/ingest/reader-selection.md`), not the schema, whose parts are near the hook-context cap.
+- The skills are prose, checked by a live run, not by the suite. Scheduling itself is parked (`docs/roadmap.md`).
