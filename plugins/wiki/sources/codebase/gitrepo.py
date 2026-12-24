@@ -169,11 +169,12 @@ def _not_here(p: str) -> bool:
 
 
 def pick_root(inst: Instance, git: str, env: dict[str, str],
-              sha: str | None = None) -> tuple[str, str, str, list[str]]:
+              sha: str | None = None, found: dict[str, str] | None = None) -> tuple[str, str, str, list[str]]:
     """(root, top, prefix, skipped) for the first usable `roots:` item: a
     folder here, inside a git work tree; with sha, the first usable one
     that has it, else the first usable one. skipped: '<root> (<why>)' for
-    each item before it that isn't usable. None usable: Refused."""
+    each item before it that isn't usable. None usable: Refused. found gets
+    sha's full commit SHA when that root has it, so the caller needn't ask again."""
     skipped: list[tuple[str, str]] = []
     usable: list[tuple[str, str, str, int]] = []
     for i, given in enumerate(inst.values("roots")):
@@ -191,8 +192,12 @@ def pick_root(inst: Instance, git: str, env: dict[str, str],
             continue
         top, _, prefix = text(o).rstrip("\n").partition("\n")
         usable.append((p, top, prefix, len(skipped)))
-        if sha is None or run([git, "-C", top, "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
-                              env)[0] == 0:
+        if sha is None:
+            break
+        rc, o, _ = run([git, "-C", top, "rev-parse", "--verify", "--quiet", sha + "^{commit}"], env)
+        if rc == 0:
+            if found is not None:
+                found[sha] = text(o).rstrip("\n")
             break
     else:
         if not usable and len(skipped) == 1:
@@ -213,7 +218,8 @@ class Repo:
         self.inst, self.key = inst, inst.key
         git = git_tool()
         self.exe, self.env = git, git_env()
-        self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha)
+        self._found: dict[str, str] = {}  # sha as given: its full SHA, when self.top has it
+        self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha, self._found)
         self.pre = prefix[:-1] if prefix.endswith("/") else prefix  # "" or "sub/dir"
         self.here = self.pre or "."                                 # the root as a path
         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
@@ -309,7 +315,8 @@ class Repo:
 
     def rev(self, arg: str) -> str:
         """The full commit SHA of a checked revision."""
-        sha = self.out1("rev-parse", "--verify", "--quiet", self.rev_name(arg) + "^{commit}")
+        name = self.rev_name(arg)
+        sha = self._found.get(name) or self.out1("rev-parse", "--verify", "--quiet", name + "^{commit}")
         if not sha:
             raise Refused(self.no_rev(arg, NO_COMMIT % arg))
         return sha
