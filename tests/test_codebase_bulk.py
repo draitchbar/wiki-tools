@@ -16,6 +16,7 @@ import pytest
 
 from codebase_story import build, gitrepo, rev
 from conftest import IS_WIN, git, write
+from test_codebase import repo
 import gitgrep  # git.py put its folder on sys.path (codebase_story loads it)
 
 MIB = 1 << 20
@@ -90,7 +91,7 @@ class Calls:
     """git.py calls on the bulk commit, with git's command lines recorded."""
 
     def __init__(self, c, monkeypatch, key="code"):
-        self.c, self.key, self.argvs = c, key, []
+        self.c, self.key, self.argvs, self.repo = c, key, [], None
         real = gitrepo.subprocess.Popen
         monkeypatch.setattr(gitrepo.subprocess, "Popen", lambda argv, **kw: (self.argvs.append(list(argv)),
                                                                               real(argv, **kw))[1])
@@ -109,6 +110,16 @@ class Calls:
         (argv,) = ran["grep"]
         return (o, [unq(ln.split("#L")[0]) for ln in o.split("\n")[1:] if "#L" in ln],
                 [a for a in argv if a.startswith(":(exclude")], len(ran["ls-tree"]))
+
+    def bulk(self, specs=(), pats=("needle",), argv=None):
+        """The exclusions gitgrep._bulk gives a grep for pats with these
+        pathspecs, without the grep (argv: git's arguments, as op_grep
+        gives them; only their length counts)."""
+        r = self.repo = self.repo or repo(self.c, self.key)
+        got = []
+        argv = [*(argv or []), *[w for p in pats for w in ("-e", p)]]
+        self.c.call(lambda _: got.extend(gitgrep._bulk(r, self.c.sha, gitgrep._specs(r, list(specs)), argv)[0]) or 0, [])
+        return got
 
     def fresh(self):
         if self.file.exists():
@@ -185,28 +196,28 @@ def test_unstorable_left_searched(calls):
 def test_own_pathspec_inside(calls):
     """A pathspec inside a pair's folder (its part before the first glob
     character equals the folder or lies below it) keeps that pair searched;
-    one that only reaches into it doesn't."""
+    one that only reaches into it doesn't. Two greps; the other pathspecs
+    are asked of _bulk."""
     json, xml = ":(exclude,glob)data/a/b/c/d/**/*.json", ":(exclude,glob)app/**/*.xml"
     o, found, excl, _ = calls.grep("data/a/b/c/d/e/*", "app/*")
     assert excl == [x for x in EXCLUSIONS if x not in (json, xml)]
     assert sorted(found) == ["app/l1/s.csv", "app/rootbig.xml", "app/src/s.xml", "data/a/b/c/d/e/f/big.json",
                              "data/a/b/c/d/e/small.json"]  # big.csv: app/* is not inside app/l1/l2/l3/l4
     assert "large and" in o
-    assert calls.grep("data/a/b/c/d")[1] == ["data/a/b/c/d/e/f/big.json", "data/a/b/c/d/e/small.json",
-                                             "data/a/b/c/d/keep.txt"]
-    # data/* reaches into data/a/b/c/d from above: the pair stays out.
-    _, found, excl, _ = calls.grep("data/*")
-    assert json in excl and found == ["data/a/b/c/d/keep.txt", "data/a/small2.json"]
-    # *.sql names nothing in the root, nor does app/*: the root's own glob stays, the bulk SQL out.
-    _, found, excl, _ = calls.grep("*.sql")
-    assert (excl, found) == (EXCLUSIONS, ["other/other.sql"])
-    assert calls.grep("app/*", "*.sql")[2] == [x for x in EXCLUSIONS if x != xml]
     # Something in the root itself, by name: the root's own glob is dropped, nothing else.
-    for spec in ("dump.sql", "du*"):
-        _, found, excl, _ = calls.grep(spec)
-        assert (excl, found) == ([x for x in EXCLUSIONS if x != ":(exclude,glob)*.sql"], ["dump.sql"]), spec
+    no_sql = [x for x in EXCLUSIONS if x != ":(exclude,glob)*.sql"]
+    _, found, excl, _ = calls.grep("dump.sql")
+    assert (excl, found) == (no_sql, ["dump.sql"])
+    assert calls.bulk(["du*"]) == no_sql
+    # The folder itself, without a glob.
+    assert calls.bulk(["data/a/b/c/d"]) == [x for x in EXCLUSIONS if x != json]
+    # data/* reaches into data/a/b/c/d from above: the pair stays out.
+    assert calls.bulk(["data/*"]) == EXCLUSIONS
+    # *.sql names nothing in the root, nor does app/*: the root's own glob stays, the bulk SQL out.
+    assert calls.bulk(["*.sql"]) == EXCLUSIONS
+    assert calls.bulk(["app/*", "*.sql"]) == [x for x in EXCLUSIONS if x != xml]
     # `.` is the whole root: nothing is asked for by name.
-    assert calls.grep(".")[2] == EXCLUSIONS
+    assert calls.bulk(["."]) == EXCLUSIONS
 
 
 def _line(argv):
@@ -229,10 +240,11 @@ def test_cap_leaves_the_smallest_searched(calls, monkeypatch):
 def test_command_line_budget(calls, monkeypatch):
     """The cap is on git's whole command line: long patterns leave fewer
     characters for the exclusions."""
-    _, ran = calls.git("grep", "needle")
-    whole = _line(ran["grep"][0])
+    (argv,) = calls.git("grep", "needle")[1]["grep"]
+    whole = _line(argv)
     monkeypatch.setattr(gitgrep, "CMD_MAX", whole + 1)
-    assert calls.grep()[2] == EXCLUSIONS
+    given = [a for a in argv[6:] if not a.startswith(":(exclude")]
+    assert calls.bulk(pats=(), argv=given) == EXCLUSIONS
     _, ran = calls.git("grep", "-e", "needle", "-e", "x" * 60)
     (argv,) = ran["grep"]
     excl = [a for a in argv if a.startswith(":(exclude")]
@@ -261,13 +273,21 @@ def test_cache_tampered_rebuilt(calls):
     root = "."
     assert signed(rest) == good
     forged = [b"9\t1\t0\tglob\t../x\tjson\n", b"9\t1\t0\tglob\t/etc\tjson\n", b"9\t1\t0\tglob\tgen\tjs/../../x\n",
-              b"9\t1\t0\tglob\tgen\t*\n", b"9\t1\t0\texclude\tgen\tjs\n", b"9\t1\t0\tliteral\tgen\t../x\n",
+              b"9\t1\t0\tglob\tgen\t*\n", b"9\t1\t0\texclude\tgen\tjs\n", b"9\t1\t0\texclude\tgen\tgen/x.js\n",
+              b"9\t1\t0\tliteral\tgen\t../x\n",
               b"9\t1\t0\tliteral\tapp\tgen/x.js\n", b":(exclude)app\n", b"9\t1\t0\tglob\tgen\n",
               b"x\t1\t0\tglob\tgen\tjs\n", b"9\t1\t0\tglob\tgen\tjs"]
     bad = [first + b"\n" + rest.replace(b"\tgen\t", b"\tapp\t"), first[:-1] + (b"1" if first.endswith(b"0") else b"0") + b"\n" + rest, signed(rest, "0" * 40),
            b"", first, good.replace(b" .\n", b"\n", 1), good.replace(b" .\n", b" app\n", 1)]
     bad += [signed(rest + ln) for ln in forged]
+    r = repo(calls.c)
     for data in bad:
+        calls.file.write_bytes(data)
+        assert gitgrep._read(r, calls.c.sha, str(calls.file)) is None, data
+    calls.file.write_bytes(good)
+    assert [tuple(p)[1:] for p in gitgrep._read(r, calls.c.sha, str(calls.file)) or []] == PAIRS
+    # A list that doesn't check is made again and saved: an edited one, and a forged line under a right hash.
+    for data in (bad[0], bad[-1]):
         calls.file.write_bytes(data)
         _, _, excl, ls = calls.grep()
         assert (excl, ls, calls.file.read_bytes() == good) == (EXCLUSIONS, 1, True), data
@@ -329,10 +349,10 @@ def test_cache_of_another_root(c, monkeypatch):
 @pytest.mark.checks("codebase/bulk-command-line-quotes")
 def test_command_line_counts_quotes(calls, monkeypatch):
     """A `"` in a pattern (from a pattern file) is sent as two characters on Windows: counted so."""
-    whole = _line(calls.git("grep", "needle")[1]["grep"][0])
-    monkeypatch.setattr(gitgrep, "CMD_MAX", whole + 200)
-    n = [len([a for a in calls.git("grep", "-e", "needle", "-e", ch * 150)[1]["grep"][0] if a.startswith(":(exclude")])
-         for ch in ("x", '"', "\\")]
+    (argv,) = calls.git("grep", "needle")[1]["grep"]
+    monkeypatch.setattr(gitgrep, "CMD_MAX", _line(argv) + 200)
+    given = [a for a in argv[6:] if not a.startswith(":(exclude")]
+    n = [len(calls.bulk(pats=(ch * 150,), argv=given)) for ch in ("x", '"', "\\")]
     assert n[0] == len(EXCLUSIONS) and 0 < n[1] < n[0] and n[2] == n[1]
 
 
