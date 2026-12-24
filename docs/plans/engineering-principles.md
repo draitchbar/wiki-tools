@@ -253,7 +253,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 8 on | The long decisions cut, 3 and 11 first | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 
-- **Against other plans:** 1 to 6 go before the ontology's P1 adds modules, so its code starts under the rules. The rest of `docs/plans/code-size.md` keeps its order; its phase 4 converts the formatting first and adds rows to `LAYERS`.
+- **Against other plans:** the ontology's P1 and P2 were built first (the owner, 2026-12-24), written to these rules: their modules (`pagelib`, `ontology`, `ontology_rules`, `ontology_check`, `query`, `query_view`) get rows in `LAYERS`, `pagelib` already holds `links_of`, and `AGENTS.md`'s module list is already gone. The rest of `docs/plans/code-size.md` keeps its order; its phase 4 converts the formatting first and adds rows to `LAYERS`.
 - **No spike:** the one open behaviour, a cloud session opening an issue through MCP, has a fallback (its hand-over).
 - **Tests of the checks:** each check is a function from source text to problems, tested with one hit and one near miss per rule, and one test that the scan finds files at all.
 - **Live checks, after 7:** the job runs once on a real pull request, also when a push cancels its first run; an agent in Claude Code and one in Copilot CLI files an issue; a cloud session opens one through MCP; what the action's token can do to issues.
