@@ -74,4 +74,13 @@ jobs:
           UV_PYTHON: ${{ steps.py.outputs.python-path }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - name: tests (${{ matrix.mode }})
-        run: bash tests/run-tests.sh ${{ matrix.mode == 'e2e' && '--e2e' || '' }}
+        # Windows: the tests' own folder on the workspace's drive, where they
+        # run about 16 % faster than under TEMP on C: (#123). TEMP itself
+        # stays: Git Bash mounts /tmp on it, and only C: makes the 8.3 names
+        # some guard tests need (conftest's short_names_tmp).
+        run: |
+          args=(${{ matrix.mode == 'e2e' && '--e2e' || '' }})
+          if [ "$RUNNER_OS" = Windows ]; then
+            args+=("--basetemp=${RUNNER_TEMP//\\//}/pt")
+          fi
+          bash tests/run-tests.sh "${args[@]}"
