@@ -449,4 +449,5 @@ def test_skill_settings_must_parse():
     assert "denied tools leave the session only once it parses" in step4
     assert "invalid JSON, such as a trailing comma" in step5
     assert "`check-settings` prints `NOT valid JSON`" in step5
+    assert "but only for the wiki's own file" in step5
     assert "Don't test anything until both are clean" in step5
