@@ -51,7 +51,7 @@ def edit(w, page, *changes):
 
 
 def page(page_type, *lines, title="New"):
-    return "\n".join(["---", "title: " + title, "type: " + page_type, "sources: []", "created: 2026-01-01",
+    return "\n".join(["---", "title: " + title, "type: " + page_type, "sources:", '  - "User statement (2026-01-01)"', "created: 2026-01-01",
                       "updated: 2026-01-01", *lines, "---", "", "Text.", ""])
 
 
@@ -90,7 +90,14 @@ ONE_PAGE = [
     ("missing-built-in", LOAN, [("title: Choose the loan\n", ""), ("created: 2026-08-25\nupdated: 2026-08-25\n", ""),
                                 ('sources:\n  - "User statement (2026-08-25)"\n', "")],
      (*BUILTIN, "missing `title`, `sources`, `created`, `updated`")),
-    ("sources-empty", LOAN, [('sources:\n  - "User statement (2026-08-25)"', "sources: []")], None),
+    ("sources-empty", LOAN, [('sources:\n  - "User statement (2026-08-25)"', "sources: []")],
+     (*VALUE, "`sources` is empty; every claim is uncited")),
+    ("created-placeholder", LOAN, [("created: 2026-08-25", "created: YYYY-MM-DD")],
+     (*VALUE, "`created` is not a YYYY-MM-DD date")),
+    ("updated-no-such-day", LOAN, [("updated: 2026-08-25", "updated: 2026-13-01")],
+     (*VALUE, "`updated` is not a YYYY-MM-DD date")),
+    ("optional-field-nested-map", LOAN, [("decided_on: 2026-08-25", "decided_on:\n  a: b")],
+     (*VALUE, "`decided_on` holds a map, which no field kind is")),
     ("no-type", LOAN, [("type: decision\n", "")], (*TYPE, "no `type:`")),
     ("empty-type", LOAN, [("type: decision", "type:")], (*TYPE, "no `type:`")),
     ("unclosed", LOAN, [("2026-08-25\n---", "2026-08-25")],
@@ -427,7 +434,7 @@ def repo(tmp_path_factory):
     stream, marks = [], {}
     for name, parents, text in (
             ("none", [], None), ("new", ["none"], TEXT), ("nobump", ["new"], NO_BUMP),
-            ("prose", ["new"], TEXT.replace("Change it only", "Change it, but only")),
+            ("prose", ["new"], TEXT.replace("a made-up example", "an example")),
             ("four", ["new"], V4A), ("four-b", ["new"], V4B), ("merge", ["four", "four-b"], V4AB),
             ("merge-newer", ["four", "nobump"], model_text(version=5)),
             ("broken", ["new"], "# Ontology\n"), ("mended", ["broken"], NO_BUMP)):

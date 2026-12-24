@@ -28,7 +28,7 @@ None.
 
 ```yaml
 ---
-title: <title>
+title: "<title>"
 type: offer
 sources:
   - "<source citation>"

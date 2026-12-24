@@ -313,8 +313,11 @@ def _reach(start: str, after: Mapping[str, Iterable[str]]) -> frozenset[str]:
 def _chain(wiki: Wiki, edges: tuple[Edge, ...], slug: str) -> tuple[Version, ...]:
     """Every page that supersedes links join to slug, over branches and cycles."""
     links = [(e.source.slug, e.slug) for e in edges if e.relation == SUPERSEDES]
-    older = {a: tuple(o for n, o in links if n == a) for a, _ in links}
-    joined = {a: {n if o == a else o for n, o in links if a in (n, o)} for link in links for a in link}
+    older = {a: tuple(o for _, o in group) for a, group in groupby(sorted(links, key=lambda link: link[0]), key=lambda link: link[0])}
+    joined: dict[str, set[str]] = {}
+    for a, b in links:
+        joined.setdefault(a, set()).add(b)
+        joined.setdefault(b, set()).add(a)
     before = {a: _reach(a, older) for a in _reach(slug, joined)}
     replaced = {o for _, o in links}
     # A page supersedes, through others, strictly more than each page it supersedes.

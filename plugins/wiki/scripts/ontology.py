@@ -332,7 +332,7 @@ def skeleton(model: Ontology, page_type: str) -> str:
     required = sorted((n for n in model.types[page_type].required if n != STATUS_FIELD),
                       key=lambda n: n not in model.relations)
     status = [f"{STATUS_FIELD}: YYYY-MM-DD"] if STATUS_FIELD in model.types[page_type].required else []
-    return "\n".join(["---", "title: <title>", f"type: {page_type}", "sources:", '  - "<source citation>"',
+    return "\n".join(["---", 'title: "<title>"', f"type: {page_type}", "sources:", '  - "<source citation>"',
                       "related: []", *(_placeholder(model, page_type, n) for n in required),
                       "created: YYYY-MM-DD", "updated: YYYY-MM-DD", *status, "---"])
 

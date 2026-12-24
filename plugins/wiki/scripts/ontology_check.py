@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 NOT_PAGES = ("index.md", "log.md")
+BUILTIN_DATES = ("created", "updated", "as_of")
 LOG = "log.md"
 # The kinds of open question that excuse a value nobody could source.
 WAITING = ("unclear", "filing")
@@ -199,6 +200,7 @@ def _undeclared(wiki: Wiki, page: Page, page_type: str) -> list[str]:
 def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     if page.lacks:
         yield page.finding(BUILTIN, f"missing {_code(page.lacks)}", by_lint=True)
+    yield from _builtin_values(page)
     if page.untyped:
         yield page.finding(TYPE, page.untyped, by_lint=page.untyped_in_lint)
     else:
@@ -312,7 +314,19 @@ def _wrong_value(field: ontology.Field, value: list[str] | str) -> str:
     return ""
 
 
+def _builtin_values(page: Page) -> Iterator[Finding]:
+    """The values of the fields every page has, which lint warns about too."""
+    if "sources" in page.raw and not page.has("sources"):
+        yield page.finding(VALUE, "`sources` is empty; every claim is uncited", by_lint=True)
+    for key in BUILTIN_DATES:
+        value = page.values.get(key, "")
+        if page.has(key) and not (isinstance(value, str) and _is_date(value)):
+            yield page.finding(VALUE, f"`{key}` is not a YYYY-MM-DD date", by_lint=bool(page.raw[key].value))
+
+
 def _values(model: Ontology, page: Page) -> Iterator[Finding]:
+    yield from (page.finding(VALUE, f"`{key}` holds a map, which no field kind is") for key, raw in page.raw.items()
+                if key in model.fields and (raw.nested or raw.value.startswith("{")))
     for key, value in page.values.items():
         if key in model.fields and page.has(key) and (wrong := _wrong_value(model.fields[key], value)):
             # lint checks the date of a status_as_of written on the key's own line.

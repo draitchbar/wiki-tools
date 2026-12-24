@@ -1,6 +1,6 @@
 # Ontology
 
-The data model of this wiki. Change it only as `/wiki:init review` or an ingest's data-model review says.
+The data model of this wiki: a made-up example. A change adds 1 to `version` and gets a `schema` entry in `wiki/log.md`.
 
 ```json
 {

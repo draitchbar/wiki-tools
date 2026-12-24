@@ -25,7 +25,7 @@ None.
 
 ```yaml
 ---
-title: <title>
+title: "<title>"
 type: meeting
 sources:
   - "<source citation>"
