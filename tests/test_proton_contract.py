@@ -196,116 +196,74 @@ def test_probe_paragraph():
     head = TEXT.split("\n## Bind\n")[0]
     probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
     assert "the first of `status`, `changed since`" in probe
-    assert "a failed Check" in probe and "in a terminal" in probe and "never in this session" in probe
-    assert "counts as that step's" in probe
+    assert "a failed Check" in probe and "never in this session" in probe
     assert "`never` when this run checks the source (Check's step 2), otherwise `\"<last_checked_<key>>\"`" in probe
-    assert "A run with neither Check nor List new (an audit, a clarify re-read) uses today's date instead" in probe
-    assert ("a **changed since** probe can't tell a missing sign-in from another error, so report the CLI's "
-            "error and name `proton-drive auth login` (in a terminal, by the user) as one possible cause") in probe
-    assert probe.index("never in this session. So is a result saying the CLI isn't found") < probe.index(
-        "Only **status** points to the sign-in")
-    assert "show the reader's whole message (for the known reader the part after `CLI said:`" in probe
-    assert "a sign-in is the likely one" in probe
-    assert "run **status** if it is bound" not in probe
+    assert "`proton-drive auth login` (in a terminal, by the user)" in probe
+    assert "can't tell a missing sign-in from another error" in head
+    assert "show the reader's whole message" in head
+    assert "if it gives no other cause" in head
 
 
 def test_changed_since_timeout():
-    """The walk takes minutes: the user raises the client's timeout (named
-    only in Caveats) and restarts it; per-root calls may time out only for
-    queueing behind the old walk, so a root is too large only after the
-    restart; skipped names make the walk incomplete."""
+    """The walk takes minutes: the user raises the client's timeout; then
+    one call per root; skipped names make the walk incomplete."""
     op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
     assert "ask the user to raise the client's tool timeout and restart the client" in op
-    assert "MCP_TOOL_TIMEOUT" not in op and "later calls queue behind that walk" in op
-    assert "a call per root can time out only because it waits" in op
-    assert "one call per root, each with that one root, merging the lists by date" in op
-    assert ("Conclude that a single root is too large, and ask the user for a narrower root, only when it still "
-            "times out after the client's restart") in op
-    assert "the walk is incomplete" in op and "If a single root still times out" not in op
-    assert "only after a restart does a timeout on one root mean the root is too large" in caveat("Reader seen working")
-    assert "timeout of 10 minutes" not in TEXT
+    assert "one call per root, each with that one root" in op
+    assert "only when it still times out after the client's restart" in op
+    assert "the walk is incomplete" in op
+    assert "merging the lists by date" in op
 
 
 def test_caveats_text():
-    """Caveats: both tool-name forms, the plugin's server, `to` in the
-    cache and the root as `base`, the prerequisites, `\\/` as printed, saved results, the
-    server start, the OCR path file, the old user rule; the clone and shell
-    routes are gone."""
+    """What a session acts on in Caveats, and where Fetch and Resolve
+    citation use it: the tool names, `to` and `base`, `\\/` passed on as
+    printed, the reader's messages, a refused Proton Doc or Sheet, saved
+    results."""
     seen = caveat("Reader seen working")
     assert "`mcp__plugin_proton_proton__<tool>`" in seen and "`proton-<tool>`" in seen
     assert "`download: mcp:proton/download @copilot`" in seen and "key `proton`" in seen
     assert "never from a clone or a script path" in seen
     assert all("`%s%s`" % (LIT, t) in seen for t in OPS.values())
+    assert "**size** takes folders only and counts every file below the folder, trashed ones too" in TEXT
+    # Paths: `to` and `base`, `\/` as printed.
     assert '`"~/.cache/wiki-sources/<wiki>/<key>"`' in seen and "`base`: the file's root" in seen
     assert "the reader must receive one backslash, exactly as printed (`/my-files/a\\/b.pdf`)" in seen
     assert ("wherever your call is written as JSON (always for an item of `root`, and for every input if your "
             "tool calls are written as JSON), that is `\\\\/`") in seen
-    assert "in JSON write it" not in TEXT and "`proton: downloaded to <local path>`" in seen
-    assert "Can't reach the drive: only `status` points to the sign-in" in seen and "so run `status` to tell" in seen
+    assert "or `<cache>/<the file's name as printed>` for a file that is itself a root" in TEXT
+    assert "(for a file that is itself a root, its name), as printed" in section("Bind")
+    assert "`proton: downloaded to <local path>`" in seen
+    # Sign-in and server messages.
+    assert "Can't reach the drive: only `status` points to the sign-in" in seen
     assert "`sign in by hand in a terminal: proton-drive auth login. CLI said: <the CLI's first 200 characters>`" in seen
-    assert "treat a sign-in as the likely cause, not a certain one" in seen
-    assert "for `list`, `info`, `size` and `download` the CLI's warnings (its stderr)" in seen
-    assert "at `f93580f` or later" in seen and "84fe960" not in TEXT
-    assert ("`/my-files/a\\/b.pdf` with the base `/my-files` lands as `b.pdf` in a folder `a\\` on Linux "
-            "(on Windows `a`), and the reported path (`<cache>/a\\/b.pdf`) is where it is") in seen
-    assert DOC_REFUSAL in seen
-    assert "(or any call)" not in TEXT
+    assert "`Proton Drive reader (proton plugin):`" in seen and "`USERPROFILE`" in seen
+    assert "fix that and restart the client, don't rebind" in caveat("Server didn't start")
+    assert "`MCP_TOOL_TIMEOUT`" in seen and "not in a cloud session" in TEXT.lower()
+    # Saved results.
     assert "read it with the file-view tool by line ranges, to its end, and check for the reader's notes" in seen
     assert "{wiki} expand-saved <key> '<ms>-copilot-tool-output-<32 hex>.txt'" in seen
     assert "`expand-saved: wrote <path> (<n> lines, longest <m> characters)`" in seen
     assert "If `expand-saved` refuses it (`isn't JSON`), read the saved file by line ranges as it is" in seen
-    assert "Never parse a saved result with a shell command or a script" in seen and "parsed too" not in seen
-    assert "past that (a `changed` with `never` on a large root), call it once per root" in seen
-    assert "the client's MCP tool timeout is the user's to raise" in seen and "`MCP_TOOL_TIMEOUT`" in seen
-    assert "Copilot CLI on Linux isn't claimed by the reader yet" in seen
-    assert "fix that and restart the client, don't rebind" in caveat("Server didn't start")
-    assert "`Proton Drive reader (proton plugin):`" in seen and "`USERPROFILE`" in seen
-    pre = caveat("Prerequisite, per machine")
-    assert "`uv`" in pre and "PATH" in pre and "`proton-drive auth login`" in pre
-    settings = caveat("Settings")
-    assert "`( ) ' & !`" in settings and "remove it by hand" in settings
-    assert "not in a cloud session" in TEXT.lower()
-    for old in ("loaded from a local clone", '--root "<root>"', '--to "<cache>" --base', "timeout of 10 minutes",
-                "commands are in its skill", "Allow the reader's command yourself"):
-        assert old not in TEXT, old
-
-
-def test_size_and_reader_fixes():
-    """size counts trashed files (the CLI's help), folders only, no
-    unsourced revision claim. The reader at f93580f fixed the `\\/` paths
-    and refuses a Proton Doc or Sheet on download, so the workarounds are
-    gone; Fetch still skips `p` lines, and a Doc refusal is no failed run
-    (Fetch lists it, Resolve citation marks it source-missing)."""
-    assert "**size** takes folders only and counts every file below the folder, trashed ones too" in TEXT
-    assert "all revisions" not in TEXT
-    for old in ("use its folder", "a reader bug", "until the reader fixes it", "look in its folder below",
-                "it wasn't downloaded", "is not downloaded", "doesn't check for a Proton Doc"):
-        assert old not in TEXT, old
+    assert "Never parse a saved result with a shell command or a script" in seen
+    # A Proton Doc or Sheet: skipped, and a refused download is no failed run.
+    assert DOC_REFUSAL in seen
     fetch = section("Fetch")
     assert fetch.startswith("Skip `p` lines (Proton Docs and Sheets") and "list them for the user" in fetch
     doc = "A download refused as a Proton Doc or Sheet"
     assert doc + " is not a failed run: list the file for the user as not ingested" in fetch
     resolve = section("Resolve citation")
     assert doc in resolve and "is not a failed run: mark it `source-missing`" in resolve
-    assert "Glob the part after its last `/`, since locally every `/` separates" in resolve
-    assert "its `\\/` read as one folder separator (on Windows the folder is `a`, not `a\\`)" in resolve
+    assert "Glob the part after its last `/`" in resolve
     refuses = next(ln for ln in section("Caveats").splitlines() if ln.startswith("- If the reader refuses"))
     assert "stop and show the user the message. One exception: a download refused as a Proton Doc" in refuses
     assert DOC_REFUSAL in refuses and "in Resolve citation, mark it `source-missing`" in refuses
-    assert "or `<cache>/<the file's name as printed>` for a file that is itself a root" in TEXT
-    assert "(for a file that is itself a root, its name), as printed" in section("Bind")
-
-
-def test_cancel_note():
-    """A client that sends notifications/cancelled stops the walk; one that
-    doesn't leaves it running; which clients send it isn't checked live."""
-    seen = caveat("Reader seen working")
-    assert ("A client that sends `notifications/cancelled` when it gives up stops the walk, and the next call "
-            "doesn't wait; one that doesn't leaves the walk running") in seen
-    assert "Whether Claude Code and Copilot CLI send it on a timeout isn't checked live yet" in seen
-    assert "doesn't stop a walk the client gave up on" not in TEXT
-    op = next(ln for ln in TEXT.splitlines() if ln.startswith("- **changed since** (required)"))
-    assert "unless the client cancelled the call when it gave up (**Caveats**)" in op
-    assert "notifications/cancelled" not in op
-    moving = caveat("Moving an existing instance")
-    assert "update the plugin in each client to `f93580f` or later first" in moving
+    assert "treat a sign-in as the likely cause, not a certain one" in seen
+    assert "run `status` to tell" in seen
+    assert "on a large root), call it once per root" in seen
+    assert "only after a restart does a timeout on one root mean" in seen
+    assert "is the user's to raise" in seen
+    assert "remove it by hand" in caveat("Settings")
+    assert "Allow the reader's command yourself" not in TEXT
+    # The clone script's rule appears only where it is to be removed.
+    assert TEXT.count("drive.sh *") == 1

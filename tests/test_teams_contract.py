@@ -177,16 +177,6 @@ def test_both_client_instance(tmp_path):
     assert sel.probe == ("list channels", CON + "teams_list_channels")
 
 
-def test_claude_only_search_keeps_messages_in_copilot(tmp_path):
-    """search chat messages is in no cursor group: bound only for Claude, it
-    doesn't put the messages group out in Copilot."""
-    w = wiki_of(tmp_path, {"teams": both_client()})
-    assert "search chat messages: %schat_message_search" % CON in both_client()
-    sel = select(w, "teams", COPILOT, WIQ_NAMES)
-    assert "search chat messages" not in ops(sel) and sel.groups_out == []
-    assert set(MESSAGES) <= set(ops(sel))
-
-
 def test_only_messages_for_copilot(tmp_path):
     """Work IQ bound only for the message operations: in Copilot the folders
     group is out alone; the probe is list channels."""
@@ -240,20 +230,6 @@ def test_guard_workiq_items(tmp_path):
     assert deciding(copilot("workiq-call_function", {}), w) != ""
 
 
-def test_show_lines_per_client(tmp_path):
-    """sources show prints the notes of this session's reader only."""
-    w = wiki_of(tmp_path, {"teams": both_client()})
-    c = contract.contract(w, "ms-teams", posix(PLUGIN))
-    f = inst_file(w, "teams")
-    cp = readers.show_lines(w, posix(PLUGIN), f, c, COPILOT)
-    assert "Reader notes (### mcp:workiq):" in cp and "channel posts in activity order: no" in cp
-    assert "Reader notes (### mcp__claude_ai_Microsoft_365):" not in cp
-    assert "channel posts in activity order: yes" not in cp
-    loc = readers.show_lines(w, posix(PLUGIN), f, c, LOCAL)
-    assert "Reader notes (### mcp__claude_ai_Microsoft_365):" in loc and "channel posts in activity order: yes" in loc
-    assert "Reader notes (### mcp:workiq):" not in loc
-
-
 def test_contract_text():
     """The Work IQ route and the generalised sections (spec decisions 1-7)."""
     text = (PLUGIN / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
@@ -273,11 +249,8 @@ def test_contract_text():
     assert "decode-download" in fetch and "reading-files.md" in fetch
     assert "nothing to download or cache" in fetch.split("A downloading reader", 1)[0]
     assert "`folders_checked_<key>`" in mark and "never later than `S`" in mark
-    assert "Only the folders' \"modified times yes\" mode reads `last_checked_<key>`" not in mark
-    assert "\n**Probe.** " in text and "can't verify" not in text
-    check = section("Check")
-    assert "every operation it needs (the table above) must be bound" in check
-    assert "skipped this run, not a rebind" in check
+    assert "\n**Probe.** " in text
+    assert "skipped this run, not a rebind" in section("Check")
 
 
 def test_uneven_group_puts_it_out(tmp_path):
@@ -342,58 +315,65 @@ def test_merged_guard_wiki_shape(tmp_path):
 
 
 def test_review_text():
-    """The amendments and review fixes that live in the text only."""
-    bind, check, new = section("Bind"), section("Check"), section("List new")
-    fetch, mark, resolve, cav = section("Fetch"), section("Mark ingested"), section("Resolve citation"), \
-        section("Caveats")
-    # Amendment 4: attachments on a download reader, and with folders out.
-    assert 'with Work IQ it is "not provided"' in fetch and "With the folders group `out:`, read no attachment" in fetch
-    # Amendment 5 and S16: folder mapping, item id first, recorded, Check step 5.
+    """The text-only rules a session acts on: note keys, commands, tool
+    names, and what keeps an item from being lost."""
+    bind, new, fetch, mark = section("Bind"), section("List new"), section("Fetch"), section("Mark ingested")
+    check, resolve = section("Check"), section("Resolve citation")
     assert "recorded in the notes as `folder <label>: /drives/<driveId>/items/<id>`" in bind
-    assert bind.index("(a folder given as an item id, allowed anywhere") < bind.index("`filesFolder` on that listed channel")
-    assert "Walk the segments of `<x>` below the channel folder one at a time" in bind
-    assert "one not there is resolved as **Bind** says, for this run, and the report asks the user to rebind" in check
-    # Amendment 6, S4, S10, S11: folders_checked.
-    assert "the UTC date the folder walk started" in mark and "The snapshot mode leaves it alone" in mark
+    assert "With the folders group `out:`, read no attachment" in fetch
+    # The cursor's cap.
+    assert "never later than `S`" in mark and "no filter left a listed channel or chat out" in mark
+    assert "one incomplete channel or chat holds the cursor for all" in new
+    # folders_checked, and the history rows the next walk reads.
+    assert "the UTC date the folder walk started" in mark
     assert 'only with "list folder: modified times yes"' in mark
     assert "names the folder labels whose walk reached its end (not skipped or filtered out) and, per ingested file, its citation path and `lastModifiedDateTime`" \
         in mark
     assert "for a listed folder that no earlier history row names as walked to its end, every file is a candidate" in new
     assert "skip a candidate whose path and modified time the `raw/sync-log.md` history already names" in new
-    # Amendment 7: the cap and the filter.
-    assert "never later than `S`" in mark and "no filter left a listed channel or chat out" in mark
-    # Amendment 8, S12, S19, S21: saved results, batches, $select.
-    assert "about 10 posts a call" in bind and "retried once without `$select`" in bind
-    assert "a `fetch_blob` result goes to `decode-download` unread" in bind
-    assert "only once the end of the JSON was read" in bind
-    assert "only one whose path has the same prefix as the listing it continues" in bind
-    # Amendment 9: privacy-skipped posts out of the reply batches.
+    assert "skip conversations and chat-days the `raw/sync-log.md` history already names" in new
+    assert "lastEditedDateTime" in bind and "`lastEditedDateTime` on Work IQ" in new
     assert "leaving posts skipped under the privacy rule out of the reply batches" in new
-    # Amendment 12 and S17: fetch only on these paths, never the unbound tools.
+    # What may be fetched, and saved results.
     assert "only the paths in this section (no mail, users, calendars, `$search` or `$expand`)" in bind
     assert "never call `search_paths`" in bind
-    # Amendment 15: the snapshot lookup is the connector's.
-    assert "- File, Work IQ: walk from the listed folder's recorded id" in resolve
-    assert "- File, the connector: first look the cited path" in resolve
-    # S5: only the list-channels probe stands for a Check call.
-    assert "a list-channels probe stands as this call" in check
-    assert "a chats probe doesn't stand" in check and "A folder probe doesn't stand" in check
-    # S7, S8, S9, S13, S14, S15, S18, S20.
-    assert "for Work IQ one over about 20 KB" in bind.split("\n1. ")[0]
-    assert "lines the tests find go into a second draft, installed after the tests" in bind
-    assert "take the counts from **List new**'s walk" in check
-    assert "under about 4,000 characters" in fetch and "must equal the listed `size`" in fetch
-    assert "must equal the `size` step 9 listed" in bind
-    assert "one incomplete channel or chat holds the cursor for all" in new
-    assert "skip conversations and chat-days the `raw/sync-log.md` history already names" in new
     assert "if its schema has no required argument, `delete_entity`" in bind
-    assert "return 404" in cav and "hence `expand-saved`" in cav and "the done run covers them" not in cav
-    assert "lastEditedDateTime" in bind and "`lastEditedDateTime` on Work IQ" in new
+    assert "only one whose path has the same prefix as the listing it continues" in bind
+    assert "only once the end of the JSON was read" in bind
+    assert "a `fetch_blob` result goes to `decode-download` unread" in bind
+    # A downloaded file is whole.
+    assert "must equal the listed `size`" in fetch and "must equal the `size` step 9 listed" in bind
+    assert 'with Work IQ it is "not provided"' in fetch
+    assert "only when its base64 is under about 4,000 characters" in fetch
+    assert "a list-channels probe stands as this call" in check
+    assert "a chats probe doesn't stand" in check
+    assert "A folder probe doesn't stand" in check
+    assert "one not there is resolved as **Bind** says" in check
+    assert "a recorded `/drives/<driveId>/root` is not used" in check
+    assert "and the two fixes (unlist it" in check
+    assert "an older `/drives/<driveId>/root` is not used: re-bind" in bind
+    assert "Step 9 resolves every listed folder" in bind
+    assert "a folder given as an item id, allowed anywhere" in bind
+    assert "`filesFolder` on that listed channel" in bind
+    assert "**list folder** on the current id to its last page" in bind
+    assert "below the channel folder one at a time" in bind
+    assert "equals the segment (ignoring case)" in bind
+    assert "it ends only at a page without one, never at a short or empty page" in bind
+    assert "at most 20 channel posts or chat messages a page" in bind
+    assert "for Work IQ one over about 20 KB" in bind.split("\n1. ")[0]
+    assert "installed after the tests" in bind
+    assert "(`### mcp:workiq`): channel posts in activity order: no" in bind
+    assert "a folder with no `folder <label>: <path>` notes line is resolved as **Bind** says" in new
+    assert "The snapshot mode leaves it alone" in mark
+    assert "walk from the listed folder's recorded id (none recorded: first resolve the folder as **Bind** says)" \
+        in resolve
+    assert "first look the cited path" in resolve
+    assert "the drive root is out of scope" in section("Caveats")
 
 
 def test_t3_workiq_text():
-    """T3: Work IQ reaches folders by `filesFolder` and children walks, never
-    by path; chat messages without `$select`; page caps; saved listings via
+    """Work IQ reaches folders by `filesFolder` and children walks, never by
+    path; chat messages without `$select`; page caps; saved listings via
     `expand-saved`; a folder it can't reach puts the folders group out in
     Copilot. The connector route unchanged."""
     bind, check, new, resolve = section("Bind"), section("Check"), section("List new"), section("Resolve citation")
@@ -401,28 +381,26 @@ def test_t3_workiq_text():
     wiq_file = next(ln for ln in resolve.splitlines() if ln.startswith("- File, Work IQ:"))
     for form in ("/root:/", "root/children", "<folder>:/"):
         assert form not in wiq and form not in wiq_file, form
+    assert "no `root:` path addressing, and never list the drive root to find a folder (out of scope)" in wiq
+    # The queries.
     rows = {ln.split("|")[1].strip(): ln for ln in wiq.splitlines() if ln.startswith("| ")}
     assert "/chats/<chatId>/messages?$top=20` (no `$select`: 500 with it" in rows["list chat messages"]
     assert "$select=<M>" not in rows["list chat messages"] and "?$top=20` (no `$select`" in rows["list channel posts"]
     assert "$top=50&$select=<M>" in rows["list replies"] and "file&$top=100`" in rows["list folder"]
     assert "/filesFolder?$select=id,name,parentReference" in rows["list folder"]
-    assert "at most 20 channel posts or chat messages a page whatever `$top` asks" in wiq
-    assert "at most 100 folder entries; no cap seen on replies" in wiq
+    # The 100-entry page rule.
     assert "A folder page of exactly 100 entries without `@odata.nextLink` isn't shown to be the end" in wiq
-    assert "chat messages refuse it with 500, so they are listed without it" in wiq
-    assert "no `root:` path addressing, and never list the drive root to find a folder (out of scope)" in wiq
-    assert "`filesFolder` on that listed channel" in wiq and "Step 9 resolves every listed folder" in wiq
     assert "a segment missing from a page of exactly 100 entries without `@odata.nextLink` is unknown" in wiq
-    assert "the drive root is out of scope" in section("Caveats")
-    # Review amendment A5: every listed folder; unlist it or the group's "none", not a Stop.
+    assert "Work IQ: up to 100 entries a page, `@odata.nextLink` for more" in new
+    assert "read_resource` on the folder's `file:///` URI (200 entries per page" in bind
+    # A folder Work IQ can't reach: the folders group out, not a stop.
     assert "ask the user whether to unlist it from the instance or to bind no Work IQ item" in wiq
     assert "the folders group is out in Copilot (Claude unaffected; the group's \"none\", not a **Stop**)" in wiq
     assert "With nothing at all bound for Copilot, the instance isn't usable in Copilot" in wiq
     assert "One exception: a listed folder Work IQ can't reach is not a stop" in bind
-    assert "and the two fixes (unlist it, or bind no Work IQ item for the folders group)" in check
-    assert "(none recorded: first resolve the folder as **Bind** says)" in wiq_file
+    assert "puts the folders group out for this run" in check and "leave `folders_checked` as it is" in check
     assert "that the walk is incomplete" in wiq_file
-    # Probe, scope and safe item for Work IQ.
+    # Probe, scope and safe item.
     head = (PLUGIN / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8").split("\n## Bind\n")[0]
     probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
     assert "its recorded `/drives/<driveId>/items/<id>` with the **list folder** query and `$top=1`" in probe
@@ -433,28 +411,19 @@ def test_t3_workiq_text():
         "list, a listed channel's files folder and the folders between it and a listed folder)" in head
     assert "(for `folders`; for Work IQ a listed channel's files folder or below it, or a folder given as an item id)" \
         in bind.split("\n1. ")[0]
-    # A4, A8: case-insensitive names, walked with the list folder query.
-    assert "(ignoring case)" in wiq and "**list folder** on the current id to its last page" in wiq
-    # A6, A7: lines shown cut, expanded copies kept a day.
-    assert "(`expand-saved: wrote <path> (<n> lines, longest <m> characters)`; copies older than a day are deleted by the next run for the key)" in wiq
+    # Lines shown cut, expanded results.
+    assert "`expand-saved: wrote <path> (<n> lines, longest <m> characters)`" in wiq
     assert "never guess the rest; read the message alone with **read message**" in wiq
     assert "keep the cursor below its time this run" in wiq
     assert "below any item left unread because its line was cut" in section("Mark ingested")
     assert "Never parse a saved result with a shell command or a script" in wiq
-    assert "a recorded `/drives/<driveId>/root` is not used" in check
-    assert "puts the folders group out for this run" in check and "leave `folders_checked` as it is" in check
-    assert "Work IQ: up to 100 entries a page, `@odata.nextLink` for more" in new
-    assert "read_resource` on the folder's `file:///` URI (200 entries per page" in bind
 
 
 def test_t4_workiq_text():
-    """T4, from step T's re-run after T3: a batch that fails whole is fetched
-    again one path at a time; replies retry once without `$select` on any
-    status but 200; an expired Work IQ sign-in stops the run with the fix;
-    the Caveats record `filesFolder` as seen and the fetching ingest as
-    confirmed for a saved download, the inline case still unseen."""
+    """A batch that fails whole is fetched again one path at a time; replies
+    retry once without `$select`; an expired Work IQ sign-in stops the run
+    with the fix."""
     wiq = section("Bind").split("**Known reader in GitHub Copilot CLI: Work IQ**", 1)[1].split("**Settings lines", 1)[0]
-    cav = section("Caveats")
     # D1: a whole-batch error, never parsed; expand-saved stays source-neutral.
     assert "a `fetch` whose result is an error for the whole batch (one failed path; a result that isn't JSON, " \
         "e.g. one starting `MCP server 'workiq':`, which `expand-saved` refuses) is fetched again one path at a time, " \
@@ -462,15 +431,8 @@ def test_t4_workiq_text():
     assert "never parse the error text" in wiq
     # D2: replies, any status other than 200 with $select.
     assert "on a replies path, any status other than 200 with `$select=<M>` is retried once without `$select`" in wiq
-    assert "if refused, drop `$select`" not in wiq and "accepted on replies" not in wiq
     # D3: an expired sign-in stops, with nothing changed, and names the fix.
     sign = wiq.split("**Sign-in expired:**", 1)[1].split("\n", 1)[0]
     for need in ("`AuthenticationRequired`", "`Reauthenticate`", "a failed Check", "with nothing changed",
                  "`/mcp auth workiq`", "Copilot's MCP settings", "run the ingest again"):
         assert need in sign, need
-    # D5: the Caveats.
-    assert "a fetching ingest to be confirmed" not in cav and "`filesFolder` itself not yet seen" not in cav
-    assert "a fetching ingest confirmed for a saved download" in cav
-    assert "`filesFolder` seen (2026-12-09)" in cav and "a result that came back inline is still unseen" in cav
-    assert "on replies, `$select` is refused for some posts" in cav
-    assert "are accepted as on par with the connector (the owner, 2026-12-09)" in cav

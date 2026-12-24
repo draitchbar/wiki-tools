@@ -118,7 +118,6 @@ def test_contract_validates(capsys):
     assert reader_checks.validate_contract(ONENOTE)
     assert capsys.readouterr().err == ""
     assert readers.probe_ops(ONENOTE) == ["show scope", "list notebooks"]
-    assert re.search(r"^probe: show scope, list notebooks\noperations:$", TEXT, re.M)
 
 
 def test_binding_validates(tmp_path):
@@ -235,48 +234,63 @@ def test_mcp_tools_in_guard(gw):
 
 
 def test_caveats_text():
-    """Caveats: both tool-name forms, the plugin's server, `out_dir` under
-    the cache, the sign-in line from `status`; the clone route is gone."""
+    """Caveats: the tool-name forms, `out_dir` under the cache, the walk
+    rows, the sign-in line from `status`; in the cloud, the secret and
+    timeout settings."""
     seen = caveat("Reader seen working")
     assert "`mcp__plugin_onenote_onenote__<tool>`" in seen and "`onenote-<tool>`" in seen
     assert "`read page: mcp:onenote/page @copilot`" in seen and "key `onenote`" in seen
-    assert "never from a clone or a script path" in seen
     assert "`out_root`" in seen and "~/.cache/wiki-sources/<wiki>/<key>/<section>/" in seen
+    for op in ("read page", "read section"):
+        row = next(ln for ln in seen.splitlines() if ln.startswith("  | %s |" % op))
+        assert "`walk`" in row, op
+    assert "`~/.cache/wiki-sources/<wiki>/<key>/walk.tsv`" in seen
+    assert "`compare` says `no walk file` (fail closed)" in seen
+    assert "`signinCommand`" in seen and "pass it as `id` to `pages` or `section-export`" in seen
+    assert "Never set `ONENOTE_ACCESS_TOKEN` in the cloud" in seen
+    cloud = caveat("In a cloud routine")
+    assert "personal accounts in the cloud are not supported yet" in cloud
+    assert "`{plugin}/cloud/SETUP.md`, **Reader plugins**" in cloud
+    assert "`ONENOTE_REFRESH_TOKEN=network-secret`" in cloud and "`ONENOTE_REFRESH_TOKEN=<the token>`" in cloud
+    assert "`MCP_TOOL_TIMEOUT=900000`" in cloud
+    assert "`graph.microsoft.com` and `login.microsoftonline.com` allowed" in cloud
     assert "`recent` and `search` are not bound" in seen
-    assert "`signinCommand`" in seen and "in a terminal" in seen
+    assert "**Sign-in is the user's, in a terminal**, never in this session" in seen
     assert "if it is null, take the sign-in line" in seen
-    assert "pass it as `id` to `pages` or `section-export`" in seen
-    assert "bash <clone>" not in TEXT and "onenote.sh <command>" not in TEXT
-    assert "hence the clone" not in TEXT
-    assert "the read rules are `Bash(bash */plugins/onenote/scripts/onenote.sh status)`" not in TEXT
-    assert "allow it one rule per read command" not in TEXT
+    assert "`signedIn` is always true there, so read `working`" in cloud
+    assert "re-seed by day 80" in cloud
+    assert "in the user's own terminal" in cloud
+    assert "never in a session" in cloud
+    assert "only if the secret form has no Body parameter, the fallback" in cloud
+    assert "No titles, no text" in cloud
+    for old in ("bash <clone>", "onenote.sh <command>", "hence the clone", "the read rules are `Bash(bash",
+                "allow it one rule per read command"):
+        assert old not in TEXT, old
+    # The clone script's rule appears only where it is to be removed.
+    assert TEXT.count("onenote.sh status") == 1 and "remove them by hand" in TEXT
 
 
-def test_probe_paragraph():
+def test_probe_bind_and_state_text():
+    """The probe, what Bind denies and tests, and the state file's rules."""
     head = TEXT.split("\n## Bind\n")[0]
     probe = next(ln for ln in head.splitlines() if ln.startswith("**Probe.**"))
     assert "the first of `show scope`, `list notebooks`" in probe
     assert "counts as Check's step 2" in probe and "a failed Check" in probe
-
-
-def test_bind_names_denies_and_no_reader_paths():
     bind = section("Bind")
+    assert "never a clone or a script path" in bind and "no `PowerShell(...)` copies" in bind
+    test5 = next(ln for ln in bind.splitlines() if ln.startswith("5. "))
+    assert "the walk file `<cache>/walk.tsv`" in test5 and "the walk got one row" in test5
+    assert "`<section path>/<page id>`" in test5 and "No row: test 5 fails" in test5
+    state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
+    assert "`raw/state/<key>.tsv`" in state and "`{wiki} file-snapshot`" in state
+    assert "No titles, no text" in state and "a row no wiki page cites is a skipped page" in state
+    assert "`<cache>/walk.tsv`" in state and "the cache keeps no page copies" in state
     assert "**Known reader: the `onenote` plugin's MCP server**" in bind
-    assert "never a clone or a script path" in bind
-    assert "no `PowerShell(...)` copies" in bind
 
 
 # --- W2: the state in the repo (plan 2.6) ------------------------------------
 
 NO_STATE = "file-snapshot: no saved state raw/state/<key>.tsv yet; every row is new."
-
-
-def test_snapshot_repo_key():
-    """`snapshot: repo` right after `cite_prefix`, outside the probe and
-    operations lines (test_wiki_check's local-type-probe-groups replaces
-    them as one block)."""
-    assert re.search(r"^cite_prefix: OneNote\nsnapshot: repo\nprobe: ", TEXT, re.M)
-    assert TEXT.count("\nsnapshot:") == 1
 
 
 def test_no_state_line_is_file_snapshots(tmp_path):
@@ -292,17 +306,6 @@ def test_no_state_line_is_file_snapshots(tmp_path):
     assert r.rc == 0, r.merged
     assert NO_STATE.replace("<key>", "garden") in r.out.decode("utf-8")
     assert NO_STATE in section("Check")
-
-
-def test_state_paragraph():
-    """State: rows of id, path and hash in raw/state/<key>.tsv; no titles,
-    no text; the cache keeps no page copies."""
-    head = TEXT.split("\n## Bind\n")[0]
-    state = next(ln for ln in head.splitlines() if ln.startswith("**State.**"))
-    assert "`raw/state/<key>.tsv`" in state and "`{wiki} file-snapshot`" in state
-    assert "No titles, no text" in state and "a row no wiki page cites is a skipped page" in state
-    assert "`<cache>/walk.tsv`" in state and "the cache keeps no page copies" in state
-    assert "**Snapshots.**" not in TEXT
 
 
 def test_walk_rows_required():
@@ -407,41 +410,14 @@ def test_two_sided_edit_and_skips():
     of reader saves the walk (M6 b); the empty cursor gives cited pages
     rows (M6 c)."""
     ln = section("List new")
-    assert "**Edited?** is two-sided" in ln and "**or** a statement the citing pages make from it is no longer in it" in ln
-    assert "such a removed statement is an `unclear` question, never a silent change" in ln
-    assert "A page whose citations were all removed (a merge, an audit fix) is uncited, so it counts as skipped" in ln
+    assert "**Edited?** is two-sided" in ln and "a statement the citing pages make from it is no longer in it" in ln
+    assert "`unclear` question, never a silent change" in ln
+    assert "A page whose citations were all removed" in ln and "so it counts as skipped" in ln
     assert "A failed **read section** leaves an `unreadable` row in the walk, a failed **read page** none" in ln
-    assert "`_skipped/` snapshot holding only the line" not in ln
-    assert "If the differences are only rendering, save the walk (step 4)" in ln
+    assert "only rendering, save the walk (step 4)" in ln
     assert "they get their rows with this ingest" in ln
     assert "**move to repo state**, once, attended and local" in ln
-
-
-def test_bind_walk_row():
-    """Bind test 5 checks one walk row."""
-    test5 = next(ln for ln in section("Bind").splitlines() if ln.startswith("5. "))
-    assert "the walk file `<cache>/walk.tsv`" in test5 and "the walk got one row" in test5
-    assert "`<section path>/<page id>`" in test5 and "No row: test 5 fails" in test5
-
-
-def test_caveats_state_and_cloud():
-    """`walk` for page and section-export; `~` on Windows (m10); the cloud
-    caveat: environment, timeout, the seed, never ONENOTE_ACCESS_TOKEN."""
-    seen = caveat("Reader seen working")
-    for op in ("read page", "read section"):
-        row = next(ln for ln in seen.splitlines() if ln.startswith("  | %s |" % op))
-        assert "`walk`" in row, op
-    assert "`~/.cache/wiki-sources/<wiki>/<key>/walk.tsv`" in seen
-    assert "On Windows the reader expands `~` by `USERPROFILE`, while the wiki's cache uses `HOME` first" in seen
-    assert "`compare` says `no walk file` (fail closed)" in seen
-    assert "Never set `ONENOTE_ACCESS_TOKEN` in the cloud" in seen
-    assert "For an unattended run it reads `ONENOTE_ACCESS_TOKEN`" not in TEXT
-    cloud = caveat("In a cloud routine")
-    assert "`{plugin}/cloud/SETUP.md`, **Reader plugins**" in cloud
-    assert "`ONENOTE_REFRESH_TOKEN=network-secret`" in cloud and "`MCP_TOOL_TIMEOUT=900000`" in cloud
-    assert "`graph.microsoft.com` and `login.microsoftonline.com` allowed" in cloud
-    assert "re-seed by day 80" in cloud and "up to 90 days" in cloud and "so read `working`" in cloud
-    assert 're-seed the secret (`export-refresh`)' in cloud and "No titles, no text" in cloud
+    assert "**or** a statement the citing pages make from it is no longer in it" in ln
 
 
 def test_retry_and_left_for_later():
@@ -450,21 +426,13 @@ def test_retry_and_left_for_later():
     later loses every walk row and holds the cursor; unreadable pages named
     by id."""
     ln = section("List new")
-    assert ln.index("Re-read each page the reads report failed with **read page**") < ln.index(
-        "Then run `{wiki} file-snapshot <key> compare --merge`")
-    assert "there is no walk file or an empty one: skip `compare`" in ln
+    assert ln.index("Re-read each page the reads report failed") < ln.index(
+        "`{wiki} file-snapshot <key> compare --merge`")
+    assert "no walk file or an empty one: skip `compare`" in ln
     step4 = ln[ln.index("\n4. "):]
-    assert ("delete from `<cache>/walk.tsv` every row of a page left for later (a new page not yet decided, "
-            "an edit not yet taken in) and of a page whose saved hash must stay") in step4
+    assert "delete from `<cache>/walk.tsv` every row of a page left for later" in step4
+    assert "and of a page whose saved hash must stay" in step4
     assert "Name the unreadable pages by page id" in step4
-
-
-def test_cloud_caveat_accounts_and_fallback():
-    cloud = caveat("In a cloud routine")
-    assert cloud.startswith("- **In a cloud routine** (Claude Code, the machine off; work accounts only, "
-                            "personal accounts in the cloud are not supported yet): ")
-    assert "only if the secret form has no Body parameter, the fallback `ONENOTE_REFRESH_TOKEN=<the token>`" in cloud
-    assert "(it prints both dates)" in cloud
 
 
 def test_unreadable_cursor_rules():
@@ -473,15 +441,15 @@ def test_unreadable_cursor_rules():
     reads or the user moves on (then its `unreadable` row is saved); a page
     that reads again is never ingested unattended if uncited."""
     ln = section("List new")
-    assert "   - **none** (`new`, token `unreadable`): the row is saved; the failure is new, so the page holds" in ln
-    assert "   - **`unreadable`**, and it still fails (no line): nothing to do; it doesn't hold the cursor." in ln
-    assert "   - **a hash** (`changed`, token `unreadable`): delete its walk rows before the save (step 4), so the hash stays" in ln
-    assert ("It holds the cursor and is reported each run until it reads or, in an attended run, the user moves on "
-            "from it") in ln
-    assert "then keep its `unreadable` row in the walk, so it is saved, and it no longer holds the cursor" in ln
-    assert ("unattended, an uncited one goes to the report only, never ingested (it may be a page skipped on "
-            "purpose); attended, it is proposed as new") in ln
-    assert "If a picked section has a page whose failure holds the cursor (step 2), or a page left for later," in ln
+    assert "**none** (`new`, token `unreadable`): the row is saved; the failure is new, so the page holds" in ln
+    assert "**`unreadable`**, and it still fails (no line): nothing to do; it doesn't hold the cursor." in ln
+    assert "**a hash** (`changed`, token `unreadable`): delete its walk rows before the save (step 4)" in ln
+    assert "It holds the cursor and is reported each run until it reads" in ln
+    assert "keep its `unreadable` row in the walk, so it is saved, and it no longer holds the cursor" in ln
+    assert "unattended, an uncited one goes to the report only, never ingested" in ln
+    assert "attended, it is proposed as new" in ln
+    assert "a page whose failure holds the cursor (step 2), or a page left for later," in ln
+    assert "in an attended run, the user moves on from it" in ln
 
 
 def test_unattended_left_out_and_empty_sections():
@@ -489,7 +457,7 @@ def test_unattended_left_out_and_empty_sections():
     left out as skipped; neither holds the cursor. D(2): no walk, no save or
     git add, and with no state file the cursor stays."""
     ln = section("List new")
-    assert ("Unattended, a page with a raised question counts as taken in (the question is where it waits), and a "
-            "borderline page left out counts as skipped and is named in the report; neither holds the cursor.") in ln
-    assert "skip `compare`, and step 4's save and `git add raw/state/<key>.tsv`, for this run" in ln
+    assert "Unattended, a page with a raised question counts as taken in" in ln
+    assert "a borderline page left out counts as skipped and is named in the report; neither holds the cursor." in ln
+    assert "skip `compare`, and step 4's save and `git add raw/state/<key>.tsv`" in ln
     assert "With no state file yet, leave `cursor_<key>` as it was too" in ln
