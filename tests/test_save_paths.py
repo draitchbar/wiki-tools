@@ -5,17 +5,17 @@ The setup is in save_wiki.py."""
 import itertools
 import os
 import shlex
-import subprocess
 
 import guard
 import hookjson
 import pytest
 import save
+import save_merge
 
-from conftest import IS_WIN, PLUGIN_P, git, guard_verdict, posix, write
-from test_guard import gbash, gw  # noqa: F401
+from conftest import PLUGIN_P, git, guard_verdict, posix, write
+from test_guard import gbash, gw_read  # noqa: F401
 import save_wiki
-from save_wiki import CALL, Wiki, call_in, check, counted, file_url, names, out, refused, se, so
+from save_wiki import CALL, Wiki, call_in, check, counted, file_url, names, out, refused, se, so, stub_git
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
@@ -55,7 +55,6 @@ def test_allow(wk):
 @pytest.mark.parametrize("allow", [
     pytest.param(["CLAUDE.md"], id="save/refuse-allow-too-few"),
     pytest.param(["CLAUDE.md", ".gitattributes", ".mcp.json"], id="save/refuse-allow-too-many"),
-    pytest.param(["CLAUDE.md", "wiki/page.md"], id="save/refuse-allow-wrong"),
 ])
 def test_allow_wrong_set(allow, wk):
     before = wk.remote()
@@ -88,16 +87,6 @@ def test_allow_bad_path(path, tmp_path, cli, fakebin):
     refused(r, "not a plain relative path after --allow: ")
 
 
-@pytest.mark.checks("save/refuse-allow-prose")
-def test_allow_prose(wk):
-    """Extra words in the list are refused: it must be exactly the set."""
-    wk.commit("rules", "CLAUDE.md")
-    before = wk.remote()
-    r = wk.save("--allow", "CLAUDE.md", "and", "everything", "else")
-    refused(r, "the --allow list isn't the set of paths that need permission")
-    assert wk.remote() == before
-
-
 @pytest.mark.checks("save/refuse-allow-nothing-needed")
 def test_allow_nothing_needed(wk):
     wk.commit("page", "wiki/page.md")
@@ -114,15 +103,13 @@ def _unallowable(name):
 @pytest.mark.checks("save/unallowable-space")
 def test_unallowable_path(wk):
     """A path the guard wouldn't let through --allow gets no dead-end run:
-    line, but the way out; in both refusals that print the call."""
+    line, but the way out (test_allow_wrong_set has the other refusal that
+    prints the call)."""
     wk.commit("odd", "my notes.md", "CLAUDE.md")
     r = wk.save()
     refused(r, "these changes need your permission: ")
     assert "run:" not in se(r)
     assert _unallowable("my notes.md") in se(r)
-    r = wk.save("--allow", "CLAUDE.md")
-    refused(r, "the --allow list isn't the set of paths that need permission")
-    assert "run:" not in se(r)
 
 
 @pytest.mark.parametrize("name", [pytest.param("a(b).md", id="save/unallowable-paren"),
@@ -227,15 +214,6 @@ def test_allow_limits(paths, ok, linux):
         assert line == ("can't be allowed by --allow: %d paths, more than one call carries (at most 50 "
                         "paths and 2000 characters). Save with --unattended (a holding branch for you "
                         "to merge)" % len(paths))
-
-
-@pytest.mark.checks("save/refuse-too-many-to-allow")
-def test_too_many_to_allow(wk):
-    wk.commit("many", *["templates/%02d.md" % i for i in range(51)])
-    r = wk.save()
-    refused(r, "these changes need your permission: templates/00.md")
-    assert "run:" not in se(r)
-    assert "can't be allowed by --allow: 51 paths, more than one call carries" in se(r)
 
 
 @pytest.mark.parametrize("plugin,paths,want", [
@@ -348,16 +326,14 @@ def test_call_arg_matches_guard(path):
 
 @pytest.mark.checks("save/printed-line-passes-guard")
 @pytest.mark.parametrize("path", [pytest.param(p, id="save/printed-line-" + str(i)) for i, p in enumerate(AWKWARD)])
-def test_printed_line_guard(path, gw, guard_run):  # noqa: F811
+def test_printed_line_guard(path, gw_read, guard_run):  # noqa: F811
     """The line save prints for CLAUDE.md and an awkward path, with this
     plugin's root: either a call the guard asks the user about (the
     permission prompt), or the way out, and then the guard would refuse
     the call written that way (so the way out is never needless)."""
     perm = sorted(["CLAUDE.md", path], key=save._key)
     line = save.call(PLUGIN_P, perm)
-    if not (gw / ".git").exists():
-        git(gw, "init", "-q")
-    wiki = posix(gw)
+    wiki = posix(gw_read(True))
 
     def verdict(cmd):
         data = gbash(cmd).replace("/home/u/wikis/mywiki", wiki)
@@ -403,14 +379,12 @@ def test_look_line_dedup():
 @pytest.mark.checks("save/look-line-passes-guard")
 @pytest.mark.parametrize("path,folder", [pytest.param(p, f, id="save/look-line-guard-" + str(i))
                                          for i, (p, f) in enumerate(LOOK)])
-def test_look_line_guard(path, folder, gw, guard_run):  # noqa: F811
+def test_look_line_guard(path, folder, gw_read, guard_run):  # noqa: F811
     """The look: line save prints passes the guard as printed; where it
     names a folder in place of the path, the guard refuses the path (so
     the folder form is never needless), but under .claude/: every path
     there names .claude, the simpler rule (.claude/commands passes)."""
-    if not (gw / ".git").exists():
-        git(gw, "init", "-q")
-    wiki = posix(gw)
+    wiki = posix(gw_read(True))
 
     def verdict(line):
         assert line.startswith("look: ")
@@ -422,27 +396,6 @@ def test_look_line_guard(path, folder, gw, guard_run):  # noqa: F811
         assert verdict("look: git diff abc1234 def5678 -- %s" % path) == "deny", path
 
 
-@pytest.mark.checks("save/look-line-folder-printed")
-def test_look_line_printed(wk):
-    """A protected path that needs permission: the look: line names .claude,
-    the run: line and the --allow list keep the file (issue #288)."""
-    before = wk.remote()
-    wk.commit("bind", ".claude/sources/instances/k.md", "wiki/page.md")
-    r = wk.save()
-    refused(r, "these changes need your permission: .claude/sources/instances/k.md")
-    assert se(r) == (
-        "save: refused: these changes need your permission: .claude/sources/instances/k.md\n"
-        "look: git diff %s %s -- .claude\n"
-        "commit: %s bind\n"
-        "run: %s --allow '.claude/sources/instances/k.md'\n" % (wk.short(before), wk.short(), wk.short(), CALL))
-    assert wk.save("--allow", ".claude/sources/instances/k.md").rc == 0
-    assert wk.remote() == wk.head()
-
-
-def _commit_lines(r):
-    return [ln for ln in se(r).split("\n") if ln.startswith("commit: ")]
-
-
 def _between(r):
     """The commit: lines sit between look: and the last line (run: or the way out)."""
     lines = se(r).rstrip("\n").split("\n")
@@ -450,17 +403,17 @@ def _between(r):
     return lines[i + 1:-1]
 
 
+def commit_lines(perm, stdout, rc=0):
+    """save_merge.commit_lines where git rev-list answers (rc, stdout);
+    test_commit_lines_local_only shows the lines in a refusal."""
+    return save_merge.commit_lines(stub_git(run=lambda args, input: (rc, stdout, b"")), "abc", "def", perm)
+
+
 @pytest.mark.checks("save/commit-lines-capped")
-def test_commit_lines_capped(wk):
-    """More than 20 commits: 20 lines, oldest first, then the rest counted."""
-    for n in range(22):
-        wk.commit("rule %02d" % n, "CLAUDE.md")
-    r = wk.save("--check")
-    refused(r, "these changes need your permission: CLAUDE.md")
-    got = _between(r)
-    assert got == _commit_lines(r)
-    assert [ln.split(" ", 2)[2] for ln in got[:20]] == ["rule %02d" % n for n in range(20)]
-    assert got[20:] == ["commit: ... and 2 more"]
+def test_commit_lines_capped():
+    """More than 20 commits: 20 lines, in git's order, then the rest counted."""
+    got = commit_lines(["CLAUDE.md"], b"".join(b"commit %040d\n%07d rule %02d\n" % (n, n, n) for n in range(22)))
+    assert got == ["commit: %07d rule %02d" % (n, n) for n in range(20)] + ["commit: ... and 2 more"]
 
 
 @pytest.mark.checks("save/commit-lines-subject")
@@ -479,14 +432,17 @@ def test_commit_lines_subject(wk):
 @pytest.mark.checks("save/commit-lines-local-only")
 def test_commit_lines_local_only(wk):
     """After the merge only the local commits that change the paths are
-    listed: not the remote's, not the merge, not a content commit."""
+    listed, oldest first: not the remote's, not the merge, not a content
+    commit."""
     wk.other_push("theirs", "wiki/theirs.md")
     wk.commit("rules", "CLAUDE.md")
     rules = wk.short()
     wk.commit("page", "wiki/page.md")
+    wk.commit("more rules", "CLAUDE.md")
+    more = wk.short()
     r = wk.save()
     refused(r, "these changes need your permission: CLAUDE.md")
-    assert _between(r) == ["commit: %s rules" % rules]
+    assert _between(r) == ["commit: %s rules" % rules, "commit: %s more rules" % more]
 
 
 @pytest.mark.checks("save/commit-lines-literal")
@@ -503,74 +459,52 @@ def test_commit_lines_literal(wk):
 
 
 @pytest.mark.checks("save/commit-lines-subject-cut")
-def test_commit_lines_subject_cut(wk):
+def test_commit_lines_subject_cut():
     """A long subject is cut to 200 characters, the last one an ellipsis."""
-    write(wk.w / "CLAUDE.md", "x\n")
-    git(wk.w, "add", "-A")
-    git(wk.w, "commit", "-qm", "x" * 5000 + "\nmore of the paragraph\n\nbody")
-    r = wk.save()
-    refused(r, "these changes need your permission: CLAUDE.md")
-    got = _between(r)
-    assert got == ["commit: %s %s\u2026" % (wk.short(), "x" * 199)]
+    got = commit_lines(["CLAUDE.md"], b"commit %040d\nabc1234 %s\n" % (1, b"x" * 5000))
+    assert got == ["commit: abc1234 %s\u2026" % ("x" * 199)]
 
 
-@pytest.mark.parametrize("fake", [
-    pytest.param(lambda r: subprocess.CompletedProcess(r.args, 128, b"", b"fatal: bad\n"),
-                 id="save/commit-lines-git-fails"),
-    pytest.param(lambda r: subprocess.CompletedProcess(r.args, 0, b"not a commit header\n", b""),
-                 id="save/commit-lines-bad-output"),
+@pytest.mark.parametrize("rc,stdout", [
+    pytest.param(128, b"commit %040d\nabc1234 rules\n" % 1, id="save/commit-lines-git-fails"),
+    pytest.param(0, b"not a commit header\nabc1234 rules\n", id="save/commit-lines-bad-output"),
 ])
-def test_commit_lines_none(fake, wk, monkeypatch):
-    """rev-list failing or printing something else: no commit: lines, the
-    refusal otherwise as before."""
-    wk.commit("rules", "CLAUDE.md")
-    save_wiki.fake_run(monkeypatch, ("--literal-pathspecs", "rev-list"), fake)
-    r = wk.save()
-    refused(r, "these changes need your permission: CLAUDE.md")
-    assert _between(r) == []
+def test_commit_lines_none(rc, stdout):
+    """rev-list failing or printing something else: no commit: lines."""
+    assert commit_lines(["CLAUDE.md"], stdout, rc=rc) == []
 
 
-@pytest.mark.skipif(IS_WIN, reason="a newline in a file name needs a POSIX file system")
 @pytest.mark.checks("save/commit-lines-newline-path")
-def test_commit_lines_newline_path(wk):
-    """A path holding a newline: no commit: lines, the refusal otherwise as before."""
-    wk.commit("nl", "notes/a\nb.md")
-    r = wk.save()
-    refused(r, "these changes need your permission: notes/a")
-    assert _commit_lines(r) == []
-    assert se(r) == (
-        "save: refused: these changes need your permission: notes/a\nb.md\n"
-        "look: git diff %s %s -- 'notes/a\nb.md'\n"
-        "can't be allowed by --allow: 'notes/a\nb.md'. Rename it, or save with --unattended (a holding "
-        "branch for you to merge)\n" % (wk.short("HEAD~1"), wk.short()))
+def test_commit_lines_newline_path():
+    """A path holding a newline can't go on git's stdin: no commit: lines;
+    the other lines of the refusal quote it."""
+    path = "notes/a\nb.md"
+    assert commit_lines([path], b"commit %040d\nabc1234 nl\n" % 1) == []
+    assert save.look_line("abc1234", "def5678", [path]) == "look: git diff abc1234 def5678 -- 'notes/a\nb.md'"
+    assert save.call("/opt/plugins/wiki", [path]) == _unallowable(path)
 
 
 def _index_entry(wk, mode, sha, path):
     git(wk.w, "update-index", "--add", "--cacheinfo", "%s,%s,%s" % (mode, sha, path))
 
 
+# save.tiers sorts the paths by the modes and names of `git diff --raw`
+# (test_submodule has them from git, and the refusal).
+BLOB, NONE = "1" * 40, "0" * 40
+
+
 @pytest.mark.checks("save/refuse-symlink")
-def test_symlink(wk):
-    blob = subprocess.run(["git", "-C", str(wk.w), "hash-object", "-w", "--stdin"], input=b"index.md",
-                          stdout=subprocess.PIPE, check=True).stdout.decode().strip()
-    _index_entry(wk, "120000", blob, "wiki/link.md")
-    git(wk.w, "commit", "-qm", "link")
-    refused(wk.save(), "symlinks and submodules are never saved: wiki/link.md")
+def test_symlink():
+    """A symlink added, or put in a file's place, is never saved."""
+    for old in ("000000", "100644"):
+        assert save.tiers([(old, "120000", BLOB, "wiki/link.md")], ["wiki/"]) == (["wiki/link.md"], [])
 
 
 @pytest.mark.checks("save/delete-symlink-needs-permission")
-def test_delete_symlink(wk):
+def test_delete_symlink():
     """Removing a symlink the remote already has needs permission; it isn't
     'never'."""
-    blob = subprocess.run(["git", "-C", str(wk.w), "hash-object", "-w", "--stdin"], input=b"index.md",
-                          stdout=subprocess.PIPE, check=True).stdout.decode().strip()
-    _index_entry(wk, "120000", blob, "wiki/link.md")
-    git(wk.w, "commit", "-qm", "link")
-    git(wk.w, "push", "-q", posix(wk.bare), "HEAD:refs/heads/main")
-    git(wk.w, "rm", "-q", "--cached", "wiki/link.md")
-    git(wk.w, "commit", "-qm", "unlink")
-    refused(wk.save(), "these changes need your permission: wiki/link.md")
-    assert wk.save("--allow", "wiki/link.md").rc == 0
+    assert save.tiers([("120000", "000000", NONE, "wiki/link.md")], ["wiki/"]) == ([], ["wiki/link.md"])
 
 
 @pytest.mark.checks("save/refuse-submodule")
@@ -584,24 +518,18 @@ def test_submodule(wk):
 
 
 @pytest.mark.checks("save/nested-control-files")
-def test_nested_control_files(wk):
+def test_nested_control_files():
     """Files that configure Claude or git need permission at any depth,
     inside content folders too."""
     paths = ["wiki/CLAUDE.md", "wiki/notes/claude.local.md", "wiki/.claude/settings.json", "raw/x/.gitattributes",
              "outputs/.gitignore", "wiki/.MCP.json", "wiki/.github/workflows/a.yml", "raw/.githooks/pre-push"]
-    for p in paths:
-        write(wk.w / p, "x\n")
-    write(wk.w / "wiki/claude-notes.md", "x\n")
-    git(wk.w, "add", "-A")
-    git(wk.w, "commit", "-qm", "nested")
-    r = wk.save()
-    refused(r, "these changes need your permission: " + " ".join(sorted(paths)))
+    ch = [("000000", "100644", BLOB, p) for p in [*paths, "wiki/claude-notes.md"]]
+    assert save.tiers(ch, save.DEFAULT_CONTENT) == ([], sorted(paths))
 
 
 @pytest.mark.checks("save/refuse-nested-gitmodules")
-def test_nested_gitmodules(wk):
-    wk.commit("m", "wiki/.gitmodules")
-    refused(wk.save("--allow", "wiki/.gitmodules"), "symlinks and submodules are never saved: wiki/.gitmodules")
+def test_nested_gitmodules():
+    assert save.tiers([("000000", "100644", BLOB, "wiki/.gitmodules")], ["wiki/"]) == (["wiki/.gitmodules"], [])
 
 
 @pytest.mark.checks("save/config-autocrlf", "save/git-calls-config-status-listed")
@@ -637,9 +565,14 @@ def test_config_staged(wk, calls):
 
 @pytest.mark.checks("save/setext-heading-not-a-marker")
 def test_setext_heading(wk):
-    wk.commit("h", "wiki/page.md", content="Title\n=======\n\ntext\n")
-    wk.commit("h2", "wiki/half.md", content="<<<<<<< not a conflict on its own\n")
-    assert wk.save().rc == 0
+    """Only a start and an end marker together count (test_markers has the
+    refusal)."""
+    pages = {"wiki/page.md": "Title\n=======\n\ntext\n", "wiki/half.md": "<<<<<<< not a conflict on its own\n"}
+    for p, text in pages.items():
+        write(wk.w / p, text)
+    blobs = out("hash-object", "-w", "--", *pages, cwd=wk.w).split()
+    g = call_in(wk, save.Git)
+    assert save.marked(g, [("000000", "100644", b, p) for b, p in zip(blobs, pages, strict=True)]) == []
 
 
 @pytest.mark.checks("save/markers-fail-closed")

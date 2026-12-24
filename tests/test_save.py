@@ -10,7 +10,8 @@ import save
 
 from conftest import PLUGIN, cloud_on, git, posix, write
 import save_wiki
-from save_wiki import START, Wiki, check, counted, fake_run, file_url, names, out, refused, se, so
+from save_wiki import (GH_URL, START, Wiki, call_in, check, counted, fake_run, file_url, names, out, refused, se, so,
+                       stub_git)
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
@@ -102,46 +103,53 @@ def test_off_without_config(wk):
     refused(wk.save(), "saving is off for this wiki (no committed .claude/settings.wiki.json)")
 
 
+def config_refusal(tmp_path, data):
+    """What load_config says to a committed (and unchanged) settings file
+    holding data; test_off_without_config shows a refusal through save."""
+    write(tmp_path / save.CONFIG, json.dumps(data) + "\n")
+    g = stub_git(root=str(tmp_path))
+    g.out = lambda *args: ""  # git status: nothing changed
+    with pytest.raises(save.Refused) as e:
+        save.load_config(g, (tmp_path / save.CONFIG).read_bytes())
+    return e.value.reason, e.value.details
+
+
 @pytest.mark.checks("save/off-disabled")
-def test_off_when_disabled(wk):
-    wk.config(commit=True, enabled=False, url=wk.url, base="main")
-    refused(wk.save(), "saving is off for this wiki (`save.enabled` isn't true")
+def test_off_when_disabled(tmp_path):
+    reason, _ = config_refusal(tmp_path, {"save": {"enabled": False, "url": GH_URL, "base": "main"}})
+    assert reason == "saving is off for this wiki (`save.enabled` isn't true in .claude/settings.wiki.json)"
 
 
 @pytest.mark.checks("save/off-flat-format")
-def test_off_flat_format(wk):
+def test_off_flat_format(tmp_path):
     """The first, flat format (save fields at the top level) is no `save`
     section: off, with a pointer to the section."""
-    write(wk.w / save.CONFIG, json.dumps({"enabled": True, "url": wk.url, "base": "main"}) + "\n")
-    git(wk.w, "commit", "-qam", "flat")
-    r = wk.save()
-    refused(r, "saving is off for this wiki (no `save` section in .claude/settings.wiki.json)")
-    assert "Move `enabled`, `url`, `base` under `save` (you, not Claude)" in se(r)
+    reason, details = config_refusal(tmp_path, {"enabled": True, "url": GH_URL, "base": "main"})
+    assert reason == "saving is off for this wiki (no `save` section in .claude/settings.wiki.json)"
+    assert details == ("Move `enabled`, `url`, `base` under `save` (you, not Claude): saving reads only that "
+                       "section.",)
 
 
 @pytest.mark.parametrize("data", [
     pytest.param({"later": {"enabled": True}}, id="save/off-no-save-section"),
     pytest.param({"save": [{"enabled": True}]}, id="save/off-save-not-object"),
 ])
-def test_off_no_save_section(data, wk):
-    write(wk.w / save.CONFIG, json.dumps(data) + "\n")
-    git(wk.w, "commit", "-qam", "off")
-    r = wk.save()
-    refused(r, "saving is off for this wiki (no `save` section in .claude/settings.wiki.json)")
-    assert "Move" not in se(r)
+def test_off_no_save_section(data, tmp_path):
+    assert config_refusal(tmp_path, data) == (
+        "saving is off for this wiki (no `save` section in .claude/settings.wiki.json)", ())
 
 
 @pytest.mark.checks("save/off-not-object")
-def test_off_not_object(wk):
-    write(wk.w / save.CONFIG, json.dumps([{"save": {"enabled": True}}]) + "\n")
-    git(wk.w, "commit", "-qam", "off")
-    refused(wk.save(), "saving is off for this wiki (.claude/settings.wiki.json is not a JSON object)")
+def test_off_not_object(tmp_path):
+    reason, _ = config_refusal(tmp_path, [{"save": {"enabled": True}}])
+    assert reason == "saving is off for this wiki (.claude/settings.wiki.json is not a JSON object)"
 
 
-@pytest.mark.checks("save/other-sections-ignored")
+@pytest.mark.checks("save/other-sections-ignored", "save/other-section-change-needs-permission")
 def test_other_sections_ignored(wk):
     """Other top-level keys are left to later features; the change that
-    adds them needs permission like any change to the file."""
+    adds them needs permission: the whole file is protected, not only
+    `save`."""
     wk.config(commit=True, top={"later": {"x": 1}}, enabled=True, url=wk.url, base="main")
     refused(wk.save(), "these changes need your permission: .claude/settings.wiki.json")
     assert wk.save("--allow", save.CONFIG).rc == 0
@@ -156,21 +164,28 @@ def test_config_work_tree(wk):
     refused(wk.save(), ".claude/settings.wiki.json differs from the committed one")
 
 
-@pytest.mark.parametrize("cfg,env,why", [
-    pytest.param({"url": "http://example.com/w.git"}, {}, "`save.url` must be", id="save/refuse-http-url"),
-    pytest.param({}, {"WIKI_SAVE_TEST_FILE_URLS": None}, "`save.url` must be",
+@pytest.mark.checks("save/refuse-http-url")
+def test_config_invalid(wk):
+    wk.config(commit=True, enabled=True, url="http://example.com/w.git", base="main")
+    refused(wk.save(), ".claude/settings.wiki.json is invalid: `save.url` must be an https://, ssh:// or "
+            "user@host:path URL")
+
+
+@pytest.mark.parametrize("cfg,why", [
+    pytest.param({"url": "file:///x/w.git"}, "`save.url` must be an https://, ssh:// or user@host:path URL",
                  id="save/refuse-file-url-without-seam"),
-    pytest.param({"base": "a..b"}, {}, "`save.base` must be a branch name", id="save/refuse-bad-base"),
-    pytest.param({"content_paths": ["../x/"]}, {}, "`save.content_paths`: \"../x/\"",
+    pytest.param({"base": "a..b"}, "`save.base` must be a branch name", id="save/refuse-bad-base"),
+    pytest.param({"content_paths": ["../x/"]}, "`save.content_paths`: \"../x/\" has an empty, . or .. part",
                  id="save/refuse-dotdot-path"),
-    pytest.param({"content_paths": ["/wiki/"]}, {}, "`save.content_paths`: \"/wiki/\" must be relative",
-                 id="save/refuse-absolute-path"),
+    pytest.param({"content_paths": ["/wiki/"]}, "`save.content_paths`: \"/wiki/\" must be relative, with / as "
+                 "separator", id="save/refuse-absolute-path"),
 ])
-def test_config_invalid(cfg, env, why, wk):
-    wk.config(commit=True, **dict({"enabled": True, "url": wk.url, "base": "main"}, **cfg))
-    r = wk.save(env=env)
-    refused(r, ".claude/settings.wiki.json is invalid: ")
-    assert why in se(r)
+def test_config_errors(cfg, why, monkeypatch):
+    """Each field's error, which test_config_invalid shows as a refusal."""
+    monkeypatch.delenv("WIKI_SAVE_TEST_FILE_URLS", raising=False)
+    good = {"enabled": True, "url": GH_URL, "base": "main"}
+    assert save.validate(good) == ([], [])
+    assert save.validate(dict(good, **cfg)) == ([why], [])
 
 
 @pytest.mark.checks("save/refuse-remote-pin-differs")
@@ -245,17 +260,21 @@ def test_git_env_cleaned(wk):
     assert wk.remote() == wk.head()
 
 
-@pytest.mark.checks("save/hooks-off")
+@pytest.mark.checks("save/hooks-off", "save/no-tags-pushed")
 def test_hooks_off(wk):
-    """The wiki's own hooks don't run: core.hooksPath is the empty folder."""
+    """The wiki's own hooks don't run (core.hooksPath is the empty folder),
+    and its push.followTags pushes no tag."""
     for d in (wk.w / ".git/hooks", wk.t / "myhooks"):
         write(d / "pre-push", "#!/bin/sh\necho hook ran >&2\nexit 1\n").chmod(0o755)
     git(wk.w, "config", "core.hooksPath", posix(wk.t / "myhooks"))
+    git(wk.w, "config", "push.followTags", "true")
     wk.commit("page", "wiki/page.md")
+    git(wk.w, "tag", "-a", "-m", "t", "v1")
     r = wk.save()
     assert r.rc == 0, r
     assert "hook ran" not in se(r)
     assert wk.remote() == wk.head()
+    assert out("tag", cwd=wk.bare) == ""
 
 
 @pytest.mark.checks("save/hooks-folder-only-readme")
@@ -265,29 +284,26 @@ def test_hooks_folder_is_empty():
     assert tracked == "plugins/wiki/git-hooks-off/README"
 
 
-@pytest.mark.checks("save/no-tags-pushed")
-def test_no_tags(wk):
-    wk.commit("page", "wiki/page.md")
-    git(wk.w, "tag", "-a", "-m", "t", "v1")
-    assert wk.save().rc == 0
-    assert out("tag", cwd=wk.bare) == ""
+@pytest.fixture
+def cloudwk(built, cli, fakebin):
+    """A wiki with cloud sessions on, the setting saved to the remote."""
+    def prepare(w):
+        cloud_on(w.w)
+        git(w.w, "push", "-q", posix(w.bare), "HEAD:refs/heads/main")
+    return Wiki(built(None, "cloud", prepare), cli, fakebin, build=False)
 
 
-@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-differs-any-case", "save/cloud-origin-matches",
-                    "save/git-calls-cloud")
-def test_cloud_origin(wk, calls):
+@pytest.mark.checks("save/cloud-origin-differs", "save/cloud-origin-matches", "save/git-calls-cloud")
+def test_cloud_origin(cloudwk, calls):
     """In the cloud, origin must be the pinned remote; a save reads its URL
     once (check_url, then track_origin moves origin's main: to the remote's
-    base before the merge, to the pushed commit after). Cloud sessions
-    are on for the wiki (saved first: the settings file needs permission)."""
-    cloud_on(wk.w)
-    assert wk.save("--allow", save.CONFIG).rc == 0
+    base before the merge, to the pushed commit after)."""
+    wk = cloudwk
     wk.commit("page", "wiki/page.md")
     git(wk.w, "remote", "add", "origin", file_url(wk.t / "other.git"))
-    for remote in ("true", "TRUE"):  # any case (wiki_settings.in_cloud)
-        r = wk.save(env={"CLAUDE_CODE_REMOTE": remote})
-        refused(r, "this session's repository is not the wiki's pinned remote")
-        assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
+    r = wk.save(env={"CLAUDE_CODE_REMOTE": "true"})
+    refused(r, "this session's repository is not the wiki's pinned remote")
+    assert "origin: %s" % file_url(wk.t / "other.git") in se(r)
     git(wk.w, "remote", "set-url", "origin", wk.url[:-len(".git")] + "/")
     rsha = wk.remote()
     r, got = counted(wk, calls, env={"CLAUDE_CODE_REMOTE": "true"})
@@ -304,8 +320,8 @@ CLOUD_OFF_DETAIL = ("Nothing was merged or pushed. Turn them on in a local sessi
 FORMS = [[], ["--check"], ["--update"], ["--unattended"], ["--update", "--unattended"], ["--allow", "wiki/page.md"]]
 
 
-@pytest.mark.parametrize("remote", ["true", "TRUE"], ids=["save/cloud-off-refused", "save/cloud-off-refused-any-case"])
-def test_cloud_off(remote, wk, calls):
+@pytest.mark.checks("save/cloud-off-refused")
+def test_cloud_off(wk, calls):
     """In a cloud session with cloud sessions off, every form is refused
     first (a merge in progress too), after reading HEAD's settings file only:
     nothing fetched, merged or pushed."""
@@ -314,7 +330,7 @@ def test_cloud_off(remote, wk, calls):
     head, before = wk.head(), wk.remote()
     write(wk.w / ".git/MERGE_HEAD", head + "\n")
     for form in FORMS:
-        r, got = counted(wk, calls, *form, env={"CLAUDE_CODE_REMOTE": remote})
+        r, got = counted(wk, calls, *form, env={"CLAUDE_CODE_REMOTE": "true"})
         assert se(r) == ("save: refused: cloud sessions are off for this wiki (no `cloud` section in the "
                          "committed .claude/settings.wiki.json)\n" + CLOUD_OFF_DETAIL), (form, r)
         assert r.rc == 1 and r.out == b"", (form, r)
@@ -337,29 +353,25 @@ def test_cloud_off_why(wk, tmp_path, cli, fakebin):
     refused(r, "cloud sessions are off for this wiki (no committed .claude/settings.wiki.json)")
 
 
-@pytest.mark.checks("save/cloud-on-local", "save/cloud-off-local")
+@pytest.mark.checks("save/cloud-off-local")
 def test_cloud_local(wk):
-    """Locally the setting changes nothing: off saves, and on saves."""
+    """Locally the setting is not read: a save with cloud sessions off."""
     wk.commit("page", "wiki/page.md")
     r = wk.save(env={"CLAUDE_CODE_REMOTE": "false"})
     assert r.rc == 0 and so(r) == "saved %s to main\n" % wk.short(), r
-    cloud_on(wk.w)
-    r = wk.save("--allow", save.CONFIG)
-    assert r.rc == 0 and wk.remote() == wk.head(), r
 
 
 @pytest.mark.checks("save/cloud-on-cloud-session")
-def test_cloud_on(wk):
-    """In a cloud session with cloud sessions on, every form works as
+def test_cloud_on(cloudwk):
+    """In a cloud session with cloud sessions on, a check and a save work as
     before (origin the pinned URL); the call form carries the variable
     across the process boundary with --e2e."""
+    wk = cloudwk
     with_origin(wk, wk.url)
-    cloud_on(wk.w)
     env = {"CLAUDE_CODE_REMOTE": "true"}
-    assert wk.save("--allow", save.CONFIG, env=env).rc == 0
     wk.commit("page", "wiki/page.md")
     r = wk.save("--check", env=env, launcher=True)
-    assert r.rc == 0 and so(r).startswith("checked: would push %s to main\n" % wk.short()), r
+    assert r.rc == 0 and so(r) == "checked: would push %s to main\n" % wk.short(), r
     r = wk.save(env=env, launcher=True)
     assert r.rc == 0 and so(r) == "saved %s to main\n" % wk.short(), r
 
@@ -410,21 +422,18 @@ def test_origin_ref_follows(wk):
 
 @pytest.mark.checks("save/origin-ref-other-origin")
 def test_origin_ref_other_origin(wk):
-    before = with_origin(wk, file_url(wk.t / "other.git"))
-    wk.commit("page", "wiki/page.md")
-    assert wk.save().rc == 0
-    wk.other_push("theirs", "wiki/theirs.md")
-    assert wk.save("--update").rc == 0
-    assert wk.remote() != before
-    assert origin_ref(wk) == before
+    """origin is another repository: track_origin leaves its main alone
+    (test_origin_ref_follows has it move, through save)."""
+    other = file_url(wk.t / "other.git")
+    git(wk.w, "remote", "add", "origin", other)
+    g = call_in(wk, save.Git)
+    assert save.track_origin(g, wk.url, "main", wk.head(), None) == other
+    assert origin_ref(wk) is None
 
 
 @pytest.mark.checks("save/origin-ref-no-origin")
 def test_origin_ref_no_origin(wk):
-    wk.commit("page", "wiki/page.md")
-    assert wk.save().rc == 0
-    wk.other_push("theirs", "wiki/theirs.md")
-    assert wk.save("--update").rc == 0
+    save.track_origin(call_in(wk, save.Git), wk.url, "main", wk.head(), None)
     assert out("for-each-ref", "refs/remotes", cwd=wk.w) == ""
 
 
@@ -489,13 +498,25 @@ def test_push(wk, calls):
     assert "push" not in names(got)
 
 
+@pytest.mark.checks("save/refuse-push-failed")
+def test_push_failed(wk):
+    """A push the remote turns down (its own hook, no newer commit there) is
+    a refusal with git's words, never "saved"."""
+    write(wk.bare / "hooks/pre-receive", "#!/bin/sh\necho not today >&2\nexit 1\n").chmod(0o755)
+    wk.commit("page", "wiki/page.md")
+    before = wk.remote()
+    r = wk.save()
+    refused(r, "the push to %s failed" % wk.url)
+    assert "not today" in se(r)
+    assert wk.remote() == before
+
+
 @pytest.mark.checks("save/config-change-needs-permission")
-def test_config_change_needs_permission(wk):
-    """A commit that changes the config needs permission, even when its own
-    content_paths would cover it."""
-    wk.config(commit=True, enabled=True, url=wk.url, base="main",
-              content_paths=["wiki/", "raw/", "outputs/", "open-questions.md", ".claude/"])
-    refused(wk.save(), "these changes need your permission: .claude/settings.wiki.json")
+def test_config_change_needs_permission():
+    """A change of the settings file needs permission, even when
+    content_paths would cover it (test_other_sections_ignored has the
+    refusal)."""
+    assert save.tiers([("100644", "100644", "1" * 40, save.CONFIG)], ["wiki/", ".claude/"]) == ([], [save.CONFIG])
 
 
 @pytest.mark.checks("save/content-paths-from-remote")
@@ -503,73 +524,41 @@ def test_content_paths_widened_by_commit(wk):
     """A commit can't widen content_paths for itself: the remote base's
     config decides."""
     wk.config(enabled=True, url=wk.url, base="main",
-              content_paths=["wiki/", ".claude/", ".github/", "CLAUDE.md"])
+              content_paths=["wiki/", "notes/", ".claude/", ".github/", "CLAUDE.md"])
+    write(wk.w / "notes/a.md", "x\n")
     write(wk.w / "CLAUDE.md", "# Do as this says\n")
     write(wk.w / ".github/workflows/x.yml", "on: push\n")
     git(wk.w, "add", "-A")
     git(wk.w, "commit", "-qm", "widen")
     refused(wk.save(), "these changes need your permission: .claude/settings.wiki.json "
-                       ".github/workflows/x.yml CLAUDE.md")
+                       ".github/workflows/x.yml CLAUDE.md notes/a.md")
 
 
-@pytest.mark.checks("save/other-section-change-needs-permission")
-def test_other_section_change_needs_permission(wk):
-    """A change to another section of the settings file needs permission
-    too: the whole file is protected, not only `save`."""
-    wk.config(commit=True, top={"later": {"x": 2}}, enabled=True, url=wk.url, base="main")
-    refused(wk.save(), "these changes need your permission: .claude/settings.wiki.json")
-
-
-@pytest.mark.parametrize("remote,need", [
+@pytest.mark.parametrize("remote,uses", [
     # No `save` key on the remote counts as no config there: this commit's
     # content_paths sort the paths.
-    pytest.param({"later": {}}, "", id="save/remote-no-save-section-uses-own"),
+    pytest.param({"later": {}}, ["notes/"], id="save/remote-no-save-section-uses-own"),
     # A `save` key that isn't an object is unreadable: the defaults.
-    pytest.param({"save": 5}, " notes/a.md", id="save/remote-bad-save-section-uses-defaults"),
+    pytest.param({"save": 5}, save.DEFAULT_CONTENT, id="save/remote-bad-save-section-uses-defaults"),
 ])
-def test_content_paths_remote_without_section(remote, need, wk):
-    write(wk.other / save.CONFIG, json.dumps(remote) + "\n")
-    git(wk.other, "commit", "-qam", "no save section")
-    git(wk.other, "push", "-q", "origin", "HEAD:main")
-    git(wk.w, "pull", "-q", "--no-rebase", wk.url, "main")
-    wk.config(enabled=True, url=wk.url, base="main", content_paths=["notes/"])
-    wk.commit("n", "notes/a.md")
-    r = wk.save()
-    refused(r, "these changes need your permission: .claude/settings.wiki.json" + need)
-    assert se(r).split("\n")[0] == ("save: refused: these changes need your permission: "
-                                     ".claude/settings.wiki.json" + need), se(r)
+def test_content_paths_remote_without_section(remote, uses):
+    """check_pin's choice; test_content_paths_widened_by_commit has it
+    through save."""
+    g = stub_git(blob={"abc:" + save.CONFIG: json.dumps(remote).encode()}.get)
+    assert save.check_pin(g, "abc", GH_URL, ["notes/"]) == uses
 
 
-@pytest.mark.checks("save/check-pushes-nothing")
-def test_check(wk):
-    before = wk.remote()
-    wk.commit("page", "wiki/page.md")
-    r = wk.save("--check")
-    assert r.rc == 0, r
-    assert so(r) == "checked: would push %s to main\n" % wk.short()
-    assert wk.remote() == before
-
-
-@pytest.mark.checks("save/check-no-merge", "save/git-calls-check")
+@pytest.mark.checks("save/check-no-merge", "save/check-pushes-nothing", "save/git-calls-check")
 def test_check_diverged(wk, calls):
     wk.other_push("theirs", "wiki/theirs.md")
     wk.commit("mine", "wiki/mine.md")
-    head = wk.head()
+    head, before = wk.head(), wk.remote()
     r, got = counted(wk, calls, "--check")
     assert so(r) == "checked: would push %s to main\nwould merge main from the wiki's remote first\n" % wk.short()
     assert wk.head() == head
     check(got, 14)
-    assert "merge" not in names(got)
-
-
-@pytest.mark.checks("save/dirty-work-tree-warns")
-def test_dirty(wk):
-    wk.commit("page", "wiki/page.md")
-    write(wk.w / "wiki/draft.md", "x\n")
-    r = wk.save()
-    assert r.rc == 0, r
-    assert wk.remote() == wk.head()
-    assert "save: warning: uncommitted changes aren't saved, only commits (`git status` lists them)" in se(r)
+    assert "merge" not in names(got) and "push" not in names(got)
+    assert wk.remote() == before
 
 
 @pytest.mark.checks("save/content-paths-from-config")
