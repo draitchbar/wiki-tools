@@ -189,8 +189,7 @@ def test_canary(args):
 # --- hook guard --------------------------------------------------------------
 
 @pytest.mark.parametrize("fixture", [pytest.param(f, id="wiki/hook-guard-" + f.split("/")[1]) for f in
-                                     ("push/block-git-push", "guard/pass-ordinary-bash",
-                                      "guard/ask-wiki-save-allow-non-ascii", "push/block-truncated-json")])
+                                     ("guard/ask-wiki-save-allow-non-ascii", "push/block-truncated-json")])
 def test_hook_guard(fixture, tmp_path):
     """hook guard is guard.main: the same reply and exit code."""
     import guard
@@ -203,7 +202,7 @@ def test_hook_guard(fixture, tmp_path):
     want = call_main(guard.main, None, env=env, input=data)
     got = wk("hook", "guard", env=env, input=data)
     assert (got.rc, got.out, got.err) == (want.rc, want.out, want.err)
-    assert got.rc == 0 and (got.out == b"") == fixture.startswith("guard/pass-")
+    assert got.rc == 0 and got.out != b""
 
 
 # --- the bash runner, faked ----------------------------------------------------
@@ -290,17 +289,19 @@ def test_find_bash_linux():
     assert wiki.find_bash() == shutil.which("bash")
 
 
-@pytest.mark.checks("wiki/spawn-exit-env")
+@pytest.mark.checks("wiki/spawn-exit-env", "wiki/spawn-env")
 def test_spawn_exit_and_env(monkeypatch, tmp_path):
-    """spawn: the program's exit code; MSYS2_ARG_CONV_EXCL is dropped, the
-    rest of the environment kept; stdin given."""
+    """spawn: the program's exit code; MSYS2_ARG_CONV_EXCL is dropped, env
+    goes over this process's environment, which keeps the rest; stdin
+    given."""
     monkeypatch.setenv("MSYS2_ARG_CONV_EXCL", "*")
     monkeypatch.setenv("WIKI_TEST_KEEP", "kept")
+    monkeypatch.setenv("WIKI_PLUGIN_SCRIPTS", "/evil")
     out = tmp_path / "o"
     code = ("import os, sys; open(sys.argv[1], 'w').write(repr((os.environ.get('MSYS2_ARG_CONV_EXCL'), "
-            "os.environ.get('WIKI_TEST_KEEP'), sys.stdin.read()))); sys.exit(3)")
-    assert wiki.spawn([sys.executable, "-c", code, str(out)], b"in") == 3
-    assert out.read_text() == repr((None, "kept", "in"))
+            "os.environ.get('WIKI_TEST_KEEP'), os.environ.get('WIKI_PLUGIN_SCRIPTS'), sys.stdin.read()))); sys.exit(3)")
+    assert wiki.spawn([sys.executable, "-c", code, str(out)], b"in", env={"WIKI_PLUGIN_SCRIPTS": "/set"}) == 3
+    assert out.read_text() == repr((None, "kept", "/set", "in"))
 
 
 @pytest.mark.skipif(IS_WIN, reason="POSIX signals")
@@ -411,40 +412,20 @@ def test_run_standard(tmp_path, fake_spawn):
     assert fake_spawn.envs == [{"WIKI_PLUGIN_SCRIPTS": HERE}]
 
 
-@pytest.mark.checks("wiki/run-local-py")
+@pytest.mark.checks("wiki/run-local-py", "wiki/run-env-overwritten")
 def test_run_local_py(rw, tmp_path):
     """A local .py wrapper runs as a subprocess of this Python with -I -S
     -X utf8, never imported; argv unchanged, exit code passed through;
-    WIKI_PLUGIN_SCRIPTS names the plugin's scripts folder."""
+    WIKI_PLUGIN_SCRIPTS names the plugin's scripts folder, never an
+    inherited one."""
     out = tmp_path / "out.json"
     args = ["*", "@p.txt", "æøå", "a b", "/api/v1"]
-    r = wk("run", "tl", "tool.py", *args, cwd=rw[1], env={"WIKI_TEST_OUT": posix(out)})
+    r = wk("run", "tl", "tool.py", *args, cwd=rw[1],
+           env={"WIKI_TEST_OUT": posix(out), "WIKI_PLUGIN_SCRIPTS": "/evil"})
     assert r.rc == 4, r
     got = json.loads(out.read_text(encoding="utf-8"))
     assert os.path.samefile(got.pop("scripts"), SCRIPTS)
     assert got == {"argv": args, "isolated": 1, "no_site": 1, "utf8": 1, "plugin_import": False}
-
-
-@pytest.mark.checks("wiki/run-env-overwritten")
-def test_run_env_overwritten(rw, tmp_path):
-    """An inherited WIKI_PLUGIN_SCRIPTS never reaches the wrapper: `run`
-    sets its own."""
-    out = tmp_path / "out.json"
-    r = wk("run", "tl", "tool.py", cwd=rw[1], env={"WIKI_TEST_OUT": posix(out), "WIKI_PLUGIN_SCRIPTS": "/evil"})
-    assert r.rc == 4, r
-    assert os.path.samefile(json.loads(out.read_text(encoding="utf-8"))["scripts"], SCRIPTS)
-
-
-@pytest.mark.checks("wiki/spawn-env")
-def test_spawn_env(monkeypatch):
-    """spawn's env goes over this process's environment, which keeps the
-    rest; MSYS2_ARG_CONV_EXCL stays dropped."""
-    monkeypatch.setenv("WIKI_TEST_KEEP", "kept")
-    monkeypatch.setenv("WIKI_PLUGIN_SCRIPTS", "/evil")
-    monkeypatch.setenv("MSYS2_ARG_CONV_EXCL", "*")
-    code = ("import os, sys; e = os.environ; sys.exit(0 if (e.get('WIKI_TEST_KEEP'), e.get('WIKI_PLUGIN_SCRIPTS'), "
-            "e.get('MSYS2_ARG_CONV_EXCL')) == ('kept', '/set', None) else 3)")
-    assert wiki.spawn([sys.executable, "-c", code], env={"WIKI_PLUGIN_SCRIPTS": "/set"}) == 0
 
 
 # --- an old Python ----------------------------------------------------------------

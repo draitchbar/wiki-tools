@@ -10,26 +10,24 @@ import contract
 import guard
 import pytest
 
-from conftest import PLUGIN_P, TESTS, call_main, git, guard_verdict, posix
-from test_guard import gw, subst  # noqa: F401
+from conftest import PLUGIN_P, TESTS, call_main, guard_verdict, posix
+from test_guard import gw_read, subst  # noqa: F401
 
 FIXTURES = TESTS / "fixtures" / "guard"
 CALL = "python3 -I -S -X utf8 '%s/scripts/wiki.py' " % PLUGIN_P
 
 
-def _run(gw, data, env):  # noqa: F811
-    if not (gw / ".git").exists():
-        git(gw, "init", "-q")
+def _run(gw, data, env):
     e = {"HOME": "/home/u", "USERPROFILE": None, "CLAUDE_PROJECT_DIR": posix(gw)}
     e.update(env)
     return guard_verdict(call_main(guard.main, None, env=e, input=data.encode("utf-8")))
 
 
-def _fixture(gw, name, env):  # noqa: F811
+def _fixture(gw, name, env):
     return _run(gw, subst((FIXTURES / (name + ".json")).read_text(encoding="utf-8"), posix(gw)), env)
 
 
-def _bash(gw, command, env):  # noqa: F811
+def _bash(gw, command, env):
     return _run(gw, json.dumps({"session_id": "t", "cwd": posix(gw), "hook_event_name": "PreToolUse",
                                 "tool_name": "Bash", "tool_input": {"command": command}}), env)
 
@@ -47,10 +45,10 @@ def _nothing_written(tmp_path):
     pytest.param("block-wiki-canary", id="guard-canary/no-nonce"),
     pytest.param("block-wiki-canary-bad-form", id="guard-canary/not-the-call-form"),
 ])
-def test_fixture_refused(fixture, gw, tmp_path):  # noqa: F811
+def test_fixture_refused(fixture, gw_read, tmp_path):  # noqa: F811
     """With a nonce, without, or not a parsed call: refused the same, and
     nothing written in either plugin data folder."""
-    assert _fixture(gw, fixture, _data_env(tmp_path)) == ("deny", "wiki guard: " + guard.CANARY)
+    assert _fixture(gw_read(True), fixture, _data_env(tmp_path)) == ("deny", "wiki guard: " + guard.CANARY)
     assert _nothing_written(tmp_path)
 
 
@@ -61,17 +59,17 @@ def test_fixture_refused(fixture, gw, tmp_path):  # noqa: F811
     pytest.param("x" * 65, id="guard-canary/too-long"),
     pytest.param("a.b", id="guard-canary/not-a-nonce"),
 ])
-def test_nonce_forms(args, gw, tmp_path):  # noqa: F811
+def test_nonce_forms(args, gw_read, tmp_path):  # noqa: F811
     """Any argument: the canary's refusal, nothing written."""
-    v = _bash(gw, CALL + "guard-canary " + args, _data_env(tmp_path))
+    v = _bash(gw_read(True), CALL + "guard-canary " + args, _data_env(tmp_path))
     assert v == ("deny", "wiki guard: " + guard.CANARY)
     assert _nothing_written(tmp_path)
 
 
 @pytest.mark.checks("guard-canary/stale-root")
-def test_stale_root(gw, tmp_path, monkeypatch):  # noqa: F811
+def test_stale_root(gw_read, tmp_path, monkeypatch):  # noqa: F811
     """A root that isn't this plugin's: the canary refusal comes first."""
     monkeypatch.setattr(contract, "PLUGIN", posix(tmp_path / "elsewhere"))
-    v = _bash(gw, CALL + "guard-canary abc", _data_env(tmp_path))
+    v = _bash(gw_read(True), CALL + "guard-canary abc", _data_env(tmp_path))
     assert v == ("deny", "wiki guard: " + guard.CANARY)
     assert _nothing_written(tmp_path)

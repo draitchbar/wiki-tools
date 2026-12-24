@@ -6,7 +6,7 @@ a child with agent_id; the envelope of tests/fixtures/clients/claude-pre-
 write.json) and Copilot's (path, file_text, new_str, old_str, Grep's and
 Glob's paths as a string and as a list, a child with agent_id plus
 parent_agent_id, the patch; the envelope of clients/copilot-pre-write.json).
-Both run through guard_run on the guard wiki (test_guard's gw); a scenario
+Both run through guard_run on the guard wiki (test_guard's gw_read); a scenario
 holds when both sides get the same decision, the expected one, with the
 same reason. The wiki.py call form (allow, ask or deny) runs in the guard
 wiki made a git repository, as the guard allows such a call only there.
@@ -33,8 +33,8 @@ import json
 
 import pytest
 
-from conftest import TESTS, git, guard_verdict, norm
-from test_guard import gw, subst  # noqa: F401
+from conftest import TESTS, guard_verdict, norm, posix
+from test_guard import gw_read, subst  # noqa: F401
 
 CLIENTS = TESTS / "fixtures" / "clients"
 W = "@WIKI@"
@@ -202,10 +202,8 @@ def _params():
 
 
 @pytest.mark.parametrize("call,copilot,want", _params())
-def test_parity(call, copilot, want, gw, guard_run):  # noqa: F811
-    wiki = str(gw).replace("\\", "/")
-    if call.get("wiki"):
-        git(gw, "init", "-q")
+def test_parity(call, copilot, want, gw_read, guard_run):  # noqa: F811
+    wiki = posix(gw_read(bool(call.get("wiki"))))
     claude = _first_refusal(_verdicts(claude_calls(call), wiki, guard_run))
     pilot = _verdict(copilot, wiki, guard_run)
     assert claude[0] == want, claude
@@ -284,8 +282,8 @@ PATCHES = [
 
 @pytest.mark.parametrize("sections,want", [pytest.param(s, w, id="guard-parity/patch-" + n)
                                            for n, s, w in PATCHES])
-def test_patch_parity(sections, want, gw, guard_run):  # noqa: F811
-    wiki = str(gw).replace("\\", "/")
+def test_patch_parity(sections, want, gw_read, guard_run):  # noqa: F811
+    wiki = posix(gw_read())
     claude = _verdicts(patch_claude_calls(sections), wiki, guard_run)
     refused = [v for v in claude if v[0] != "allow"]
     # The table's own rule: at most one refused target, and a deny is the
@@ -300,11 +298,11 @@ def test_patch_parity(sections, want, gw, guard_run):  # noqa: F811
 
 
 @pytest.mark.checks("guard-parity/patch-guard-word-mixed")
-def test_patch_guard_word_mixed(gw, guard_run):  # noqa: F811
+def test_patch_guard_word_mixed(gw_read, guard_run):  # noqa: F811
     """The known stricter-only difference (module docstring): a patch adding a
     .md page that mentions a guard word and an ordinary .py file is denied by
     guard_words_write; the equivalent Claude Writes pass."""
-    wiki = str(gw).replace("\\", "/")
+    wiki = posix(gw_read())
     sections = [("add", W + "/wiki/a.md", [GUARD_WORD]), ("add", W + "/tools/b.py", ["print(1)"])]
     claude = _verdicts(patch_claude_calls(sections), wiki, guard_run)
     assert claude == [("allow", None), ("allow", None)]

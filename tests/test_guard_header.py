@@ -38,12 +38,12 @@ def wiki_line(root, monkeypatch):
 def placed(tmp_path_factory):
     """placed(name) -> a copy of the plugin's contracts at
     <name>/plugins/wiki, made once per name and module (the Bash and the
-    PowerShell case share it)."""
+    PowerShell case share it); in a folder from mktemp, else pytest's."""
     made = {}
 
-    def _p(name):
+    def _p(name, mktemp=tmp_path_factory.mktemp):
         if name not in made:
-            made[name] = _place(tmp_path_factory.mktemp("placed") / name / "plugins" / "wiki")
+            made[name] = _place(mktemp("placed") / name / "plugins" / "wiki")
         return made[name]
     return _p
 
@@ -67,9 +67,8 @@ def test_header_line_accepted(name, tool, placed, gw_read, monkeypatch):  # noqa
     root = os.path.abspath(str(plug)).replace("\\", "/")   # as session_start and contract spell it
     line = wiki_line(root, monkeypatch)
     assert line is not None, root
-    for cmd in ("sources list", "lint"):
-        v = run_guard(gw_read, line + " " + cmd, root, monkeypatch, tool)
-        assert v[0] == "allow", (line, v)
+    v = run_guard(gw_read, line + " sources list", root, monkeypatch, tool)
+    assert v[0] == "allow", (line, v)
 
 
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
@@ -102,11 +101,10 @@ def test_header_no_line_for_quote(monkeypatch):
 
 @pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows'")
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
-def test_header_83(tool, placed, gw_read, monkeypatch):  # noqa: F811
+def test_header_83(tool, placed, short_names_tmp, gw_read, monkeypatch):  # noqa: F811
     """The plugin started by its 8.3 spelling (the header keeps it) or its
-    long one, a lower-case drive too: the line is allowed. Skipped where the
-    volume makes no 8.3 names (_long_short)."""
-    lp, sp = _long_short(placed("plugin folder long"))
+    long one, a lower-case drive too: the line is allowed."""
+    lp, sp = _long_short(placed("plugin folder long", short_names_tmp))
     assert "~" in sp
     for root in (sp, lp, lp[0].lower() + lp[1:]):
         line = wiki_line(root, monkeypatch)

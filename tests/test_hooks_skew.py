@@ -6,9 +6,8 @@ block), with the message to rebuild the environment; never a pass. The
 old SessionStart lines (schema.sh, cloud-update.sh, sync-status.sh) are
 gone with their scripts and may fail open (plugins/wiki/cloud/SETUP.md).
 
-The old line runs in bash (Git Bash on Windows) as Claude Code ran it,
-under each shell a hook may run it in (sh, bash, dash: its `exec bash`
-branch where `.` takes no arguments)."""
+The old line has two branches, by $BASH_VERSION: it runs under bash (Git
+Bash's sh is bash too) and under dash, where it is `exec bash`."""
 
 import json
 
@@ -17,18 +16,17 @@ import pytest
 from conftest import OLD_HOOK_LINES, PLUGIN_BASH, TESTS, copytree, posix
 from test_hooks_e2e import _command_shells
 
-PUSH = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": "/tmp"}).encode()
 LS = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/tmp"}).encode()
 TOMBSTONE = (b"wiki guard: this cloud environment's snapshot is too old; rebuild it (the plugin's "
              b"cloud/SETUP.md). Refusing (fail closed).\n")
 
 
-@pytest.mark.parametrize("shell", [pytest.param(e, id="hooks-skew/old-guard-" + n) for n, e in _command_shells()])
+@pytest.mark.parametrize("shell", [pytest.param(e, id="hooks-skew/old-guard-" + n) for n, e in _command_shells()
+                                   if n.endswith(("bash", "dash"))])
 def test_old_guard_line(shell, run, tmp_path):
     """The old guard line against the tombstone: exit 2 with its message,
-    nothing on stdout, for a push and for an ordinary command alike."""
+    nothing on stdout, for an ordinary command (it reads no input)."""
     gw = copytree(TESTS / "guard-wiki", tmp_path / "gw")
     env = dict(CLAUDE_PLUGIN_ROOT=PLUGIN_BASH, CLAUDE_PROJECT_DIR=posix(gw))
-    for data in (PUSH, LS):
-        r = run([shell, "-c", OLD_HOOK_LINES["guard"]], env=env, input=data)
-        assert (r.rc, r.out, r.err) == (2, b"", TOMBSTONE), r
+    r = run([shell, "-c", OLD_HOOK_LINES["guard"]], env=env, input=LS)
+    assert (r.rc, r.out, r.err) == (2, b"", TOMBSTONE), r
