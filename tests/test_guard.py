@@ -177,13 +177,14 @@ def test_no_push_first():
 @pytest.mark.checks("guard/model-callable")
 def test_model_callable():
     """The wiki.py commands a tool call may run, and run; never
-    install-source-file, hook or guard-canary. Each but run, expand-saved
-    and ontology names a former .sh script the guard refuses with the call form
-    (old_script)."""
+    install-source-file, hook or guard-canary. Each but run, expand-saved,
+    ontology and query names a former .sh script the guard refuses with the
+    call form (old_script)."""
     assert guard.MODEL_CALLABLE == {"ocr", "sync-status", "lint", "wiki-check", "sources",
-                                    "decode-download", "expand-saved", "file-snapshot", "save", "run", "ontology"}
+                                    "decode-download", "expand-saved", "file-snapshot", "save", "run", "ontology",
+                                    "query"}
     assert [guard.old_script("/x/scripts/%s.sh" % c) for c in sorted(guard.MODEL_CALLABLE)] == [
-        "" if c in ("run", "expand-saved", "ontology") else c for c in sorted(guard.MODEL_CALLABLE)]
+        "" if c in ("run", "expand-saved", "ontology", "query") else c for c in sorted(guard.MODEL_CALLABLE)]
     assert [guard.old_script(s) for s in ("scripts/lint.sh", "/x/myscripts/lint.sh", "/x/scripts/lint.py",
                                           "/x/scripts/run.sh", "/x/scripts/hook.sh", None)] == [
         "lint", "", "", "", "", ""]
