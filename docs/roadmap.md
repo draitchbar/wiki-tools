@@ -2,6 +2,12 @@
 
 The index of plans: what is in progress, what is planned, and what is parked, each with the trigger that would make it worth picking up. An item may be one line; a plan worked out in detail lives in its own file in `docs/plans/`, linked from the item, and is deleted when the work is done. The decisions behind what is built are in `docs/adr.md`. Small fixes and follow-ups are GitHub issues.
 
+**TL;DR**
+- In progress: only live checks are left of unattended ingest with `/wiki:clarify`; wikis in a cloud session work, with live checks and some open work left.
+- Next: **Engineering principles, enforced** goes before the first phase of **A wiki ontology**; **A team wiki for coding agents** comes after the ontology's first two phases.
+- Several other planned items still need a plan or a settled choice.
+- A parked item is picked up when its trigger occurs, not before.
+
 ## In progress
 
 - **Unattended ingest, `/wiki:clarify`** (`docs/adr.md`, 12): the user's live check in a wiki: an unattended ingest that raises each kind of question, `/wiki:clarify` answering and dismissing, and how `^[open: …]` renders in Obsidian (Live Preview, reading view, a table cell).

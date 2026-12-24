@@ -2,6 +2,12 @@
 
 Status: design, 2026-11-23, for a proof of concept, revised after an independent review against the code the same day. Nothing is built. The intent was settled with the owner question by question; the spike results are from throwaway wikis with made-up content (Claude Code 2.1.330, Linux).
 
+**TL;DR**
+- While researching, wiki A asks wiki B's agent. It works in B, under B's guard and an opt-in policy, and returns a cited answer; A never reads B's files.
+- The proof of concept is a wiki-local type, `wiki-agent`, with no plugin change, on Linux, and only in throwaway wikis until every stage 1 gate has passed.
+- Stage 1: B's agent reads only B's pages and `raw/`. Stage 2 adds B's own sources, which is the goal.
+- Main risk: the wrapper starts a nested session, which the guard refuses otherwise, so it checks B's session before handing over the task and refuses when a check fails.
+
 ## Goal
 
 While researching in wiki A, A's agent can ask wiki B's **agent** a question. B's agent works in B, under B's schema, guard and sources, researches what it needs and returns a cited answer. A never reads B's files.

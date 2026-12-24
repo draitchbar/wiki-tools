@@ -2,6 +2,13 @@
 
 The `wiki` plugin's skills, run in a wiki session. You start the ones marked *you*; Claude can't start them itself (`disable-model-invocation`). Claude may start the others when they fit.
 
+**TL;DR**
+- Set up a wiki with `/wiki:init`, add a source with `/wiki:add-source`, bind its reader with `/wiki:bind-reader` when the type is tool-neutral, then bring material in with `/wiki:ingest`.
+- `/wiki:lint` checks the whole wiki, `/wiki:audit` checks pages against their sources; both only offer fixes.
+- `/wiki:save` is the only push, and off until you turn it on.
+- Claude can start only `bind-reader`, `sync-status`, `research` and `save` itself; the others wait for you to type them.
+- With nobody to answer, a run leaves its questions in `open-questions.md`; `/wiki:clarify` goes through them with you.
+
 **The call form.** A skill names the plugin's scripts as `{wiki} <command> <args>` (for example `{wiki} sources list`, `{wiki} lint`, `{wiki} save --check`) and the plugin's files as `{plugin}/...`. The SessionStart context header gives both, filled in: `{plugin}` is the plugin's folder (quoted `'...'`), `{wiki}` is `<py> -I -S -X utf8 '<plugin>/scripts/wiki.py'` (`<py>` is `py -3` on Windows, `python3` elsewhere), which the guard recognises and lets through without a prompt (`docs/guard.md`, "The call form"). No skill has a `` !`cmd` `` line or `${CLAUDE_PLUGIN_ROOT}` for a script call, since Copilot CLI fills in neither, and a relative path starting with `_` or `-` is written with a leading `./`. No skill's `allowed-tools` names a plugin script (the `git`, `pdftotext` and `libreoffice` entries stay), and no skill or contract names a core `.sh` script (`tests/test_agent_files.py`). A path the call form can't carry (Claude's absolute `tool-results/*.bin`, a name with `( ) ' & !`) goes as the first line of a file below the wiki or the key's cache folder, passed as `'@<file>'` to `{wiki} ocr` or `{wiki} decode-download` (without `--key`, `{wiki} ocr`'s path file can only be below the wiki).
 
 **Manual-only skills** (`init`, `add-source`, `ingest`, `clarify`, `lint`, `audit`, `commit-themes`; `disable-model-invocation`) start with a line saying to run only when the user typed `/<name>` and otherwise to stop and ask: Copilot CLI refuses such a skill at its `skill` tool, but a model can read the skill file and follow it by hand. A test plan therefore marks starting them as the user's step.
@@ -34,5 +41,25 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 - **`/wiki:audit <page> …`:** extracts every checkable claim of each page, then runs one subagent per cited source (each read as its type's **Resolve citation** says; local files; URLs) to verify it against the source wording. Each page gets its own report, `outputs/audit-<slug>-YYYY-MM-DD.md`, one commit records them all, and fixes are only offered.
 
 ## Saving
+
+What one save does (`--check` and `--update` push nothing):
+
+```mermaid
+flowchart TD
+    %% part: save
+    start["save.py runs: /wiki:save<br/>or an unattended ingest"] --> checks{"Config, remote and<br/>host protection in order?"}
+    checks -->|"no"| refused["Nothing pushed:<br/>the commits stay local"]
+    checks -->|"yes"| merge["Fetch and merge<br/>the remote's branch"]
+    merge -->|"conflict"| rules["Fixed rules resolve what they decide<br/>(save_merge.py, merge_rules.py)"]
+    rules --> claude["Claude resolves the rest,<br/>logs and commits the merge"]
+    claude -->|"save again"| start
+    merge -->|"no conflict"| paths{"Which paths<br/>changed?"}
+    paths -->|"content, or allowed by you"| push["Pushed to<br/>the default branch"]
+    paths -->|"symlink or submodule"| refused
+    paths -->|"needs permission, attended"| ask["Claude shows the diff,<br/>the guard asks you"]
+    ask -->|"yes: save --allow"| start
+    ask -->|"no"| refused
+    paths -->|"needs permission, unattended"| held["Pushed to a holding branch,<br/>for you to merge"]
+```
 
 `/wiki:save` runs `{wiki} save` and acts on its exit code: 0 saved (or nothing new), 1 refused, 3 a merge conflict left in progress (save first resolves what the rules below decide and prints a `resolved: <path>: <rule>` line per file it resolved whole; Claude resolves the rest). A permission refusal lists the commits it asks about as `commit:` lines. A refusal is shown with its fix and never worked around; most are yours to fix (the config, the remote, the host's protection). The conflict rules: `raw/sync-log.md` takes each source's state lines from the side with the later history row (the remote's on the same date) and keeps both sides' history rows; `raw/state/*.tsv` keeps both sides' rows (a URI with two different tokens is checked again by the next ingest); `open-questions.md` keeps both sides' blocks (a duplicate ID is renumbered); pages and `wiki/index.md` combine both sides, and two figures for one fact are both kept and raise a `conflict` question; anything else is combined, or else the remote's version is kept and what was dropped is recorded. Each merge gets a `## YYYY-MM-DD | merge | <files>` entry in `wiki/log.md`, one line per file, those save resolved included. Save leaves to Claude what no rule decides: page bodies, index rows for one page with different summaries, a history row edited on both sides, newest-first history tables, protected files and files with CRLF line endings. A conflict in a protected file (`.claude/…`) is yours to resolve.
