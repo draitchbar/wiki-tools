@@ -209,7 +209,8 @@ def test_held_merged(wk):
     git(wk.other, "push", "-q", "origin", "HEAD:main")
     r = wk.save("--update", "--unattended")
     assert r.rc == 0, r
-    assert so(r).startswith("updated main: ")
+    assert so(r) == "updated main: ff\n"
+    assert wk.head() == wk.remote()
 
 
 @pytest.mark.checks("save/hold-name-exact")

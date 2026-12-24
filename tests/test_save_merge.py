@@ -242,12 +242,15 @@ def test_conflict_style_zdiff3(setup):
     assert (wk.w / "raw/sync-log.md").read_bytes() == SYNC_DONE.encode()
 
 
-@pytest.mark.checks("save/resolve-unattended")
-def test_resolved_unattended(setup):
+@pytest.mark.parametrize("args", [
+    pytest.param(["--unattended"], id="save/resolve-unattended"),
+    pytest.param(["--update", "--unattended"], id="save/resolve-update-unattended"),
+])
+def test_resolved_unattended(args, setup):
     """The other forms: test_sync_log_resolved (plain), test_partial
     (--allow), test_stage_literal (--update)."""
     wk = setup({"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
-    r = wk.save("--unattended")
+    r = wk.save(*args)
     assert r.rc == 3, r
     assert so(r) == "resolved: wiki/index.md: %s\n" % merge_rules.RULE_INDEX
     assert unmerged(wk) == ""
