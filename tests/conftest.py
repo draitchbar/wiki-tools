@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -150,8 +151,10 @@ def work_tree(root):
     .git file on the way up (a bare repository, a part of a .git folder,
     core.bare, core.worktree, a submodule, a junk .git file, a HEAD that is
     no ref, inside .git), another git on PATH, GIT_DIR and the like. Not
-    covered: safe.directory (a repository of another owner, which git
-    refuses), and on Windows a junction or a `subst` drive."""
+    covered, where git refuses and this answers: safe.directory (a
+    repository of another owner), a value in the repository's config that
+    git rejects (core.filemode = maybe), a broken user or system config; and
+    on Windows a junction or a `subst` drive."""
     if _GIT is None or _git_on(os.environ.get("PATH", "")) != _GIT or any(v in os.environ for v in _GIT_FINDS):
         return None
     ceilings = os.environ.get("GIT_CEILING_DIRECTORIES", "")
@@ -169,8 +172,9 @@ def work_tree(root):
         while True:
             g = os.path.join(d, ".git")
             if os.path.isdir(g):
-                if os.listdir(g):  # git passes over an empty one
-                    return posix(d) if _plain_repository(g, g) else None
+                has = os.listdir(g)
+                if has:  # git passes over an empty one
+                    return posix(d) if "commondir" not in has and _plain_repository(g, g) else None
             elif os.path.lexists(g):
                 m = re.fullmatch(rb"gitdir: ([^\r\n]+)[\r\n]*", _read(g))
                 gd = os.path.join(d, os.fsdecode(m.group(1))) if m else ""
@@ -1020,21 +1024,40 @@ def _makes_short_names(d):
     return bool(short_name(probe))
 
 
+def _remove(d):
+    """shutil.rmtree, also of read-only files (git's objects), which Windows
+    won't delete; what still can't be deleted stays."""
+    def writable(func, path, _):
+        try:
+            os.chmod(path, stat.S_IRWXU)
+            func(path)
+        except OSError:
+            pass
+    # onerror is deprecated from 3.12 on, onexc new in it.
+    shutil.rmtree(d, **{"onexc" if sys.version_info >= (3, 12) else "onerror": writable})
+
+
 @pytest.fixture(scope="session")
 def short_names_tmp(tmp_path_factory):
     """short_names_tmp(name) -> a new folder on a volume that makes 8.3
     names: in pytest's temp folder, or else in the system's (pytest's may be
     on a drive without them). Neither: skip, but fail in CI, which must not
     lose these tests unseen. Off Windows always pytest's."""
-    if not IS_WIN or _makes_short_names(tmp_path_factory.mktemp("short-names")):
-        yield tmp_path_factory.mktemp
+    yield from _short_names(tmp_path_factory.mktemp)
+
+
+def _short_names(mktemp):
+    """short_names_tmp's body, over pytest's mktemp."""
+    if not IS_WIN or _makes_short_names(mktemp("short-names")):
+        yield mktemp
         return
-    d = tempfile.mkdtemp(prefix="wiki-tests-")
+    # The long spelling: the system's temp folder may be named by an 8.3 one.
+    d = os.path.realpath(tempfile.mkdtemp(prefix="wiki-tests-"))
     found = _makes_short_names(d)
 
     def new(name):
         if not found:
             (pytest.fail if os.environ.get("CI") else pytest.skip)("no volume here makes 8.3 names")
-        return Path(tempfile.mkdtemp(prefix=name + "-", dir=d))
+        return Path(os.path.realpath(tempfile.mkdtemp(prefix=name + "-", dir=d)))
     yield new
-    shutil.rmtree(d, ignore_errors=True)
+    _remove(d)
