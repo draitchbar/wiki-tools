@@ -11,10 +11,22 @@ import json
 import sys
 
 import pytest
-
 import readers
 import sourcelib
-from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, home_env, posix, write
+
+from conftest import (
+    GMAIL_DENY,
+    GMAIL_OPS,
+    GMAIL_T,
+    PLUGIN,
+    TESTS,
+    cloud_on,
+    copytree,
+    git,
+    home_env,
+    posix,
+    write,
+)
 
 GC = "mcp__Gmail__"
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}

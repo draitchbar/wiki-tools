@@ -18,7 +18,19 @@ import contract
 import pytest
 import wiki
 
-from conftest import IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, call_main, copytree, git, posix, write
+from conftest import (
+    IS_WIN,
+    PLUGIN,
+    PLUGIN_BASH,
+    PLUGIN_P,
+    SCRIPTS,
+    TESTS,
+    call_main,
+    copytree,
+    git,
+    posix,
+    write,
+)
 
 WIKI_PY = posix(SCRIPTS / "wiki.py")
 HERE = posix(SCRIPTS)

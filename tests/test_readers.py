@@ -10,13 +10,13 @@ PATH. Made-up servers only (`ex_*`, paired in a test plugin's
 connectors.md, and the plugin server `rdr`); the real plugin only where
 today's output is pinned."""
 
-import pytest
-
 import contract
+import pytest
 import reader_checks
 import readers
 import sourcelib
 import wiki_settings
+
 from conftest import PLUGIN, TESTS, posix, write
 
 SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
@@ -368,8 +368,8 @@ def test_cursor_group_out_holds_required(tmp_path):
     pytest.param(GROUPS, OPS, "tools", [], id="groups-ok"),
     pytest.param(GROUPS, (), "script", ["only access: tools lists 'cursor_groups'"], id="groups-not-tools"),
     pytest.param("cursor_groups:\n  - posts: list posts\n", OPS, "tools",
-                 ["cursor_groups item 'posts: list posts' must be '<name>: <operation>, <operation>... "
-                  "(<state field>)'"], id="groups-shape"),
+                 [("cursor_groups item 'posts: list posts' must be '<name>: <operation>, <operation>... "
+                   "(<state field>)'")], id="groups-shape"),
     pytest.param(GROUPS + "  - posts: search (cursor)\n", OPS, "tools", ["cursor group 'posts' is listed twice"],
                  id="groups-name-twice"),
     pytest.param("cursor_groups:\n  - posts: list posts, nope (cursor)\n", OPS, "tools",
@@ -418,8 +418,8 @@ def test_collision(wiki):
     wiki.inst("b", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp:ex/a-b-c @copilot"])
     wiki.inst("c", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"])
     assert errors(wiki, "a") == [COLLIDE]
-    assert errors(wiki, "b") == ["mcp:ex/a-b-c and mcp:ex-a/b-c both have the Copilot name ex-a-b-c; rename one "
-                                 "server and bind it again"]          # this instance's item first
+    assert errors(wiki, "b") == [("mcp:ex/a-b-c and mcp:ex-a/b-c both have the Copilot name ex-a-b-c; rename one "
+                                  "server and bind it again")]          # this instance's item first
     assert errors(wiki, "c") == []
     ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "a", wiki.plugin)
     assert not ok and errs == ["%s/a.md: %s" % (contract.instance_dir(wiki.root), COLLIDE)]
@@ -482,8 +482,8 @@ def test_copilot_marker_mix(wiki):
     wiki.inst("b", ["search: mcp__ex_srv__find", "read item: mcp__ex_local__r"])
     wiki.inst("c", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"],
               deny=["mcp:ex_srv/find @copilot"])
-    want = ["mcp:ex_srv/find is bound with @copilot in a and without it in b: Claude has this server, so drop "
-            "the marker"]
+    want = [("mcp:ex_srv/find is bound with @copilot in a and without it in b: Claude has this server, so drop "
+             "the marker")]
     assert errors(wiki, "a") == want
     assert errors(wiki, "b") == want
     assert errors(wiki, "c") == []
@@ -564,8 +564,8 @@ def test_install_errors_deny(tmp_path):
     new = posix(write(tmp_path / "n.md", "---\nreader_deny:\n  - mcp:ex_GITHUB/push\n  - mcp__ex__w\n---\n"))
     cur = posix(write(tmp_path / "c.md", "---\nreader_deny:\n  - mcp:ex_GITHUB/push\n---\n"))
     assert reader_checks.install_errors(new, None) == [
-        "reader_deny item 'mcp:ex_GITHUB/push' names a GitHub server; GitHub tools are refused by the guard and "
-        "can't be bound"]
+        ("reader_deny item 'mcp:ex_GITHUB/push' names a GitHub server; GitHub tools are refused by the guard and "
+         "can't be bound")]
     assert reader_checks.install_errors(new, cur) == []
 
 
@@ -642,8 +642,8 @@ def test_show_lines_new_forms(tmp_path, on):
         "Reader tools and their cloud names (the plugin's sources/connectors.md):",
         "- search: mcp:ex_local/find (mcp__ex_local__find); cloud: mcp__ex_cloud__find",
         "- read item: mcp__ex_local__r; cloud: mcp__ex_cloud__r",
-        "- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run); cloud: denied (mcp__ex_cloud__run; the "
-        "limit holds only under the bound name)",
+        ("- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run); cloud: denied (mcp__ex_cloud__run; the "
+         "limit holds only under the bound name)"),
         "Reader items in this session (claude-local):",
         "- search: mcp:ex_local/find: configured, unverified; Copilot: ex_local-find",
         "- search: mcp:ex_cp/find @copilot: not usable (@copilot: a server only Copilot has); Copilot: ex_cp-find",
@@ -670,8 +670,8 @@ def test_show_lines_cloud_off(tmp_path, monkeypatch):
     c = contract.contract(GUARD_WIKI, "gmail", posix(PLUGIN))
     on_lines = _edge_block()
     off = readers.show_lines(GUARD_WIKI, posix(PLUGIN), f, c, LOCAL)
-    assert off == ["Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
-        "except the denies a limited tool still needs):"] + [
+    assert off == [("Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
+         "except the denies a limited tool still needs):")] + [
         ln.split("; cloud: ")[0] for ln in on_lines[1:]], off
     assert not any("cloud:" in ln or "mcp__Gmail__" in ln for ln in off), off
     w = Wiki(tmp_path, contract_text(extra="probe: list posts, search\n"))
@@ -679,12 +679,12 @@ def test_show_lines_cloud_off(tmp_path, monkeypatch):
                      "read item: plugin:read", "list posts: mcp:ex_local/run name=posts", "list posts: x:y"])
     got = readers.show_lines(w.root, w.plugin, f, w.c, LOCAL)
     assert got[:4] == [
-        "Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
-        "except the denies a limited tool still needs):",
+        ("Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
+         "except the denies a limited tool still needs):"),
         "- search: mcp:ex_local/find (mcp__ex_local__find)",
         "- read item: mcp__ex_local__r",
-        "- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run); "
-        "cloud: denied (mcp__ex_cloud__run; the limit holds only under the bound name)"], got
+        ("- list posts: mcp:ex_local/run name=posts (mcp__ex_local__run); "
+         "cloud: denied (mcp__ex_cloud__run; the limit holds only under the bound name)")], got
     assert got[4] == "Reader items in this session (claude-local):", got
 
 

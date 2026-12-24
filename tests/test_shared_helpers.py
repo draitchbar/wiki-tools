@@ -14,8 +14,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
-
 import copilot_allows
 import decode_download
 import expand_saved
@@ -25,12 +23,14 @@ import hookjson
 import install_source
 import lint
 import ocr
+import pytest
 import sourcelib
-import sources
 import wiki_check
-import conftest
-from conftest import IS_WIN, SCRIPTS, call_main, cloud_on, git, msys, norm, posix, short_name, write
 from sourcelib import home
+
+import conftest
+import sources
+from conftest import IS_WIN, SCRIPTS, call_main, cloud_on, git, msys, norm, posix, short_name, write
 
 pytestmark = pytest.mark.usefixtures("real_git")
 

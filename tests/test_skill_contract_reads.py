@@ -34,11 +34,11 @@ OLD = [re.compile(p) for p in (
 # for each pattern above.
 OLD_TEXT = [
     # research/SKILL.md, setup step 2
-    "2. Run `{wiki} sources show <key>`. It prints the instance and its contract. If it refuses, "
-    "or the contract isn't `mode: research`, stop and tell the user",
+    ("2. Run `{wiki} sources show <key>`. It prints the instance and its contract. If it refuses, "
+     "or the contract isn't `mode: research`, stop and tell the user"),
     # ingest/SKILL.md, step 3
-    "run `{wiki} sources show <key>`. It prints the instance file (parameters, agreed state fields) "
-    "and the type's contract (`SOURCE.md`).",
+    ("run `{wiki} sources show <key>`. It prints the instance file (parameters, agreed state fields) "
+     "and the type's contract (`SOURCE.md`)."),
     # clarify/SKILL.md, step 1
     "(`{wiki} sources show <key>` prints the contract; for an `access: tools` source",
     # .claude/skills/new-source-type/SKILL.md

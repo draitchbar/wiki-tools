@@ -8,10 +8,24 @@ import subprocess
 import pytest
 import save
 
-from conftest import PLUGIN, cloud_on, git, posix, write
 import save_wiki
-from save_wiki import (GH_URL, START, Wiki, call_in, check, counted, fake_run, file_url, names, out, refused, se, so,
-                       stub_git)
+from conftest import PLUGIN, cloud_on, git, posix, write
+from save_wiki import (
+    GH_URL,
+    START,
+    Wiki,
+    call_in,
+    check,
+    counted,
+    fake_run,
+    file_url,
+    names,
+    out,
+    refused,
+    se,
+    so,
+    stub_git,
+)
 
 # save_wiki's fixtures, which pytest looks up in this module.
 fakebin, built, wk, ghw, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.ghw, save_wiki.calls
@@ -126,8 +140,8 @@ def test_off_flat_format(tmp_path):
     section: off, with a pointer to the section."""
     reason, details = config_refusal(tmp_path, {"enabled": True, "url": GH_URL, "base": "main"})
     assert reason == "saving is off for this wiki (no `save` section in .claude/settings.wiki.json)"
-    assert details == ("Move `enabled`, `url`, `base` under `save` (you, not Claude): saving reads only that "
-                       "section.",)
+    assert details == (("Move `enabled`, `url`, `base` under `save` (you, not Claude): saving reads only that "
+                        "section."),)
 
 
 @pytest.mark.parametrize("data", [

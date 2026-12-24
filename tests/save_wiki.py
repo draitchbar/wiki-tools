@@ -48,7 +48,7 @@ import types
 import pytest
 import save
 
-from conftest import IS_WIN, NO_MAINTENANCE, call_main, PLUGIN_BASH, TESTS, git, norm, posix, write
+from conftest import IS_WIN, NO_MAINTENANCE, PLUGIN_BASH, TESTS, call_main, git, norm, posix, write
 
 FAKE_GH = TESTS / "sources" / "save" / "fake_gh.py"
 GH_URL = "https://github.com/example/wiki"

@@ -298,8 +298,8 @@ def _out(r, t):
                     "file-snapshot/refuse-unknown-op", "file-snapshot/refuse-no-op", "file-snapshot/refuse-clear-merge")
 def test_usage_ops(fs):
     t, _, _, fss = fs
-    assert _out(fss("teams"), t) == (1, "", "file-snapshot: usage: {wiki} file-snapshot <key> "
-                                            "<compare|save|clear> [--merge]\n")
+    assert _out(fss("teams"), t) == (1, "", ("file-snapshot: usage: {wiki} file-snapshot <key> "
+                                             "<compare|save|clear> [--merge]\n"))
     assert _out(fss("teams", "delete"), t) == (
         1, "", "file-snapshot: operation 'delete' is not allowed; ops are: compare save clear\n")
     assert _out(fss("teams", "clear", "--merge"), t) == (

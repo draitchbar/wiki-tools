@@ -14,11 +14,21 @@ import sys
 
 import install_source
 import pytest
-
 from wiki_settings import CLOUD_NOTE
 
-from conftest import (GMAIL_READER, PLUGIN_BASH, SCRIPTS_P, TESTS, Story, call_main, cloud_on, git, posix,
-                      story_assert, write)
+from conftest import (
+    GMAIL_READER,
+    PLUGIN_BASH,
+    SCRIPTS_P,
+    TESTS,
+    Story,
+    call_main,
+    cloud_on,
+    git,
+    posix,
+    story_assert,
+    write,
+)
 
 # The user's line: the call form, the content on stdin.
 ISF = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "install-source-file"]

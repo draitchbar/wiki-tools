@@ -10,11 +10,11 @@ import subprocess
 
 import merge_rules
 import pytest
-
 import save
 import save_merge
-from conftest import IS_WIN, call_main, git, posix, write
+
 import save_wiki
+from conftest import IS_WIN, call_main, git, posix, write
 from save_wiki import Wiki, check, conflict_style, counted, fake_run, out, se, so, stub_git
 
 # save_wiki's fixtures, which pytest looks up in this module.

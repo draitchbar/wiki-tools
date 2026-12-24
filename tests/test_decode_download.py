@@ -472,8 +472,8 @@ def test_decode_internal_error(dd, dw, monkeypatch):
 @pytest.mark.boundary("decode-download/boundary-mount-path", BOUNDARY["decode-download/boundary-mount-path"])
 def test_decode_mount_path(dd):
     r = dd("gmail", "/tmp/nosuch.b64", "a.drawio")
-    assert (r.rc, r.out, r.err.decode()) == (1, b"", "decode-download: /tmp/nosuch.b64 is a Git Bash path, which "
-                                             "Python on Windows can't use; hand it over as `pwd -W` prints it\n"), r
+    assert (r.rc, r.out, r.err.decode()) == (1, b"", ("decode-download: /tmp/nosuch.b64 is a Git Bash path, which "
+                                              "Python on Windows can't use; hand it over as `pwd -W` prints it\n")), r
 
 
 @pytest.mark.checks("decode-download/boundary-wiki-py")
@@ -510,10 +510,10 @@ def test_core_input_file(dw, monkeypatch):
     assert decode_download.input_file(w, "gmail", "./in/a.b64") == w + "/in/a.b64"
     assert decode_download.input_file(w, "gmail", "c.b64") == home + "/.cache/wiki-sources/iw/gmail/c.b64"
     assert decode_download.input_file(w, "gmail", d + "/plain.b64") == d + "/plain.b64"
-    for inp, msg in [("in/../in/a.b64", "the input file must be a path below the wiki or the cache folder of "
-                                        "gmail, without '.' or '..' segments."),
-                     ("./", "the input file must be a path below the wiki or the cache folder of "
-                            "gmail, without '.' or '..' segments."),
+    for inp, msg in [("in/../in/a.b64", ("the input file must be a path below the wiki or the cache folder of "
+                                         "gmail, without '.' or '..' segments.")),
+                     ("./", ("the input file must be a path below the wiki or the cache folder of "
+                             "gmail, without '.' or '..' segments.")),
                      ("nosuch.b64", "no input file 'nosuch.b64' below the wiki or the cache folder of gmail"),
                      (d + "/nosuch.b64", "no input file '%s/nosuch.b64'" % d)]:
         with pytest.raises(decode_download.Die) as e:

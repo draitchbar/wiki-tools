@@ -267,8 +267,8 @@ def test_ocr_git_bash_drive(run_ocr, ow):
 @pytest.mark.checks("ocr/refuse-mount-path")
 def test_ocr_mount_path(run_ocr):
     r, side = run_ocr("/tmp/x.pdf")
-    assert (r.rc, r.out, r.err.decode()) == (1, b"", "ocr: /tmp/x.pdf is a Git Bash path, which Python on "
-                                             "Windows can't use; hand it over as `pwd -W` prints it\n"), r
+    assert (r.rc, r.out, r.err.decode()) == (1, b"", ("ocr: /tmp/x.pdf is a Git Bash path, which Python on "
+                                              "Windows can't use; hand it over as `pwd -W` prints it\n")), r
     assert side == {}
 
 
@@ -328,8 +328,8 @@ def test_ocr_cwd_seam(run_ocr, ow, monkeypatch):
     t = ow[0]
     monkeypatch.setattr(ocr.shutil, "which", lambda name: posix(t / "ocrw/sub/ocrmypdf"))
     r, side = run_ocr("scan.pdf", cwd="ocrw/sub")
-    assert (r.rc, r.out, norm(r.err, t)) == (1, b"", "ocr: ocrmypdf was found only in the current folder "
-                                             "(@TMP@/ocrw/sub/ocrmypdf); it must be on PATH.\n"), r
+    assert (r.rc, r.out, norm(r.err, t)) == (1, b"", ("ocr: ocrmypdf was found only in the current folder "
+                                              "(@TMP@/ocrw/sub/ocrmypdf); it must be on PATH.\n")), r
     assert side == {}
 
 

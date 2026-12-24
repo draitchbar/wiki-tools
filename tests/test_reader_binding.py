@@ -8,11 +8,23 @@ the tests marked boundary also run through the call form, in both modes
 
 import json
 
-import pytest
-
 import contract
+import pytest
 import sourcelib
-from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, home_env, posix, write
+
+from conftest import (
+    GMAIL_DENY,
+    GMAIL_OPS,
+    GMAIL_T,
+    PLUGIN,
+    TESTS,
+    cloud_on,
+    copytree,
+    git,
+    home_env,
+    posix,
+    write,
+)
 
 JIRA = posix(PLUGIN / "sources" / "jira" / "SOURCE.md")
 GMAIL = posix(PLUGIN / "sources" / "gmail" / "SOURCE.md")

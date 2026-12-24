@@ -470,8 +470,8 @@ def test_k3_greps_whole_tree_scoped_and_bulk_are_counted(tmp_path):
         (bash(f"{g} grep abc -l 'foo' ."), hit, False),
         (bash(f"{g} grep abc 'foo' -x 'app/test/*'"), hit, False),
         (bash(f"{g} grep abc --bulk 'foo' '*.json'"), hit, False),
-        (bash(f"{g} grep abc --bulk 'foo' -C 11"), "Exit code 1\ncodebase: '11': -C takes a number of lines from 0 "
-         "to 10 (at most 10 lines of context; for more, show the range).", True),
+        (bash(f"{g} grep abc --bulk 'foo' -C 11"), ("Exit code 1\ncodebase: '11': -C takes a number of lines from 0 "
+          "to 10 (at most 10 lines of context; for more, show the range)."), True),
         (bash(f"{g} files abc 'Foo'"), "@abc123456789 files Foo in .\nno matches", False),
     )
     assert (cells["wrapper"], cells["whole_greps"], cells["grep_s"]) == ("7", "3", "15")
@@ -517,30 +517,30 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     ("codebase: -x needs a path after it.", True),
     ("codebase: -A needs a number of lines after it.", True),
     ("codebase: -n needs a number of commits after it.", True),
-    ("codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that "
-     "starts with - starts with a bracket instead: '[-]x'); for anything else see the contract.", True),
-    ("codebase: '-v': files takes -i and -e '<regex>' (a regex that starts with - starts with a bracket instead: "
-     "'[-]x'); for anything else see the contract.", True),
-    ("codebase: '@p.txt': files takes no pattern file; give each alternative in its own -e, and a regex that starts "
-     "with @ too: -e '@p.txt'.", True),
-    ("codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
-     "range).", True),
+    (("codebase: '-q': grep takes -i -l -n -w -F, -A/-B/-C <n>, -x '<path>', --bulk and -e '<regex>' (a regex that "
+      "starts with - starts with a bracket instead: '[-]x'); for anything else see the contract."), True),
+    (("codebase: '-v': files takes -i and -e '<regex>' (a regex that starts with - starts with a bracket instead: "
+      "'[-]x'); for anything else see the contract."), True),
+    (("codebase: '@p.txt': files takes no pattern file; give each alternative in its own -e, and a regex that starts "
+      "with @ too: -e '@p.txt'."), True),
+    (("codebase: '11': -C takes a number of lines from 0 to 10 (at most 10 lines of context; for more, show the "
+      "range)."), True),
     ("codebase: at most 10 -x exclusions.", True),
     ("codebase: at most 10 pathspecs.", True),
     ("codebase: at most 20 -e patterns.", True),
     ("codebase: -l takes no -C: it prints file names only; leave one of them out.", True),
-    ("codebase: -e after 'x': 'grep' takes every -e before the pathspecs, and with a -e every other argument after "
-     "<rev> is a pathspec.", True),
+    (("codebase: -e after 'x': 'grep' takes every -e before the pathspecs, and with a -e every other argument after "
+      "<rev> is a pathspec."), True),
     ("codebase: 'grep' takes a regex after <rev>: '<regex>', or -e '<regex>' (several).", True),
     ("codebase: 'files' takes a <rev> first, got none. usage: git.py <key> <status|files> [args]", True),
-    ("codebase: '[' is not a regex Python's re can compile (unterminated character set at position 0); files takes "
-     "Python's regexes, not git's.", True),
-    ("codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) and no other flag; for anything "
-     "else see the contract.", True),
-    ("codebase: '51': log -n takes a number of commits from 1 to 50 (at most 50 commits per call; narrow the path or "
-     "the range for older ones).", True),
-    ("codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
-     "'<path>#Lx-Ly'; for anything else see the contract.", True),
+    (("codebase: '[' is not a regex Python's re can compile (unterminated character set at position 0); files takes "
+      "Python's regexes, not git's."), True),
+    (("codebase: '--oneline': log takes -n <k> (the newest k commits, k from 1 to 50) and no other flag; for anything "
+      "else see the contract."), True),
+    (("codebase: '51': log -n takes a number of commits from 1 to 50 (at most 50 commits per call; narrow the path or "
+      "the range for older ones)."), True),
+    (("codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or as two numbers, or on it as "
+      "'<path>#Lx-Ly'; for anything else see the contract."), True),
     ("codebase: '2 L3': 'show' takes the range as Lx-Ly or as two line numbers (show <rev> '<path>' 160 200).", True),
     ("codebase: 'show' takes 2 to 4 arguments, got 5. usage: git.py <key> <status|show> [args]", True),
     ("codebase: 'L5' is not a line range Lx-Ly.", True),
@@ -555,13 +555,13 @@ def test_guard_and_wrapper_refusals_are_counted_apart_and_summed(tmp_path):
     ("codebase: 'x/y' does not exist at abc123456789.", False),
     ("codebase: 'abc' is not a commit in this clone (fetch first?).", False),
     ("codebase: fetch from 'origin' failed (using the user's git credentials; started 2026-12-01 09:00).", False),
-    ("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: early EOF. "
-     "See git's message above.", False),
+    (("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: early EOF. "
+      "See git's message above."), False),
     ("codebase: git cat-file failed: fatal: bad object", False),
     ("codebase: git grep failed: fatal: command line, '[': Unmatched [", False),
     # git's own words may hold a refusal wording: still no refusal by the wrapper
-    ("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: transport "
-     "'file' not allowed. See git's message above.", False),
+    (("codebase: fetch from 'origin' failed (using gh account reader; started 2026-12-01 09:00): fatal: transport "
+      "'file' not allowed. See git's message above."), False),
     ("codebase: git grep failed: fatal: option -e takes a pattern, at most one", False),
     ("codebase: git cat-file failed: fatal: --batch takes no arguments", False),
     ("codebase: no instance 'code' (sources/code.md) in this wiki.", False),

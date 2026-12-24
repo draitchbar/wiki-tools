@@ -5,10 +5,10 @@ rules of (its frontmatter: test_agent_files.py)."""
 
 import re
 
-import pytest
-
 import contract
+import pytest
 import sourcelib
+
 from conftest import PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 
 SOURCES = PLUGIN / "sources"

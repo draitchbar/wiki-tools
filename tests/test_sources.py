@@ -12,12 +12,28 @@ wiki.py does (a launcher call is slow on Windows, #123)."""
 import re
 import sys
 
-import pytest
-
 import contract
+import pytest
 import sourcelib
+
 import sources
-from conftest import IS_WIN, PLUGIN, PLUGIN_BASH, TESTS, Story, call_main, cloud_on, copytree, git, msys, norm, posix, recorded, story_assert, write
+from conftest import (
+    IS_WIN,
+    PLUGIN,
+    PLUGIN_BASH,
+    TESTS,
+    Story,
+    call_main,
+    cloud_on,
+    copytree,
+    git,
+    msys,
+    norm,
+    posix,
+    recorded,
+    story_assert,
+    write,
+)
 
 HOST = {"linux": "linux", "darwin": "macos"}.get(sys.platform, "windows")
 OTHER = "macos" if HOST == "linux" else "linux"
@@ -28,8 +44,8 @@ LIST_ETC = [
     ("list-standard", "- gmail: type gmail (standard), valid, available here: yes, last checked: 2026-10-01", ["list"]),
     ("list-local", "- books: type bookish (local), valid", ["list"]),
     ("list-no-state", "last checked: no last_checked_scans line", ["list"]),
-    ("list-manual", "- web: manual key (no source file; enters via raw/ or user statements; /wiki:ingest "
-                    "cannot read it), last checked: 2026-10-02", ["list"]),
+    ("list-manual", ("- web: manual key (no source file; enters via raw/ or user statements; /wiki:ingest "
+                     "cannot read it), last checked: 2026-10-02"), ["list"]),
     ("show-header", "Source scans: valid", ["show", "scans"]),
     ("show-instance", "  - ~/Pictures/Receipts", ["show", "scans"]),
     # show ends with the contract's section names and how to read them,
@@ -75,10 +91,10 @@ LIST_ETC = [
     ("show-reader-valid", "Source tracker: valid", ["show", "tracker"]),
     # An access: tools instance without a reader binding: Check is needed
     # at every ingest until it is bound, not only after the file changed.
-    ("show-unbound-check", "Check needed: proton-files names no tools (access: tools) and this instance "
-     "has no reader binding yet; /wiki:bind-reader proton drafts it.", ["show", "proton"]),
-    ("list-research", '- code: type codebase (standard), research (/wiki:research code "<question>"; '
-                      'not ingested), valid', ["list"]),
+    ("show-unbound-check", ("Check needed: proton-files names no tools (access: tools) and this instance "
+      "has no reader binding yet; /wiki:bind-reader proton drafts it."), ["show", "proton"]),
+    ("list-research", ('- code: type codebase (standard), research (/wiki:research code "<question>"; '
+                       'not ingested), valid'), ["list"]),
     ("catalog-codebase", "- codebase (standard, filesystem): Codebase", ["catalog"]),
     # ms-teams (access: tools): only the walk file's cache rule; teams's
     # binding gives the connector's rules, Outlook and people tools denied.
@@ -145,17 +161,17 @@ NOTES = [
 # say it needs binding again, not a first binding. A `## Reader` inside a
 # fenced code block doesn't count.
 PROSE = [
-    ("show-prose-check", "Check needed: proton-files names no tools (access: tools) and this instance's reader "
-     "binding is in prose only (a '## Reader' section, no 'reader' list); run /wiki:bind-reader pdocs again to "
-     "make it machine-readable.", ["show", "pdocs"]),
+    ("show-prose-check", ("Check needed: proton-files names no tools (access: tools) and this instance's reader "
+      "binding is in prose only (a '## Reader' section, no 'reader' list); run /wiki:bind-reader pdocs again to "
+      "make it machine-readable."), ["show", "pdocs"]),
     ("show-fenced-unbound", "this instance has no reader binding yet; /wiki:bind-reader pfence drafts it.",
      ["show", "pfence"]),
-    ("settings-prose-key", "adds the reader's rules; bound in prose only (a '## Reader' section, no 'reader' "
-     "list): pdocs (/wiki:bind-reader <key> again makes it machine-readable). How read-only",
+    ("settings-prose-key", ("adds the reader's rules; bound in prose only (a '## Reader' section, no 'reader' "
+      "list): pdocs (/wiki:bind-reader <key> again makes it machine-readable). How read-only"),
      ["settings", "proton-files", "--key", "pdocs"]),
-    ("settings-prose-all", "adds the reader's rules; not bound yet: pfence, proton (/wiki:bind-reader <key> "
-     "drafts it); bound in prose only (a '## Reader' section, no 'reader' list): pdocs (/wiki:bind-reader <key> "
-     "again makes it machine-readable). How read-only", ["settings"]),
+    ("settings-prose-all", ("adds the reader's rules; not bound yet: pfence, proton (/wiki:bind-reader <key> "
+      "drafts it); bound in prose only (a '## Reader' section, no 'reader' list): pdocs (/wiki:bind-reader <key> "
+      "again makes it machine-readable). How read-only"), ["settings"]),
 ]
 SHADOW = [
     ("shadow-fix-order", "delete the folder .claude/sources/types/onenote/", ["contract", "onenote"]),

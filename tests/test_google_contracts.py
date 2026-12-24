@@ -18,7 +18,19 @@ import pytest
 import reader_checks
 import readers
 import sourcelib
-from conftest import GMAIL_DENY, GMAIL_OPS, GMAIL_T, PLUGIN, TESTS, cloud_on, copytree, git, posix, write
+
+from conftest import (
+    GMAIL_DENY,
+    GMAIL_OPS,
+    GMAIL_T,
+    PLUGIN,
+    TESTS,
+    cloud_on,
+    copytree,
+    git,
+    posix,
+    write,
+)
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 FIXTURE = json.loads((TESTS / "fixtures" / "google-mcp" / "tools.json").read_text(encoding="utf-8"))

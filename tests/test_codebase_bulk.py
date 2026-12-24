@@ -10,7 +10,7 @@ line, so a grep for it shows what was searched. git's own command lines
 are recorded at gitrepo's subprocess.Popen (git runs as a process; nothing
 else does)."""
 
-import hashlib
+import hashlib  # noqa: I001  # gitgrep needs codebase_story's sys.path
 
 import pytest
 

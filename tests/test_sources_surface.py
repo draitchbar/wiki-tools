@@ -11,11 +11,11 @@ depends on the machine (their states are test_readers.py's)."""
 
 import install_source
 import pytest
-
-import sources
 import sourcelib
 import wiki as wiki_py
 import wiki_settings
+
+import sources
 from conftest import GMAIL_READER, PLUGIN_BASH, call_main, cloud_on, git, posix, write
 
 COPILOT = {"COPILOT_CLI": "1"}

@@ -10,8 +10,8 @@ import time
 
 import expand_saved
 import pytest
-import test_decode_download as tdd
 
+import test_decode_download as tdd
 from conftest import norm, posix, write
 
 # test_decode_download's wiki and fake temp folder (fixtures), and its names.
