@@ -63,7 +63,7 @@ import wiki_settings
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Container, Iterable
+    from collections.abc import Callable, Container, Iterable, Iterator
     from typing import TypeVar, TypeVarTuple
 
     T = TypeVar("T")
@@ -276,7 +276,7 @@ def run_main(prog: str, fn: Callable[[list[str]], int], argv: list[str], *,
     except GitBashPath as e:
         err("%s: %s" % (prog, e))
         rc = 3
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  # the scripts' outer edge: any bug is an internal error, its own exit code
         err("%s: internal error: %s: %s" % (prog, type(e).__name__, e))
         rc = internal
     sys.stdout.flush()
@@ -502,20 +502,23 @@ def _both_forms(rules: Iterable[str], pairs: Pairs) -> list[tuple[str, str]]:
     return [(lo, cl) for lo, cs in pairs.items() for cl in cs if lo in servers and cl in servers]
 
 
-def tools_instances(root: str, plugin: str | None) -> list[tuple[str, str]]:
-    """(key, instance file) of every instance whose type resolves to an
-    access: tools contract, valid or not (the guard's set), in key order."""
-    d = contract.instance_dir(root)
-    res: list[tuple[str, str]] = []
-    for k in words(contract.instances(root)):
-        f = "%s/%s.md" % (d, k)
+def contracts_of(root: str, plugin: str | None, keys: Iterable[str]) -> Iterator[tuple[str, str, str]]:
+    """(key, instance file, contract) of each instance in keys whose type
+    resolves to a contract, one at a time; the others are skipped."""
+    for k in keys:
+        f = "%s/%s.md" % (contract.instance_dir(root), k)
         try:
             c = contract.contract(root, contract.field(f, "type"), plugin)
         except contract.ContractError:
             continue
-        if contract.field(c, "access") == "tools":
-            res.append((k, f))
-    return res
+        yield k, f, c
+
+
+def tools_instances(root: str, plugin: str | None) -> list[tuple[str, str]]:
+    """(key, instance file) of every instance whose type resolves to an
+    access: tools contract, valid or not (the guard's set), in key order."""
+    return [(k, f) for k, f, c in contracts_of(root, plugin, words(contract.instances(root)))
+            if contract.field(c, "access") == "tools"]
 
 
 def wiki_pairs(root: str, plugin: str | None) -> Pairs:
@@ -973,16 +976,10 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
     written in a cloud name counts as one either way.
     Raises BindingMixError (wiki_binding_error)."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
-    d = contract.instance_dir(root)
     pairs, free, on = cloud_setup(root, plugin, cloud)
     seen: set[str] = set()
     res: list[str] = []
-    for k in words(contract.instances(root)):
-        f = "%s/%s.md" % (d, k)
-        try:
-            c = contract.contract(root, contract.field(f, "type"), plugin)
-        except contract.ContractError:
-            continue
+    for k, f, c in contracts_of(root, plugin, words(contract.instances(root))):
         tools = contract.field(c, "access") == "tools"
         own = narrow_rules(type_rules(c), w, k)
         extra: list[str] = []
@@ -1142,13 +1139,7 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None, t
     reader_allow items; bound: the instance binds the operation it serves."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
     res: list[tuple[str, str, str, bool]] = []
-    for k in words(contract.instances(root)):
-        f = "%s/%s.md" % (contract.instance_dir(root), k)
-        t = contract.field(f, "type")
-        try:
-            c = contract.contract(root, t, plugin)
-        except contract.ContractError:
-            continue
+    for k, f, c in contracts_of(root, plugin, words(contract.instances(root))):
         own = [_fields(ln)[1] for ln in allow_rules(f, w, k)]
         ops = {p[0] for p in map(contract.reader_entry, contract.list_(f, "reader")) if isinstance(p, tuple)}
         for ln, op in recommended_rules(c, w, k):
@@ -1156,7 +1147,7 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None, t
             met = (not missing_rules([ln], have) if have is not None
                    else '"%s"' % r in text or '"%s"' % orig in text)
             if not (met or not missing_rules([ln], user or []) or any(covers(a, r) for a in own)):
-                res.append((k, t, orig, op in ops))
+                res.append((k, contract.field(f, "type"), orig, op in ops))
     return res
 
 
@@ -1373,12 +1364,10 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PL
 
 # Command line.
 
-def _main(argv: list[str]) -> int:  # noqa: C901, PLR0911  # docs/adr.md, 22
-    plugin = contract.PLUGIN
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = argv[1], argv[2:]
+def _main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
+    given, argv = contract.plugin_arg(argv)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
-    plugin = native(plugin)
+    plugin = native(contract.PLUGIN if given is None else given)
     if op == "validate-contract" and len(args) == 1:
         return 0 if validate_contract(native(args[0])) else 1
     if op == "validate-instance" and len(args) == 2:

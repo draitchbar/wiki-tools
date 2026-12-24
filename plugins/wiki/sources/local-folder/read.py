@@ -92,16 +92,23 @@ def below(base: str, name: str) -> str:
     return name if base == "." else base + "/" + name
 
 
+def _day(arg: str) -> datetime.date | None:
+    """arg as a date; None unless it is a real YYYY-MM-DD."""
+    if not _DATE.fullmatch(arg):
+        return None
+    try:
+        return datetime.date.fromisoformat(arg)
+    except ValueError:
+        return None
+
+
 def new(roots: list[Root], arg: str, several: bool) -> None:  # noqa: C901, PLR0912  # docs/adr.md, 22
     if arg == "never":
         since: float | None = None
     else:
-        try:
-            if not _DATE.fullmatch(arg):
-                raise ValueError(arg)
-            d = datetime.date.fromisoformat(arg)
-        except ValueError:
-            raise Refused("date must be YYYY-MM-DD or never") from None
+        d = _day(arg)
+        if d is None:
+            raise Refused("date must be YYYY-MM-DD or never")
         try:
             since = time.mktime(d.timetuple())
         except (OverflowError, OSError, ValueError):

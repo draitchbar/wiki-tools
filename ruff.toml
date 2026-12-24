@@ -7,11 +7,14 @@ line-length = 100
 # their defaults; a function over one carries a noqa on its def line
 # (docs/adr.md, 22). RUF100: a noqa no longer needed. A new noqa carries a
 # short reason after it (but E402: an import after its sys.path line).
+# BLE001: a catch of everything belongs at an outer edge; its reason says what
+# the edge promises.
 select = [
   "E", "F", "W", "B", "ANN", "C4", "PERF401",
   "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "RUF100",
   "I", "UP", "PLE", "ISC004", "PLW0603", "PLW1510", "PLW2901",
   "S602", "S604", "S605", "ERA001", "ARG", "FBT003", "T20", "RET",
+  "TRY201", "TRY203", "TRY301", "BLE001", "S110", "S112",
 ]
 # C408: dict(a=1) is fine, and the tests build their payloads that way.
 # UP036: the version gates are deliberate (docs/adr.md, 4).

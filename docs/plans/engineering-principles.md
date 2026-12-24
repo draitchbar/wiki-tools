@@ -246,7 +246,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 1 | The ADR move, the index, the word limit; the sentences in `AGENTS.md`, `docs/development.md` and the ADR's intro on where a decision goes (`AGENTS.md`'s module list goes here, to make room). Built | |
 | 2 | Decision 28; the docs test, fourteen TL;DRs, the diagrams of save and of a source. Built | 1 |
 | 3 | Ruff R1, `tests/ruff.toml`, the `UP031` lists, mypy by folder (15). Built | 1 |
-| 4 | Ruff R2, the two shared helpers | 3 |
+| 4 | Ruff R2, the two shared helpers. Built | 3 |
 | 5 | Ruff R3 | 4 |
 | 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut | 2, 5 |
 | 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP | 6 |

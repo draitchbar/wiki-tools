@@ -2074,14 +2074,14 @@ def source_denies(call: HookCall, ctx: Context) -> str | None:
             "SOURCE.md says; a source's write tools are never called." % (call.tool, why))
 
 
-def shell_has_command(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check so
+def shell_has_command(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check with (call, ctx)
     """A shell call without a command (fail closed)."""
     if call.kind == "shell" and not call.command:
         return "%s call without a command; refusing (fail closed)." % call.tool
     return None
 
 
-def write_has_path(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check so
+def write_has_path(call: HookCall, ctx: Context) -> str | None:  # noqa: ARG001  # decide calls every check with (call, ctx)
     """A write call without file_path (fail closed)."""
     if call.kind == "write" and not call.paths:
         field = "notebook_path" if call.tool == "NotebookEdit" else "file_path"
@@ -2857,7 +2857,7 @@ def run() -> NoReturn:
         main()
     except SystemExit:
         raise
-    except BaseException as e:  # any failure blocks
+    except BaseException as e:  # noqa: BLE001  # fail closed: any failure blocks the call
         try:
             sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n" % type(e).__name__)
         finally:

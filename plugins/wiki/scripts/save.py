@@ -86,6 +86,7 @@ from typing import Any, TextIO
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import contract
 import wiki_settings
 from wiki_settings import CONFIG, clean_env
 
@@ -519,7 +520,7 @@ def protection(g: Git, url: str, base: str) -> str:  # noqa: C901, PLR0912  # do
     try:
         rules = gh_json(gh, g.env, "repos/%s/%s/rules/branches/%s?per_page=%d" % (o, r, base, _PAGE))
         if not isinstance(rules, list):
-            raise _GhError("the rules reply is not a list")
+            raise _GhError("the rules reply is not a list")  # noqa: TRY301  # refused below, as an error of gh's own
         if len(rules) >= _PAGE:
             raise Refused("%s/%s has %d or more rules on %s; too many to check" % (o, r, _PAGE, base), fix)
         rules = [x for x in rules if isinstance(x, dict)]
@@ -901,17 +902,17 @@ def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> None:
             "Look at the diff; merging this pull request is the permission. Merge it, then delete "
             "the branch: unattended runs stop while it is there (after a squash merge too)."
             % "\n".join("- `%s`" % p for p in perm))
-    try:
-        if not gh:
-            raise _GhError("gh isn't installed")
-        pr = gh_json(gh, g.env, "-X", "POST", "repos/%s/%s/pulls" % gr,
-                     body={"title": "Wiki changes that need your permission", "head": branch,
-                           "base": base, "body": body, "draft": True})
-        u = pr.get("html_url") if isinstance(pr, dict) else None
-        if not isinstance(u, str):
-            raise _GhError("no html_url in the reply")
-    except _GhError as e:
-        _later.append("warning: no draft pull request opened (%s); open one for %s into %s" % (e, branch, base))
+    u, why = None, "gh isn't installed"
+    if gh:
+        try:
+            pr = gh_json(gh, g.env, "-X", "POST", "repos/%s/%s/pulls" % gr,
+                         body={"title": "Wiki changes that need your permission", "head": branch,
+                               "base": base, "body": body, "draft": True})
+            u, why = (pr.get("html_url") if isinstance(pr, dict) else None), "no html_url in the reply"
+        except _GhError as e:
+            why = str(e)
+    if not isinstance(u, str):
+        _later.append("warning: no draft pull request opened (%s); open one for %s into %s" % (why, branch, base))
         return
     _say("draft pull request: %s" % u)
 
@@ -1046,9 +1047,8 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
 
 
 def main(argv: list[str]) -> int:
-    plugin = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = argv[1], argv[2:]
+    given, argv = contract.plugin_arg(argv)
+    plugin = contract.PLUGIN if given is None else given
     _later.clear()
     _pushed.clear()
     try:
@@ -1062,7 +1062,7 @@ def main(argv: list[str]) -> int:
         rc = 1
     except Conflict as e:
         rc = _report_conflict(e)
-    except Exception as e:  # an internal error is never a save
+    except Exception as e:  # noqa: BLE001  # the outer edge: an internal error is never a save
         sys.stdout.flush()
         if _pushed:
             _warn("internal error after the push (%s): %s: %s" % (", ".join(_pushed), type(e).__name__, e))

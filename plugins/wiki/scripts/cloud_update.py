@@ -135,6 +135,6 @@ def main(argv: list[str]) -> int:  # noqa: ARG001  # every command's main takes 
             sys.stdout.flush()
             sys.stdout.buffer.write(line.encode() + b"\n")
             sys.stdout.buffer.flush()
-    except Exception:  # a hook that fails open (docs/adr.md, 19)
+    except Exception:  # noqa: BLE001, S110  # a hook that fails open (docs/adr.md, 19)
         pass
     return 0

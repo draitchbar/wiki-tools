@@ -266,7 +266,7 @@ def _hook(args: list[str]) -> int:
             guard.run()
         except SystemExit:
             raise
-        except BaseException as e:  # any failure blocks
+        except BaseException as e:  # noqa: BLE001  # fail closed: any failure blocks the call
             try:
                 sys.stderr.write("wiki guard: guard.py failed (%s); refusing (fail closed).\n"
                                  % type(e).__name__)
@@ -282,7 +282,7 @@ def _hook(args: list[str]) -> int:
             return 0
         try:
             import cloud_update
-        except Exception:  # fails open (docs/adr.md, 19)
+        except Exception:  # noqa: BLE001  # a hook that fails open (docs/adr.md, 19)
             return 0
         return cloud_update.main([])
     return _usage("usage: wiki.py hook [--] guard|session-start <part>|cloud-update")

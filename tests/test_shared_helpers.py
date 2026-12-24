@@ -1,7 +1,8 @@
 """The helpers the scripts share: lower() in hookjson.py (the
-guard's lean import), read_text(), git(), git_out(), toplevel(), and the
-one main (run_main, Die, home, cache_dir) in sourcelib.py; and a check
-that no script defines its own copy again. And conftest.py's own shared
+guard's lean import), plugin_arg() in contract.py, read_text(), git(),
+git_out(), toplevel(), contracts_of() and the one main (run_main, Die,
+home, cache_dir) in sourcelib.py; and a check that no script defines its
+own copy again. And conftest.py's own shared
 setup: its stand-ins for toplevel() and guard.git_top() against the real
 ones (which every other test here gets), its copied repositories, its
 Git Bash paths."""
@@ -14,6 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import contract
 import copilot_allows
 import decode_download
 import expand_saved
@@ -540,21 +542,94 @@ def test_wiki_root(repo, outside, monkeypatch):
     assert os.path.samefile(install_source.wiki_root(), repo)
 
 
+@pytest.mark.parametrize("argv, want", [
+    pytest.param([], (None, []), id="shared/plugin-arg-none"),
+    pytest.param(["--plugin"], (None, ["--plugin"]), id="shared/plugin-arg-alone"),
+    pytest.param(["--plugin", "/p", "list"], ("/p", ["list"]), id="shared/plugin-arg-folder"),
+    pytest.param(["--plugin", ""], ("", []), id="shared/plugin-arg-empty"),
+    pytest.param(["--plugin", "/p", "--plugin", "/q"], ("/p", ["--plugin", "/q"]), id="shared/plugin-arg-repeated"),
+    pytest.param(["list", "--plugin", "/p"], (None, ["list", "--plugin", "/p"]), id="shared/plugin-arg-later"),
+    pytest.param(["--plugin=/p"], (None, ["--plugin=/p"]), id="shared/plugin-arg-equals"),
+])
+def test_plugin_arg(argv, want):
+    """Only a leading --plugin with a folder counts, once, as given."""
+    given = list(argv)
+    assert contract.plugin_arg(argv) == want
+    assert argv == given
+
+
+@pytest.mark.checks("shared/contracts-of")
+def test_contracts_of(tmp_path):
+    """The keys as given, in their order (one with a space too); a type that
+    doesn't resolve, or no instance file, is skipped; one key at a time."""
+    root, plugin = posix(tmp_path / "w"), posix(tmp_path / "p")
+    std = write(tmp_path / "p/sources/notes/SOURCE.md", "---\naccess: tools\n---\n")
+    for k, t in (("b", "notes"), ("odd", "nosuch"), ("a c", "notes")):
+        write(tmp_path / ("w/.claude/sources/instances/%s.md" % k), "---\ntype: %s\n---\n" % t)
+    asked = []
+
+    def keys():
+        for k in ("b", "odd", "gone", "a c"):
+            asked.append(k)
+            yield k
+    got = sourcelib.contracts_of(root, plugin, keys())
+    assert asked == []
+    assert next(got) == ("b", contract.instance_dir(root) + "/b.md", posix(std))
+    assert asked == ["b"]
+    assert list(got) == [("a c", contract.instance_dir(root) + "/a c.md", posix(std))]
+
+
+def _skips_contract_error(loop):
+    """A for loop with a `try:` whose ContractError handler only continues."""
+    return any(h.type is not None and "ContractError" in ast.unparse(h.type)
+               and len(h.body) == 1 and isinstance(h.body[0], ast.Continue)
+               for t in loop.body if isinstance(t, ast.Try) for h in t.handlers)
+
+
+def inline_copies(tree):
+    """The helpers whose body stands written out in a module: a list
+    compared with ["--plugin"], a loop that skips unreadable contracts."""
+    found = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Compare) and any(ast.unparse(c) == "['--plugin']" for c in [n.left, *n.comparators]):
+            found.add("plugin_arg")
+        elif isinstance(n, ast.For) and _skips_contract_error(n):
+            found.add("contracts_of")
+    return found
+
+
+@pytest.mark.parametrize("text, want", [
+    pytest.param('if argv[:1] == ["--plugin"] and len(argv) > 1:\n    pass\n', {"plugin_arg"},
+                 id="shared/inline-plugin"),
+    pytest.param('bad = any(a == "--plugin" for a in argv)\n', set(), id="shared/inline-plugin-near-miss"),
+    pytest.param("for k in keys:\n    try:\n        c = load(k)\n    except contract.ContractError:\n"
+                 "        continue\n    use(c)\n", {"contracts_of"}, id="shared/inline-contracts"),
+    pytest.param("for k in keys:\n    try:\n        c = load(k)\n    except contract.ContractError:\n"
+                 "        out(k)\n        continue\n    use(c)\n", set(), id="shared/inline-contracts-near-miss"),
+])
+def test_inline_copies(text, want):
+    assert inline_copies(ast.parse(text)) == want
+
+
 @pytest.mark.checks("shared/no-copies")
 def test_no_copies():
     """The shared helpers are defined once (wiki_settings.py the one home of
-    clean_env and CONFIG); the guard stays off sourcelib and wiki_settings, and
+    clean_env and CONFIG), nor written out inline; the guard stays off sourcelib and wiki_settings, and
     nothing below readers.py and reader_checks.py imports them."""
-    own = {"hookjson.py": {"lower"}, "wiki_settings.py": {"clean_env", "CONFIG"},
-           "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir"}}
+    own = {"hookjson.py": {"lower"}, "contract.py": {"plugin_arg"}, "wiki_settings.py": {"clean_env", "CONFIG"},
+           "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
+                            "contracts_of"}}
     shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
-              "clean_env", "CONFIG"}
+              "clean_env", "CONFIG", "plugin_arg", "contracts_of"}
+    # sources.py's loop goes over types, not instances.
+    inline = {"contract.py": {"plugin_arg"}, "sourcelib.py": {"contracts_of"}, "sources.py": {"contracts_of"}}
     for f in sorted(SCRIPTS.glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
         defs |= {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
                  for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
         assert defs & shared == own.get(f.name, set()), f.name
+        assert inline_copies(tree) == inline.get(f.name, set()), f.name
     for name in ("guard.py", "guard_copilot.py"):
         guard = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
         mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}

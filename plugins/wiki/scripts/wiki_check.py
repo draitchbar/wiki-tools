@@ -610,7 +610,7 @@ class Check:
                 n -= len(hist)
             except (Die, sourcelib.GitBashPath) as e:  # a lint refusal (lint.Die is the shared Die)
                 n, why = None, str(e)
-            except Exception as e:  # named, so a bug in lint isn't hidden
+            except Exception as e:  # noqa: BLE001  # a bug in lint is named as this check's FAIL; the other checks still run
                 n, why = None, "internal error: %s: %s" % (type(e).__name__, e)
             if n == 0:
                 self.ok("lint finds no structural errors")
@@ -669,9 +669,8 @@ class Check:
 
 
 def _main(argv: list[str]) -> int:
-    plugin = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = argv[1], argv[2:]
+    given, argv = contract.plugin_arg(argv)
+    plugin = contract.PLUGIN if given is None else given
     return Check(plugin).run()
 
 

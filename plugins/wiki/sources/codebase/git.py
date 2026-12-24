@@ -147,7 +147,7 @@ _CITED = re.compile(r"(.+)#(L[0-9]{1,7}(?:-L?[0-9]{1,7})?)", re.ASCII | re.DOTAL
 
 # --- the operations ----------------------------------------------------------
 
-def op_status(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op so
+def op_status(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op with (r, args)
     remote = r.remote()
     head = r.out1("rev-parse", "--verify", "--quiet", "HEAD") or "none"
     branch = r.out1("symbolic-ref", "--quiet", "--short", "HEAD") or "(detached)"
@@ -241,7 +241,7 @@ def gone(f: str) -> None:
         pass
 
 
-def op_fetch(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op so
+def op_fetch(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op with (r, args)
     remote = r.remote()
     via, extra, env = _credentials(r, remote)
     cache, t0 = _marker(r)
