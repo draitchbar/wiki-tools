@@ -202,6 +202,7 @@ def test_probe_paragraph():
     assert "can't tell a missing sign-in from another error" in head
     assert "show the reader's whole message" in head
     assert "if it gives no other cause" in head
+    assert "with neither Check nor List new" in head and "uses today's date instead" in head
 
 
 def test_changed_since_timeout():
