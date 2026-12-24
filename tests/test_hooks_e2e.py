@@ -8,7 +8,7 @@ dash (Linux) and Git Bash's sh and bash (Windows); the `powershell` line
 powershell.exe (Windows). Each run gets the test's Python as `py -3` /
 `python3` through conftest's hook_python shim (passed in env=, M6), except
 one case per platform with the real one. Cases: the guard passes `ls`,
-answers a JSON ask and a JSON deny (non-ASCII both ways), refuses on an
+allows a wiki.py call (JSON), answers a JSON ask and a JSON deny (non-ASCII both ways), refuses on an
 old Python (the JSON deny naming the floor), and exits 2 with its message
 when Python is missing (pwsh with $LASTEXITCODE preset to 0, M2) or fails;
 a SessionStart schema part prints the same bytes as in-process, and the
@@ -125,11 +125,16 @@ def _env(hook_python, wiki, mode="ok"):
 
 @pytest.mark.parametrize("kind,name,exe", shells("guard"))
 def test_guard_hook(kind, name, exe, run, wiki, hook_python):
-    """The guard's line: `ls` passed (no output), a wiki.py call in the call
-    form asked, another denied (JSON), each exit 0 with nothing on stderr."""
+    """The guard's line: `ls` passed (no output), wiki.py calls in the call
+    form allowed, asked and denied (JSON), each exit 0 with nothing on
+    stderr."""
     line, env = _guard_line(kind), _env(hook_python, wiki)
     r = _hook(run, kind, exe, line, env, _input("ls", wiki))
     assert guard_verdict(r) == ("allow", None), r
+    # An allow is output too: lost on the way, the client would prompt.
+    call = "%s -I -S -X utf8 '%s/scripts/wiki.py' sources list" % (INTERP, PLUGIN_P)
+    r = _hook(run, kind, exe, line, env, _input(call, wiki))
+    assert guard_verdict(r)[0] == "allow" and r.out, r
     # Non-ASCII through stdin and back in the reply (UTF-8 both ways): the
     # ask names the path; a symbol and an emoji (outside the BMP) the call
     # form can't carry come back in the refusal.
