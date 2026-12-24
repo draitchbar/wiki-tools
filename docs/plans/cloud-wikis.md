@@ -2,7 +2,7 @@
 
 Status: 2026-11-27; pruned 2026-12-16 to the checks still worth running. Wikis run in Claude Code cloud sessions and routines: the plugin comes from the environment (`docs/adr.md`, 20) and updates itself (19), connector rules carry both names (17) in each wiki that turns cloud sessions on (25), and saving pushes through `save.sh` (18). The guided setup and its user-facing "Still to test" are in `plugins/wiki/cloud/SETUP.md`. This page is only what is left to check live, with how each is run and when it passes. Indexed in [the roadmap](../roadmap.md).
 
-Record each run in `tests/live/results.md`, "Cloud sessions", with the Claude Code version, and tick it off here; a check that fails gets an issue, and a decision it changes is amended in `docs/adr.md`. When every check is done or moved to an issue, this page is deleted.
+Record each run in `tests/live/results.md`, "Cloud sessions", with the Claude Code version, and tick it off here; a check that fails gets an issue, and a decision it changes is amended under `docs/adr/`. When every check is done or moved to an issue, this page is deleted.
 
 Most checks need the user: a new session or a routine started at claude.ai/code, or a resume. A cloud session can run the in-session checks itself.
 

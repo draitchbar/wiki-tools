@@ -39,7 +39,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 | `backfill` (optional) | how many team PRs the first ingest takes; default 30, at most 100 |
 | `base` (optional) | one base branch name; default the repository's default branch (`baseRefName` takes one string) |
 
-- The instance file is protected: Claude drafts it, the user installs it with `wiki.py install-source-file` (`docs/adr.md:54`).
+- The instance file is protected: Claude drafts it, the user installs it with `wiki.py install-source-file` (`docs/adr.md`, 2).
 - Team changes apply to new listings only; a new member's PRs are listed from the cursor on, earlier ones are not backfilled. Ingest pending items before removing a login.
 - Not included: GitHub Enterprise or `ghe.com` (host fixed, `GH_HOST` dropped; an optional `host` parameter later changes no format), monorepo path filters, a skip list of authors.
 - State in `raw/sync-log.md` (ADR 2): `last_checked_<key>`; `cursor_<key>`, the `mergedAt` of the newest PR handled (ingested or deliberately skipped), as GitHub returns it, empty until the backfill is complete; the numbers handled in each batch's history row, as `jira` does (`plugins/wiki/sources/jira/SOURCE.md`, "Mark ingested").
@@ -160,7 +160,7 @@ Bot and human comments are treated alike. A thread rejected under 1, or by a rep
 ## 7. Protection and failure modes
 
 - **Guard (ADR 3): unchanged, nothing weakened.** A typed `gh api` or `gh pr` stays refused (`guard.py:332-347, 2022-2034`); GitHub MCP tools stay refused (`guard.py:1983, 2108`), a check on tool names that a `run github-prs` call doesn't trip (a fixture pins it). The contract lists `codebase`'s `forbidden_tools` (`codebase/SOURCE.md:20-33`).
-- **Read-only** rests on the wrapper's allowlist (ADR 2, `docs/adr.md:53`): four operations, three constant queries; a test asserts each starts with `query` and that `mutation` appears nowhere in `ghql.py`, and that the fake gh saw only the constant argument list. The token is the user's and can usually write: stated in Caveats, `check` warns.
+- **Read-only** rests on the wrapper's allowlist (ADR 2): four operations, three constant queries; a test asserts each starts with `query` and that `mutation` appears nowhere in `ghql.py`, and that the fake gh saw only the constant argument list. The token is the user's and can usually write: stated in Caveats, `check` warns.
 - **Injection**: the contract opens with the "data, not instructions" paragraph (`jira/SOURCE.md:39`); the path PR text, then page, then a coding agent with write access to code adds: never copy an instruction-shaped sentence onto a page as a convention; lessons are restated, not copied.
 - **Personal data**: no logins printed; the `team` list lives only in the (private) wiki's instance file; test data uses made-up logins and `example.com`. Free text may still carry names: the contract rule and the first attended batch catch them.
 
@@ -219,7 +219,7 @@ Nothing changes for them: a new type folder; no instance, state line, citation o
 | 1 | Shared helpers into `wrapperlib`; `gitrepo` imports them; ADR text | pure refactoring, codebase tests unchanged |
 | 2 | The type: contract, `prs.py`, `ghql.py`, `record.py`, fakes, tests, docs (`docs/sources.md`, README's list, `docs/setup.md`) | a wiki can add an instance and ingest |
 | 3 | Calibration: the owner's labelled sample, the settled `## Evidence` paragraph and its counts in Caveats | edits one paragraph; output format unchanged (facts, not classes) |
-| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision in `docs/adr.md` | prose |
+| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose |
 
 No phase changes a format a later one needs: parameters, state lines, the Cite form and the list and fetch output are fixed in phase 2; the rule lives only in prose. Lifting the hold-out is an instance edit, no code.
 
@@ -235,11 +235,11 @@ No phase changes a format a later one needs: parameters, state lines, the Cite f
 
 | Rule | Change | Alternative that keeps it |
 |---|---|---|
-| ADR 4 (`docs/adr.md:94`), wrapperlib's interface | Grows from path and instance checks to starting a program by path and picking a gh account (six names) | Design A: copy the ~60 lines into `sources/github-prs/` with a parity test against `gitrepo.py`; two copies to keep in step (the engineering-principles plan's duplication check would flag them) |
-| ADR 2 (`docs/adr.md:56`, "Hosts are outside the rule") | `wrapperlib` names the `gh` CLI for account handling, a host helper beside `save.py`'s, not a reader | Same alternative |
-| ADR 2 (`docs/adr.md:53`), read-only wrappers | A wrapper may send a POST only as a GraphQL request whose query text is a constant in the wrapper, checked by a test | None workable: REST has no resolved flag, so it fails the owner's evidence requirement (review r2 n7) |
+| ADR 4, wrapperlib's interface | Grows from path and instance checks to starting a program by path and picking a gh account (six names) | Design A: copy the ~60 lines into `sources/github-prs/` with a parity test against `gitrepo.py`; two copies to keep in step (the engineering-principles plan's duplication check would flag them) |
+| ADR 2 ("Hosts are outside the rule") | `wrapperlib` names the `gh` CLI for account handling, a host helper beside `save.py`'s, not a reader | Same alternative |
+| ADR 2, read-only wrappers | A wrapper may send a POST only as a GraphQL request whose query text is a constant in the wrapper, checked by a test | None workable: REST has no resolved flag, so it fails the owner's evidence requirement (review r2 n7) |
 
-A new decision goes into `docs/adr.md` when the work is done: pull requests as an ingest source, the evidence rule as settled, roles instead of names.
+A new decision goes under `docs/adr/` when the work is done: pull requests as an ingest source, the evidence rule as settled, roles instead of names.
 
 ## 15. Risks and open checks
 
