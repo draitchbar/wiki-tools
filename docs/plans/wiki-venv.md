@@ -1,6 +1,6 @@
 # Proposal: third-party Python for the wikis, and a plugin-managed venv
 
-Status: proposal, 2026-11-16, reviewed the same day (one round, folded in). Parked: not for building until its trigger. Companion to the dev tools' venv (`docs/adr.md`, 15), which is built.
+Status: proposal, 2026-11-16, reviewed the same day (one round, folded in); a first candidate need noted 2026-12-24 (below). Parked: no rung chosen, nothing to build yet. Companion to the dev tools' venv (`docs/adr.md`, 15), which is built.
 
 ## What a wiki needs today
 
@@ -8,14 +8,19 @@ Nothing from PyPI. The guard and every script are Python 3.11+ standard library 
 
 | Tool | Used by | Today |
 |---|---|---|
-| `ocrmypdf` + Tesseract languages + Ghostscript | `ocr` (scanned PDFs) | Linux: `apt`. Windows: none; pages read as images (`docs/setup.md`, "Known issues"). |
+| `ocrmypdf` + Tesseract languages + Ghostscript | `ocr` (scanned PDFs) | Linux: `apt`. Windows: none; pages read as images where Poppler's `pdftoppm` is installed (`docs/setup.md`, "Known issues"). |
 | `proton-drive` CLI | `proton-files` | Installed by the user. |
 | `drawio` | `.drawio` rendering | A snap. |
 | Gmail, Drive, Jira, Teams, OneNote | their source types | MCP connectors; nothing local. |
 
-A venv would solve nothing today. Even Windows OCR, the nearest case, still needs native Tesseract and Ghostscript installers beside a pip-installed `ocrmypdf`.
+When this was written, a venv would have solved nothing. Even Windows OCR, then the nearest case, still needs native Tesseract and Ghostscript installers beside a pip-installed `ocrmypdf`.
 
 **Trigger:** the first source type or skill whose need the standard library can't meet. Then walk the ladder below with that package named.
+
+**First candidate need (2026-12-24, issue #339): a scan's pages as images on Windows.** Without Poppler's `pdftoppm`, Claude Code can't show a PDF's pages there, and Poppler doesn't render some scans (JBIG2, CCITT); the standard library can't render a PDF. For now `reading-files.md` lists such a file as unread and forbids ad hoc installs. To weigh when this is taken up:
+- `pypdfium2` (PDFium in prebuilt wheels, so no native installer) is a candidate, untested here: whether it renders those scans, its licences and its Windows wheels need checking. It is compiled, so it can't be vendored (rung 2).
+- Poppler installed by the user (rung 3) needs no code, but leaves the scans it can't render.
+- The Office files of the same issue need no package: rung 1, a `{wiki}` command on `zipfile` and `xml.etree`, if reading them with `unzip` proves too clumsy.
 
 ## The ladder: how a future need is met, cheapest first
 
