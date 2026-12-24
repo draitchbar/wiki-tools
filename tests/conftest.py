@@ -62,6 +62,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import contract  # noqa: E402
 import guard  # noqa: E402
+import process_starts  # noqa: E402
 import sourcelib  # noqa: E402
 import wiki_settings  # noqa: E402
 
@@ -323,21 +324,63 @@ def check_names(item):
 # the run (docs/adr.md, 6). Shown with --durations, which CI sets (#115).
 _MODULE_TIME: dict = {}
 
+# Each module's process starts, the same way: what the suite costs on Windows
+# (#123). Counted in every process that runs tests, sent with each report.
+# What a started process starts itself (git's own children) is not counted.
+# A module over its ceiling in process_starts.py fails the run.
+_MODULE_STARTS: dict = {}
+_STARTS = [0, 0]  # so far; at the last report
+_popen_init = subprocess.Popen.__init__
+
+
+@functools.wraps(_popen_init)
+def _counted_init(self, *args, **kwargs):
+    _STARTS[0] += 1
+    _popen_init(self, *args, **kwargs)
+
+
+subprocess.Popen.__init__ = _counted_init
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport():
+    report = yield
+    report.starts = _STARTS[0] - _STARTS[1]
+    _STARTS[1] = _STARTS[0]
+    return report
+
 
 def pytest_runtest_logreport(report):
     m = report.nodeid.split("::")[0]
     _MODULE_TIME[m] = _MODULE_TIME.get(m, 0.0) + report.duration
+    _MODULE_STARTS[m] = _MODULE_STARTS.get(m, 0) + getattr(report, "starts", 0)
+
+
+def _starts():
+    return {Path(m).stem: n for m, n in _MODULE_STARTS.items()}
+
+
+def pytest_sessionfinish(session):
+    if not hasattr(session.config, "workeroutput") and session.exitstatus == 0 and process_starts.over(_starts()):
+        session.exitstatus = 1
 
 
 def pytest_terminal_summary(terminalreporter, config):
+    if not hasattr(config, "workeroutput"):
+        for line in process_starts.over(_starts()):
+            terminalreporter.write_line("FAILED %s (tests/process_starts.py)" % line, red=True)
     if _E2E_DROPPED[0] and not hasattr(config, "workeroutput"):
         terminalreporter.write_line("%d e2e_only cases deselected; run with --e2e for the full process "
                                     "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
-    terminalreporter.write_sep("=", "time per module (its tests' setup, call and teardown)")
+    terminalreporter.write_sep("=", "time and process starts per module (its tests' setup, call and teardown)")
     for m, t in sorted(_MODULE_TIME.items(), key=lambda x: -x[1])[:15]:
-        terminalreporter.write_line("%8.2fs %s" % (t, m))
+        terminalreporter.write_line("%8.2fs %5d %s" % (t, _MODULE_STARTS[m], m))
+    terminalreporter.write_line("%d process starts in all modules" % sum(_MODULE_STARTS.values()))
+    # Only where every hook shell runs, so no module starts less than it can.
+    for line in process_starts.far_under(_starts()) if IS_WIN and config.getoption("--e2e") else ():
+        terminalreporter.write_line("the ceiling can go down: %s" % line)
 
 
 # The slowest modules, longest first: the top of CI's "time per module" table
