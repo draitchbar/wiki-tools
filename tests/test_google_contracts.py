@@ -467,14 +467,14 @@ def reads_rows():
 
 def claude_servers():
     return {k: json.loads(j) for k, j in
-            re.findall(r"^claude mcp add-json --scope user (\w+) '(.*)' --client-secret$", SETUP, re.M)}
+            re.findall(r"^ *claude mcp add-json --scope user (\w+) '(.*)' --client-secret$", SETUP, re.M)}
 
 
 def test_setup_copilot_config():
     """Copilot's entries: every server, its tool filter exactly the read
     tools the wiki uses, read-only scopes, the v1 address."""
-    blocks = [json.loads(b)["mcpServers"] for b in re.findall(r"```json\n(\{.*?\n\})\n```", SETUP, re.S)]
-    assert list(blocks[0]) == ["google_gmail"]  # the worked example stands alone
+    blocks = [json.loads(b)["mcpServers"] for b in re.findall(r"^ *```json\n( *\{.*?\n *\})\n *```", SETUP, re.S | re.M)]
+    assert len(blocks) == 1  # one block in step 2, every server
     conf = {k: v for b in blocks for k, v in b.items()}
     assert sum(map(len, blocks)) == len(conf)
     assert {k: set(v["tools"]) for k, v in conf.items()} == reads_rows() and set(conf) == set(FIXTURE)
