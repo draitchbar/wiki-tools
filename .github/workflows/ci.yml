@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        v: [base, base2, dtemp, nofsync, dtemp-nofsync, dtemp-nofsync-n6, dtemp-nofsync-n8, devdrive]
+        v: ['base d4 d6 d8', 'd4 d8 base d6', 'd8 d6 d4 base', 'd6 base d8 d4']
     runs-on: windows-latest
     defaults:
       run:
@@ -72,31 +72,14 @@ jobs:
         env:
           UV_PYTHON: ${{ steps.py.outputs.python-path }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - name: defender state
-        shell: pwsh
-        continue-on-error: true
+      - name: paired runs
         run: |
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
-          Get-MpPreference | Select-Object DisableRealtimeMonitoring, ExclusionPath | Format-List
-          Get-Volume | Format-Table
-      - name: temp on D
-        if: contains(matrix.v, 'dtemp')
-        run: mkdir -p /d/t && printf 'TEMP=D:\\t\nTMP=D:\\t\n' >> "$GITHUB_ENV"
-      - name: dev drive
-        if: matrix.v == 'devdrive'
-        shell: pwsh
-        run: |
-          "create vdisk file=D:\dev.vhdx maximum=20480 type=expandable`nselect vdisk file=D:\dev.vhdx`nattach vdisk`ncreate partition primary`nassign letter=V" | Set-Content dp.txt
-          diskpart /s dp.txt
-          Format-Volume -DriveLetter V -DevDrive -Confirm:$false -Force
-          New-Item -ItemType Directory V:\t | Out-Null
-          "TEMP=V:\t`nTMP=V:\t" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-      - name: no fsync
-        if: contains(matrix.v, 'nofsync')
-        run: git config --global core.fsync none
-      - name: bench
-        run: .venv/Scripts/python tests/_exp/bench.py
-      - name: tests
-        run: |
-          n=auto; case "${{ matrix.v }}" in *-n6) n=6;; *-n8) n=8;; esac
-          bash tests/run-tests.sh -n $n
+          mkdir -p /d/t
+          for v in ${{ matrix.v }}; do
+            case $v in base) o=(-n 4);; d*) o=(-n "${v#d}" "--basetemp=D:/t/$v");; esac
+            echo "== variant $v"
+            .venv/Scripts/python tests/_exp/bench.py | grep -E 'git.EXE|venv python'
+            bash tests/run-tests.sh "${o[@]}" -rs > out.txt 2>&1 || true
+            grep -E '^(FAILED|ERROR)| in [0-9.]+s' out.txt || tail -20 out.txt
+            echo "skips: $(grep -c '^SKIPPED' out.txt)"
+          done
