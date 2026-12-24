@@ -174,6 +174,8 @@ MALFORMED = [
     # Types.
     ("type-misc", changed(("types.misc", dict(DATA["types"]["topic"], folder="misc"))),
      ["types.misc: a type says what its pages are; no catch-all type"]),
+    ("type-same", changed(("types.same", dict(DATA["types"]["topic"], folder="same"))),
+     ["types.same: is the word a relation's `to` uses for the page's own type; pick another name"]),
     ("types-sixteen", changed(*(("types.t%d" % i, DATA["types"]["topic"]) for i in range(10))),
      ["types: must hold 1 to 15 types, not 16"]),
     ("def-two-lines", changed(("types.topic.def", "a\nb"), ("types.offer.def", " ")),
@@ -196,6 +198,9 @@ MALFORMED = [
     ("deprecated-cycle", changed(("deprecated.a", deprecated(by="b")), ("deprecated.b", deprecated(by="c")),
                                  ("deprecated.c", deprecated(by="b"))),
      ["deprecated.b.replaced_by: a cycle: b -> c -> b"]),
+    ("deprecated-cycle-control", changed(("deprecated.a\nb", deprecated(by="a\nb"))),
+     ["deprecated['a\\nb']: a name here must match [A-Za-z0-9_-]+",
+      "deprecated['a\\nb'].replaced_by: a cycle: ['a\\nb'] -> ['a\\nb']"]),
     # Competency questions.
     ("cqs-four", changed(("cqs.4",)), ["cqs: must hold 5 to 15 questions (none only at version 1), not 4"]),
     ("cqs-none-later", changed(("cqs", [])), ["cqs: must hold 5 to 15 questions (none only at version 1), not 0"]),
@@ -207,11 +212,13 @@ MALFORMED = [
      ["cqs[0].query.type: 'task' is not a type of this ontology",
       "cqs[0].query.where.owner: 'owner' is not a field or relation of this ontology",
       "cqs[0].query.has[0]: 'offers' is not a field or relation of this ontology"]),
-    ("query-deprecated-term", changed(("cqs.0.query", {"type": "meeting_note", "has": ["date"]})),
-     ["cqs[0].query.type: 'meeting_note' is deprecated; name a live type",
-      "cqs[0].query.has[0]: 'date' is deprecated; name a live field or relation"]),
-    ("query-enum-value", changed(("cqs.0.query.where.status", "pending")),
-     ["cqs[0].query.where.status: 'pending' is not a value of status"]),
+    ("query-deprecated-other-kind", changed(("cqs.0.query", {"type": "date", "has": ["meeting_note"]})),
+     ["cqs[0].query.type: 'date' is not a type of this ontology",
+      "cqs[0].query.has[0]: 'meeting_note' is not a field or relation of this ontology"]),
+    ("query-enum-value", changed(("cqs.0.query.where.status", "gone")),
+     ["cqs[0].query.where.status: 'gone' is not a value of status"]),
+    ("query-where-type", changed(("cqs.0.query.where", {"type": "nosuch"})),
+     ["cqs[0].query.where.type: 'nosuch' is not a type of this ontology"]),
     ("query-empty", changed(("cqs.0.query", {})), ["cqs[0].query: names no type, where or has"]),
     ("query-command-line", changed(("cqs.0.query", "--type decision")),
      ["cqs[0].query: must be an object, not '--type decision'"]),
@@ -265,6 +272,9 @@ def test_any_value_anywhere():
     pytest.param(changed(("version", 1), ("deprecated", {}), ("cqs", [])), id="ontology/no-cqs-at-version-1"),
     pytest.param(changed(("cqs.4.query", {"where": {"aliases": "x", "about": "heating"}, "has": ["related"]})),
                  id="ontology/query-builtin-and-relation"),
+    # A question that still names an old term is review's to update, not a broken file.
+    pytest.param(changed(("cqs.0.query", {"type": "meeting_note", "where": {"status": "pending", "date": "x"}, "has": ["date"]}),
+                         ("cqs.1.query", {"where": {"type": "meeting_note"}})), id="ontology/query-deprecated-term"),
 ])
 def test_accepted(data):
     assert ontology.problems(data) == ()
