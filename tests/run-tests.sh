@@ -54,7 +54,8 @@ if "$py" -c 'import xdist' 2>/dev/null; then
 fi
 
 # In CI, the 20 slowest tests after the summary: a module that grows slow
-# shows up in the log (#115). No time limit is checked.
+# shows up in the log (#115). No time limit is checked, only the number of
+# processes each module starts (tests/process_starts.py), in every run.
 dur=()
 [ -n "${CI:-}" ] && dur=(--durations=20)
 
