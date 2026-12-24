@@ -5,7 +5,7 @@ How to let a wiki read your Google account through Google's own servers, in Copi
 **TL;DR**
 - Create one sign-in client in Google Cloud per Google account (step 1), then add the servers and sign in, once in each client on each computer (step 2 for Copilot CLI, step 3 for Claude Code).
 - Copilot CLI needs these servers for all four services. In Claude Code, use them for Tasks and preferably Drive; the claude.ai connectors serve Gmail and Calendar.
-- Access is read-only: decline a Google sign-in page that asks for more.
+- These servers' access is read-only: decline a Google sign-in page that asks for more. The claude.ai connectors can write: block their write tools (end of step 3).
 - Never put the client secret in a wiki, a repository or a chat.
 - An error, or a sign-in that doesn't last: "If it fails".
 

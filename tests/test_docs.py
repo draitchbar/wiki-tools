@@ -21,7 +21,7 @@ PARTS = {
     "save": "docs/skills.md",
     "source": "docs/sources.md",
 }
-DIAGRAM = re.compile(r"^```mermaid\n(.*?)^```$", re.M | re.S)
+DIAGRAM = re.compile(r"^[ \t]*```mermaid\n(.*?)^[ \t]*```$", re.M | re.S)
 PART = re.compile(r"^\s*%% part: (\S+)$", re.M)
 PY_FILE = re.compile(r"[\w./-]*\w\.py\b")
 
@@ -53,7 +53,7 @@ def file_problems(name, text, tracked):
     """The .py files the page's diagrams name, by name or by the end of the path, that aren't tracked."""
     return ["%s: a diagram names %s, which isn't a tracked file" % (name, f)
             for d in DIAGRAM.findall(text) for f in PY_FILE.findall(d)
-            if not any(("/" + t).endswith("/" + f) for t in tracked)]
+            if not any(("/" + t).endswith("/" + f.removeprefix("./").lstrip("/")) for t in tracked)]
 
 
 def pages():
@@ -128,9 +128,11 @@ def diagram(*lines):
     (diagram("flowchart TD", "  %% part: a", "  x --> y"), False),
     (diagram("flowchart TD", "  %% part: b", "  x --> y"), True),
     (diagram("flowchart TD", "  %% part: ab", "  x --> y"), True),
+    (diagram("  x --> y", "  %% part: a").replace("```", "   ```"), False),
     ("%% part: a\n", True),
     (diagram("x --> y").replace("mermaid", "text") + "%% part: a\n", True),
-], ids=["docs/part-drawn", "docs/part-other-diagram", "docs/part-longer-name", "docs/part-no-diagram",
+], ids=["docs/part-drawn", "docs/part-other-diagram", "docs/part-longer-name", "docs/part-in-a-list",
+        "docs/part-no-diagram",
         "docs/part-other-block"])
 def test_part_problems(text, flagged):
     assert bool(part_problems({"a": "p.md"}, {"p.md": text})) == flagged
@@ -139,11 +141,14 @@ def test_part_problems(text, flagged):
 @pytest.mark.parametrize("text, flagged", [
     (diagram('x["Runs a.py"]'), False),
     (diagram('x["Runs s/a.py"]'), False),
+    (diagram('x["Runs {plugin}/s/a.py, ./s/a.py"]'), False),
+    (diagram('x["Runs {plugin}/s/b.py"]'), True),
     (diagram('x["Runs b.py"]'), True),
     (diagram('x["Runs t/a.py"]'), True),
     (diagram('x["Runs xa.py"]'), True),
     ("Runs b.py.\n", False),
-], ids=["docs/file-tracked", "docs/file-tracked-path", "docs/file-missing", "docs/file-other-folder",
+], ids=["docs/file-tracked", "docs/file-tracked-path", "docs/file-plugin-path", "docs/file-plugin-path-missing",
+        "docs/file-missing", "docs/file-other-folder",
         "docs/file-end-of-a-name", "docs/file-outside-a-diagram"])
 def test_file_problems(text, flagged):
     assert bool(file_problems("f", text, ["p/s/a.py"])) == flagged

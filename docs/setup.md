@@ -3,12 +3,12 @@
 Installing wiki-tools on a machine, setting up a wiki, and the known limits.
 
 **TL;DR**
-- Per machine: git, Python 3.11 or later, and this marketplace added to Claude Code or Copilot CLI. Enable the plugin per wiki, never for your user.
+- Per machine: git, Python 3.11 or later (Windows: more, see the table), and this marketplace added to Claude Code or Copilot CLI. Enable the plugin per wiki, never for your user.
 - A new wiki in Claude Code: `claude plugin install wiki@wiki-tools --scope project` in its folder, then `/wiki:init <what the wiki is for>`. Without Claude Code, follow "Copilot only".
 - You install and commit `.claude/settings.json` and the files under `.claude/sources/`: the guard keeps Claude from them.
 - Saving to a remote and cloud sessions are off until you turn each on in the wiki's committed `.claude/settings.wiki.json`.
 - Unattended runs use Claude Code; Copilot CLI is supported interactively only.
-- OCR of scans works on Linux only.
+- OCR: Linux only.
 
 ## Per machine
 
