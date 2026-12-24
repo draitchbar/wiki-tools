@@ -511,6 +511,24 @@ def test_deny_blocks(mk, cli, deny):
             '"Edit(~/.cache/wiki-sources/f23/code/**)" (deny "%s")' % deny) in text(r)
 
 
+@pytest.mark.checks("wiki-check/ontology-not-stray", "wiki-check/ontology-uncommitted",
+                    "wiki-check/ontology-templates-fix")
+def test_ontology(mk, cli):
+    """A tracked ontology.md is no stray file but a setup file; the missing
+    templates are the data model's, and what is wrong with it fails lint."""
+    w = mk("onto")
+    shutil.copy(TESTS / "ontology-wiki/ontology.md", w / "ontology.md")
+    (w / "templates/entity.md").unlink()
+    git(w, "add", "ontology.md")
+    out = text(wc(cli, w))
+    assert "outside the wiki layout" not in out, out
+    assert "FAIL uncommitted setup files: ontology.md templates/entity.md. Fix: review and commit them" in out, out
+    assert "Fix: add templates/<type>.md for each page type of the data model (ontology.md)" in out, out
+    assert "PASS lint finds no structural errors" in out, out
+    write(w / "ontology.md", "# Ontology\n")
+    assert "FAIL lint finds 1 structural error(s)" in text(wc(cli, w))
+
+
 @pytest.mark.checks("wiki-check/stray-markdown", "wiki-check/stray-markdown-not-failure")
 def test_stray_markdown(mk, cli):
     """Tracked Markdown outside the layout is listed as INFO, not a failure;

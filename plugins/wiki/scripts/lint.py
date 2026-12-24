@@ -38,6 +38,9 @@ schema in schema/wiki-layout.md):
          templates/<type>.md, has a status_as_of field), `sources:`
          entries that match no source of the wiki (only once it has
          .claude/sources/instances/)
+In a wiki with an ontology.md, ontology_check.lint_sections adds its findings,
+and the data model, not the templates, says which types carry status_as_of (a
+missing required one is that module's ERROR, not an INFO).
 A status_as_of older than 90 days is a warning on any page but one with
 as_of: (a dated analysis, historical by design: no stale findings).
 
@@ -73,6 +76,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 from hookjson import lower
+from pagelib import _SP, _key, links_of, pages_of, slug_of
 from sourcelib import Die, git, read_text
 
 STALE_DAYS = 90
@@ -83,24 +87,16 @@ REQUIRED = ("title", "type", "sources", "created", "updated")
 STALE_WORDS = re.compile("pending|awaiting|not yet|currently|latest|expected|upcoming|"
                          "afventer|venter på|endnu ikke", re.IGNORECASE)
 
-_SP = " \t\n\v\f\r"  # [[:space:]] as awk and sed take it here
 _FENCE = re.compile(r"---[ \t\n\v\f\r]*")
 _KEY = re.compile(r"[A-Za-z_]+:", re.ASCII)
 _VAL_HEAD = re.compile(r"[^:]*:[ \t\n\v\f\r]*")
 _VAL_QUOTES = re.compile(r"^[\"']|[\"'][ \t\n\v\f\r]*$")
 _DQ_ESC = re.compile(r'\\(["\\])')  # \" and \\ in a double-quoted YAML string
 _SRC_ITEM = re.compile(r"[ \t\n\v\f\r]+-[ \t\n\v\f\r]*[^ \t\n\v\f\r]")
-_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
-_LINK_CUT = re.compile(r"[|#].*", re.DOTALL)
-_DIR_CUT = re.compile(r".*/", re.DOTALL)
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _LOG_OLD = re.compile(r"--- (a/|/dev/null)")
 _SKIP_SRC = ("raw/", "raw:", "Local file: raw/", "local file: raw/", "User statement",
              "http://", "https://")
-
-
-def _key(s: str) -> bytes:
-    return contract._bytes_key(s)
 
 
 def _word_key(s: str) -> tuple[str, str]:
@@ -115,36 +111,6 @@ def _lines(text: str) -> list[str]:
     if ls[-1] == "":
         ls.pop()
     return ls
-
-
-def pages_of(wiki: str) -> list[str]:
-    """Regular *.md files below wiki/ (find -type f), relative, byte order."""
-    found: list[str] = []
-
-    def walk(d: str, rel: str) -> None:
-        try:
-            entries = list(os.scandir(d))
-        except OSError:
-            return
-        for e in entries:
-            r = rel + e.name
-            try:
-                if e.is_dir(follow_symlinks=False):
-                    walk(e.path, r + "/")
-                elif e.is_file(follow_symlinks=False) and e.name.endswith(".md"):
-                    found.append(r)
-            except OSError:
-                continue
-
-    walk(wiki, "")
-    return sorted(found, key=_key)
-
-
-def slug_of(p: str) -> str:
-    b = p.rsplit("/", 1)[-1]
-    if b.endswith(".md"):
-        b = b[:-3]
-    return lower(b)
 
 
 def status_types(root: str) -> set[str]:
@@ -199,6 +165,11 @@ def facts(text: str) -> tuple[bool, dict[str, str], int]:
     return True, f, (nsrc if seen else -1)
 
 
+def missing_fields(f: dict[str, str], nsrc: int) -> list[str]:
+    """The REQUIRED fields that facts() found no value for; of sources, no key."""
+    return [k for k in REQUIRED if (nsrc == -1 if k == "sources" else not f[k])]
+
+
 def body_lines(text: str) -> list[str]:
     """awk 'BEGIN{n=0} /^---/{n++; next} n>=2'."""
     n = 0
@@ -240,19 +211,6 @@ def index_rows(text: str) -> list[tuple[str, str]]:
             t = links_of(cells[0])
             if t:
                 res.append((t[0], cells[2]))
-    return res
-
-
-def links_of(text: str) -> list[str]:
-    """The link targets of a page, in order (duplicates kept)."""
-    res: list[str] = []
-    for ln in text.split("\n"):
-        for m in _LINK.finditer(ln):
-            t = _LINK_CUT.sub("", m.group(0)[2:-2], count=1)
-            t = _DIR_CUT.sub("", t, count=1).strip(_SP)
-            t = lower(t)
-            if t:
-                res.append(t)
     return res
 
 
@@ -312,11 +270,13 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
         today = parse_today(today_s)
     except ValueError:
         raise Die("bad WIKI_LINT_TODAY '%s'" % today_s) from None
-    stypes = status_types(root)
 
     all_ = pages_of(wiki)
     pages = [p for p in all_ if p not in ("index.md", "log.md")]
     texts = {p: read_text(wiki + "/" + p) for p in all_}
+    import ontology_check
+    onto = ontology_check.lint_sections(root, texts)
+    stypes = status_types(root) if onto.status_types is None else onto.status_types
     slugs = [(slug_of(p), p) for p in all_]
     links = [(p, t) for p in all_ for t in links_of(texts[p])]
     known = {s for s, _ in slugs}
@@ -340,7 +300,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
         if not hasfm:
             e_nofm.append("- `%s`: no YAML frontmatter" % p)
             continue
-        missing = [k for k in REQUIRED if (nsrc == -1 if k == "sources" else not f[k])]
+        missing = missing_fields(f, nsrc)
         if missing:
             e_fields.append("- `%s`: missing %s" % (p, " ".join(missing)))
         if nsrc == 0:
@@ -452,10 +412,10 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                  % (le.hash, le.when, le.lines, le.ages_out)
                  for le in (log_history(root) if history is None else history))
 
-    n_err = len(e_nofm) + len(e_fields) + len(e_broken) + len(e_log)
+    n_err = len(e_nofm) + len(e_fields) + len(e_broken) + len(e_log) + onto.errors
     n_warn = (len(w_orphan) + len(w_noindex) + len(w_idxdate) + len(w_nosrc) + len(w_dates)
-              + len(w_stale) + len(w_qold) + len(w_qmark) + len(w_qbad))
-    n_info = len(i_status) + len(i_srcprefix)
+              + len(w_stale) + len(w_qold) + len(w_qmark) + len(w_qbad) + onto.warnings)
+    n_info = len(i_status) + len(i_srcprefix) + onto.infos
     o = ["## Mechanical checks: %s (%s)" % (root.rstrip("/").rsplit("/", 1)[-1], today_s), "",
          "Pages: %d. Errors: %d. Warnings: %d. Info: %d." % (len(pages), n_err, n_warn, n_info)]
     for lines, title in ((e_nofm, "ERROR: missing frontmatter"),
@@ -475,6 +435,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                          (i_srcprefix, "INFO: citations with no matching source")):
         if lines:
             o += ["", "### %s (%d)" % (title, len(lines)), ""] + lines
+    o += onto.lines
 
     # Clusters for the judgement pass: one per top-level folder of wiki/.
     cl: dict[str, list[str]] = {}

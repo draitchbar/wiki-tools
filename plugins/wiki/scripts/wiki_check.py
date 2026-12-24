@@ -98,7 +98,7 @@ _GUARD_MARKER = "Wiki guard: active"
 # Where a wiki's Markdown lives (schema/wiki-layout.md), and the root files
 # that aren't pages.
 _LAYOUT_DIRS = ("raw", "wiki", "outputs", "templates", "work")
-_ROOT_MD = ("CLAUDE.md", "README.md", "open-questions.md")
+_ROOT_MD = ("CLAUDE.md", "README.md", "open-questions.md", "ontology.md")
 # The hooks' Python floor (wiki.py's FLOOR), and the probe that prints
 # "<version> <path>" as UTF-8 on any Python 3.
 FLOOR = (3, 11)
@@ -375,8 +375,8 @@ class Check:
         if n > 0:
             self.ok("%d page template(s) in `templates/`" % n)
         else:
-            self.fail("no page templates in `templates/`",
-                      "add templates/<type>.md for each page type named in CLAUDE.md")
+            where = "of the data model (ontology.md)" if os.path.isfile(root + "/ontology.md") else "named in CLAUDE.md"
+            self.fail("no page templates in `templates/`", "add templates/<type>.md for each page type " + where)
 
         # 2. The plugin loads the shared schema at session start; CLAUDE.md
         # must not import it by path any more.
@@ -626,7 +626,7 @@ class Check:
                           % (len(hist), max(c.ages_out for c in hist)))
 
         # 8. Setup files committed.
-        _, dirty = git(root, "status", "--porcelain", "--", "CLAUDE.md", ".gitignore",
+        _, dirty = git(root, "status", "--porcelain", "--", "CLAUDE.md", "ontology.md", ".gitignore",
                        "raw/sync-log.md", "wiki/index.md", "wiki/log.md", "templates")
         if not dirty.strip("\n"):
             self.ok("setup files are committed")
