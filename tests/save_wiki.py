@@ -9,7 +9,8 @@ traffic to the bare repository, and a fake gh first on PATH that logs its
 calls (tests/sources/save/fake_gh.py). Never the network.
 
 Building a wiki takes about 14 git processes, slow on Windows (#115), so
-each kind is built once per module (`built`) and copied for every test,
+each kind (also one a test prepares further: cloud sessions on, two sides
+in conflict) is built once per module (`built`) and copied for every test,
 always to the same folder (`cur`): the committed pin and the other
 clone's origin name that folder, so a copy needs no rewiring. For the
 same reason `head`, `remote` and `short` read the loose ref file and ask
@@ -21,8 +22,11 @@ is slow on Windows, #123); only `save(..., launcher=True)` goes through
 `cli`, so --e2e runs it in the call form: a save (test_push), a refusal
 (test_permission_refused, one unknown-arguments case), a conflict,
 exit 3 (test_non_ff_conflict), and one that save resolved, exit 3
-(test_save_merge's test_resolved_call_form). test_call_form and
+(test_save_merge's test_index_and_dates_resolved). test_call_form and
 test_non_utf8_path always run the call form.
+
+What one function decides is tested on that function (no wiki, or no
+save), with at least one case per call site through a whole save.
 
 save.py's git calls are counted in the behaviour tests that run each form
 (`calls`, `check`; the check names save/git-calls-*): none repeated in a
@@ -39,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import types
 
 import pytest
 import save
@@ -190,21 +195,26 @@ class Wiki:
 def built(tmp_path_factory, cli, fakebin):
     """fresh(url) -> the folder `cur`, holding a new copy of the wiki pinned
     to url (None: its bare remote). Each kind is built once, in `cur`, then
-    moved aside as the template."""
+    moved aside as the template. fresh(url, kind, prepare): that wiki after
+    prepare(wiki), as a kind of its own (kind: a hashable name)."""
     base = tmp_path_factory.mktemp("save")
     cur, done, gone = base / "cur", {}, itertools.count()
 
-    def fresh(url):
+    def fresh(url, kind=None, prepare=None):
         if cur.exists():
             # Out of the way, not deleted: a rename is one call, a
             # removal one per file (pytest removes the base folder later).
             os.rename(str(cur), str(base / ("old%d" % next(gone))))
-        if url not in done:
-            cur.mkdir()
-            Wiki(cur, cli, fakebin, url=url)
-            done[url] = base / ("template%d" % len(done))
-            os.rename(str(cur), str(done[url]))
-        shutil.copytree(str(done[url]), str(cur), symlinks=True)
+        key = (url, kind)
+        if key not in done:
+            if prepare:
+                prepare(Wiki(fresh(url), cli, fakebin, url=url, build=False))
+            else:
+                cur.mkdir()
+                Wiki(cur, cli, fakebin, url=url)
+            done[key] = base / ("template%d" % len(done))
+            os.rename(str(cur), str(done[key]))
+        shutil.copytree(str(done[key]), str(cur), symlinks=True)
         return cur
     return fresh
 
@@ -275,6 +285,15 @@ def conflict_style(w, style):
     """merge.conflictStyle in the wiki's own config (merge, diff3, zdiff3):
     a case reading exact markers sets it, so a global setting can't change them."""
     git(w.w, "config", "merge.conflictStyle", style)
+
+
+def stub_git(run=None, blob=None, root=None):
+    """Stands in for save.Git where a function is tested on its own: run(args,
+    input) -> (exit code, stdout, stderr), blob(spec) -> bytes or None."""
+    def _run(*args, input=b""):
+        rc, o, e = run(args, input)
+        return subprocess.CompletedProcess(args, rc, o, e)
+    return types.SimpleNamespace(run=_run, blob=blob, root=root, env={})
 
 
 def fake_run(monkeypatch, want, fake):

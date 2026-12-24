@@ -7,19 +7,18 @@ diff3 or zdiff3 can't change them."""
 
 import os
 import subprocess
-import types
 
 import merge_rules
 import pytest
 
 import save
 import save_merge
-from conftest import IS_WIN, call_main, git, write
+from conftest import IS_WIN, call_main, git, posix, write
 import save_wiki
-from save_wiki import check, conflict_style, counted, fake_run, out, se, so
+from save_wiki import Wiki, check, conflict_style, counted, fake_run, out, se, so, stub_git
 
 # save_wiki's fixtures, which pytest looks up in this module.
-fakebin, built, wk, calls = save_wiki.fakebin, save_wiki.built, save_wiki.wk, save_wiki.calls
+fakebin, built, calls = save_wiki.fakebin, save_wiki.built, save_wiki.calls
 
 SYNC_HEAD = "# Sync log\n\nlast_checked_mail: %s\ncursor_mail: %s\n\n| Date | Source | Note |\n|---|---|---|\n"
 SYNC_BASE = SYNC_HEAD % ("2026-01-01", "a1") + "| 2026-01-01 | mail | first |\n"
@@ -53,16 +52,27 @@ def commit_files(d, msg, files):
     git(d, "commit", "-qm", msg)
 
 
-def setup(wk, base, theirs, ours, style="merge"):
-    """base saved to the remote; theirs pushed from the other clone; ours
-    committed in the wiki. The wiki's merge.conflictStyle set to style."""
-    conflict_style(wk, style)
-    commit_files(wk.w, "base", base)
-    git(wk.w, "push", "-q", save_wiki.posix(wk.bare), "HEAD:refs/heads/main")
-    git(wk.other, "pull", "-q", "--no-rebase", "origin", "main")
-    commit_files(wk.other, "theirs", theirs)
-    git(wk.other, "push", "-q", "origin", "HEAD:main")
-    commit_files(wk.w, "ours", ours)
+@pytest.fixture
+def setup(built, cli, fakebin):
+    """setup(base, theirs, ours, style) -> a wiki: base saved to the remote;
+    theirs pushed from the other clone; ours committed in the wiki (each
+    {path: text}; once per module for the same files). The wiki's
+    merge.conflictStyle set to style. A path in executable has that mode."""
+    def _setup(base, theirs, ours, style="merge", executable=()):
+        def prepare(w):
+            for p in executable:  # write() keeps the mode
+                write(w.w / p, "").chmod(0o755)
+            commit_files(w.w, "base", base)
+            git(w.w, "push", "-q", posix(w.bare), "HEAD:refs/heads/main")
+            git(w.other, "pull", "-q", "--no-rebase", "origin", "main")
+            commit_files(w.other, "theirs", theirs)
+            git(w.other, "push", "-q", "origin", "HEAD:main")
+            commit_files(w.w, "ours", ours)
+        kind = tuple(tuple(d.items()) for d in (base, theirs, ours)) + tuple(executable)
+        w = Wiki(built(None, kind, prepare), cli, fakebin, build=False)
+        conflict_style(w, style)
+        return w
+    return _setup
 
 
 def resolver_calls(got):
@@ -82,12 +92,12 @@ def model_commits(wk):
 
 
 @pytest.mark.checks("save/resolve-sync-log", "save/resolve-all-exit-3", "save/git-calls-resolve")
-def test_sync_log_resolved(wk, calls):
+def test_sync_log_resolved(setup, calls):
     """Both sides' state lines and appended rows: resolved and staged, exit
     3, the all-resolved warning; the model logs and commits, then save
     saves. The conflict's git calls: one cat-file --batch and one add more."""
-    setup(wk, {"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS},
-          {"raw/sync-log.md": SYNC_OURS})
+    wk = setup({"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS},
+               {"raw/sync-log.md": SYNC_OURS})
     r, got = counted(wk, calls)
     assert r.rc == 3, r
     assert so(r) == "resolved: raw/sync-log.md: %s\n" % merge_rules.RULE_SYNC_LOG
@@ -106,36 +116,40 @@ def test_sync_log_resolved(wk, calls):
     assert wk.remote() == wk.head()
 
 
-@pytest.mark.checks("save/resolve-index-and-dates")
-def test_index_and_dates_resolved(wk):
+@pytest.mark.checks("save/resolve-index-and-dates", "save/resolve-call-form")
+def test_index_and_dates_resolved(setup):
     """Index rows and a page's frontmatter date, beside the sync-log: all
-    three resolved, in path order."""
-    setup(wk, {"raw/sync-log.md": SYNC_BASE, "wiki/index.md": INDEX_HEAD,
-               "wiki/p.md": PAGE % ("2026-01-01", "five")},
-          {"raw/sync-log.md": SYNC_THEIRS, "wiki/index.md": INDEX_THEIRS,
-           "wiki/p.md": PAGE % ("2026-01-02", "five")},
-          {"raw/sync-log.md": SYNC_OURS, "wiki/index.md": INDEX_OURS,
-           "wiki/p.md": PAGE % ("2026-01-03", "five")})
-    r = wk.save()
+    three resolved, in path order, the page's mode kept; exit 3 with
+    resolved: lines, in the call form with --e2e."""
+    wk = setup({"raw/sync-log.md": SYNC_BASE, "wiki/index.md": INDEX_HEAD,
+                "wiki/p.md": PAGE % ("2026-01-01", "five")},
+               {"raw/sync-log.md": SYNC_THEIRS, "wiki/index.md": INDEX_THEIRS,
+                "wiki/p.md": PAGE % ("2026-01-02", "five")},
+               {"raw/sync-log.md": SYNC_OURS, "wiki/index.md": INDEX_OURS,
+                "wiki/p.md": PAGE % ("2026-01-03", "five")}, executable=["wiki/p.md"])
+    r = wk.save(launcher=True)
     assert r.rc == 3, r
+    assert se(r) == ALL_DONE
     assert so(r) == ("resolved: raw/sync-log.md: %s\nresolved: wiki/index.md: %s\nresolved: wiki/p.md: %s\n"
                      % (merge_rules.RULE_SYNC_LOG, merge_rules.RULE_INDEX, merge_rules.RULE_DATES))
     assert unmerged(wk) == ""
     assert (wk.w / "wiki/index.md").read_text() == INDEX_DONE
     assert (wk.w / "wiki/p.md").read_text() == PAGE % ("2026-01-03", "five")
+    if not IS_WIN:  # no file modes there
+        assert out("ls-files", "-s", "--", "wiki/p.md", cwd=wk.w).startswith("100755 ")
 
 
-@pytest.mark.checks("save/resolve-partial")
-def test_partial(wk):
+@pytest.mark.checks("save/resolve-partial", "save/resolve-diff3", "save/resolve-allow")
+def test_partial(setup):
     """A page with a frontmatter and a body conflict: the date resolved,
     the body hunk left marked (base included, diff3), not staged; with a
     second file left too, resolved: lines come first."""
-    setup(wk, {"raw/sync-log.md": SYNC_BASE, "wiki/p.md": PAGE % ("2026-01-01", "five"),
-               "notes.md": "base\n"},
-          {"raw/sync-log.md": SYNC_THEIRS, "wiki/p.md": PAGE % ("2026-01-02", "theirs"),
-           "notes.md": "theirs\n"},
-          {"raw/sync-log.md": SYNC_OURS, "wiki/p.md": PAGE % ("2026-01-03", "ours"),
-           "notes.md": "ours\n"}, style="diff3")
+    wk = setup({"raw/sync-log.md": SYNC_BASE, "wiki/p.md": PAGE % ("2026-01-01", "five"),
+                "notes.md": "base\n"},
+               {"raw/sync-log.md": SYNC_THEIRS, "wiki/p.md": PAGE % ("2026-01-02", "theirs"),
+                "notes.md": "theirs\n"},
+               {"raw/sync-log.md": SYNC_OURS, "wiki/p.md": PAGE % ("2026-01-03", "ours"),
+                "notes.md": "ours\n"}, style="diff3")
     r = wk.save("--allow", "notes.md")
     assert r.rc == 3, r
     assert so(r) == ("resolved: raw/sync-log.md: %s\nconflict: notes.md\nconflict: wiki/p.md\n"
@@ -153,17 +167,17 @@ def _base_label(text):
 
 
 @pytest.mark.checks("save/resolve-left-untouched")
-def test_left_untouched(wk, calls):
+def test_left_untouched(setup, calls):
     """A CRLF index, wiki/log.md, a control file under wiki/ with only a
     date conflict: each left exactly as git left it, unmerged; no side
     read (the CRLF file is skipped before any git call)."""
     page = "---\nupdated: %s\n---\nbody\n"
-    setup(wk, {"wiki/index.md": INDEX_HEAD.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nbase\n",
-               "wiki/claude.md": page % "2026-01-01"},
-          {"wiki/index.md": INDEX_THEIRS.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\ntheirs\n",
-           "wiki/claude.md": page % "2026-01-02"},
-          {"wiki/index.md": INDEX_OURS.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nours\n",
-           "wiki/claude.md": page % "2026-01-03"})
+    wk = setup({"wiki/index.md": INDEX_HEAD.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nbase\n",
+                "wiki/claude.md": page % "2026-01-01"},
+               {"wiki/index.md": INDEX_THEIRS.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\ntheirs\n",
+                "wiki/claude.md": page % "2026-01-02"},
+               {"wiki/index.md": INDEX_OURS.replace("\n", "\r\n"), "wiki/log.md": "# Log\n\nours\n",
+                "wiki/claude.md": page % "2026-01-03"})
     rs = wk.remote()
     r, got = counted(wk, calls)
     assert r.rc == 3, r
@@ -181,24 +195,12 @@ def test_left_untouched(wk, calls):
     assert len(unmerged(wk).split("\n")) == 9
 
 
-@pytest.mark.checks("save/resolve-control-not-read")
-def test_control_not_read(wk, calls):
-    """A control file under wiki/ is skipped before any git call."""
-    page = "---\nupdated: %s\n---\nbody\n"
-    setup(wk, {"wiki/.claude/x.md": page % "2026-01-01"}, {"wiki/.claude/x.md": page % "2026-01-02"},
-          {"wiki/.claude/x.md": page % "2026-01-03"})
-    r, got = counted(wk, calls)
-    assert r.rc == 3, r
-    assert so(r) == "conflict: wiki/.claude/x.md\n"
-    assert not resolver_calls(got)
-
-
 @pytest.mark.skipif(IS_WIN, reason="symlinks need a POSIX file system")
 @pytest.mark.checks("save/resolve-symlink-skipped")
 def test_symlink_skipped(tmp_path):
     """A rule path that is a symlink in the working tree is never read,
     though the file it names could be resolved."""
-    g = types.SimpleNamespace(root=str(tmp_path))
+    g = stub_git(root=str(tmp_path))
     write(tmp_path / "wiki/q.md", MARKED_PAGE)
     os.symlink("q.md", str(tmp_path / "wiki/p.md"))
     assert save_merge.candidate(g, "wiki/q.md") == MARKED_PAGE.encode()
@@ -206,21 +208,21 @@ def test_symlink_skipped(tmp_path):
 
 
 @pytest.mark.checks("save/resolve-side-missing")
-def test_side_missing(wk):
-    """raw/sync-log.md deleted on the remote, changed here: no stage 3, the
-    file left as git left it."""
-    conflict_style(wk, "merge")
-    commit_files(wk.w, "base", {"raw/sync-log.md": SYNC_BASE})
-    git(wk.w, "push", "-q", save_wiki.posix(wk.bare), "HEAD:refs/heads/main")
-    git(wk.other, "pull", "-q", "--no-rebase", "origin", "main")
-    git(wk.other, "rm", "-q", "raw/sync-log.md")
-    git(wk.other, "commit", "-qm", "gone")
-    git(wk.other, "push", "-q", "origin", "HEAD:main")
-    commit_files(wk.w, "ours", {"raw/sync-log.md": SYNC_OURS})
-    r = wk.save()
-    assert r.rc == 3, r
-    assert so(r) == "conflict: raw/sync-log.md\n"
-    assert (wk.w / "raw/sync-log.md").read_bytes() == SYNC_OURS.encode()
+def test_side_missing(tmp_path):
+    """raw/sync-log.md deleted on the remote, changed here: git leaves it
+    without markers, so it is skipped; and with no stage 3 (`missing`) even
+    a marked file is left as it is."""
+    p = write(tmp_path / "raw/sync-log.md", SYNC_OURS)
+    assert save_merge.candidate(stub_git(root=str(tmp_path)), "raw/sync-log.md") is None
+    ours = SYNC_OURS.encode()
+    sides = save_merge._batch(b"%040d blob %d\n%s\n:3:raw/sync-log.md missing\n" % (1, len(ours), ours), 2)
+    assert sides == [ours, None]
+    marked = SYNC_OURS.replace("cursor_mail: a3\n", "<<<<<<< HEAD\ncursor_mail: a3\n=======\ncursor_mail: a2\n"
+                               ">>>>>>> theirs\n").encode()
+    assert save_merge.resolve_file("raw/sync-log.md", str(p), marked, (ours, ours))[0].left == 0
+    p.write_bytes(marked)
+    assert save_merge.resolve_file("raw/sync-log.md", str(p), marked, tuple(sides)) == (None, [])
+    assert p.read_bytes() == marked
 
 
 def _git_at_least(major, minor):
@@ -228,49 +230,34 @@ def _git_at_least(major, minor):
     return tuple(int(x) for x in v.split(".")[:2]) >= (major, minor)
 
 
-@pytest.mark.parametrize("style", [
-    pytest.param("diff3", id="save/resolve-diff3"),
-    pytest.param("zdiff3", id="save/resolve-zdiff3",
-                 marks=pytest.mark.skipif(not _git_at_least(2, 35), reason="zdiff3 needs git 2.35")),
-])
-def test_conflict_styles(style, wk):
-    setup(wk, {"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS},
-          {"raw/sync-log.md": SYNC_OURS}, style=style)
+@pytest.mark.skipif(not _git_at_least(2, 35), reason="zdiff3 needs git 2.35")
+@pytest.mark.checks("save/resolve-zdiff3")
+def test_conflict_style_zdiff3(setup):
+    """test_partial has diff3."""
+    wk = setup({"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS},
+               {"raw/sync-log.md": SYNC_OURS}, style="zdiff3")
     r = wk.save()
     assert r.rc == 3, r
     assert so(r) == "resolved: raw/sync-log.md: %s\n" % merge_rules.RULE_SYNC_LOG
     assert (wk.w / "raw/sync-log.md").read_bytes() == SYNC_DONE.encode()
 
 
-@pytest.mark.parametrize("args", [
-    pytest.param(["--update"], id="save/resolve-update"),
-    pytest.param(["--unattended"], id="save/resolve-unattended"),
-    pytest.param(["--update", "--unattended"], id="save/resolve-update-unattended"),
-    pytest.param(["--allow", "notes.md"], id="save/resolve-allow"),
-])
-def test_every_merging_form(args, wk):
-    setup(wk, {"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
-    r = wk.save(*args)
+@pytest.mark.checks("save/resolve-unattended")
+def test_resolved_unattended(setup):
+    """The other forms: test_sync_log_resolved (plain), test_partial
+    (--allow), test_stage_literal (--update)."""
+    wk = setup({"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
+    r = wk.save("--unattended")
     assert r.rc == 3, r
     assert so(r) == "resolved: wiki/index.md: %s\n" % merge_rules.RULE_INDEX
     assert unmerged(wk) == ""
 
 
-@pytest.mark.checks("save/resolve-call-form")
-def test_resolved_call_form(wk):
-    """Exit 3 with a resolved: line, in the call form with --e2e."""
-    setup(wk, {"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
-    r = wk.save(launcher=True)
-    assert r.rc == 3, r
-    assert so(r) == "resolved: wiki/index.md: %s\n" % merge_rules.RULE_INDEX
-    assert se(r) == ALL_DONE
-
-
 @pytest.mark.checks("save/resolve-stage-fails")
-def test_stage_fails(wk, monkeypatch):
+def test_stage_fails(setup, monkeypatch):
     """A failing git add: the files are conflict: lines, the warning after
     the merge warning."""
-    setup(wk, {"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
+    wk = setup({"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
 
     def fail(r):
         return subprocess.CompletedProcess(r.args, 128, b"", b"fatal: index.lock exists\n")
@@ -284,46 +271,38 @@ def test_stage_fails(wk, monkeypatch):
 
 
 @pytest.mark.checks("save/resolve-write-fails")
-def test_write_fails(wk, monkeypatch):
-    """A failing os.replace: the file as git left it, no temporary file left."""
-    setup(wk, {"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
-    real = os.replace
+def test_write_fails(tmp_path, monkeypatch):
+    """A failing os.replace: the file as git left it, no temporary file
+    left, the file not resolved."""
+    p = write(tmp_path / "p.md", MARKED_PAGE)
 
     def replace(a, b):
-        if ".save-merge-" in str(a):
-            raise OSError("no")
-        return real(a, b)
+        raise OSError("no")
     monkeypatch.setattr(os, "replace", replace)
-    r = wk.save()
-    assert r.rc == 3, r
-    assert so(r) == "conflict: wiki/index.md\n"
-    assert (wk.w / "wiki/index.md").read_text() == (
-        INDEX_HEAD + "<<<<<<< HEAD\n| [[b]] | B page | 2026-01-03 |\n=======\n"
-        "| [[c]] | C page | 2026-01-02 |\n>>>>>>> %s\n" % wk.remote())
-    assert sorted(os.listdir(str(wk.w / "wiki"))) == ["index.md", "log.md"]
+    assert save_merge.write(str(p), b"new\n") is False
+    assert save_merge.resolve_file("wiki/p.md", str(p), MARKED_PAGE.encode(), (b"", b"")) == (None, [])
+    assert p.read_bytes() == MARKED_PAGE.encode()
+    assert os.listdir(str(tmp_path)) == ["p.md"]
 
 
 @pytest.mark.skipif(IS_WIN, reason="file modes need a POSIX file system")
 @pytest.mark.checks("save/resolve-keeps-mode")
-def test_keeps_mode(wk):
-    setup(wk, {"wiki/p.md": PAGE % ("2026-01-01", "five")}, {"wiki/p.md": PAGE % ("2026-01-02", "five")},
-          {"wiki/p.md": PAGE % ("2026-01-03", "five")})
-    (wk.w / "wiki/p.md").chmod(0o755)
-    git(wk.w, "commit", "-qam", "exec")
-    r = wk.save()
-    assert r.rc == 3, r
-    assert so(r) == "resolved: wiki/p.md: %s\n" % merge_rules.RULE_DATES
-    assert os.stat(str(wk.w / "wiki/p.md")).st_mode & 0o111
-    assert out("ls-files", "-s", "--", "wiki/p.md", cwd=wk.w).startswith("100755 ")
+def test_keeps_mode(tmp_path):
+    """test_index_and_dates_resolved has the mode git stages."""
+    p = write(tmp_path / "p.md", "old\n")
+    p.chmod(0o755)
+    assert save_merge.write(str(p), b"new\n")
+    assert p.read_bytes() == b"new\n"
+    assert os.stat(str(p)).st_mode & 0o777 == 0o755
 
 
 @pytest.mark.checks("save/resolve-rule-fails")
-def test_rule_fails(wk, monkeypatch):
+def test_rule_fails(setup, monkeypatch):
     """A rule that raises leaves its file as git left it, with a warning;
     the other files are still resolved, exit 3."""
-    setup(wk, {"wiki/index.md": INDEX_HEAD, "wiki/p.md": PAGE % ("2026-01-01", "five")},
-          {"wiki/index.md": INDEX_THEIRS, "wiki/p.md": PAGE % ("2026-01-02", "five")},
-          {"wiki/index.md": INDEX_OURS, "wiki/p.md": PAGE % ("2026-01-03", "five")})
+    wk = setup({"wiki/index.md": INDEX_HEAD, "wiki/p.md": PAGE % ("2026-01-01", "five")},
+               {"wiki/index.md": INDEX_THEIRS, "wiki/p.md": PAGE % ("2026-01-02", "five")},
+               {"wiki/index.md": INDEX_OURS, "wiki/p.md": PAGE % ("2026-01-03", "five")})
     real = merge_rules.resolve
 
     def boom(path, *a):
@@ -340,59 +319,35 @@ def test_rule_fails(wk, monkeypatch):
     assert [ln.split("\t")[1] for ln in unmerged(wk).split("\n")] == ["wiki/p.md"] * 3
 
 
-@pytest.mark.checks("save/resolve-stage-not-started")
-def test_stage_not_started(wk, monkeypatch):
-    """git add that can't be started (a Refused) is a failed stage: every
-    resolved file back to conflict:, the warning, exit 3."""
-    setup(wk, {"raw/sync-log.md": SYNC_BASE, "wiki/index.md": INDEX_HEAD},
-          {"raw/sync-log.md": SYNC_THEIRS, "wiki/index.md": INDEX_THEIRS},
-          {"raw/sync-log.md": SYNC_OURS, "wiki/index.md": INDEX_OURS})
-    real = save.Git.run
+class OtherRefused(Exception):
+    """Refused as another copy of save has it: save.py run as __main__ while
+    save_merge imports save."""
 
-    def run(self, *args, input=b""):
-        if args[:2] == ("--literal-pathspecs", "add"):
-            raise save.Refused("git can't be started: too long")
-        return real(self, *args, input=input)
-    monkeypatch.setattr(save.Git, "run", run)
-    r = wk.save()
-    assert r.rc == 3, r
-    assert so(r) == "conflict: raw/sync-log.md\nconflict: wiki/index.md\n"
-    assert se(r) == SOME_LEFT + ("save: warning: couldn't stage raw/sync-log.md wiki/index.md (git can't be "
-                                 "started: too long); stage them with the merge\n")
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
-@pytest.mark.checks("save/resolve-stage-other-refused")
-def test_stage_other_refused(wk, monkeypatch):
-    """A Refused of another copy of save (save.py run as __main__ while
-    save_merge imports save) is a failed stage too, not a refusal."""
-    setup(wk, {"raw/sync-log.md": SYNC_BASE}, {"raw/sync-log.md": SYNC_THEIRS}, {"raw/sync-log.md": SYNC_OURS})
-    real = save.Git.run
-
-    class Refused(Exception):
-        def __init__(self, reason):
-            super().__init__(reason)
-            self.reason = reason
-
-    def run(self, *args, input=b""):
-        if args[:2] == ("--literal-pathspecs", "add"):
-            raise Refused("git can't be started: gone")
-        return real(self, *args, input=input)
-    monkeypatch.setattr(save.Git, "run", run)
-    r = wk.save()
-    assert r.rc == 3, r
-    assert so(r) == "conflict: raw/sync-log.md\n"
-    assert se(r) == SOME_LEFT + ("save: warning: couldn't stage raw/sync-log.md (git can't be started: gone); "
-                                 "stage them with the merge\n")
+@pytest.mark.parametrize("refused", [pytest.param(save.Refused, id="save/resolve-stage-not-started"),
+                                     pytest.param(OtherRefused, id="save/resolve-stage-other-refused")])
+def test_stage_not_started(refused):
+    """git add that can't be started is a failed stage, never a refusal
+    (test_stage_fails has what save then prints)."""
+    def run(args, input):
+        raise refused("git can't be started: too long")
+    assert save_merge.stage(stub_git(run=run), ["raw/sync-log.md", "wiki/index.md"]) == (
+        "warning: couldn't stage raw/sync-log.md wiki/index.md (git can't be started: too long); "
+        "stage them with the merge")
 
 
-@pytest.mark.checks("save/resolve-stage-literal")
-def test_stage_literal(wk):
+@pytest.mark.checks("save/resolve-stage-literal", "save/resolve-update")
+def test_stage_literal(setup):
     """The add takes its paths literally: wiki/[ab].md staged, wiki/a.md
-    (a body conflict, left) not."""
-    setup(wk, {"wiki/[ab].md": PAGE % ("2026-01-01", "five"), "wiki/a.md": PAGE % ("2026-01-01", "five")},
-          {"wiki/[ab].md": PAGE % ("2026-01-02", "five"), "wiki/a.md": PAGE % ("2026-01-01", "theirs")},
-          {"wiki/[ab].md": PAGE % ("2026-01-03", "five"), "wiki/a.md": PAGE % ("2026-01-01", "ours")})
-    r = wk.save()
+    (a body conflict, left) not. With --update, which merges alike."""
+    wk = setup({"wiki/[ab].md": PAGE % ("2026-01-01", "five"), "wiki/a.md": PAGE % ("2026-01-01", "five")},
+               {"wiki/[ab].md": PAGE % ("2026-01-02", "five"), "wiki/a.md": PAGE % ("2026-01-01", "theirs")},
+               {"wiki/[ab].md": PAGE % ("2026-01-03", "five"), "wiki/a.md": PAGE % ("2026-01-01", "ours")})
+    r = wk.save("--update")
     assert r.rc == 3, r
     assert so(r) == "resolved: wiki/[ab].md: %s\nconflict: wiki/a.md\n" % merge_rules.RULE_DATES
     assert [ln.split("\t")[1] for ln in unmerged(wk).split("\n")] == ["wiki/a.md"] * 3
@@ -400,15 +355,10 @@ def test_stage_literal(wk):
 
 @pytest.mark.skipif(IS_WIN, reason="a tab in a file name needs a POSIX file system")
 @pytest.mark.checks("save/resolve-unprintable-path")
-def test_unprintable_path(wk, calls):
+def test_unprintable_path(tmp_path):
     """A path holding a control character is never resolved, nor read."""
-    p = "wiki/a\tb.md"
-    setup(wk, {p: PAGE % ("2026-01-01", "five")}, {p: PAGE % ("2026-01-02", "five")},
-          {p: PAGE % ("2026-01-03", "five")})
-    r, got = counted(wk, calls)
-    assert r.rc == 3, r
-    assert so(r) == "conflict: %s\n" % p
-    assert not resolver_calls(got)
+    write(tmp_path / "wiki/a\tb.md", MARKED_PAGE)
+    assert save_merge.candidate(stub_git(root=str(tmp_path)), "wiki/a\tb.md") is None
 
 
 @pytest.mark.parametrize("resolved, want", [

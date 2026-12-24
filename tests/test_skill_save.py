@@ -8,8 +8,8 @@ import re
 
 import pytest
 
-from conftest import PLUGIN_P, TESTS, git, guard_verdict, posix
-from test_guard import gbash, gw  # noqa: F401
+from conftest import PLUGIN_P, TESTS, guard_verdict, posix
+from test_guard import gbash, gw_read  # noqa: F401
 
 PLUGIN = TESTS.parent / "plugins" / "wiki"
 SKILLS = PLUGIN / "skills"
@@ -143,17 +143,15 @@ def test_init_writes_save_lines():
     assert re.search(r'"save": \{\s*"enabled": true,', on), on
 
 
-def _guard(folder, guard_run, cmd):
+def _guard(gw, guard_run, cmd):
     # Forward slashes, as test_guard spells the wiki: a native Windows path
     # put into the JSON text raw would hold invalid \ escapes.
-    if not (folder / ".git").exists():
-        git(folder, "init", "-q")    # the call form runs only in a wiki that is a repository
-    wiki = posix(folder)
+    wiki = posix(gw(True))    # a repository: else the call form doesn't run
     return guard_run(gbash(cmd).replace("/home/u/wikis/mywiki", wiki), wiki)
 
 
 @pytest.mark.parametrize("skill", [pytest.param(s, id="save-skill/forms-pass-guard-" + s) for s in ("save", "ingest")])
-def test_allowed_forms_pass_guard(skill, gw, guard_run):  # noqa: F811
+def test_allowed_forms_pass_guard(skill, gw_read, guard_run):  # noqa: F811
     """Each save form a skill may run, as the context's {wiki} line spells
     it with the plugin root filled in, is allowed by the guard (no refusal,
     no "ask")."""
@@ -161,15 +159,15 @@ def test_allowed_forms_pass_guard(skill, gw, guard_run):  # noqa: F811
              for f in _save_tools(SKILLS / skill / "SKILL.md")]
     assert forms
     for cmd in forms:
-        r = _guard(gw, guard_run, cmd)
+        r = _guard(gw_read, guard_run, cmd)
         verdict = guard_verdict(r)
         assert verdict[0] == "allow" and verdict[1] is not None, (cmd, r)    # the call form's JSON allow, not a silent pass
 
 
 @pytest.mark.checks("save-skill/allow-asks")
-def test_allow_call_asks(gw, guard_run):  # noqa: F811
+def test_allow_call_asks(gw_read, guard_run):  # noqa: F811
     cmd = "python3 -I -S -X utf8 '%s/scripts/wiki.py' save --allow '.claude/settings.wiki.json' '.mcp.json' 'CLAUDE.md'" % PLUGIN_P
-    r = _guard(gw, guard_run, cmd)
+    r = _guard(gw_read, guard_run, cmd)
     assert r.rc == 0 and r.err == b""
     assert json.loads(r.out)["hookSpecificOutput"]["permissionDecision"] == "ask", r.out
 
@@ -185,5 +183,5 @@ def test_allow_call_asks(gw, guard_run):  # noqa: F811
     ("file-mcp-json", "git diff 1a2b3c4 5d6e7f8 -- .mcp.json", "deny"),
     ("file-push-plan", "git diff 1a2b3c4 5d6e7f8 -- templates/push-plan.md", "deny"),
 )])
-def test_look_forms(cmd, want, gw, guard_run):  # noqa: F811
-    assert guard_verdict(_guard(gw, guard_run, cmd))[0] == want
+def test_look_forms(cmd, want, gw_read, guard_run):  # noqa: F811
+    assert guard_verdict(_guard(gw_read, guard_run, cmd))[0] == want
