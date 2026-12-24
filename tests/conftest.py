@@ -323,10 +323,35 @@ def check_names(item):
 # the run (docs/adr.md, 6). Shown with --durations, which CI sets (#115).
 _MODULE_TIME: dict = {}
 
+# Each module's process starts, the same way: what the suite costs on Windows
+# (#123). Counted in every process that runs tests, sent with each report.
+# What a started process starts itself (git's own children) is not counted.
+_MODULE_STARTS: dict = {}
+_STARTS = [0, 0]  # so far; at the last report
+_popen_init = subprocess.Popen.__init__
+
+
+@functools.wraps(_popen_init)
+def _counted_init(self, *args, **kwargs):
+    _STARTS[0] += 1
+    _popen_init(self, *args, **kwargs)
+
+
+subprocess.Popen.__init__ = _counted_init
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport():
+    report = yield
+    report.starts = _STARTS[0] - _STARTS[1]
+    _STARTS[1] = _STARTS[0]
+    return report
+
 
 def pytest_runtest_logreport(report):
     m = report.nodeid.split("::")[0]
     _MODULE_TIME[m] = _MODULE_TIME.get(m, 0.0) + report.duration
+    _MODULE_STARTS[m] = _MODULE_STARTS.get(m, 0) + getattr(report, "starts", 0)
 
 
 def pytest_terminal_summary(terminalreporter, config):
@@ -335,9 +360,9 @@ def pytest_terminal_summary(terminalreporter, config):
                                     "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
-    terminalreporter.write_sep("=", "time per module (its tests' setup, call and teardown)")
-    for m, t in sorted(_MODULE_TIME.items(), key=lambda x: -x[1])[:15]:
-        terminalreporter.write_line("%8.2fs %s" % (t, m))
+    terminalreporter.write_sep("=", "time and process starts per module (its tests' setup, call and teardown)")
+    for m, t in sorted(_MODULE_TIME.items(), key=lambda x: -x[1]):
+        terminalreporter.write_line("%8.2fs %5d %s" % (t, _MODULE_STARTS[m], m))
 
 
 # The slowest modules, longest first: the top of CI's "time per module" table
