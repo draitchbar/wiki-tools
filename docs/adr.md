@@ -17,6 +17,7 @@ One file per decision: `docs/adr/general/` for how the repo is built and changed
 | 15 | [Dev tools in a locked venv, type-checked strictly](adr/general/15-dev-tools-in-a-locked-venv-type-checked-strictly.md) | `uv sync --locked` into `.venv`; `mypy --strict` on the plugin's Python. |
 | 16 | [Functional style where it fits](adr/general/16-functional-style-where-it-fits.md) | Comprehensions for pure transforms, loops for the rest. |
 | 22 | [Size and complexity limits](adr/general/22-size-and-complexity-limits.md) | ruff's per-function limits at their defaults and a 600-line cap per module; older code carries a `noqa` or a ceiling. |
+| 28 | [Short decisions, pages that scan, few comments](adr/general/28-short-decisions-pages-that-scan-few-comments.md) | A decision is about 200 words, a long page starts with a TL;DR, a named complex part has a diagram, a name comes before a comment. |
 
 ## Wiki
 

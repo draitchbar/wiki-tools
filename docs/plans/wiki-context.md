@@ -2,6 +2,13 @@
 
 Status: design 2026-12-24, from three competing designs (graded below), distilled; review rounds 1 to 3 folded in (see "Review outcomes"); the owner added the research agent the same day and accepted the rule changes. Part of [a team wiki for coding agents](team-wiki.md), its step 4 and parts of 6. Builds on the page shape decided there (owner, 2026-12-24) and is designed beside [`github-prs`](github-prs.md). Nothing is built. Building waits for ontology P1 and P2 to merge (team-wiki.md, Decided 1, kept by the owner 2026-12-24), although no phase uses their code.
 
+**TL;DR**
+- A read-only MCP server gives agents a team wiki's pages, read through git at one commit, with four tools: `context_for_files`, `search_wiki`, `read_page` and `wiki_info`. There is no model in it.
+- A second plugin, `wiki-context`, adds two skills and a research agent for coding sessions. Nothing is committed to the code repository.
+- Other wikis cite the team wiki through a source type that starts the same server.
+- The guard is unchanged. A call log shows whether agents use the server.
+- Delivery: a spike (S1 to S5), the server (1a, 1b), then the plugin (2) and the source type (3), which can run in parallel. Waits for the ontology's P1 and P2.
+
 This repository is public: no employer names, tickets, code or examples from work in it.
 
 ## Goal and requirements

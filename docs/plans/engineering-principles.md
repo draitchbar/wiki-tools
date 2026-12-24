@@ -4,9 +4,9 @@ Indexed in [the roadmap](../roadmap.md); deleted when done. Measured on `main` a
 
 **TL;DR**
 - Three new decisions (28 short decisions and docs, 29 principles, 30 command shape), three rewritten (6, 16, 22), three with one clause changed (13, 14, 15).
-- What a machine can check blocks a pull request: more ruff rules, a structure test, a docs test, a word limit on decisions. The rest is review; a second CI review only proposes refactorings.
+- What a machine can check blocks a pull request: ruff rules, a structure test, a docs test, a word limit on decisions. The rest is review; a second CI review proposes refactorings.
 - Checks cover all code from the start. Ruff hits are fixed; other older code sits on an exceptions list or under a ceiling that only goes down.
-- One file per decision, in two groups; `docs/adr.md` is the index and the numbers stay.
+- One file per decision, in two groups; `docs/adr.md` is the index.
 - Seven pull requests put it in force; later ones shorten long decisions and split two modules.
 
 ## Goal and requirements
@@ -234,7 +234,7 @@ Dates, measurements and pull request numbers go: they are in git.
 
 ## Docs
 `tests/test_docs.py`, about 60 lines:
-- **TL;DR:** `README.md`, `docs/*.md` and `docs/plans/*.md` over 1,500 words have one as their first block, at most 120 words. Eleven pages today, besides `docs/adr.md`, all fixed in the same pull request.
+- **TL;DR:** `README.md`, `docs/*.md` and `docs/plans/*.md` over 1,500 words have one as their first block, at most 120 words. Fourteen pages lacked one, all fixed in the same pull request.
 - **Diagrams:** a list of named parts, each with its page and a `mermaid` block there: the guard's decision flow (`docs/guard.md`, exists), the layers (`docs/layout.md`), save (`docs/skills.md`), a source from type to reader binding (`docs/sources.md`), a pull request's path through CI and both reviews (`docs/agent-pr-flow.md`).
 - **Freshness:** every `name.py` in a diagram is a tracked file, and the layers diagram names every layer.
 
@@ -244,7 +244,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | # | Pull request | After |
 |---|---|---|
 | 1 | The ADR move, the index, the word limit; the sentences in `AGENTS.md`, `docs/development.md` and the ADR's intro on where a decision goes (`AGENTS.md`'s module list goes here, to make room). Built | |
-| 2 | Decision 28; the docs test, eleven TL;DRs, the diagrams of save and of a source | 1 |
+| 2 | Decision 28; the docs test, fourteen TL;DRs, the diagrams of save and of a source. Built | 1 |
 | 3 | Ruff R1, `tests/ruff.toml`, the `UP031` lists, mypy by folder (15) | 1 |
 | 4 | Ruff R2, the two shared helpers | 3 |
 | 5 | Ruff R3 | 4 |
