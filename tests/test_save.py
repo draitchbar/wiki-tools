@@ -498,6 +498,19 @@ def test_push(wk, calls):
     assert "push" not in names(got)
 
 
+@pytest.mark.checks("save/refuse-push-failed")
+def test_push_failed(wk):
+    """A push the remote turns down (its own hook, no newer commit there) is
+    a refusal with git's words, never "saved"."""
+    write(wk.bare / "hooks/pre-receive", "#!/bin/sh\necho not today >&2\nexit 1\n").chmod(0o755)
+    wk.commit("page", "wiki/page.md")
+    before = wk.remote()
+    r = wk.save()
+    refused(r, "the push to %s failed" % wk.url)
+    assert "not today" in se(r)
+    assert wk.remote() == before
+
+
 @pytest.mark.checks("save/config-change-needs-permission")
 def test_config_change_needs_permission():
     """A change of the settings file needs permission, even when
