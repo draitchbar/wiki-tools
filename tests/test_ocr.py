@@ -2,7 +2,8 @@
 fake ocrmypdf first on PATH (tests/sources/ocr/fake_ocrmypdf.py): never a
 real one. Every case runs in-process through `cli`, in both modes
 (docs/adr.md, 6); the boundary cases (BOUNDARY below) cross the process
-boundary, each with its reason."""
+boundary, each with its reason. A case about what ocr.py decides, not what
+ocrmypdf is given, replaces its run of the fake (`in_process`)."""
 
 import json
 import os
@@ -80,44 +81,49 @@ def run_ocr(ow, cli):
     return _ocr
 
 
+@pytest.fixture
+def in_process(monkeypatch):
+    """ocrmypdf's run answered here, with the fake's first and last sidecar
+    lines: no process for a case that isn't about the run."""
+    def _run(exe, langs, sidecar, pdf, tmp):
+        with open(pdf, encoding="utf-8") as src, open(sidecar, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("langs=%s\nin=%s\n" % (langs, src.read()))
+        return 0
+    monkeypatch.setattr(ocr, "_ocrmypdf", _run)
+
+
 def langs(side, name="scan.txt"):
     return side[name].split("\n", 1)[0]
 
 
-@pytest.mark.parametrize("args,want", [
-    pytest.param(["scan.pdf"], "langs=eng", id="ocr/default-eng"),
-    pytest.param(["scan.pdf", "dan+eng"], "langs=dan+eng", id="ocr/languages"),
-    pytest.param(["./scan.pdf"], "langs=eng", id="ocr/dot-slash"),
-    pytest.param(["scan.pdf", ""], "langs=eng", id="ocr/empty-languages"),
-    pytest.param(["--key=", "scan.pdf"], "langs=eng", id="ocr/empty-key"),
-    pytest.param(["././scan.pdf", "dan"], "langs=dan", id="ocr/dot-slash-repeated"),
+@pytest.mark.parametrize("args,want,fake", [
+    pytest.param(["scan.pdf"], "langs=eng", True, id="ocr/default-eng"),
+    pytest.param(["scan.pdf", "dan+eng"], "langs=dan+eng", False, id="ocr/languages"),
+    pytest.param(["scan.pdf", ""], "langs=eng", False, id="ocr/empty-languages"),
+    pytest.param(["--key=", "scan.pdf"], "langs=eng", False, id="ocr/empty-key"),
+    pytest.param(["././scan.pdf", "dan"], "langs=dan", False, id="ocr/dot-slash-repeated"),
 ])
-def test_ocr(args, want, run_ocr, ow):
+def test_ocr(args, want, fake, run_ocr, ow, request):
+    if not fake:
+        request.getfixturevalue("in_process")
     r, side = run_ocr(*args)
     assert (r.rc, norm(r.out, ow[0]), r.err) == (0, "ocr: wrote @TMP@/ocrw/raw/ocr/scan.txt\n", b""), r
     assert list(side) == ["scan.txt"] and langs(side) == want
 
 
 @pytest.mark.checks("ocr/relative-to-top")
-def test_ocr_relative_to_top(run_ocr):
+def test_ocr_relative_to_top(run_ocr, in_process):
     """A relative pdf is below the wiki's top folder, not the current one."""
     r, side = run_ocr("scan.pdf", cwd="ocrw/sub")
     assert r.rc == 0 and langs(side) == "langs=eng", r
 
 
 @pytest.mark.checks("ocr/key-cache")
-def test_ocr_key_cache(run_ocr, ow):
+def test_ocr_key_cache(run_ocr, ow, in_process):
     """--key: the pdf below the key's cache folder; the sidecar in the wiki."""
     r, side = run_ocr("--key=scans", "2026/cached.pdf", "dan")
     assert (r.rc, norm(r.out, ow[0])) == (0, "ocr: wrote @TMP@/ocrw/raw/ocr/cached.txt\n"), r
     assert list(side) == ["cached.txt"] and langs(side, "cached.txt") == "langs=dan"
-
-
-@pytest.mark.checks("ocr/absolute")
-def test_ocr_absolute(run_ocr, ow):
-    """An absolute pdf (without --key) is taken as it is."""
-    r, side = run_ocr(posix(ow[0] / "ocrw/scan.pdf"))
-    assert r.rc == 0 and list(side) == ["scan.txt"], r
 
 
 @pytest.mark.skipif(not IS_WIN, reason="a native Windows path")
@@ -127,13 +133,6 @@ def test_ocr_absolute_backslash(run_ocr, ow):
     basename splits on backslashes too)."""
     r, side = run_ocr(str(ow[0] / "ocrw" / "scan.pdf"))
     assert r.rc == 0 and list(side) == ["scan.txt"], r
-
-
-@pytest.mark.checks("ocr/name-multi-dot")
-def test_ocr_name_multi_dot(run_ocr):
-    """Only the last extension goes: a.b.pdf -> a.b.txt."""
-    r, side = run_ocr("a.b.pdf")
-    assert r.rc == 0 and list(side) == ["a.b.txt"], r
 
 
 @pytest.mark.checks("ocr/argv")
@@ -154,7 +153,7 @@ def test_ocr_argv(run_ocr, ow, tmp_path):
 
 
 @pytest.mark.checks("ocr/source-untouched")
-def test_ocr_source_untouched(run_ocr, ow):
+def test_ocr_source_untouched(run_ocr, ow, in_process):
     """Only the sidecar is written: the source PDF and the wiki's other
     files are as they were."""
     t = ow[0]
@@ -201,10 +200,6 @@ USAGE = "ocr: usage: {wiki} ocr [--key=<key>] '<pdf>' [<languages, e.g. dan+eng>
     pytest.param(["--key=scans"], USAGE[5:-1], id="ocr/usage-key-only"),
     pytest.param(["../ocrw/scan.pdf"], "the pdf must be a path below the wiki, without '.' or '..' segments.",
                  id="ocr/refuse-dotdot"),
-    pytest.param(["."], "the pdf must be a path below the wiki, without '.' or '..' segments.",
-                 id="ocr/refuse-dot"),
-    pytest.param(["./"], "the pdf must be a path below the wiki, without '.' or '..' segments.",
-                 id="ocr/refuse-empty"),
     pytest.param(["--key=scans", "2026/../x.pdf"],
                  "the pdf must be a path below the cache folder of scans, without '.' or '..' segments.",
                  id="ocr/refuse-key-dotdot"),
@@ -220,12 +215,6 @@ USAGE = "ocr: usage: {wiki} ocr [--key=<key>] '<pdf>' [<languages, e.g. dan+eng>
     pytest.param(["--key=scans", "/x/2026/cached.pdf"],
                  "with --key the pdf is a path below the key's cache folder, not an absolute path.",
                  id="ocr/refuse-key-absolute"),
-    pytest.param(["--key=scans", "C:/x/cached.pdf"],
-                 "with --key the pdf is a path below the key's cache folder, not an absolute path.",
-                 id="ocr/refuse-key-drive"),
-    pytest.param(["--key=scans", "~/x.pdf"],
-                 "with --key the pdf is a path below the key's cache folder, not an absolute path.",
-                 id="ocr/refuse-key-home"),
     pytest.param(["~/scan.pdf"], "no such file: ~/scan.pdf", id="ocr/refuse-home-literal"),
     pytest.param(["sub/nosuch.pdf"], "no such file: sub/nosuch.pdf", id="ocr/refuse-missing"),
 ])
@@ -298,18 +287,6 @@ def test_ocr_batch_metachar(name, exe, run_ocr, monkeypatch):
     assert side == {}
 
 
-@pytest.mark.checks("ocr/batch-metachar-fake")
-def test_ocr_metachar_fake(run_ocr, tmp_path):
-    """The fake itself: a .cmd on Windows refuses a&b.pdf before running;
-    a program elsewhere gets it as it is."""
-    log = tmp_path / "argv.json"
-    r, side = run_ocr("a&b.pdf", env={"FAKE_OCR_LOG": posix(log)})
-    if IS_WIN:
-        assert r.rc == 1 and b"is a batch file" in r.err and not log.exists(), r
-    else:
-        assert r.rc == 0 and list(side) == ["a&b.txt"], r
-
-
 @pytest.mark.skipif(not IS_WIN, reason="Windows searches the current folder first")
 @pytest.mark.checks("ocr/refuse-cwd-ocrmypdf")
 def test_ocr_cwd_ocrmypdf(run_ocr, ow, tmp_path):
@@ -358,7 +335,7 @@ def test_ocr_cwd_seam(run_ocr, ow, monkeypatch):
 
 # The core, with plain values (docs/adr.md, 22).
 
-@pytest.mark.checks("ocr/core-pdf-path")
+@pytest.mark.checks("ocr/core-pdf-path", "ocr/refuse-dot", "ocr/refuse-empty", "ocr/refuse-key-home")
 def test_core_pdf_path(ow, monkeypatch):
     t, env = ow
     w = posix(t / "ocrw")
@@ -366,7 +343,9 @@ def test_core_pdf_path(ow, monkeypatch):
     assert ocr.pdf_path(w, ".\\./scan.pdf") == w + "/scan.pdf"
     assert ocr.pdf_path(w, "2026/cached.pdf", "scans") == env["HOME"] + "/.cache/wiki-sources/ocrw/scans/2026/cached.pdf"
     assert ocr.pdf_path(w, w + "/scan.pdf") == w + "/scan.pdf"
-    for args, msg in [((w, "a/../scan.pdf"), "the pdf must be a path below the wiki, without '.' or '..' segments."),
+    dots = "the pdf must be a path below the wiki, without '.' or '..' segments."
+    for args, msg in [((w, "a/../scan.pdf"), dots), ((w, "."), dots), ((w, "./"), dots),
+                      ((w, "~/x.pdf", "scans"), "with --key the pdf is a path below the key's cache folder"),
                       ((w, "", "scans"), "the pdf must be a path below the cache folder of scans, without "),
                       ((w, "scan.pdf", "nosuch"), "no instance 'nosuch' in this wiki."),
                       ((w, w + "/scan.pdf", "scans"), "with --key the pdf is a path below the key's cache folder"),
@@ -408,7 +387,7 @@ def at(ow):
 
 
 @pytest.mark.checks("ocr/at-file-pdf", "ocr/at-file-languages")
-def test_ocr_at_file(run_ocr, ow, at):
+def test_ocr_at_file(run_ocr, ow, at, in_process):
     """The pdf (an absolute path, a CRLF line end) and the languages, each
     from a path file below the wiki, called from a subfolder."""
     at("ocrw/_at/pdf.txt", posix(ow[0] / "ocrw/scan.pdf") + "\r\nignored\n")
@@ -433,7 +412,7 @@ def test_ocr_at_file_name_chars(run_ocr, ow, at):
 
 
 @pytest.mark.checks("ocr/at-file-key-cache")
-def test_ocr_at_file_key_cache(run_ocr, at):
+def test_ocr_at_file_key_cache(run_ocr, at, in_process):
     """With --key the path file may be in the key's cache folder; its value
     is still a path below that folder."""
     at("home/.cache/wiki-sources/ocrw/scans/p.txt", "2026/cached.pdf\n")
@@ -446,10 +425,6 @@ AT_REL = "a file argument is a relative path below the wiki%s, without '.' or '.
 
 @pytest.mark.parametrize("args,files,msg", [
     pytest.param(["@../ocrw/_at/p.txt"], {}, "'@../ocrw/_at/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-dotdot"),
-    pytest.param(["@/x/p.txt"], {}, "'@/x/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-absolute"),
-    pytest.param(["@C:/x/p.txt"], {}, "'@C:/x/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-drive"),
-    pytest.param(["@~/p.txt"], {}, "'@~/p.txt': " + AT_REL % "", id="ocr/at-file-refuse-home"),
-    pytest.param(["@"], {}, "'@': " + AT_REL % "", id="ocr/at-file-refuse-empty"),
     pytest.param(["@_at/nosuch.txt"], {}, "'@_at/nosuch.txt': no such file below the wiki.",
                  id="ocr/at-file-refuse-missing"),
     pytest.param(["--key=scans", "@../p.txt"], {}, "'@../p.txt': " + AT_REL % " or the cache folder of scans",

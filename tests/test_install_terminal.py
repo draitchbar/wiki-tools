@@ -193,17 +193,6 @@ def test_windows_not_console(w, monkeypatch):
                      b"wiki.py install-source-file instances/gmail.md <file>\n"), r
 
 
-@pytest.mark.checks("install-terminal/windows-console-paste")
-def test_windows_console_paste(w, monkeypatch):
-    """Windows, stdin the console (a paste): the answer from CONIN$."""
-    d, env = w
-    monkeypatch.setattr(install_source, "_windows", lambda: True)
-    monkeypatch.setattr(install_source, "_isatty", lambda s: True)
-    monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\r\n"))
-    r = isf(d, env, "instances/gmail.md", input=GM.encode())
-    assert r.rc == 0 and "Install it? [y/N] Installed" in txt(r.out), r
-
-
 def _closed_stdin(argv):
     sys.stdin = None
     return wiki.main(argv)
@@ -247,12 +236,15 @@ def test_tty_target_first(tmp_path, monkeypatch):
     assert r.rc == 1 and r.err == b"install-source-file: not inside a git repo; run it from the wiki.\n", r
 
 
-@pytest.mark.checks("install-terminal/tty-paste-prompt")
+@pytest.mark.checks("install-terminal/tty-paste-prompt", "install-terminal/windows-console-paste")
 def test_tty_paste_prompt(w, monkeypatch):
-    """On a terminal: the paste prompt on stderr, with this platform's end-of-input key."""
+    """On a terminal, on Windows too (stdin the console, a paste: the answer
+    from CONIN$): the paste prompt on stderr, with this platform's
+    end-of-input key."""
     d, env = w
+    monkeypatch.setattr(install_source, "_windows", lambda: True)
     monkeypatch.setattr(install_source, "_isatty", lambda s: True)
-    monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\n"))
+    monkeypatch.setattr(install_source, "open_terminal", lambda: io.BytesIO(b"y\r\n"))
     r = isf(d, env, "instances/gmail.md", input=GM.encode())
     assert r.rc == 0, r
     key = "Ctrl-Z and Enter" if IS_WIN else "Ctrl-D"

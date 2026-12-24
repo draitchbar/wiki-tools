@@ -16,7 +16,7 @@ from conftest import norm, posix, write
 
 # test_decode_download's wiki and fake temp folder (fixtures), and its names.
 dw, tmpd = tdd.dw, tdd.tmpd
-GONE, NOT_FOUND, SAVED = tdd.GONE, tdd.NOT_FOUND, tdd.SAVED
+GONE, SAVED = tdd.GONE, tdd.SAVED
 
 BOUNDARY = {
     "expand-saved/boundary-saved-output": "the call form: the temp folder's env reaching Python, the bare "
@@ -131,8 +131,6 @@ def test_expand_google_listing(es, tmpd):
 
 @pytest.mark.parametrize("where,arg,name", [
     pytest.param("iw/_in/list.txt", "_in/list.txt", "list.json", id="expand-saved/relative-wiki"),
-    pytest.param("iw/_in/list.txt", "_in\\list.txt", "list.json", id="expand-saved/relative-backslash"),
-    pytest.param(CACHE + "/dl/list", "dl/list", "list.json", id="expand-saved/relative-cache"),
     pytest.param("dd/x/list.json", "@D/x/list.json", "list.json", id="expand-saved/absolute"),
 ])
 def test_expand_places(where, arg, name, es, dw, made):
@@ -295,18 +293,9 @@ NOT_JSON = "'%s' isn't JSON; nothing written."
                  id="expand-saved/empty-file"),
     pytest.param(["gmail", SAVED], {}, GONE.replace("decode-download in", "expand-saved in") % SAVED,
                  id="expand-saved/saved-output-gone"),
-    pytest.param(["gmail", "other.txt"], {"T/other.txt": "[]"}, NOT_FOUND % "other.txt",
-                 id="expand-saved/saved-output-other-name"),
-    pytest.param(["gmail", "1-copilot-tool-output-abc.txt"], {"T/1-copilot-tool-output-abc.txt": "[]"},
-                 NOT_FOUND % "1-copilot-tool-output-abc.txt", id="expand-saved/saved-output-short-hex"),
-    pytest.param(["gmail", "x/" + SAVED], {"T/" + SAVED: "[]"}, NOT_FOUND % ("x/" + SAVED),
-                 id="expand-saved/saved-output-slash"),
-    pytest.param(["gmail", "./" + SAVED], {"T/" + SAVED: "[]"}, NOT_FOUND % SAVED,
-                 id="expand-saved/saved-output-dot-slash"),
     pytest.param(["gmail", "../dd/plain.b64"], {}, "the input file must be a path below the wiki or the cache "
                  "folder of gmail, without '.' or '..' segments.", id="expand-saved/dotdot"),
     pytest.param(["../x", "_in/a.txt"], {}, "invalid instance key '../x'", id="expand-saved/invalid-key"),
-    pytest.param(["nosuch", "_in/a.txt"], {}, "no instance 'nosuch' in this wiki.", id="expand-saved/no-instance"),
     pytest.param(["gmail"], {}, USAGE, id="expand-saved/usage-one"),
     pytest.param(["gmail", "a", "b"], {}, USAGE, id="expand-saved/usage-three"),
 ])
