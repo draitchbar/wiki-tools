@@ -6,10 +6,10 @@ This repository is public: no employer names, tickets, code or examples from wor
 
 ## Goal
 
-A team wiki, built with wiki-tools, that gathers what is known about developing one software product: pull requests with their reviews, the codebase, Jira and Microsoft Teams. Two kinds of agents use it:
+A team wiki, built with wiki-tools, that gathers what is known about developing one software product: pull requests with their reviews, the codebase, Jira and Microsoft Teams. Two kinds of agents use it, both through the same MCP server (step 4):
 
-- **Coding agents** (Claude Code, Copilot), while working in the code repository, through an MCP server.
-- **Other wikis' agents**, such as a personal wiki's: while researching, they ask the team wiki and cite its answer instead of copying its content. The design is [A wiki as a research source for another wiki](wiki-source.md), with the team wiki as the wiki that is asked.
+- **Coding agents** (Claude Code, Copilot), while working in the code repository.
+- **Other wikis' agents**, such as a personal wiki's: while researching, they look things up in the team wiki and cite its pages instead of copying its content.
 
 Question to answer: does the wiki make coding agents do better work on the product?
 
@@ -19,6 +19,7 @@ Question to answer: does the wiki make coding agents do better work on the produ
 2. Then the pull request source is built and simply tried out, rather than running a formal test first.
 3. The wiki also uses the `codebase`, `jira` and `ms-teams` sources.
 4. After a quick check of the pages, a simple MCP server is built, before a longer trial. It should eventually run in a local container (e.g. Docker Desktop), preferably always on.
+5. Other wikis' agents reach the team wiki through that MCP server too, not only coding agents.
 
 ## Order of work
 
@@ -60,15 +61,16 @@ Tools, with no model in the server:
 |---|---|
 | `context_for_files(paths)` | Pages that cite these files, then their folders: decisions, conventions, pitfalls. The most valuable one: build it first. |
 | `search_wiki(query)` | Pages by words, name, alias or ticket key: title, summary, matching lines |
-| `read_page(path)` | One page with its citations and date |
+| `read_page(path)` | One page with its citations, its date and the wiki's commit, so another wiki can cite it |
 
 - Python, started with the session, reading a local wiki folder. Nothing else in this version.
 - Include rejected and superseded decisions, marked as such, so agents don't propose them again.
+- For another wiki's agent, `search_wiki` and `read_page` are the entry points; `context_for_files` is for coding agents.
 - Current code and Jira status are looked up live, not served from the wiki.
 - Speed is not the constraint: on a made-up wiki of 2,000 pages, git searches took 30 to 50 ms and a full citation index about 120 ms (Linux). The agent's context is: few, ranked, short results.
 
 ### 5. Use it
-Work normally for about two weeks. Note each time the wiki helped, misled the agent or had nothing to say.
+Work normally for about two weeks, in the code repository and in one other wiki. Note each time the wiki helped, misled the agent or had nothing to say.
 
 If the result is unclear, a stricter test: 5 to 10 finished tickets, each solved with and without the wiki from the commit before the fix, with those pull requests and anything later left out of the wiki.
 
@@ -76,9 +78,7 @@ If the result is unclear, a stricter test: 5 to 10 finished tickets, each solved
 - Helps, but the right page is often missed: improve the ranking and the tools first.
 - No difference: look at which pages were read, and rethink; the server may be dropped.
 
-## Later
-
-Steps 6 to 8 only if step 5 shows value.
+## Later, only if step 5 shows value
 
 ### 6. The full `wiki-context`
 A second plugin in this marketplace, for *using* a wiki from a code repository; `wiki` stays for maintaining one.
@@ -98,16 +98,14 @@ A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `
 - Teams: one or two decision channels and the design documents, no chats; tell the team, get IT approval, save outcomes rather than conversations.
 - One machine ingests: two machines ingesting one source is unsolved (`docs/roadmap.md`).
 
-### 9. Other wikis' agents
-The team wiki is a use case for [wiki-source.md](wiki-source.md): another wiki's `/wiki:research` asks the team wiki's agent, which answers with citations under the team wiki's own guard and opt-in policy. That plan has its own order and gates; it doesn't wait for step 5, only for a team wiki with content.
-
 ## Similar work
 - Unblocked (commercial; GitHub, Jira, Teams and more over MCP) and Enhanciar (hosted wiki).
 - repowise (decisions linked to files, a one-line notice on edit), decision-ledger (`decisions_for_path`, `check_change`; maturity not checked), adrkit (surfaces rejected decisions), mcp-llm-wiki.
 - [Evaluating AGENTS.md](https://arxiv.org/pdf/2602.11988): context files raised cost without a significant change in success rate, so store only what the code doesn't already say.
 
 ## Open questions
-- Whether other wikis' agents should also be able to use `wiki-context` for quick lookups, beside asking the team wiki's agent.
+- How another wiki uses the server: ad hoc, or as a source with a contract, a reader binding and a citation format that can be checked later.
+- Whether [A wiki as a research source for another wiki](wiki-source.md) is still needed for the team wiki. There, the other wiki's agent does the research and answers; this server has no model and only returns pages.
 - Which code repository to use.
 - Whether P2 is really needed before the pull request source.
 - How pull request citations look, and how `context_for_files` finds changed files from them.
