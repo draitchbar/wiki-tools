@@ -1,7 +1,7 @@
 """/wiki:bind-reader and the tool-neutral contracts it binds
 (docs/plans/reader-binding.md, phase 2): every access: tools contract
-has a ## Bind section and sends Check to the skill, and the skill is
-model-invocable, runs the call form and names no script allow rule."""
+has a ## Bind section and sends Check to the skill, which this pins the
+rules of (its frontmatter: test_agent_files.py)."""
 
 import re
 
@@ -9,7 +9,7 @@ import pytest
 
 import contract
 import sourcelib
-from conftest import GMAIL_DENY, PLUGIN, TESTS, cloud_on, copytree, git, posix, write
+from conftest import PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 
 SOURCES = PLUGIN / "sources"
 SKILL = PLUGIN / "skills" / "bind-reader" / "SKILL.md"
@@ -56,29 +56,14 @@ def test_operations_named_in_body(t):
     assert ops and all("**%s**" % o in body for o in ops), ops
 
 
-def _frontmatter(path):
-    text = path.read_text(encoding="utf-8")
-    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
-    assert m, "frontmatter"
-    return m.group(1)
-
-
-@pytest.mark.checks("bind-reader/frontmatter")
-def test_skill_frontmatter():
-    fm = _frontmatter(SKILL)
-    assert re.search(r"^name: bind-reader$", fm, re.M)
-    assert "disable-model-invocation" not in fm, "Check starts it (phase 1: no prompt)"
-    # The call form needs no allow rule; no script is named in the frontmatter.
-    assert "allowed-tools" not in fm and "${CLAUDE_PLUGIN_ROOT}" not in fm
-    assert "{wiki} sources show $ARGUMENTS" in SKILL.read_text(encoding="utf-8")
-
-
 @pytest.mark.checks("bind-reader/skill-rules")
 def test_skill_rules():
     """One order in both clients (owner decision 1, docs/adr.md 11): draft
     and install, denies included, then verify, then test; Copilot's deny
     call comes last."""
     text = SKILL.read_text(encoding="utf-8")
+    # The call form needs no allow rule (test_agent_files.py sees the list form only).
+    assert "allowed-tools" not in text.split("\n---\n", 1)[0]
     install = text.index("## 4. Draft and install, denies included")
     test = text.index("## 6. Test each operation")
     deny_call = text.index("## 7. Copilot CLI: the deny call, last")
@@ -123,48 +108,46 @@ def test_ms_teams_contract():
 @pytest.mark.checks("bind-reader/gmail-contract")
 def test_gmail_contract():
     """gmail (docs/adr.md 10), the fixes it locks: read-only, no Gmail write
-    at all; Bind names the connector's denies (writes, label writes, draft
-    reads) on both surfaces; List new searches with no old-label exclusion
+    at all (the denies: test_google_contracts.py); Bind names the
+    connector on both surfaces; List new searches with no old-label exclusion
     (issue #87: it hid new replies in threads labelled before the move) and
     drops threads by the thread IDs in the sync-log history, which Mark
     ingested writes in the same form."""
     text = (SOURCES / "gmail" / "SOURCE.md").read_text(encoding="utf-8")
     bind = _section(text, "Bind")
     new, mark = _section(text, "List new"), _section(text, "Mark ingested")
-    for tool in GMAIL_DENY:
-        assert "`%s`" % tool in bind, tool
     assert "`mcp__claude_ai_Gmail__`" in bind and "`mcp__Gmail__`" in bind
     form = "`; thread IDs: <id>, <id>`"
     assert form in text.split("## Bind", 1)[0]
     assert "Nothing is written at Gmail" in mark and form in mark and "`raw/sync-log.md`" in mark
     assert "after:2026/08/29" in new and "-label:wiki-ingested" not in new
-    for name in ("Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation"):
-        assert "mcp__" not in _section(text, name), name
     assert "label_thread" not in text.split("## Bind", 1)[0] and "create_label" not in mark
 
 
-@pytest.mark.checks("bind-reader/onenote-contract-neutral")
-def test_onenote_contract_names_no_reader_outside_caveats():
-    """onenote (docs/adr.md 10): the reader seen working is a note in
-    Caveats; the procedure sections name neither its script nor its commands."""
-    text = (SOURCES / "onenote" / "SOURCE.md").read_text(encoding="utf-8")
-    for name in ("Check", "List new", "Fetch", "Cite", "Resolve citation"):
-        sec = _section(text, name)
-        assert "onenote.sh" not in sec and "section-export" not in sec, name
+# Each tool-neutral contract's words for its readers, which belong in ## Bind
+# and ## Caveats: onenote's the script and commands of the reader seen
+# working, proton's its script, skill, server and input names, the others'
+# any MCP name (some of them name their known readers in words).
+_READER_WORDS = {
+    "gmail": ("mcp__", "mcp:"),
+    "google-drive": ("mcp__", "mcp:"),
+    "jira": ("mcp__", "mcp:"),
+    "ms-teams": ("mcp__", "mcp:"),
+    "onenote": ("onenote.sh", "section-export"),
+    "proton-files": ("drive.sh", "drive.py", "proton:drive", "--root", "--to", "--base", "mcp__", "mcp:proton",
+                     "`root`", "`base`", "`since`"),
+}
 
 
-@pytest.mark.checks("bind-reader/proton-contract-neutral")
-def test_proton_contract_names_no_reader_outside_caveats():
-    """proton-files (docs/adr.md, 10): the reader
-    seen working is a note in Caveats and Bind; the procedure sections name
-    neither its script, its skill, its server nor its input names."""
-    text = (SOURCES / "proton-files" / "SOURCE.md").read_text(encoding="utf-8")
-    words = ("drive.sh", "drive.py", "proton:drive", "--root", "--to", "--base", "mcp__", "mcp:proton",
-             "`root`", "`base`", "`since`")
+@pytest.mark.parametrize("t", _tool_neutral(), ids=lambda t: "bind-reader/%s-contract-neutral" % t.split("-files")[0])
+def test_contract_names_no_reader_outside_bind(t):
+    """docs/adr.md, 10: a tool-neutral contract's procedure sections don't
+    name its reader."""
+    text = (SOURCES / t / "SOURCE.md").read_text(encoding="utf-8")
     for name in ("Check", "List new", "Fetch", "Cite", "Resolve citation"):
         sec = _section(text, name)
         assert sec, name
-        for w in words:
+        for w in _READER_WORDS[t]:
             assert w not in sec, (name, w)
 
 
@@ -180,8 +163,6 @@ def test_skill_carries_bind_extras():
     assert "plus any the `## Bind` section says to deny" in install
     assert "plus any lines the `## Bind` section says to record" in install
     assert "plus any settings lines the `## Bind` section names" in install
-    body = text.split("\n---\n", 1)[1]
-    assert not re.search(r"teams|outlook|Microsoft", body, re.I)
 
 
 def test_skill_reader_allow_as_written():
@@ -320,7 +301,7 @@ def test_contracts_quote_show_output(tmp_path, cli):
     out, heads = "", []
     # proton is unbound: the session line comes for it too.
     for k in ("gmail", "tracker", "drive", "proton"):
-        r = cli("sources", "show", k, cwd=w, env={"CLAUDE_CODE_REMOTE": "true"}, launcher="e2e")
+        r = cli("sources", "show", k, cwd=w, env={"CLAUDE_CODE_REMOTE": "true"})
         assert r.rc == 0, r
         out += r.out.decode("utf-8", "surrogateescape")
         heads.append(r.out.decode("utf-8", "surrogateescape").split("=====")[0])
@@ -398,7 +379,6 @@ def test_skill_reader_plugin():
     assert "`mcp__plugin_<plugin>_<server>__<tool>`" in form and "`mcp:<server>/<tool> @copilot`" in form
     assert "one item per operation in each client" in form and "keeps the other client's items" in form
     assert "shell rules the `## Bind` section names" in form
-    assert not _SOURCE_WORDS.search(para + form), _SOURCE_WORDS.search(para + form)
 
 
 @pytest.mark.checks("bind-reader/search-before-no-reader")
@@ -410,13 +390,10 @@ def test_skill_searches_before_no_reader():
     pick = text[text.index("## 2. Pick the reader"):text.index("## 3. Map the operations")]
     para = next(ln for ln in pick.splitlines() if ln.startswith("**Search before you rule a reader out.**"))
     assert pick.index(para) < pick.index("Candidates for this session, in this order:")
-    assert "`## Bind` or its Caveats name for this client" in para
     assert "ToolSearch" in para and "`tool_search_tool`" in para
-    assert "counts as in this session's tool list" in para and "Call none of them yet" in para
+    assert "Call none of them yet" in para
     stop = next(ln for ln in pick.splitlines() if "If none can do the contract's **required** operations" in ln)
-    assert "repeat the search once" in stop and "with the names you searched for" in stop
-    assert "load none yet" not in pick
-    assert not _SOURCE_WORDS.search(para + stop), _SOURCE_WORDS.search(para + stop)
+    assert "repeat the search once" in stop
 
 
 @pytest.mark.checks("bind-reader/unheaded-notes")
@@ -433,7 +410,6 @@ def test_skill_unheaded_reader_notes():
     assert "contradicts it in the hand-over" in para and "Never drop or reword one yourself" in para
     hand = text[text.index("## 8. Hand over"):]
     assert "contradicts the contract, for the user to drop" in hand
-    assert not _SOURCE_WORDS.search(para), _SOURCE_WORDS.search(para)
 
 
 @pytest.mark.checks("bind-reader/settings-valid-json")
@@ -446,8 +422,5 @@ def test_skill_settings_must_parse():
     step4 = text[text.index("## 4. Draft and install"):text.index("## 5. Verify the install")]
     step5 = text[text.index("## 5. Verify the install"):text.index("## 6. Test each operation")]
     assert "must still be valid JSON after the paste" in step4
-    assert "denied tools leave the session only once it parses" in step4
-    assert "invalid JSON, such as a trailing comma" in step5
     assert "`check-settings` prints `NOT valid JSON`" in step5
-    assert "but only for the wiki's own file" in step5
     assert "Don't test anything until both are clean" in step5

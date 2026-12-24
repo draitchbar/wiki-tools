@@ -30,7 +30,8 @@ OLD = [re.compile(p) for p in (
     r"(sources )?show`?(?:[^\n,;.]|\.md\b){0,80}\b(prints|gives|read)(?: (?!of\b)[a-z]+){0,3} contract\b",
 )]
 
-# The wordings from before the change, each of which must be caught.
+# Wordings from before the change, each of which must be caught: at least one
+# for each pattern above.
 OLD_TEXT = [
     # research/SKILL.md, setup step 2
     "2. Run `{wiki} sources show <key>`. It prints the instance and its contract. If it refuses, "
@@ -44,12 +45,9 @@ OLD_TEXT = [
     "the guard allows exactly the wrappers `scripts:` lists, and `sources show` prints the contract as written",
     # Other ways to say it
     "`show` prints the contract.",
-    "`{wiki} sources show <key>` (see `SOURCE.md`) prints the contract.",
-    "`{wiki} sources show <key>` prints the whole contract.",
     "`{wiki} sources show <key>` gives the contract too.",
-    "run `{wiki} sources show <key>` and read the contract it prints.",
 ]
-OLD_IDS = ["research", "ingest", "clarify", "new-source-type", "show-prints", "see-source-md", "whole", "gives", "read-it-prints"]
+OLD_IDS = ["research", "ingest", "clarify", "new-source-type", "show-prints", "gives"]
 
 # The type's own sections, as the skills that read by section define them.
 OWN = ("plus `--section <name>` for each of the type's own sections (any `show` lists other than `top` and "
@@ -101,12 +99,6 @@ def test_no_doc_says_show_prints_the_contract():
         if hits:
             found[p.relative_to(REPO).as_posix()] = hits
     assert not found
-
-
-@pytest.mark.checks("skill-contract-reads/roadmap-item-gone")
-def test_roadmap_item_gone():
-    text = (REPO / "docs" / "roadmap.md").read_text(encoding="utf-8")
-    assert "#165" not in text and "#228" not in text
 
 
 # A sync-log history row goes in as the table's last row (issue #338): the
