@@ -107,3 +107,20 @@ def test_no_doc_says_show_prints_the_contract():
 def test_roadmap_item_gone():
     text = (REPO / "docs" / "roadmap.md").read_text(encoding="utf-8")
     assert "#165" not in text and "#228" not in text
+
+
+# A sync-log history row goes in as the table's last row (issue #338): the
+# skills that tell a session to add one say so, and ingest's State rule says
+# why (`/wiki:save` merges the table by itself only oldest first).
+ROW_SKILLS = ["ingest", "research", "add-source"]
+
+
+@pytest.mark.parametrize("skill", ROW_SKILLS)
+def test_history_row_is_last(skill):
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "as the table's last row" in text
+
+
+def test_ingest_state_says_oldest_first():
+    text = (SKILLS / "ingest" / "SKILL.md").read_text(encoding="utf-8")
+    assert "below every other row (oldest first" in text

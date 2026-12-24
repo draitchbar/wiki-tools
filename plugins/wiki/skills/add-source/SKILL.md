@@ -63,7 +63,7 @@ Show everything at once, then ask "Go?":
    Show the rules that aren't yet in `.claude/settings.json` (Read it) and where they go (`permissions.allow`, `permissions.deny`). Say which existing rules stay: other sources' rules, and a broader cache rule another type needs; a narrowed rule doesn't replace a `Read` rule or another type's `Edit` rule.
    For a type with `access: tools` (e.g. `onenote`, `proton-files`, `jira`, `google-drive`, `ms-teams`, `gmail`) the command gives at most cache rules and a deny rule for a CLI the reader wraps: the contract names no tools. Ask which reader the user means to use (a connector, a skill or a CLI; the contract's **Caveats** list readers seen working) and name it in one line of the instance's body, untested. Don't map operations or call the reader here. After the instance is installed, and before the first ingest, `/wiki:bind-reader <key>` tests the reader and drafts the instance's binding (its `reader` and `reader_deny` lists, a `reader_allow` list when the reader needs a cache allow, and a `## Reader` section) and its allow and deny rules; say so. Don't write a `reader` list here. If the only reader is ad-hoc code (a skill that only says how to call an SDK from PowerShell or Python, or `curl` written per call), say that no rule can allow it safely: every call will prompt, or in auto mode may be blocked by the classifier mid-ingest. Propose turning it into a script with fixed read-only operations first (see the contract's **Caveats**). Tell the user plainly how read-only is kept for this source, as the contract's **Check** and **Caveats** say (e.g. the connection's scope and the deny rules for the reader's write tools).
 3. **CLAUDE.md**: the line for `## Sources`: `- \`<key>\` (<type title>): <what it holds>; read via \`/wiki:ingest <key>\`; state in \`raw/sync-log.md\`.`
-4. **raw/sync-log.md**: the new lines `last_checked_<key>: never` (and any other agreed field, empty) and a history row `| YYYY-MM-DD | <key> | added (type <type>) |`.
+4. **raw/sync-log.md**: the new lines `last_checked_<key>: never` (and any other agreed field, empty) and a history row as the table's last row `| YYYY-MM-DD | <key> | added (type <type>) |`.
 5. **Local type files** (only if you drafted a new local type).
 
 ## 5. Write
@@ -91,5 +91,5 @@ For material that no type reads and the user saves by hand. A manual key has no 
 1. Agree the key as in step 1.4 and what it holds.
 2. Show both edits, then ask "Go?":
    1. **CLAUDE.md**, under `## Sources`: `- \`<key>\` (manual): <what it holds>; enters as files in \`raw/\` or as user statements; cite as \`<key>: <what>\` or by URL; update \`last_checked_<key>\` by hand.`
-   2. **raw/sync-log.md**: `last_checked_<key>: never` and a history row `| YYYY-MM-DD | <key> | added (manual) |`.
+   2. **raw/sync-log.md**: `last_checked_<key>: never` and a history row as the table's last row `| YYYY-MM-DD | <key> | added (manual) |`.
 3. After "go", edit and commit them as step 5.1 says. Nothing to install.
