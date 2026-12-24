@@ -4,9 +4,15 @@ permission, seen at the session start. In-process on the core functions
 (sync_status.unsaved_line and its parts), one case set through
 sync_status.main for the line's place; a local bare repository is the
 remote (WIKI_SAVE_TEST_FILE_URLS=1), conftest.git's date= fixes the
-commit dates. Never the network: sync-status never fetches."""
+commit dates. Never the network: sync-status never fetches.
 
+The wiki and its remote are built once per module and copied for each test
+(`fresh`, as save_wiki's `built`), always to the same folder: the committed
+pin and the origin name it."""
+
+import itertools
 import json
+import os
 import subprocess
 
 import pytest
@@ -14,8 +20,8 @@ import save
 import sync_status
 import wiki_settings
 
-from conftest import IS_WIN, PLUGIN_BASH, call_main, git, posix, write
-from save_wiki import fakebin, file_url  # noqa: F401
+from conftest import IS_WIN, NO_MAINTENANCE, PLUGIN_BASH, call_main, copytree, git, posix, write
+from save_wiki import Wiki, append, commit_at, fakebin, file_url  # noqa: F401
 
 D1, D2, D3 = "2026-03-04T10:00:00", "2026-04-01T10:00:00", "2026-05-01T10:00:00"
 TAIL = "; /wiki:save shows them and asks"
@@ -31,19 +37,29 @@ def sha(cwd, *args):
                           stderr=subprocess.DEVNULL, check=True).stdout.decode().strip()
 
 
+def origin_main(wk):
+    return commit_at(wk.top, wk.top / ".git", "refs/remotes/origin/main")
+
+
 class W:
     """A wiki at top (or at top/sub) with saving on, pinned to a local bare
     repository that is also its origin; refs/remotes/origin/main at the
     first commit."""
 
-    def __init__(self, t, sub=""):
+    def __init__(self, t, sub="", build=True):
+        """build=False: t already holds a copy of a W built with this sub."""
         self.t, self.bare, self.top = t, t / "remote.git", t / "wiki"
         self.w = self.top / sub if sub else self.top
         self.url = file_url(self.bare)
+        if build:
+            self.build()
+
+    def build(self):
+        t = self.t
         git(t, "init", "-q", "--template=", "--bare", "remote.git")
-        git(t, "init", "-q", "--template=", "wiki")
-        for k, v in (("user.name", "t"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
-            git(self.top, "config", k, v)
+        append(self.bare / "config", NO_MAINTENANCE)
+        git(t, "init", "-q", "wiki")
+        Wiki.ident(self.top)
         write(self.w / "CLAUDE.md", "# Test wiki\n")
         write(self.w / "wiki/index.md", "# Index\n")
         self.config(enabled=True, url=self.url, base="main")
@@ -66,10 +82,26 @@ class W:
         return sync_status.unsaved_line(str(self.w))
 
 
+@pytest.fixture(scope="module")
+def fresh(tmp_path_factory):
+    """fresh() -> the folder `cur`, holding a new copy of the W built once."""
+    base = tmp_path_factory.mktemp("unsaved")
+    cur, template, gone = base / "cur", base / "template", itertools.count()
+    cur.mkdir()
+    W(cur)
+    os.rename(cur, template)
+
+    def _fresh():
+        if cur.exists():  # moved, not deleted: one call, not one per file
+            os.rename(cur, base / ("old%d" % next(gone)))
+        return copytree(template, cur)
+    return _fresh
+
+
 @pytest.fixture
-def wk(tmp_path, monkeypatch):
+def wk(fresh, monkeypatch):
     monkeypatch.setenv("WIKI_SAVE_TEST_FILE_URLS", "1")
-    return W(tmp_path)
+    return W(fresh(), build=False)
 
 
 K = ".claude/sources/instances/k.md"
@@ -92,17 +124,15 @@ def test_oldest_by_date(wk):
 
 
 @pytest.mark.checks("sync-status/unsaved-five")
-def test_five_paths(wk):
-    wk.commit("seven", *[".claude/p%d.md" % i for i in range(1, 8)])
-    assert wk.line() == line(1, " ".join(".claude/p%d.md" % i for i in range(1, 6)) + " and 2 more", "2026-04-01")
+def test_five_paths():
+    perm = [".claude/p%d.md" % i for i in range(1, 8)]
+    assert sync_status.unsaved_text(1, perm, "2026-04-01") == line(1, " ".join(perm[:5]) + " and 2 more", "2026-04-01")
 
 
 @pytest.mark.checks("sync-status/unsaved-long-path")
-def test_long_path_cut(wk):
+def test_long_path_cut():
     p = ".claude/" + "/".join(c * 100 for c in "def") + ".md"
-    git(wk.top, "config", "core.longpaths", "true")  # Git for Windows: past MAX_PATH
-    wk.commit("long", p)
-    assert wk.line() == line(1, p[:199] + "\u2026", "2026-04-01")
+    assert sync_status.unsaved_text(1, [p], "2026-04-01") == line(1, p[:199] + "\u2026", "2026-04-01")
 
 
 @pytest.mark.checks("sync-status/unsaved-held")
@@ -113,7 +143,7 @@ def test_held_commit(wk, fakebin):  # noqa: F811
     r = call_main(save.main, ["--plugin", PLUGIN_BASH, "--unattended"], cwd=wk.w,
                   env={"WIKI_SAVE_TEST_FILE_URLS": "1", "PATH": fakebin})
     assert r.rc == 0 and r.out.startswith(b"held claude/wiki-"), r.merged
-    assert sha(wk.top, "rev-parse", "refs/remotes/origin/main") == sha(wk.bare, "rev-parse", "main")
+    assert origin_main(wk) == commit_at(wk.bare, wk.bare, "refs/heads/main")
     assert wk.line() == line(1, K, "2026-04-01")
 
 
@@ -139,7 +169,7 @@ def _other_origin(wk):
 
 def _no_origin(wk):
     wk.commit("instance", K)
-    ref = sha(wk.top, "rev-parse", "refs/remotes/origin/main")
+    ref = origin_main(wk)
     git(wk.top, "remote", "remove", "origin")
     git(wk.top, "update-ref", "refs/remotes/origin/main", ref)
 
@@ -168,7 +198,7 @@ def _all_in_origin(wk):
 def _merged_remote(wk):
     """The remote's protected change merged in, then a local content
     commit: only the local side counts."""
-    init = sha(wk.top, "rev-parse", "HEAD")
+    init = commit_at(wk.top, wk.top / ".git", "HEAD")
     git(wk.top, "checkout", "-q", "-b", "side")
     wk.commit("remote's instance", K)
     git(wk.top, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -238,10 +268,9 @@ def test_git_calls(wk, counted):
 
 
 @pytest.mark.checks("sync-status/unsaved-printable")
-@pytest.mark.skipif(IS_WIN, reason="no control character in a Windows file name")
-def test_control_characters(wk):
-    wk.commit("odd", ".claude/a\tb\u2028c.md")
-    assert wk.line() == line(1, ".claude/a?b?c.md", "2026-04-01")
+def test_control_characters():
+    assert sync_status.unsaved_text(1, [".claude/a\tb\u2028c.md"], "2026-04-01") == line(
+        1, ".claude/a?b?c.md", "2026-04-01")
 
 
 @pytest.mark.checks("sync-status/unsaved-helpers")
@@ -288,8 +317,7 @@ def remote_push(wk, path, msg, date):
     """Another clone pushes a commit changing path to the remote's main."""
     o = wk.t / "other"
     git(wk.t, "clone", "-q", "--template=", posix(wk.bare), "other")
-    for k, v in (("user.name", "t"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
-        git(o, "config", k, v)
+    Wiki.ident(o)
     write(o / path, msg + "\n")
     git(o, "add", "-A")
     git(o, "commit", "-q", "-m", msg, date=date)
@@ -315,7 +343,9 @@ def test_after_permission_refusal(wk, fakebin):  # noqa: F811
 @pytest.mark.checks("sync-status/unsaved-after-failed-push")
 def test_after_failed_push(wk, fakebin):  # noqa: F811
     """A save that merged the remote's protected change, then whose push
-    failed: no line (the local commit is content only)."""
+    failed: no line (the local commit is content only). Also the only test
+    of save's refusal for a push that fails for another reason than a
+    remote that moved."""
     remote_push(wk, ".claude/settings.json", "remote's protected change", "2026-01-15T10:00:00")
     wk.commit("local page", "wiki/page.md", date=D2)
     hook = write(wk.bare / "hooks/pre-receive", "#!/bin/sh\nexit 1\n")

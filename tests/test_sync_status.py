@@ -3,16 +3,19 @@ run-tests.sh): in-process for the report, in both modes; the
 plugin-working-tree note end to end, in the call form on copies of the
 scripts (the note is about the folder the script runs from), and the tests
 marked boundary also through the call form, in both modes (docs/adr.md,
-6)."""
+6). What the command prints with a report, its `raw:` line and its open
+questions each have a case through the command; the other cases call the
+function that decides them (report, raw_unchanged, questions_line)."""
 
 import datetime
 import shutil
 import sys
 
+import contract
 import pytest
 import sync_status
 
-from conftest import SCRIPTS, git, posix, write
+from conftest import SCRIPTS, git, posix, reset_modules, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
 SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py", "wiki_settings.py")  # sourcelib imports wiki_settings
@@ -20,6 +23,12 @@ SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py", "wiki_se
 
 def text(r):
     return r.merged.decode("utf-8", errors="surrogateescape")
+
+
+def report(w):
+    """sync_status.report for the wiki at w, today ("" for none)."""
+    reset_modules()  # the contracts read before
+    return sync_status.report(posix(w), contract.PLUGIN, datetime.date.today()) or ""
 
 
 @pytest.fixture(scope="module")
@@ -32,13 +41,13 @@ def ss(tmp_path_factory, cli):
     out = {"plain": text(cli("sync-status", cwd=w, env=ENV))}
     inst = w / ".claude/sources/instances"
     write(inst / "scans.md", "---\nkey: scans\ntype: local-folder\nroots:\n  - /x\n---\n")
-    out["instances"] = text(cli("sync-status", cwd=w, env=ENV))
+    out["instances"] = report(w)
     # A research instance (mode: research) is left out, line or no line.
     write(inst / "code.md", "---\nkey: code\ntype: codebase\nroots:\n  - /x\n---\n")
     write(inst / "repo.md", "---\nkey: repo\ntype: codebase\nroots:\n  - /y\n---\n")
     log = w / "raw/sync-log.md"
     write(log, log.read_bytes() + b"last_checked_code: 2026-01-01\n")
-    out["research"] = text(cli("sync-status", cwd=w, env=ENV))
+    out["research"] = report(w)
     return t, w, out
 
 
@@ -96,16 +105,14 @@ def test_plugin_note(ss, run):
 # calendar days; a last line without a newline isn't read (as bash's
 # `while read`); a CR line ending is dropped; a local research type is left out.
 @pytest.fixture(scope="module")
-def ss2(tmp_path_factory, cli):
-    t = tmp_path_factory.mktemp("ss2")
-    w = t / "ss2"
-    git(t, "init", "-q", "ss2")
+def ss2(tmp_path_factory):
+    w = tmp_path_factory.mktemp("ss2")
     d3 = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
     write(w / "raw/sync-log.md", "last_checked_three: %s\r\nlast_checked_short: 2026-1-1\nlast_checked_empty:\n"
           "last_checked_word: yesterday\nlast_checked_notes: 2026-01-01\nlast_checked_tail: never" % d3)
     write(w / ".claude/sources/types/notes/SOURCE.md", "---\ntype: notes\nmode: research\n---\n")
     write(w / ".claude/sources/instances/notes.md", "---\nkey: notes\ntype: notes\n---\n")
-    return w, d3, text(cli("sync-status", cwd=w, env=ENV))
+    return w, d3, report(w)
 
 
 @pytest.mark.checks("sync-status/calendar-days-crlf")
@@ -131,7 +138,8 @@ def test_unterminated(ss2):
 # The raw line says "nothing new in raw/" when git shows no change under
 # raw/ since last_checked_raw but raw/sync-log.md: committed that day or
 # later, staged, modified, untracked, or ignored and modified or created
-# since that day.
+# since that day. raw_unchanged decides; the first two steps go through the
+# command (their output, else True or False).
 @pytest.fixture(scope="module")
 def ss_raw(tmp_path_factory, cli):
     t = tmp_path_factory.mktemp("ssraw")
@@ -141,6 +149,9 @@ def ss_raw(tmp_path_factory, cli):
 
     def status():
         return text(cli("sync-status", cwd=w, env=ENV))
+
+    def unchanged(day):
+        return sync_status.raw_unchanged(posix(w), datetime.date.fromisoformat(day))
 
     write(w / "raw/old.md", "old\n")
     write(log, "last_checked_raw: 2026-10-18\n")
@@ -153,49 +164,55 @@ def ss_raw(tmp_path_factory, cli):
     write(w / "raw/new.md", "new\n")
     out["untracked"] = status()
     git(w, "add", "-A")
-    out["staged"] = status()
+    out["staged"] = unchanged("2026-10-18")
     git(w, "commit", "-qm", "new", date="2026-10-20T12:00:00")
-    out["committed"] = status()
-    write(log, "last_checked_raw: 2026-10-20\n")
-    out["same-day"] = status()
-    write(log, "last_checked_raw: 2026-10-21\n")
-    out["before"] = status()
+    out["committed"] = unchanged("2026-10-18")
+    out["same-day"] = unchanged("2026-10-20")
+    out["before"] = unchanged("2026-10-21")
     # raw/state/ is script-written state, not a new download: untracked,
     # modified, and committed on a day after the check, it is not new.
     write(w / "raw/state/x.tsv", "a\t1\n")
-    out["state-untracked"] = status()
+    out["state-untracked"] = unchanged("2026-10-21")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "state", date="2026-10-22T12:00:00")
     write(w / "raw/state/x.tsv", "a\t2\n")
-    out["state-modified"] = status()
+    out["state-modified"] = unchanged("2026-10-21")
     git(w, "commit", "-qam", "state again", date="2026-10-23T12:00:00")
-    out["state-committed"] = status()
+    out["state-committed"] = unchanged("2026-10-21")
     write(w / ".gitignore", "*.pdf\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "ignore", date="2026-10-01T12:00:00")
     write(w / "raw/scan.pdf", "pdf\n")
-    out["ignored"] = status()
+    out["ignored"] = unchanged("2026-10-21")
     # An ignored file older than the check day (its times are now, so the
     # check day is tomorrow) is not new: raw/ PDFs are ignored in wikis.
-    tomorrow = datetime.date.today() + datetime.timedelta(days=1)
-    write(log, "last_checked_raw: %s\n" % tomorrow.isoformat())
-    out["ignored-old"] = status()
+    tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    out["ignored-old"] = unchanged(tomorrow)
     write(w / "raw/scans/a.pdf", "pdf\n")
-    out["ignored-dir-old"] = status()
-    write(log, "last_checked_raw: 2026-10-21\n")
+    out["ignored-dir-old"] = unchanged(tomorrow)
     (w / "raw/scan.pdf").unlink()
-    out["ignored-dir"] = status()
+    out["ignored-dir"] = unchanged("2026-10-21")
     (w / "raw/scans/a.pdf").unlink()
     write(w / "raw/old.md", "changed\n")
-    out["modified"] = status()
+    out["modified"] = unchanged("2026-10-21")
     write(log, "last_checked_raw: never\n")
-    out["never"] = status()
+    out["never"] = report(w)
     return out
 
 
 @pytest.mark.parametrize("step,quiet", [
     pytest.param("quiet", True, id="sync-status/raw-sync-log-only"),
     pytest.param("untracked", False, id="sync-status/raw-untracked"),
+])
+def test_raw_nothing_new(step, quiet, ss_raw):
+    """The line, through the command."""
+    lines = ss_raw[step].split("\n")
+    raw = [ln for ln in lines if ln.startswith("- raw: last checked ")]
+    assert len(raw) == 1 and raw[0].endswith(", nothing new in raw/") == quiet
+    assert not any("nothing new" in ln for ln in lines if not ln.startswith("- raw:"))
+
+
+@pytest.mark.parametrize("step,quiet", [
     pytest.param("staged", False, id="sync-status/raw-staged"),
     pytest.param("committed", False, id="sync-status/raw-committed"),
     pytest.param("same-day", False, id="sync-status/raw-committed-same-day"),
@@ -209,11 +226,8 @@ def ss_raw(tmp_path_factory, cli):
     pytest.param("ignored-dir", False, id="sync-status/raw-ignored-dir"),
     pytest.param("modified", False, id="sync-status/raw-modified"),
 ])
-def test_raw_nothing_new(step, quiet, ss_raw):
-    lines = ss_raw[step].split("\n")
-    raw = [ln for ln in lines if ln.startswith("- raw: last checked ")]
-    assert len(raw) == 1 and raw[0].endswith(", nothing new in raw/") == quiet
-    assert not any("nothing new" in ln for ln in lines if not ln.startswith("- raw:"))
+def test_raw_unchanged(step, quiet, ss_raw):
+    assert ss_raw[step] is quiet
 
 
 @pytest.mark.checks("sync-status/raw-never")
@@ -223,22 +237,15 @@ def test_raw_never(ss_raw):
 
 # --- open questions (open-questions.md) ------------------------------------
 
-def _qwiki(tmp_path, questions=None, synclog=True):
-    w = tmp_path / "qw"
-    git(tmp_path, "init", "-q", "qw")
-    if synclog:
-        write(w / "raw/sync-log.md", "last_checked_raw: never\n")
-    if questions is not None:
-        write(w / "open-questions.md", questions)
-    return w
+def _questions(tmp_path, questions):
+    write(tmp_path / "open-questions.md", questions)
+    return sync_status.questions_line(posix(tmp_path), datetime.date.today())
 
 
 @pytest.mark.checks("sync-status/questions-none")
-def test_questions_none(tmp_path, cli):
-    w = _qwiki(tmp_path)
-    assert "Open questions" not in text(cli("sync-status", cwd=w, env=ENV))
-    write(w / "open-questions.md", "# Open questions\n\nNone yet.\n")
-    assert "Open questions" not in text(cli("sync-status", cwd=w, env=ENV))
+def test_questions_none(tmp_path):
+    assert sync_status.questions_line(posix(tmp_path), datetime.date.today()) is None
+    assert _questions(tmp_path, "# Open questions\n\nNone yet.\n") is None
 
 
 @pytest.mark.checks("sync-status/questions-oldest")
@@ -246,7 +253,10 @@ def test_questions_none(tmp_path, cli):
 def test_questions_oldest(tmp_path, cli):
     d = datetime.date.today()
     d5, d40 = ((d - datetime.timedelta(days=n)).isoformat() for n in (5, 40))
-    w = _qwiki(tmp_path, "# Open questions\n\n### q-%s-new\n- kind: unclear\n- raised: %s, gmail\n\n"
+    w = tmp_path / "qw"
+    git(tmp_path, "init", "-q", "qw")
+    write(w / "raw/sync-log.md", "last_checked_raw: never\n")
+    write(w / "open-questions.md", "# Open questions\n\n### q-%s-new\n- kind: unclear\n- raised: %s, gmail\n\n"
                          "### q-2026-01-01-bad\n- raised: someday\n\n"
                          "### q-%s-old\n- kind: conflict\n- raised: %s, raw\n" % (d5, d5, d40, d40))
     r = cli("sync-status", cwd=w, env=ENV)
@@ -257,23 +267,22 @@ def test_questions_oldest(tmp_path, cli):
 
 
 @pytest.mark.checks("sync-status/questions-undated")
-def test_questions_undated(tmp_path, cli):
-    w = _qwiki(tmp_path, "### q-2026-01-01-x\n- raised: someday\n")
-    assert "Open questions (open-questions.md): 1. Answer them with /wiki:clarify." in \
-        text(cli("sync-status", cwd=w, env=ENV))
+def test_questions_undated(tmp_path):
+    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: someday\n") == \
+        "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 
 @pytest.mark.checks("sync-status/questions-no-sync-log")
-def test_questions_no_sync_log(tmp_path, cli):
-    w = _qwiki(tmp_path, "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n", synclog=False)
-    assert "Open questions" not in text(cli("sync-status", cwd=w, env=ENV))
+def test_questions_no_sync_log(tmp_path):
+    """No raw/sync-log.md: no report, so no questions either."""
+    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n")
+    assert report(tmp_path) == ""
 
 
 @pytest.mark.checks("sync-status/questions-future")
-def test_questions_future(tmp_path, cli):
-    w = _qwiki(tmp_path, "### q-2026-01-01-x\n- raised: 2999-01-01, raw\n")
-    assert "Open questions (open-questions.md): 1. Answer them with /wiki:clarify." in \
-        text(cli("sync-status", cwd=w, env=ENV))
+def test_questions_future(tmp_path):
+    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2999-01-01, raw\n") == \
+        "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 
 @pytest.mark.checks("sync-status/core-project-root")
