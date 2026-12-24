@@ -13,7 +13,7 @@ def page(*lines):
 
 PROPS = [
     ("scalar", ["title: Heat pump offer"], {"title": "Heat pump offer"}),
-    ("scalar-colon", ["title: Offer: v2 #3"], {"title": "Offer: v2 #3"}),
+    ("scalar-colon", ["title: Offer: v2#3"], {"title": "Offer: v2#3"}),
     ("scalar-no-space", ["type:offer"], {"type": "offer"}),
     ("scalar-spaces", ["title:   Offer  \t"], {"title": "Offer"}),
     ("scalar-empty", ["title:", "type: "], {"title": "", "type": ""}),
@@ -40,6 +40,11 @@ PROPS = [
     ("dash-without-space", ["about:", "  -a"], {"about": ""}),
     ("nested-map", ["x:", "  y: 1", "  z:", "    - a", "type: offer"], {"x": "", "type": "offer"}),
     ("inline-map", ["x: {y: 1}"], {"x": ""}),
+    ("comment-scalar", ["status: open # c", "role: a#b", "title:\t# c"], {"status": "open", "role": "a#b", "title": ""}),
+    ("comment-after-quotes", ['title: "a # b" # c', "role: 'a # b'\t# c"], {"title": "a # b", "role": "a # b"}),
+    ("comment-unpaired-quote", ["title: it's a \"draft # c"], {"title": 'it\'s a "draft'}),
+    ("comment-inline-list", ['aliases: [a, "b # x", c#d] # c'], {"aliases": ["a", "b # x", "c#d"]}),
+    ("comment-block-list", ["aliases: # c", '  - "b" # d', "  - # e", '  - "[[x#y]]"'], {"aliases": ["b", "[[x#y]]"]}),
     ("key-characters", ["due-date: 1", "Meeting_Note2: 2"], {"due-date": "1", "Meeting_Note2": "2"}),
     ("key-unreadable", ["due date: 1", "é: 2", " x: 3"], {}),
     ("key-repeated", ["title: a", "title: b"], {"title": "b"}),

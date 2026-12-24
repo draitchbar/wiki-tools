@@ -6,7 +6,8 @@ frontmatter by the grammar the wikis use, which is less than YAML:
 - `key: value`, one pair of quotes stripped (escapes undone as YAML does);
 - `key: [a, "b, c"]`;
 - `key:` with `- item` lines below it, all at the first item's indent.
-A nested map gives its key no value; any other line is ignored.
+A comment (`#` first or after a space, outside quotes) is dropped. A nested
+map gives its key no value; any other line is ignored.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ _PROP = re.compile(r"([A-Za-z0-9_-]+):(.*)", re.ASCII | re.DOTALL)
 _ITEM = re.compile(r"([ \t]*)-(?:[ \t]+(.*))?", re.DOTALL)
 _NESTED = re.compile(r"[ \t]+[^\s-][^:]*:(?:\s|$)")
 _DQ_ESC = re.compile(r'\\(["\\])')
+# A value up to its comment; a quote opens only where an item can start.
+_NO_COMMENT = re.compile(r"""(?:(?<![^ \t,\[])(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?<=[^ \t])\#|[^#])*""", re.DOTALL)
 # An inline list's next item: quoted, or plain up to a comma outside a [[link]].
 _INLINE_ITEM = re.compile(r"""\s*("(?:\\.|[^"\\])*"|'(?:''|[^'])*'|(?:\[\[[^\]]*\]\]|[^,])*?)\s*(?:,|\Z)""",
                           re.DOTALL)
@@ -97,9 +100,14 @@ def links_of(text: str) -> list[str]:
     return res
 
 
+def _uncommented(s: str) -> str:
+    m = _NO_COMMENT.match(s.strip(_SP))
+    return m.group().rstrip(_SP) if m else ""
+
+
 class RawProp(NamedTuple):
-    """A frontmatter key as written, quotes kept: the text after its colon
-    and the `- ` items below it."""
+    """A frontmatter key as written, quotes kept and comments dropped: the
+    text after its colon and the `- ` items below it."""
     value: str
     items: tuple[str, ...]
 
@@ -121,7 +129,7 @@ def raw_props(text: str) -> dict[str, RawProp]:
     indent = ""
     for ln in frontmatter(text):
         if prop := _PROP.fullmatch(ln):
-            name, value = prop.group(1), prop.group(2).strip(_SP)
+            name, value = prop.group(1), _uncommented(prop.group(2))
             found[name] = RawProp(value, ())
             key = "" if value else name
         elif not key:
@@ -130,7 +138,7 @@ def raw_props(text: str) -> dict[str, RawProp]:
             raw = found[key]
             indent = indent if raw.items else item.group(1)
             if item.group(1) == indent:
-                found[key] = raw._replace(items=(*raw.items, (item.group(2) or "").strip(_SP)))
+                found[key] = raw._replace(items=(*raw.items, _uncommented(item.group(2) or "")))
         elif not found[key].items and _NESTED.match(ln):
             key = ""
     return found
