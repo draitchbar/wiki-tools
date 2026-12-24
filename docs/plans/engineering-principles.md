@@ -243,7 +243,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 
 | # | Pull request | After |
 |---|---|---|
-| 1 | The ADR move, the index, the word limit; the sentences in `AGENTS.md`, `docs/development.md` and the ADR's intro on where a decision goes (`AGENTS.md`'s module list goes here, to make room) | |
+| 1 | The ADR move, the index, the word limit; the sentences in `AGENTS.md`, `docs/development.md` and the ADR's intro on where a decision goes (`AGENTS.md`'s module list goes here, to make room). Built | |
 | 2 | Decision 28; the docs test, eleven TL;DRs, the diagrams of save and of a source | 1 |
 | 3 | Ruff R1, `tests/ruff.toml`, the `UP031` lists, mypy by folder (15) | 1 |
 | 4 | Ruff R2, the two shared helpers | 3 |

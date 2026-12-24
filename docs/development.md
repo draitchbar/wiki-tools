@@ -1,6 +1,6 @@
 # Development
 
-Changing wiki-tools itself. The decisions behind the code are in `docs/adr.md`; plans are indexed in `docs/roadmap.md`, detailed ones in `docs/plans/`; the files are listed in `docs/layout.md`.
+Changing wiki-tools itself. The decisions behind the code are under `docs/adr/`, indexed in `docs/adr.md`; plans are indexed in `docs/roadmap.md`, detailed ones in `docs/plans/`; the files are listed in `docs/layout.md`.
 
 ## Workflow
 
@@ -16,7 +16,9 @@ Edit this repo in an agent session opened in the clone, Claude Code or Copilot C
 
 ### Recording a decision
 
-A change gets a new decision in `docs/adr.md` only when it sets a rule of its own that code, tests or contributors will follow and no existing decision covers: a new mechanism, guard check, dependency, layer or way of working. A change that applies, extends or narrows an existing decision edits that decision in place, keeping its number; the rule it changes goes in the decision, the history in the commit. A type's or reader's details go in its `SOURCE.md`, how-to in the `docs/` page, not in the ADR. Keep each decision to a 1–2 sentence **Decision**, short **Why** and **Consequences**, about 200 words, and add it to the index. Numbers are consecutive; other files cite them as `docs/adr.md, N` (`tests/test_adr_refs.py` checks each one).
+A change gets a new decision under `docs/adr/` only when it sets a rule of its own that code, tests or contributors will follow and no existing decision covers: a new mechanism, guard check, dependency, layer or way of working. A change that applies, extends or narrows an existing decision edits that decision in place, keeping its number; the rule it changes goes in the decision, the history in the commit. A type's or reader's details go in its `SOURCE.md`, how-to in the `docs/` page, not in the ADR. Keep each decision to a 1–2 sentence **Decision**, short **Why** and **Consequences**, about 200 words.
+
+A decision is one file, `NN-slug.md` with the heading `# N. Title`, in `docs/adr/general/` (how the repo is built and changed) or `docs/adr/wiki/` (the plugin and the wikis), with a row in that folder's table in `docs/adr.md`. Numbers are consecutive across both; other files cite them as `docs/adr.md, N`. `tests/test_adr_refs.py` checks the files, the index and every citation, and allows at most 220 words without the heading and mermaid diagrams. A longer decision up to 27 has a ceiling there, which only follows the file down; a later one gets none.
 
 ## Running the plugin from a clone
 
