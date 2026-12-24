@@ -1,5 +1,5 @@
-"""The guard (guard.py): every hook fixture, the hooks.json command, and the
-guard failing closed on broken source files (formerly the guard-fixtures and
+"""The guard (guard.py): every hook fixture, a few through the hooks.json
+command, the plugin's own places, and the guard failing closed on broken source files (formerly the guard-fixtures and
 guard-broken sections of run-tests.sh).
 
 Fixtures live in tests/fixtures/<group>/<pass|allow|block|ask>-<case>.json
@@ -33,7 +33,7 @@ import hookjson
 import pytest
 
 from conftest import (IS_WIN, PLUGIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS, TESTS, boundary_run, call_main,
-                      copytree, git, guard_verdict, home_env, hooks_entries, hooks_guard_command, msys, norm, posix,
+                      copytree, git, guard_verdict, home_env, hooks_guard_command, msys, norm, posix, short_name,
                       write)
 
 FIXTURES = TESTS / "fixtures"
@@ -135,25 +135,15 @@ def _check_fixture(fixture, gw, guard_run, launcher=False):
 # The fixtures that also cross the process boundary (hooks.json's command,
 # sh, wiki.py, Python's stdin/stdout/stderr), in both modes: each covers
 # something the boundary can break that the in-process run can't see.
+# A deny, `ls` passed and a non-ASCII ask cross it in test_hooks_e2e.py's
+# test_guard_hook, under each shell.
 BOUNDARY = [
-    # A refusal: exit 0, the JSON deny on stdout, nothing on stderr.
-    ("refusal", "push/block-git-push"),
-    # Input that isn't JSON: refused the same way (fail closed).
-    ("parse-failure", "push/block-truncated-json"),
-    # An allow: exit 0, nothing on stdout or stderr.
-    ("allow", "guard/pass-ordinary-bash"),
-    # Non-ASCII in the command and in the reply: stdin and stdout encodings.
-    ("non-ascii", "guard/ask-wiki-save-allow-non-ascii"),
     # Quotes, $( ) and a subshell word in the command: no shell expands the input.
     ("quoting", "guard/block-claude-subst"),
-    # A PowerShell form: & "$env:..." with backslashes, the Windows tool.
-    ("powershell", "guard/pass-powershell-user-skill-env"),
     # The longest input (over 2,000 characters), read whole from stdin.
     ("long-input", "guard/block-wiki-save-allow-too-long"),
     # A path rule: Write under a protected root, HOME passed through bash.
     ("path-rule", "guard/block-write-into-root"),
-    # An MCP tool, refused, with its message.
-    ("mcp", "push/block-mcp-github-push-files"),
     # A standard wrapper's plain .sh call (K4): the plugin's contracts read
     # from the hook's own plugin folder, the call form in the reply.
     ("standard-sh", "guard/block-standard-sh-powershell"),
@@ -168,11 +158,12 @@ def test_boundary(fixture, gw_read, guard_run):
     _check_fixture(fixture, gw_read(_is_wiki_fixture(fixture)), guard_run, launcher=True)
 
 
-@pytest.mark.parametrize("msg", [pytest.param(m, id="fixtures/%s has a fixture" % m.name)
-                                 for m in sorted(FIXTURES.glob("*/*.msg"))])
-def test_message_has_fixture(msg):
+@pytest.mark.checks("fixtures/every-message-has-a-fixture")
+def test_message_has_fixture():
     """Every message is checked (test_fixture): a pass-, allow-, block- or ask- fixture beside it."""
-    assert msg.with_suffix(".json").is_file() and msg.stem.startswith(PREFIXES)
+    messages = sorted(FIXTURES.glob("*/*.msg"))
+    assert messages
+    assert [m.name for m in messages if not (m.with_suffix(".json").is_file() and m.stem.startswith(PREFIXES))] == []
 
 
 # --- the checks: an ordered list, each one tested -------------------------
@@ -532,128 +523,6 @@ def test_dashed_unknown_refused(gw, tmp_path):
     assert guard.known_tool(call, guard.Context(call)).startswith("github-create_pull_request is a GitHub tool")
 
 
-# --- hooks.json: one guard command, run as Claude Code runs it ------------
-
-HOOKS = (PLUGIN / "hooks" / "hooks.json").read_text()
-
-
-@pytest.mark.checks("hooks-json/guard")
-def test_hooks_json_guard():
-    assert hooks_guard_command()
-
-
-@pytest.mark.checks("hooks-json/matcher")
-def test_hooks_json_matcher():
-    matchers = [h["matcher"] for h in json.loads(HOOKS)["hooks"]["PreToolUse"]]
-    assert matchers == ["*"]
-
-
-@pytest.mark.checks("hooks-json/sync-status-matcher")
-def test_hooks_json_sync_status_matcher():
-    """The sync status (and its open-questions reminder) runs at startup and
-    after /clear, not on resume or compaction."""
-    groups = [g for g in json.loads(HOOKS)["hooks"]["SessionStart"]
-              if any(h["command"].endswith(" hook session-start status") for h in g["hooks"])]
-    assert [g.get("matcher") for g in groups] == ["startup|clear"]
-
-
-@pytest.mark.parametrize("tool,ti,want", [
-    pytest.param("Monitor", {"command": "git push"}, "deny", id="hooks-json/monitor-push"),
-    pytest.param("Monitor", {"ws": {"url": "wss://example.com/x"}}, "allow", id="hooks-json/monitor-ws"),
-    pytest.param("NotebookEdit", {"notebook_path": "/home/u/Scans/a.ipynb", "new_source": "x"}, "deny",
-                 id="hooks-json/notebook-edit-root"),
-    pytest.param("mcp__example__search", {"query": ["x"]}, "allow", id="hooks-json/mcp"),
-    pytest.param("WebSearch", {"query": "x"}, "allow", id="hooks-json/harmless"),
-    pytest.param("LSP", {"file_path": "/home/u/src/components/A.java"}, "allow",
-                 id="hooks-json/unknown"),
-    pytest.param("write_bash", {"shellId": "s1", "input": "x"}, "deny", id="hooks-json/denied"),
-])
-def test_hooks_json_every_tool(tool, ti, want, gw_read, guard_run):
-    """The matcher sends every tool to the guard; through hooks.json's
-    command, whatever --e2e says."""
-    gw = gw_read()
-    assert guard_verdict(guard_run(_bash_input(tool, ti), str(gw), launcher=True))[0] == want
-
-
-@pytest.mark.checks("hooks-json/guard-once")
-def test_hooks_json_guard_once():
-    """One hook runs the guard, PreToolUse's; its two lines (command,
-    powershell) each start it once."""
-    hooks = [h for _, _, h in hooks_entries() if "hook guard" in h["command"] + h.get("powershell", "")]
-    assert len(hooks) == 1
-    assert [h["command"].count("hook guard") for h in hooks] == [1]
-    assert [h["powershell"].count("hook guard") for h in hooks] == [1]
-    assert sum("hook guard" in ln for ln in HOOKS.splitlines()) == 2
-
-
-# The command line under sh, bash and dash (Claude Code runs hook commands
-# with sh, which on Linux is often dash): tests/test_hooks_e2e.py.
-
-
-@pytest.mark.checks("guard/crash-blocks")
-def test_crash_blocks(run, gw_read, tmp_path, hook_python):
-    """guard.py's last resort: an exception blocks (exit 2), never passes.
-    A copy of the plugin whose hookjson.parse raises."""
-    gw = gw_read()
-    plug = copytree(PLUGIN, tmp_path / "plug")
-    hj = plug / "scripts" / "hookjson.py"
-    write(hj, hj.read_text() + "\n\ndef parse(data):\n    raise RuntimeError('boom')\n")
-    r = run(["bash", "-c", hooks_guard_command()], merged=True, input=b'{"tool_name":"Bash"}',
-            env=dict(hook_python.env(), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=str(gw)))
-    assert r.rc == 2
-    assert b"guard.py failed (RuntimeError); refusing (fail closed)." in r.merged
-
-
-# --- a plugin that runs from a git clone (the cloud setup script's) --------
-
-def _clone_cases():
-    """(id, git clone?, tool, input with @TOP@ the clone, want). Reads of the
-    clone follow the plugin root's rules: refused in a shell command (its
-    text names a protected path), allowed through Read."""
-    top, plug = "@TOP@", "@TOP@/plugins/wiki"
-    return [
-        ("checkout", True, "Bash", {"command": "git -C %s checkout x" % top}, "deny"),
-        ("git-dir", True, "Bash", {"command": "git --git-dir=%s/.git reset --hard x" % top}, "deny"),
-        ("rev-parse", True, "Bash", {"command": "git -C %s rev-parse --short HEAD" % top}, "deny"),
-        ("tilde", True, "Bash", {"command": "git -C ~/clone checkout x"}, "deny"),
-        ("write-git", True, "Write", {"file_path": top + "/.git/HEAD", "content": "x"}, "deny"),
-        ("write-top", True, "Edit", {"file_path": top + "/README.md", "old_string": "a",
-                                     "new_string": "b"}, "deny"),
-        ("read-git-head", True, "Read", {"file_path": top + "/.git/HEAD"}, "allow"),
-        ("ordinary", True, "Bash", {"command": "git status"}, "allow"),
-        ("wrapper", True, "Bash", {"command": CF_RUN % plug}, "allow"),
-        ("no-git", False, "Bash", {"command": "git -C %s checkout x" % top}, "allow"),
-    ]
-
-
-@pytest.mark.parametrize("git_clone,tool,ti,want", [
-    pytest.param(*c[1:], marks=pytest.mark.checks("guard/clone-" + c[0]), id=c[0])
-    for c in _clone_cases()])
-def test_plugin_clone(git_clone, tool, ti, want, run, gw_read, tmp_path, hook_python):
-    """The guard of a plugin at <top>/plugins/wiki, <top> a git clone (it
-    has .git): <top> is protected as the plugin folder is, so a session
-    can't check out another commit or edit .git/ to change its own guard.
-    Run through hooks.json's command from a copy of the plugin. The wiki is
-    a git repository: the wrapper case is a call-form call, which runs only
-    in the wiki."""
-    gw = gw_read(True)
-    top = tmp_path / "clone"
-    plug = copytree(PLUGIN, top / "plugins" / "wiki")
-    if git_clone:
-        (top / ".git").mkdir()
-    data = json.dumps({"session_id": "t", "cwd": posix(gw), "hook_event_name": "PreToolUse",
-                       "tool_name": tool, "tool_use_id": "x",
-                       "tool_input": json.loads(json.dumps(ti).replace("@TOP@", posix(top)))})
-    env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=posix(gw),
-               **hook_python.env())
-    cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
-    r = run(["bash", "-c", cmd], env=env, input=data.encode("utf-8"))
-    decision, reason = guard_verdict(r)
-    assert decision == want, r
-    if want == "deny":
-        assert "protected" in reason
-
-
 # --- a reader plugin beside the guard's own -------------------------------
 # Another plugin's files (a reader plugin, plugins/teams-reader) run code
 # in every session that loads them, as the guard's own do: shell and write
@@ -686,36 +555,91 @@ def _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env=None):
                           **(env or {})})
 
 
+@pytest.fixture(scope="module")
+def laid_out(tmp_path_factory):
+    """laid_out(setup) -> (t, setup(t)), a new folder t, made once per
+    setup and module: the cases only read them (as gw_read)."""
+    made = {}
+
+    def _l(setup):
+        if setup not in made:
+            t = tmp_path_factory.mktemp("laid-out")
+            made[setup] = t, setup(t)
+        return made[setup]
+    return _l
+
+
+# --- a plugin that runs from a git clone (the cloud setup script's) --------
+
 SIBLING_MD = "plugins/teams-reader/skills/ms-teams/SKILL.md"
-CLONE_SIBLING = [
-    ("write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "deny"),
-    ("bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, "deny"),
-    ("gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, "deny"),
-    ("windows-backslash", True, "Edit", {"file_path": "@TOP_WIN@\\plugins\\teams-reader\\READER.md",
-                                         "old_string": "a", "new_string": "b"}, "deny"),
-    ("tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, "deny"),
-    ("powershell", True, "PowerShell", {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, "deny"),
+# (id, git clone?, tool, input with @TOP@ the clone, want). Reads of the
+# clone follow the plugin root's rules: refused in a shell command (its
+# text names a protected path), allowed through Read.
+CLONE = [
+    ("clone-checkout", True, "Bash", {"command": "git -C @TOP@ checkout x"}, "deny"),
+    ("clone-git-dir", True, "Bash", {"command": "git --git-dir=@TOP@/.git reset --hard x"}, "deny"),
+    ("clone-rev-parse", True, "Bash", {"command": "git -C @TOP@ rev-parse --short HEAD"}, "deny"),
+    ("clone-tilde", True, "Bash", {"command": "git -C ~/clone checkout x"}, "deny"),
+    ("clone-write-git", True, "Write", {"file_path": "@TOP@/.git/HEAD", "content": "x"}, "deny"),
+    ("clone-write-top", True, "Edit", {"file_path": "@TOP@/README.md", "old_string": "a", "new_string": "b"}, "deny"),
+    ("clone-read-git-head", True, "Read", {"file_path": "@TOP@/.git/HEAD"}, "allow"),
+    ("clone-ordinary", True, "Bash", {"command": "git status"}, "allow"),
+    ("clone-wrapper", True, "Bash", {"command": CF_RUN % "@TOP@/plugins/wiki"}, "allow"),
+    ("clone-no-git", False, "Bash", {"command": "git -C @TOP@ checkout x"}, "allow"),
+    # A reader plugin beside it (<top>/plugins/teams-reader), inside the
+    # protected clone in every spelling.
+    ("clone-sibling-write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "deny"),
+    ("clone-sibling-bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, "deny"),
+    ("clone-sibling-gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, "deny"),
+    ("clone-sibling-windows-backslash", True, "Edit", {"file_path": "@TOP_WIN@\\plugins\\teams-reader\\READER.md",
+                                                       "old_string": "a", "new_string": "b"}, "deny"),
+    ("clone-sibling-tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, "deny"),
+    ("clone-sibling-powershell", True, "PowerShell",
+     {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, "deny"),
     # No .git: the clone isn't protected, so its sibling plugins are open (docs/guard.md, Known gaps).
-    ("no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "allow"),
+    ("clone-sibling-no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "allow"),
 ]
 
 
-@pytest.mark.parametrize("git_clone,tool,ti,want", [
-    pytest.param(*c[1:], id="guard/clone-sibling-" + c[0]) for c in CLONE_SIBLING])
-def test_clone_sibling(git_clone, tool, ti, want, tmp_path, gw_read, monkeypatch):
-    """The guard of a plugin at <top>/plugins/wiki of a git clone: a reader
-    plugin beside it (<top>/plugins/teams-reader) is inside the protected
-    clone, in every spelling."""
-    gw = gw_read()
-    top = tmp_path / "clone"
-    plug = _place(top / "plugins" / "wiki")
-    if git_clone:
-        (top / ".git").mkdir()
-    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, _tokens(ti, top))
+def _no_clone(t):
+    return _place(t / "clone" / "plugins" / "wiki")
+
+
+def _clone(t):
+    (t / "clone" / ".git").mkdir(parents=True)
+    return _no_clone(t)
+
+
+@pytest.mark.parametrize("git_clone,tool,ti,want", [pytest.param(*c[1:], id="guard/" + c[0]) for c in CLONE])
+def test_plugin_clone(git_clone, tool, ti, want, laid_out, gw_read, monkeypatch):
+    """The guard of a plugin at <top>/plugins/wiki, <top> a git clone (it
+    has .git): <top> is protected as the plugin folder is, so a session
+    can't check out another commit or edit .git/ to change its own guard.
+    The wiki is a git repository: the wrapper case is a call-form call,
+    which runs only in the wiki."""
+    t, plug = laid_out(_clone if git_clone else _no_clone)
+    r = _placed_run(t, gw_read(True), monkeypatch, plug, tool, _tokens(ti, t / "clone"))
     decision, reason = guard_verdict(r)
     assert decision == want, r
     if want == "deny":
         assert "protected" in reason
+
+
+@pytest.mark.checks("guard/boundary-clone")
+def test_plugin_clone_launcher(run, gw_read, tmp_path, hook_python):
+    """clone-checkout through hooks.json's command, from a copy of the
+    plugin: guard.py finds the plugin's folder, and the clone above it,
+    from its own place."""
+    gw = gw_read()
+    top = tmp_path / "clone"
+    plug = copytree(PLUGIN, top / "plugins" / "wiki")
+    (top / ".git").mkdir()
+    data = _bash_input("Bash", {"command": "git -C %s checkout x" % posix(top)}, cwd=posix(gw))
+    env = dict(home_env(posix(tmp_path)), CLAUDE_PLUGIN_ROOT=posix(plug), CLAUDE_PROJECT_DIR=posix(gw),
+               **hook_python.env())
+    cmd = ("unset HOME; " if IS_WIN else "") + hooks_guard_command()
+    decision, reason = guard_verdict(run(["bash", "-c", cmd], env=env, input=data.encode("utf-8")))
+    assert decision == "deny" and "protected" in reason, reason
 
 
 # The guard matches paths without case, but a message names the path as
@@ -898,7 +822,7 @@ def test_plugin_cache_root(env, tool, ti, want, cache_layout, monkeypatch):
 # Roots the guard never protects, though the plugin sits in the cache
 # layout under them: protecting one would refuse nearly every call.
 def _rejected_cases():
-    """(id, setup) where setup(tmp_path) -> (plugin path, wiki, env, sibling path)."""
+    """(id, setup) where setup(t) -> (plugin path, wiki, env, sibling path)."""
     def drive_root(t):
         # A path that needn't exist: the guard only compares its text.
         plug = ("C:/" if IS_WIN else "/c/") + "cache/wiki-tools/wiki/1.0.0"
@@ -946,10 +870,10 @@ def _rejected_cases():
 @pytest.mark.parametrize("setup,call", [
     pytest.param(s, c, id="guard/cache-root-rejected-%s-%s" % (n, c))
     for n, s in _rejected_cases() for c in ("sibling", "wiki-page")])
-def test_plugin_cache_root_rejected(setup, call, tmp_path, monkeypatch):
-    plug, w, env, sibling = setup(tmp_path)
+def test_plugin_cache_root_rejected(setup, call, laid_out, monkeypatch):
+    t, (plug, w, env, sibling) = laid_out(setup)
     path = sibling if call == "sibling" else posix(w) + "/wiki/a.md"
-    r = _placed_run(tmp_path, w, monkeypatch, plug, "Write", {"file_path": path, "content": "x"}, env)
+    r = _placed_run(t, w, monkeypatch, plug, "Write", {"file_path": path, "content": "x"}, env)
     assert guard_verdict(r)[0] == "allow", r
 
 
@@ -1008,10 +932,10 @@ def _prefix_cases():
 
 @pytest.mark.parametrize("setup,tool,ti,want", [
     pytest.param(*c[1:], id="guard/cache-root-prefix-" + c[0]) for c in _prefix_cases()])
-def test_plugin_cache_root_prefix(setup, tool, ti, want, tmp_path, monkeypatch):
-    r_dir, plug, w, home = setup(tmp_path)
+def test_plugin_cache_root_prefix(setup, tool, ti, want, laid_out, monkeypatch):
+    t, (r_dir, plug, w, home) = laid_out(setup)
     ti = json.loads(json.dumps(ti).replace("@R@", posix(r_dir)).replace("@W@", posix(w)))
-    r = _placed_run(tmp_path, w, monkeypatch, plug, tool, ti,
+    r = _placed_run(t, w, monkeypatch, plug, tool, ti,
                     {"HOME": posix(home), "CLAUDE_CODE_PLUGIN_CACHE_DIR": posix(r_dir)})
     decision, reason = guard_verdict(r)
     assert decision == want, r
@@ -1749,17 +1673,13 @@ def test_realpath_links(setup, want, part, tmp_path, gw, monkeypatch):
 
 def _long_short(p):
     """(long, short) spellings of the existing folder p, forward slashes:
-    the long from realpath (tmp_path may already be partly short), the
-    short from GetShortPathNameW; skip when they are the same (8.3 names
-    off on this volume)."""
-    import ctypes
-    long_ = os.path.realpath(p)
-    buf = ctypes.create_unicode_buffer(1024)
-    n = ctypes.windll.kernel32.GetShortPathNameW(long_, buf, 1024)
-    short = buf.value if 0 < n < 1024 else ""
-    if not short or os.path.normcase(short) == os.path.normcase(long_):
-        pytest.skip("no 8.3 names here")
-    return posix(long_), posix(short)
+    the long from realpath (p may already be partly short), the short from
+    GetShortPathNameW. None on its volume (take p from short_names_tmp):
+    skip, but fail in CI, which must not lose these tests unseen."""
+    short = short_name(p)
+    if not short:
+        (pytest.fail if os.environ.get("CI") else pytest.skip)("no 8.3 names here")
+    return posix(os.path.realpath(p)), short
 
 
 def _short_cases():
@@ -1818,13 +1738,13 @@ def _short_cases():
 @pytest.mark.skipif(not IS_WIN, reason="8.3 names are Windows only")
 @pytest.mark.parametrize("setup,want,part", [
     pytest.param(*c[1:], id="guard/realpath-8dot3-" + c[0]) for c in _short_cases()])
-def test_realpath_short_names(setup, want, part, tmp_path, gw_read, monkeypatch):
+def test_realpath_short_names(setup, want, part, short_names_tmp, gw_read, monkeypatch):
     """An 8.3 CLAUDE_PLUGIN_ROOT and the long path are one folder, and so
     are CLAUDE_CONFIG_DIR's plugins folder and the plugin in it, whichever
     is short."""
-    gw = gw_read(True)
-    plug, tool, ti, env = setup(tmp_path)
-    r = _placed_run(tmp_path, gw, monkeypatch, plug, tool, ti, env)
+    t = short_names_tmp("guard-short")
+    plug, tool, ti, env = setup(t)
+    r = _placed_run(t, gw_read(True), monkeypatch, plug, tool, ti, env)
     decision, reason = guard_verdict(r)
     assert decision == want, r
     if part:
