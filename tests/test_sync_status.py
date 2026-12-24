@@ -167,7 +167,8 @@ def ss_raw(tmp_path_factory, cli):
     out["staged"] = unchanged("2026-10-18")
     git(w, "commit", "-qm", "new", date="2026-10-20T12:00:00")
     out["committed"] = unchanged("2026-10-18")
-    out["same-day"] = unchanged("2026-10-20")
+    write(log, "last_checked_raw: 2026-10-20\n")
+    out["same-day"] = "nothing new in raw/" in status()
     out["before"] = unchanged("2026-10-21")
     # raw/state/ is script-written state, not a new download: untracked,
     # modified, and committed on a day after the check, it is not new.

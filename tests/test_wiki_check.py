@@ -619,7 +619,8 @@ def test_save_on(mk, cli):
     """Saving on, committed. Another top-level key is reserved for later
     features: no message."""
     w = mk("s1")
-    _saving(w, '{"later": {"x": 1}, ' + SAVE_GOOD[1:])
+    write(w / ".gitattributes", "wiki/log.md merge=union\n*  text=auto   eol=lf\n")
+    _saving(w, '{"later": {"x": 1}, ' + SAVE_GOOD[1:], attrs=False)
     r = wc(cli, w)
     out = text(r)
     assert r.rc == 0, out
@@ -628,6 +629,7 @@ def test_save_on(mk, cli):
     assert "settings.wiki.json`, so" not in out and "merge=union" not in out
     assert "INFO saving to the wiki's remote is off" not in out
     assert "later" not in out and "unknown" not in out
+    assert "text=auto eol=lf" not in out
 
 
 def _save_config(w, cfg, attrs=True, dirty=False, tracked=True):
