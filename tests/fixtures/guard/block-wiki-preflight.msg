@@ -1,1 +1,1 @@
-wiki guard: wiki.py preflight can't be run from a tool call: it is not one of the plugin's commands for a session. A session runs only: decode-download expand-saved file-snapshot lint ocr run save sources sync-status wiki-check.
+wiki guard: wiki.py preflight can't be run from a tool call: it is not one of the plugin's commands for a session. A session runs only: decode-download expand-saved file-snapshot lint ocr ontology run save sources sync-status wiki-check.

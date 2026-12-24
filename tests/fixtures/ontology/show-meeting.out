@@ -1,0 +1,39 @@
+# Type `meeting` (ontology v3)
+
+A dated meeting or call and what it settled.
+
+Folder `wiki/meetings/`, page body from `templates/meeting.md`.
+
+## Fields
+
+- `held_on` (required, date)
+
+## Relations, written on this page
+
+- `about` (optional) -> `offer`, `topic`, inverse `discussed_in`: The offer or topic discussed.
+
+## Relations from other pages, never written here
+
+None.
+
+## Deprecated, now part of this type
+
+- `meeting_note` (type, since v3): use `meeting`; one type for meetings and calls
+- `date` (field, since v3): use `held_on`; one date field per meaning
+
+## Frontmatter of a new page
+
+```yaml
+---
+title: <title>
+type: meeting
+sources:
+  - "<source citation>"
+related: []
+held_on: YYYY-MM-DD
+created: YYYY-MM-DD
+updated: YYYY-MM-DD
+---
+```
+
+Only with a value: `about`, `aliases`, `as_of`. A relation is always a list of quoted `"[[page]]"` items.

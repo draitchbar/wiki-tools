@@ -1,0 +1,398 @@
+"""ontology.py: a wiki's data model, `ontology.md` at the wiki's root.
+
+  {wiki} ontology show [<type>]
+
+`ontology.md` holds prose for the reader and exactly one ```json block: the
+page types, their fields and typed relations, the deprecated terms and the
+competency questions the wiki must answer. A wiki without the file works as
+it did before there were ontologies.
+
+`load` reads a wiki's file and `parse` any text of one, both into an
+`Ontology`; a malformed file is an `OntologyError` with every problem, each
+naming its place (`types.offer.folder`, or a line and column of the file).
+
+Every name (types, fields, relations, inverses, deprecated terms and the
+BUILTIN fields) is in one namespace. A relation is written on the page in
+its own direction only; its inverse is the name of the same link seen from
+the target.
+
+Exit 0, also without an ontology.md; 1 for a malformed one or an unknown
+type; 2 for bad usage; 3 for an internal error.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass
+from types import MappingProxyType
+
+# -I leaves this folder off sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import sourcelib
+from ontology_rules import BUILTIN as BUILTIN, SAME as SAME, problems
+from sourcelib import Die
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+    from typing import Any
+
+FILE = "ontology.md"
+STATUS_FIELD = "status_as_of"
+
+_CONFLICT_START = re.compile(r"^<<<<<<< ", re.MULTILINE)
+_CONFLICT_END = re.compile(r"^>>>>>>> ", re.MULTILINE)
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*")
+
+
+class OntologyError(Exception):
+    """An ontology.md that can't be used, with every problem found in it."""
+
+    def __init__(self, problems: Iterable[str]) -> None:
+        self.problems = tuple(problems)
+        super().__init__(self.problems)
+
+    def __str__(self) -> str:
+        if len(self.problems) == 1:
+            return f"{FILE}: {self.problems[0]}"
+        return "\n".join([f"{FILE} has {len(self.problems)} problems:", *(f"- {p}" for p in self.problems)])
+
+
+# --- the model ---------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    kind: str
+    values: tuple[str, ...]  # an enum's
+    replaced_values: Mapping[str, str]  # an enum's old value -> the live one
+    definition: str
+
+
+@dataclass(frozen=True)
+class Relation:
+    name: str
+    definition: str
+    to: tuple[str, ...]  # target types; (SAME,) for the type of the page itself
+    inverse: str
+
+
+@dataclass(frozen=True)
+class PageType:
+    name: str
+    definition: str
+    folder: str  # below wiki/
+    required: tuple[str, ...]
+    optional: tuple[str, ...]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The fields and relations the type lists."""
+        return self.required + self.optional
+
+
+@dataclass(frozen=True)
+class Deprecated:
+    name: str
+    kind: str
+    replaced_by: str | None
+    since: int
+    reason: str
+
+
+@dataclass(frozen=True)
+class Query:
+    type: str | None
+    where: Mapping[str, str]
+    has: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Question:
+    id: str
+    text: str
+    query: Query | None
+
+
+@dataclass(frozen=True)
+class Ontology:
+    version: int
+    fields: Mapping[str, Field]
+    relations: Mapping[str, Relation]
+    types: Mapping[str, PageType]
+    deprecated: Mapping[str, Deprecated]
+    cqs: tuple[Question, ...]
+
+    @property
+    def inverses(self) -> Mapping[str, str]:
+        """Each inverse name -> its relation's name."""
+        return MappingProxyType({r.inverse: r.name for r in self.relations.values()})
+
+    def domain(self, name: str) -> tuple[str, ...]:
+        """The types that list the relation (or field)."""
+        return tuple(t.name for t in self.types.values() if name in t.names)
+
+    def targets(self, relation: str, page_type: str) -> tuple[str, ...]:
+        """The types the relation may link to from a page of page_type."""
+        to = self.relations[relation].to
+        return (page_type,) if to == (SAME,) else to
+
+    def replacement(self, name: str) -> str | None:
+        """The live term at the end of a deprecated term's chain, None when
+        it was dropped; a live name is its own."""
+        current: str | None = name
+        while current is not None and current in self.deprecated:
+            current = self.deprecated[current].replaced_by
+        return current
+
+    def status_types(self) -> frozenset[str]:
+        """The types whose pages carry status_as_of."""
+        return frozenset(self.domain(STATUS_FIELD))
+
+    def allowed(self, page_type: str) -> frozenset[str]:
+        """Every key a page of the type may have, the built-in ones too."""
+        return frozenset((*BUILTIN, *self.types[page_type].names))
+
+
+# --- reading the file ----------------------------------------------------------
+
+def validate(data: object) -> Ontology:
+    """The JSON block's value as the model; OntologyError with every problem."""
+    if found := problems(data):
+        raise OntologyError(found)
+    return _built(data)
+
+
+def _built(data: Any) -> Ontology:  # noqa: ANN401
+    return Ontology(
+        version=data["version"],
+        fields=MappingProxyType({n: Field(n, f["kind"], tuple(f.get("values", ())),
+                                          MappingProxyType(dict(f.get("replaced_values", {}))), f.get("def", ""))
+                                 for n, f in data["fields"].items()}),
+        relations=MappingProxyType({n: Relation(n, r["def"], (SAME,) if r["to"] == SAME else tuple(r["to"]),
+                                                r["inverse"])
+                                    for n, r in data["relations"].items()}),
+        types=MappingProxyType({n: PageType(n, t["def"], t["folder"], tuple(t["required"]), tuple(t["optional"]))
+                                for n, t in data["types"].items()}),
+        deprecated=MappingProxyType({n: Deprecated(n, **d) for n, d in data["deprecated"].items()}),
+        cqs=tuple(Question(q["id"], q["q"], _build_query(q["query"]) if "query" in q else None)
+                  for q in data["cqs"]))
+
+
+def _build_query(q: dict[str, Any]) -> Query:
+    return Query(q.get("type"), MappingProxyType(dict(q.get("where", {}))), tuple(q.get("has", ())))
+
+
+def _json_block(text: str) -> tuple[int, str]:
+    """(the line the only ```json block's content starts on, its content)."""
+    lines = text.split("\n")
+    blocks: list[tuple[int, str]] = []
+    fence, language, start = "", "", 0
+    for number, ln in enumerate(lines, 1):
+        m = _FENCE.fullmatch(ln)
+        if m and not fence:
+            fence, language, start = m.group(1), m.group(2), number + 1
+        elif m and m.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
+            if language == "json":
+                blocks.append((start, "\n".join(lines[start - 1:number - 1])))
+            fence = ""
+    if fence and language == "json":
+        raise OntologyError([f"line {start - 1}: the ```json block is not closed"])
+    if len(blocks) != 1:
+        where = f" (lines {', '.join(str(n - 1) for n, _ in blocks)})" if blocks else ""
+        raise OntologyError([f"must hold exactly one ```json block, not {len(blocks)}{where}"])
+    return blocks[0]
+
+
+def _decoded(start: int, block: str) -> tuple[Any, list[str]]:
+    """(the block's value, a problem per duplicate key)."""
+    twice: list[str] = []
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        names = [k for k, _ in items]
+        twice.extend(k for k in dict.fromkeys(names) if names.count(k) > 1)
+        return dict(items)
+
+    try:
+        data = json.loads(block, object_pairs_hook=pairs)
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except json.JSONDecodeError as e:
+        raise OntologyError([f"line {start + e.lineno - 1}, column {e.colno}: not JSON: {e.msg}"]) from None
+    except UnicodeEncodeError:
+        raise OntologyError(["the JSON block holds half of a surrogate pair (\\ud800 to \\udfff)"]) from None
+    except RecursionError:
+        raise OntologyError(["the JSON block is nested too deep"]) from None
+    except ValueError as e:  # a number with more digits than Python reads
+        raise OntologyError([f"the JSON block can't be read: {e}"]) from None
+    return data, [f"the key {k!r} is in one object twice" for k in twice]
+
+
+def parse(text: str) -> Ontology:
+    """The text of an ontology.md as the model, or OntologyError."""
+    text = text.removeprefix("\ufeff").replace("\r", "")
+    if _CONFLICT_START.search(text) and _CONFLICT_END.search(text):
+        raise OntologyError(["holds a merge conflict; resolve it first"])
+    data, twice = _decoded(*_json_block(text))
+    if twice:
+        raise OntologyError((*twice, *problems(data)))
+    return validate(data)
+
+
+def load(root: str) -> Ontology | None:
+    """The ontology of the wiki at root, None without an ontology.md."""
+    try:
+        with open(f"{root}/{FILE}", "rb") as fh:
+            raw = fh.read()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise OntologyError([f"can't be read: {e.strerror}"]) from None
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        line = raw.count(b"\n", 0, e.start) + 1
+        raise OntologyError([f"line {line}: not UTF-8 text"]) from None
+    return parse(text)
+
+
+# --- show ----------------------------------------------------------------------
+
+def _code(names: Iterable[str]) -> str:
+    return ", ".join(f"`{n}`" for n in names)
+
+
+def _section(title: str, lines: Iterable[str], empty: str = "None.") -> list[str]:
+    return ["", f"## {title}", "", *(list(lines) or [empty])]
+
+
+def _type_line(t: PageType) -> str:
+    lists = "".join(f" {label}: {_code(names)}." for label, names in (("Required", t.required), ("Optional", t.optional))
+                    if names)
+    return f"- `{t.name}` (`wiki/{t.folder}/`): {t.definition}{lists}"
+
+
+def _target(r: Relation) -> str:
+    return "the same type" if r.to == (SAME,) else _code(r.to)
+
+
+def _question_line(q: Question) -> str:
+    return f"- `{q.id}`: {q.text} " + (f"`{{wiki}} query --cq {q.id}`" if q.query else "(no query: read the pages)")
+
+
+def _deprecated_line(model: Ontology, d: Deprecated) -> str:
+    live = model.replacement(d.name)
+    return (f"- `{d.name}` ({d.kind}, since v{d.since}): {f'use `{live}`' if live else 'no replacement'}; "
+            f"{d.reason}")
+
+
+def show_model(model: Ontology) -> str:
+    """The whole model as Markdown."""
+    relations = (f"- `{r.name}`: {_code(model.domain(r.name)) or 'no type'} -> {_target(r)}, "
+                 f"inverse `{r.inverse}`: {r.definition}" for r in model.relations.values())
+    return "\n".join([
+        f"# Ontology v{model.version}",
+        *_section("Types", map(_type_line, model.types.values())),
+        "", f"Types with `{STATUS_FIELD}`: {_code(model.domain(STATUS_FIELD)) or 'none'}.",
+        *_section("Relations", relations),
+        *_section("Questions the wiki must answer", map(_question_line, model.cqs)),
+        *_section("Deprecated", (_deprecated_line(model, d) for d in model.deprecated.values()))])
+
+
+def _field_line(f: Field, need: str) -> str:
+    replaced = "".join(f"; `{old}` is now `{new}`" for old, new in f.replaced_values.items())
+    values = f": {_code(f.values)}{replaced}" if f.values else ""
+    return f"- `{f.name}` ({need}, {f.kind}{values})" + (f": {f.definition}" if f.definition else "")
+
+
+def _incoming(model: Ontology, page_type: str) -> list[str]:
+    """A line per relation that may link to a page of the type."""
+    sources = ((r, [t for t in model.domain(r.name) if page_type in model.targets(r.name, t)])
+               for r in model.relations.values())
+    return [f"- `{r.inverse}`: from `{r.name}` on {_code(types)}" for r, types in sources if types]
+
+
+def _placeholder(model: Ontology, page_type: str, name: str) -> str:
+    """The skeleton's lines for a required field or relation."""
+    if name in model.relations:
+        return f'{name}:\n  - "[[<{" or ".join(model.targets(name, page_type))}>]]"'
+    f = model.fields[name]
+    return {"date": f"{name}: YYYY-MM-DD", "list": f"{name}:\n  - <{name}>",
+            "enum": f"{name}: <{' | '.join(f.values)}>"}.get(f.kind, f"{name}: <{name}>")
+
+
+def skeleton(model: Ontology, page_type: str) -> str:
+    """The frontmatter a new page of the type starts from: the keys every
+    page has and the type's required ones."""
+    required = sorted((n for n in model.types[page_type].required if n != STATUS_FIELD),
+                      key=lambda n: n not in model.relations)
+    status = [f"{STATUS_FIELD}: YYYY-MM-DD"] if STATUS_FIELD in model.types[page_type].required else []
+    return "\n".join(["---", "title: <title>", f"type: {page_type}", "sources:", '  - "<source citation>"',
+                      "related: []", *(_placeholder(model, page_type, n) for n in required),
+                      "created: YYYY-MM-DD", "updated: YYYY-MM-DD", *status, "---"])
+
+
+def show_type(model: Ontology, page_type: str) -> str:
+    """One type as Markdown: what a page of it holds and starts from."""
+    t = model.types[page_type]
+    need = {**dict.fromkeys(t.required, "required"), **dict.fromkeys(t.optional, "optional")}
+    fields = (_field_line(model.fields[n], need[n]) for n in t.names if n in model.fields)
+    outgoing = (f"- `{r.name}` ({need[r.name]}) -> {_target(r)}, inverse `{r.inverse}`: {r.definition}"
+                for r in (model.relations[n] for n in t.names if n in model.relations))
+    replaced = (_deprecated_line(model, d) for d in model.deprecated.values()
+                if model.replacement(d.name) in (t.name, *t.names))
+    return "\n".join([
+        f"# Type `{t.name}` (ontology v{model.version})", "", t.definition, "",
+        f"Folder `wiki/{t.folder}/`, page body from `templates/{t.name}.md`.",
+        *_section("Fields", fields),
+        *_section("Relations, written on this page", outgoing),
+        *_section("Relations from other pages, never written here", _incoming(model, t.name)),
+        *_section("Deprecated, now part of this type", replaced),
+        *_section("Frontmatter of a new page", ["```yaml", skeleton(model, t.name), "```", "",
+                  f"Only with a value: {_code((*t.optional, 'aliases', 'as_of'))}. "
+                  'A relation is always a list of quoted `"[[page]]"` items.'])])
+
+
+# --- the command ---------------------------------------------------------------
+
+USAGE = "usage: {wiki} ontology show [<type>]"
+
+
+def _show(root: str, args: list[str]) -> int:
+    model = load(root)
+    if model is None:
+        sourcelib.out(f"ontology: no {FILE}; nothing to show.")
+    elif not args:
+        sourcelib.out(show_model(model))
+    elif args[0] in model.types:
+        sourcelib.out(show_type(model, args[0]))
+    else:
+        raise Die(f"no type '{args[0]}'; the types are: {', '.join(model.types)}.")
+    return 0
+
+
+# Subcommand -> (the most arguments it takes, None for any number; its function of the root and them).
+COMMANDS: dict[str, tuple[int | None, Callable[[str, list[str]], int]]] = {"show": (1, _show)}
+
+
+def _main(argv: list[str]) -> int:
+    most, run = COMMANDS.get(argv[0] if argv else "", (0, None))
+    args = argv[1:]
+    if run is None or (most is not None and len(args) > most) or any(a.startswith("-") for a in args):
+        sourcelib.err(USAGE)
+        return 2
+    root = sourcelib.toplevel(os.getcwd())
+    if not root:
+        raise Die("not inside a git repo; run from a wiki.")
+    return run(root, args)
+
+
+def main(argv: list[str]) -> int:
+    return sourcelib.run_main("ontology", _main, argv, refusals=(OntologyError,))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

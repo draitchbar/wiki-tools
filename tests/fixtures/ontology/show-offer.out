@@ -1,0 +1,45 @@
+# Type `offer` (ontology v3)
+
+One version of a priced proposal from one organisation.
+
+Folder `wiki/offers/`, page body from `templates/offer.md`.
+
+## Fields
+
+- `status` (required, enum: `open`, `decided`, `dropped`; `pending` is now `open`)
+- `status_as_of` (required, date)
+- `valid_until` (optional, date)
+
+## Relations, written on this page
+
+- `offered_by` (required) -> `organisation`, inverse `offers`: The organisation that made the offer.
+- `supersedes` (optional) -> the same type, inverse `superseded_by`: This page replaces the target as current.
+
+## Relations from other pages, never written here
+
+- `superseded_by`: from `supersedes` on `offer`
+- `discussed_in`: from `about` on `decision`, `meeting`
+
+## Deprecated, now part of this type
+
+None.
+
+## Frontmatter of a new page
+
+```yaml
+---
+title: <title>
+type: offer
+sources:
+  - "<source citation>"
+related: []
+offered_by:
+  - "[[<organisation>]]"
+status: <open | decided | dropped>
+created: YYYY-MM-DD
+updated: YYYY-MM-DD
+status_as_of: YYYY-MM-DD
+---
+```
+
+Only with a value: `valid_until`, `supersedes`, `aliases`, `as_of`. A relation is always a list of quoted `"[[page]]"` items.

@@ -73,6 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 from hookjson import lower
+from pagelib import _SP, _key, links_of, pages_of, slug_of
 from sourcelib import Die, git, read_text
 
 STALE_DAYS = 90
@@ -83,24 +84,16 @@ REQUIRED = ("title", "type", "sources", "created", "updated")
 STALE_WORDS = re.compile("pending|awaiting|not yet|currently|latest|expected|upcoming|"
                          "afventer|venter på|endnu ikke", re.IGNORECASE)
 
-_SP = " \t\n\v\f\r"  # [[:space:]] as awk and sed take it here
 _FENCE = re.compile(r"---[ \t\n\v\f\r]*")
 _KEY = re.compile(r"[A-Za-z_]+:", re.ASCII)
 _VAL_HEAD = re.compile(r"[^:]*:[ \t\n\v\f\r]*")
 _VAL_QUOTES = re.compile(r"^[\"']|[\"'][ \t\n\v\f\r]*$")
 _DQ_ESC = re.compile(r'\\(["\\])')  # \" and \\ in a double-quoted YAML string
 _SRC_ITEM = re.compile(r"[ \t\n\v\f\r]+-[ \t\n\v\f\r]*[^ \t\n\v\f\r]")
-_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
-_LINK_CUT = re.compile(r"[|#].*", re.DOTALL)
-_DIR_CUT = re.compile(r".*/", re.DOTALL)
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _LOG_OLD = re.compile(r"--- (a/|/dev/null)")
 _SKIP_SRC = ("raw/", "raw:", "Local file: raw/", "local file: raw/", "User statement",
              "http://", "https://")
-
-
-def _key(s: str) -> bytes:
-    return contract._bytes_key(s)
 
 
 def _word_key(s: str) -> tuple[str, str]:
@@ -115,36 +108,6 @@ def _lines(text: str) -> list[str]:
     if ls[-1] == "":
         ls.pop()
     return ls
-
-
-def pages_of(wiki: str) -> list[str]:
-    """Regular *.md files below wiki/ (find -type f), relative, byte order."""
-    found: list[str] = []
-
-    def walk(d: str, rel: str) -> None:
-        try:
-            entries = list(os.scandir(d))
-        except OSError:
-            return
-        for e in entries:
-            r = rel + e.name
-            try:
-                if e.is_dir(follow_symlinks=False):
-                    walk(e.path, r + "/")
-                elif e.is_file(follow_symlinks=False) and e.name.endswith(".md"):
-                    found.append(r)
-            except OSError:
-                continue
-
-    walk(wiki, "")
-    return sorted(found, key=_key)
-
-
-def slug_of(p: str) -> str:
-    b = p.rsplit("/", 1)[-1]
-    if b.endswith(".md"):
-        b = b[:-3]
-    return lower(b)
 
 
 def status_types(root: str) -> set[str]:
@@ -240,19 +203,6 @@ def index_rows(text: str) -> list[tuple[str, str]]:
             t = links_of(cells[0])
             if t:
                 res.append((t[0], cells[2]))
-    return res
-
-
-def links_of(text: str) -> list[str]:
-    """The link targets of a page, in order (duplicates kept)."""
-    res: list[str] = []
-    for ln in text.split("\n"):
-        for m in _LINK.finditer(ln):
-            t = _LINK_CUT.sub("", m.group(0)[2:-2], count=1)
-            t = _DIR_CUT.sub("", t, count=1).strip(_SP)
-            t = lower(t)
-            if t:
-                res.append(t)
     return res
 
 
