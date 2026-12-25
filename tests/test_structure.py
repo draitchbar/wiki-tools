@@ -74,6 +74,7 @@ ALLOWED = {
     "sourcelib._pairs": _CACHE,
     "sourcelib._shown": "the paths native() converted, shown again as the user gave them",
     "sourcelib._sink": "err()'s redirect while quietly() runs, which puts it back",
+    "wiki_check.Check.run": "prints its report, until its split into model, controller and view",
     "wiki_settings._cloud": _CACHE,
     "guard.Sources.add_deny": _GUARD,
     "guard.Sources.add_settings": _GUARD,
@@ -87,7 +88,7 @@ UP031_KEPT = {"contract", "guard", "guard_copilot", "hookjson", "pii_check", "wi
 UP031_OLDER = {"cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot", "gh", "git",
                "gitcite", "gitgrep", "gitrepo", "install_source", "merge_rules", "ocr",
                "read", "reader_checks", "readers", "save", "save_merge", "session_start",
-               "sourcelib", "sources", "sync_status", "wiki_check", "wiki_settings", "wrapperlib"}
+               "sourcelib", "sources", "sync_status", "wiki_settings", "wrapperlib"}
 
 
 def stem(path):

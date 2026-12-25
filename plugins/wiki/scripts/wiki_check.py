@@ -170,18 +170,18 @@ class Check:
         self.out = []
 
     def ok(self, m: str) -> None:
-        self.out.append("- PASS %s" % m)
+        self.out.append(f"- PASS {m}")
 
     def fail(self, m: str, fix: str) -> None:
-        self.out.append("- FAIL %s. Fix: %s" % (m, fix))
+        self.out.append(f"- FAIL {m}. Fix: {fix}")
         self.fails += 1
 
     def info(self, m: str) -> None:
-        self.out.append("- INFO %s" % m)
+        self.out.append(f"- INFO {m}")
 
     def warn(self, m: str) -> None:
         """Printed like a failure; the exit code stays as it is."""
-        self.out.append("- WARN %s" % m)
+        self.out.append(f"- WARN {m}")
 
     def hooks_python(self) -> None:
         """The Python the hooks start (hooks.json): `py -3` on Windows,
@@ -201,40 +201,41 @@ class Check:
             except (OSError, subprocess.SubprocessError):
                 pass
         m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+) (.+)", out.decode("utf-8", "replace").strip())
-        fix = ("install Python %d.%d or later from python.org, with its py launcher (a Python "
+        floor = ".".join(map(str, FLOOR))
+        fix = (f"install Python {floor} or later from python.org, with its py launcher (a Python "
                "without the launcher, from conda, scoop or uv, needs the launcher installed too)"
-               % FLOOR if win else
-               "install Python %d.%d or later as `python3` on PATH" % FLOOR)
+               if win else
+               f"install Python {floor} or later as `python3` on PATH")
         fix += "; until then the guard refuses every call and the SessionStart hooks fail"
         if not m:
-            self.fail("the hooks find no Python as `%s`" % label, fix)
+            self.fail(f"the hooks find no Python as `{label}`", fix)
             return
         ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        shown, path = ".".join(map(str, ver)), m.group(4)
         if ver[:2] < FLOOR:
-            self.fail("the hooks find Python %d.%d.%d as `%s` (%s), older than %d.%d"
-                      % (*ver, label, m.group(4), *FLOOR), fix)
+            self.fail(f"the hooks find Python {shown} as `{label}` ({path}), older than {floor}", fix)
         else:
             # Its path last: tests normalise "find Python <version> <path>".
-            self.ok("the hooks find Python %d.%d.%d %s" % (*ver, m.group(4)))
+            self.ok(f"the hooks find Python {shown} {path}")
 
     def source_rules(self, root: str, miss_l: list[tuple[str, str]], blocked_l: list[tuple[str, str]],
                      rec_l: list[tuple[str, str, str, bool]]) -> None:
         """The source permission rules' result (settings_check): a missing
         recommended rule WARN when its operation is bound, else INFO."""
-        miss = "".join(' "%s"' % r for _, r in miss_l)
-        blocked = "".join(' "%s" (deny "%s")' % m for m in blocked_l)
+        miss = "".join(f' "{r}"' for _, r in miss_l)
+        blocked = "".join(f' "{rule}" (deny "{by}")' for rule, by in blocked_l)
         if not miss:
             self.ok("all permission rules of the sources' types are present")
         else:
             pairs = sourcelib.wiki_pairs(root, self.plugin)
             tail = ("; " + wiki_settings.CLOUD_NOTE
                     if any(sourcelib.is_cloud(r, pairs) for _, r in miss_l) else "")
-            self.fail("source permission rules missing from .claude/settings.json:%s" % miss,
+            self.fail(f"source permission rules missing from .claude/settings.json:{miss}",
                       "add them as `{wiki} sources settings` prints (allow: read and bookkeeping tools, "
                       "deny: forbidden tools)" + tail)
         if blocked:
-            self.fail("source permission rules blocked by a deny rule in .claude/settings.json:%s"
-                      % blocked, "remove or narrow those deny rules (deny wins over allow)")
+            self.fail(f"source permission rules blocked by a deny rule in .claude/settings.json:{blocked}",
+                      "remove or narrow those deny rules (deny wins over allow)")
         for k, t, r, bound in rec_l:
             (self.warn if bound else self.info)(sourcelib.recommended_text(k, t, r))
 
@@ -251,8 +252,8 @@ class Check:
             return
         self.info("`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so Claude Code on a "
                   "machine that hasn't added the marketplace can't find the plugin from the wiki (Copilot CLI "
-                  "ignores the entry); add `\"extraKnownMarketplaces\": %s` at its top level, as the settings "
-                  "template has it, and commit it (you, not Claude)" % json.dumps(MARKETPLACE))
+                  f"ignores the entry); add `\"extraKnownMarketplaces\": {json.dumps(MARKETPLACE)}` at its top level, as the settings "
+                  "template has it, and commit it (you, not Claude)")
 
     def stale(self, root: str, text: str) -> None:
         """INFO for allow rules that no source uses any more (stale_rules),
@@ -266,21 +267,21 @@ class Check:
             return  # reported by the source rules' check
         old = sourcelib.stale_rules(need, have)
         if old:
+            rules = "".join(f' "{r}"' for r in old)
             self.info("allow rules in .claude/settings.json no longer needed (no source uses them; a "
-                      "script run as `{wiki} ...` needs no rule):%s; remove any that nothing else needs"
-                      % "".join(' "%s"' % r for r in old))
+                      f"script run as `{{wiki}} ...` needs no rule):{rules}; remove any that nothing else needs")
 
     def plugin_root(self) -> None:
         """The plugin root the session context names, with its commit; a
         FAIL when no call can name the root (save.call_root, as the context's header decides)."""
         root, why = save.call_root(self.plugin_shown)
         if why:
-            self.fail("the plugin root %s %s, so no session can run the wiki's scripts (the session "
-                      "context says no call is possible)" % (self.plugin_shown, why),
+            self.fail(f"the plugin root {self.plugin_shown} {why}, so no session can run the wiki's scripts (the session "
+                      "context says no call is possible)",
                       "install the plugin's marketplace in a folder without a ' (on Windows, on a local "
                       "drive), then re-run wiki-check")
             return
-        self.info("plugin root `%s`, commit `%s`" % (root, session_start.commit(self.plugin)))
+        self.info(f"plugin root `{root}`, commit `{session_start.commit(self.plugin)}`")
 
     def errs(self, fn: Callable[[*Ts], bool], *args: *Ts) -> tuple[bool, str]:
         """`errs=$(fn ... 2>&1)` with "$root/" removed, lines joined by ;."""
@@ -304,37 +305,35 @@ class Check:
         gi = root + "/.gitignore"
         lacks = os.path.isfile(gi) and "!" + f not in {ln.rstrip("\r") for ln in _grep_lines(gi)}
         if lacks and git(root, "check-ignore", "-q", "--no-index", "--", f)[0] == 0:
-            self.info("`.gitignore` lacks `!%s`, so it can't be committed; add the line before turning "
-                      "saving or cloud sessions on" % f)
+            self.info(f"`.gitignore` lacks `!{f}`, so it can't be committed; add the line before turning "
+                      "saving or cloud sessions on")
         if not os.path.isfile(root + "/" + f):
-            self.info("saving to the wiki's remote is off (no `%s`)" % f)
+            self.info(f"saving to the wiki's remote is off (no `{f}`)")
             return
         try:
             cfg = json.loads(read_text(root + "/" + f))
         except ValueError as e:
-            self.fail("`%s` is not valid JSON: %s" % (f, e), "correct it (you, not Claude)")
+            self.fail(f"`{f}` is not valid JSON: {e}", "correct it (you, not Claude)")
             cfg = None
         if cfg is not None and not isinstance(cfg, dict):
-            self.fail("`%s` is invalid: not a JSON object" % f, "correct it (you, not Claude)")
+            self.fail(f"`{f}` is invalid: not a JSON object", "correct it (you, not Claude)")
         elif cfg is not None and save.SECTION not in cfg:
-            self.info("saving to the wiki's remote is off (no `save` section in `%s`)" % f)
+            self.info(f"saving to the wiki's remote is off (no `save` section in `{f}`)")
             flat = save.flat_keys(cfg)
             if flat:
-                self.fail("`%s` has %s at its top level, where saving ignores them"
-                          % (f, " ".join("`%s`" % k for k in flat)),
+                self.fail(f"`{f}` has {' '.join(f'`{k}`' for k in flat)} at its top level, where saving ignores them",
                           "move them into a `save` object (you, not Claude): "
                           "`{\"save\": {\"enabled\": true, \"url\": ..., \"base\": ...}}`")
         elif cfg is not None:
             sec = cfg[save.SECTION]
             errs, unknown = save.validate(sec)
             if errs:
-                self.fail("`%s` is invalid: %s" % (f, "; ".join(errs)), "correct it (you, not Claude)")
+                self.fail(f"`{f}` is invalid: {'; '.join(errs)}", "correct it (you, not Claude)")
             if unknown:
-                self.info("`%s` has unknown key(s) %s; saving ignores them"
-                          % (f, " ".join("`%s`" % k for k in unknown)))
+                self.info(f"`{f}` has unknown key(s) {' '.join(f'`{k}`' for k in unknown)}; saving ignores them")
             if not errs and isinstance(sec, dict):
                 if sec.get("enabled") is True:
-                    self.ok("saving is on: `%s` at %s" % (sec["base"], sec["url"]))
+                    self.ok(f"saving is on: `{sec['base']}` at {sec['url']}")
                     ga = root + "/.gitattributes"
                     have = {" ".join(ln.split()) for ln in _grep_lines(ga)} if os.path.isfile(ga) else set()
                     if "wiki/log.md merge=union" not in have:
@@ -342,15 +341,15 @@ class Check:
                                   "with the remote conflicts in `wiki/log.md`. Add the line (saving it "
                                   "needs your permission once)")
                 else:
-                    self.info("saving to the wiki's remote is off (`save.enabled` is false in `%s`)" % f)
+                    self.info(f"saving to the wiki's remote is off (`save.enabled` is false in `{f}`)")
         if f in self.files and f in self.dirty:
-            self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- %s && git commit` "
-                      "(you, not Claude); saving reads only the committed config" % f)
+            self.fail(f"`{f}` has uncommitted changes", f"review them, then `git add -- {f} && git commit` "
+                      "(you, not Claude); saving reads only the committed config")
         elif f in self.files:
-            self.ok("`%s` is committed" % f)
+            self.ok(f"`{f}` is committed")
         else:
-            self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` (you, not Claude); "
-                      "saving reads only the committed config" % f)
+            self.fail(f"`{f}` isn't committed", f"`git add -- {f} && git commit` (you, not Claude); "
+                      "saving reads only the committed config")
 
     def run(self) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
         root = self.root
@@ -358,15 +357,15 @@ class Check:
 
         # 1. Layout.
         for d in ("raw", "wiki", "outputs", "templates"):
-            if os.path.isdir("%s/%s" % (root, d)):
-                self.ok("folder `%s/` exists" % d)
+            if os.path.isdir(f"{root}/{d}"):
+                self.ok(f"folder `{d}/` exists")
             else:
-                self.fail("folder `%s/` is missing" % d, "re-run /wiki:init, or create it")
+                self.fail(f"folder `{d}/` is missing", "re-run /wiki:init, or create it")
         for f in ("raw/sync-log.md", "wiki/index.md", "wiki/log.md", "CLAUDE.md", ".gitignore"):
-            if os.path.isfile("%s/%s" % (root, f)):
-                self.ok("`%s` exists" % f)
+            if os.path.isfile(f"{root}/{f}"):
+                self.ok(f"`{f}` exists")
             else:
-                self.fail("`%s` is missing" % f, "re-run /wiki:init, or create it as described "
+                self.fail(f"`{f}` is missing", "re-run /wiki:init, or create it as described "
                           "in the wiki plugin's schema/wiki-layout.md")
         n: int | None  # also lint's error count below, None if it didn't run
         try:
@@ -374,7 +373,7 @@ class Check:
         except OSError:
             n = 0
         if n > 0:
-            self.ok("%d page template(s) in `templates/`" % n)
+            self.ok(f"{n} page template(s) in `templates/`")
         else:
             where = "of the data model (ontology.md)" if os.path.isfile(root + "/ontology.md") else "named in CLAUDE.md"
             self.fail("no page templates in `templates/`", "add templates/<type>.md for each page type " + where)
@@ -387,14 +386,14 @@ class Check:
             if not old:
                 self.ok("CLAUDE.md has no schema imports (the plugin loads the schema)")
             else:
-                self.fail("CLAUDE.md still imports the schema by path: %s" % " ".join(old),
+                self.fail(f"CLAUDE.md still imports the schema by path: {' '.join(old)}",
                           "remove these lines; the wiki plugin loads the schema at session start")
             lines = [ln.rstrip("\r") for ln in _grep_lines(cm)]
             if _GUARD_HEADING not in lines or not any(_GUARD_MARKER in ln for ln in lines):
-                self.info("CLAUDE.md lacks the `%s` section (the first one in /wiki:init's CLAUDE.md "
+                self.info(f"CLAUDE.md lacks the `{_GUARD_HEADING}` section (the first one in /wiki:init's CLAUDE.md "
                           "template): without it a session the wiki plugin didn't load doesn't stop, and "
                           "none checks the guard with `{wiki} guard-canary`; add it as that template "
-                          "words it, right after the title" % _GUARD_HEADING)
+                          "words it, right after the title")
 
         # 3. Sync log: every last_checked line is a date or "never".
         log = root + "/raw/sync-log.md"
@@ -408,19 +407,18 @@ class Check:
                 key, _, val = line.partition(":")
                 val = _SPACE.sub("", val)
                 if val != "never" and not _ok_date(val):
-                    self.fail("`%s: %s` in raw/sync-log.md is neither a YYYY-MM-DD date nor "
-                              "`never`" % (key, val), "correct the value")
+                    self.fail(f"`{key}: {val}` in raw/sync-log.md is neither a YYYY-MM-DD date nor "
+                              "`never`", "correct the value")
             lines = _grep_lines(log)
             if not any(ln.startswith("last_checked_raw:") for ln in lines):
                 self.fail("raw/sync-log.md has no `last_checked_raw` line (raw/ is always a "
                           "source)", "add `last_checked_raw: <date of the newest raw row in the "
                           "history, or never>`")
             for k in instances:
-                if not any(ln.startswith("last_checked_%s:" % k) for ln in lines):
-                    self.fail("source `%s` has no `last_checked_%s` line in raw/sync-log.md"
-                              % (k, k), "add `last_checked_%s: never`" % k)
+                if not any(ln.startswith(f"last_checked_{k}:") for ln in lines):
+                    self.fail(f"source `{k}` has no `last_checked_{k}` line in raw/sync-log.md", f"add `last_checked_{k}: never`")
             if keys > 0:
-                self.ok("raw/sync-log.md has %d source line(s)" % keys)
+                self.ok(f"raw/sync-log.md has {keys} source line(s)")
             else:
                 self.fail("raw/sync-log.md has no `last_checked_<source>:` lines",
                           "add one line per source, value `never`")
@@ -435,9 +433,9 @@ class Check:
             pats.append("!.claude/skills/")
             for pat in pats:
                 if pat in have:
-                    self.ok("`.gitignore` has `%s`" % pat)
+                    self.ok(f"`.gitignore` has `{pat}`")
                 else:
-                    self.fail("`.gitignore` lacks `%s`" % pat, "add the line `%s`" % pat)
+                    self.fail(f"`.gitignore` lacks `{pat}`", f"add the line `{pat}`")
 
         # 5. Project settings: plugin enabled, permissions from the template,
         # committed.
@@ -465,13 +463,13 @@ class Check:
                 if not missing:
                     self.ok("all permission rules from the template are present")
                 else:
-                    self.fail("permission rules missing from .claude/settings.json:%s" % missing,
+                    self.fail(f"permission rules missing from .claude/settings.json:{missing}",
                               "paste the settings shown by /wiki:init")
             else:
-                self.info("settings template not found at %s; permissions not compared" % tshown)
+                self.info(f"settings template not found at {tshown}; permissions not compared")
             _, e = sourcelib.settings_rules(text)
             if e is not None:
-                self.fail("`.claude/settings.json` is not valid JSON: %s" % e,
+                self.fail(f"`.claude/settings.json` is not valid JSON: {e}",
                           "fix it by hand (`{wiki} sources check-settings` shows where)")
             if instances:
                 # A broader Read/Edit rule (e.g. the contract's own form)
@@ -479,22 +477,22 @@ class Check:
                 try:
                     miss_l, blocked_l, rec_l = sourcelib.settings_check(root, self.plugin, st)
                 except sourcelib.ConnectorsError as e:
-                    self.fail("source permission rules can't be checked: %s" % e,
+                    self.fail(f"source permission rules can't be checked: {e}",
                               "update or reinstall the wiki plugin (its sources/connectors.md)")
                 except sourcelib.BindingMixError as e:
-                    self.fail(str(e), "bind the instance again locally with /wiki:bind-reader %s" % e.key)
+                    self.fail(str(e), f"bind the instance again locally with /wiki:bind-reader {e.key}")
                 else:
                     self.source_rules(root, miss_l, blocked_l, rec_l)
             self.stale(root, text)
             f = ".claude/settings.json"
             if f in self.files and f in self.dirty:
-                self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- "
-                          "%s && git commit` (you, not Claude)" % f)
+                self.fail(f"`{f}` has uncommitted changes", "review them, then `git add -- "
+                          f"{f} && git commit` (you, not Claude)")
             elif f in self.files:
-                self.ok("`%s` is committed" % f)
+                self.ok(f"`{f}` is committed")
             else:
-                self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
-                          "(you, not Claude)" % f)
+                self.fail(f"`{f}` isn't committed", f"`git add -- {f} && git commit` "
+                          "(you, not Claude)")
 
         self.gitattributes_lf(root)
 
@@ -517,50 +515,49 @@ class Check:
         plat = sources.platform()
         off = wiki_settings.off_here(root)  # no source runs here: said by 5c, so no advice per source
         for k in instances:
-            f = ".claude/sources/instances/%s.md" % k
-            t = contract.field("%s/%s" % (root, f), "type")
+            f = f".claude/sources/instances/{k}.md"
+            t = contract.field(f"{root}/{f}", "type")
             ok, errs = self.errs(reader_checks.validate_instance, root, k, self.plugin)
             if ok:
-                self.ok("source `%s` (type %s) is valid" % (k, t))
+                self.ok(f"source `{k}` (type {t}) is valid")
                 c = contract.contract(root, t, self.plugin)
                 plats = contract.list_(c, "platforms")
                 if plat not in plats:
-                    self.info("source `%s` (type %s) isn't available on %s; it supports %s"
-                              % (k, t, plat, " ".join(plats)))
+                    self.info(f"source `{k}` (type {t}) isn't available on {plat}; it supports {' '.join(plats)}")
                 elif (not off and contract.field(c, "access") == "filesystem"  # as sources.Wiki.no_reader
-                      and (roots := contract.values("%s/%s" % (root, f), "roots"))
+                      and (roots := contract.values(f"{root}/{f}", "roots"))
                       and not any(map(sources.here, roots))):
-                    self.info("source `%s` (type %s) isn't available here: %s; to use it here, add this machine's "
+                    self.info(f"source `{k}` (type {t}) isn't available here: {sources.NO_ROOT}; to use it here, add this machine's "
                               "path to its roots: (drafted, installed with {wiki} install-source-file, committed), "
-                              "see {wiki} sources contract %s" % (k, t, sources.NO_ROOT, t))
-                why = readers.view(root, self.plugin, "%s/%s" % (root, f), c, readers.session()).out
+                              f"see {{wiki}} sources contract {t}")
+                why = readers.view(root, self.plugin, f"{root}/{f}", c, readers.session()).out
                 if why:
-                    self.info("source `%s` (type %s) isn't available in this session: %s" % (k, t, why))
-                newer = "".join(' "%s"' % it for it in reader_checks.newer_items("%s/%s" % (root, f)))
+                    self.info(f"source `{k}` (type {t}) isn't available in this session: {why}")
+                newer = "".join(f' "{it}"' for it in reader_checks.newer_items(f"{root}/{f}"))
                 if newer:
-                    self.info("source `%s`: reader items this copy of the wiki plugin can't use yet (needs a "
-                              "newer wiki plugin):%s; update the plugin, or correct a typo" % (k, newer))
+                    self.info(f"source `{k}`: reader items this copy of the wiki plugin can't use yet (needs a "
+                              f"newer wiki plugin):{newer}; update the plugin, or correct a typo")
                 if contract.field(c, "access") == "tools" and not guard_copilot.instance_servers(root + "/" + f)[0]:
-                    self.info("source `%s` isn't bound for Copilot: if the wiki is used there, bind it in Copilot "
-                              "(`/wiki:bind-reader %s`) to open other servers' tools there" % (k, k))
-                legacy = "".join(' "%s"' % r for r in sourcelib.legacy_allow("%s/%s" % (root, f)))
+                    self.info(f"source `{k}` isn't bound for Copilot: if the wiki is used there, bind it in Copilot "
+                              f"(`/wiki:bind-reader {k}`) to open other servers' tools there")
+                legacy = "".join(f' "{r}"' for r in sourcelib.legacy_allow(f"{root}/{f}"))
                 if legacy:
-                    self.info("source `%s`: `reader_allow` items no longer needed (a helper run as `{wiki} "
-                              "...` needs no rule):%s; /wiki:bind-reader %s drops them" % (k, legacy, k))
+                    self.info(f"source `{k}`: `reader_allow` items no longer needed (a helper run as `{{wiki}} "
+                              f"...` needs no rule):{legacy}; /wiki:bind-reader {k} drops them")
             else:
-                fix = "correct `%s` (you, not Claude)" % f
+                fix = f"correct `{f}` (you, not Claude)"
                 if sourcelib.TABLE_ERR in errs:  # the plugin's pair table, not the file
                     fix = "update or reinstall the wiki plugin (its sources/connectors.md); for any other " \
                           "error listed, " + fix
-                self.fail("source `%s` doesn't validate: %s" % (k, errs), fix)
+                self.fail(f"source `{k}` doesn't validate: {errs}", fix)
             if f in self.files and f in self.dirty:
-                self.fail("`%s` has uncommitted changes" % f, "review them, then `git add -- "
-                          "%s && git commit` (you, not Claude)" % f)
+                self.fail(f"`{f}` has uncommitted changes", "review them, then `git add -- "
+                          f"{f} && git commit` (you, not Claude)")
             elif f in self.files:
-                self.ok("`%s` is committed" % f)
+                self.ok(f"`{f}` is committed")
             else:
-                self.fail("`%s` isn't committed" % f, "`git add -- %s && git commit` "
-                          "(you, not Claude)" % f)
+                self.fail(f"`{f}` isn't committed", f"`git add -- {f} && git commit` "
+                          "(you, not Claude)")
         td = root + "/.claude/sources/types"
         try:
             types = sorted((e for e in os.listdir(td) if not e.startswith(".")),
@@ -568,31 +565,31 @@ class Check:
         except OSError:
             types = []
         for t in types:
-            c = "%s/%s/SOURCE.md" % (td, t)
+            c = f"{td}/{t}/SOURCE.md"
             if not os.path.isfile(c):
                 continue
             ok, errs = self.errs(reader_checks.validate_contract, c)
             if ok:
-                self.ok("local source type `%s` is valid" % t)
+                self.ok(f"local source type `{t}` is valid")
             else:
-                self.fail("local source type `%s` doesn't validate: %s" % (t, errs),
-                          "correct `.claude/sources/types/%s/` (you, not Claude)" % t)
+                self.fail(f"local source type `{t}` doesn't validate: {errs}",
+                          f"correct `.claude/sources/types/{t}/` (you, not Claude)")
             for s in ["SOURCE.md", *sourcelib.words(contract.list_(c, "scripts"))]:
-                tf = ".claude/sources/types/%s/%s" % (t, s)
+                tf = f".claude/sources/types/{t}/{s}"
                 if tf not in self.files:
-                    self.fail("`%s` isn't committed" % tf, "`git add -- .claude/sources/types/%s "
-                              "&& git commit` (you, not Claude)" % t)
+                    self.fail(f"`{tf}` isn't committed", f"`git add -- .claude/sources/types/{t} "
+                              "&& git commit` (you, not Claude)")
                 elif tf in self.dirty:
-                    self.fail("`%s` has uncommitted changes" % tf, "review them, then `git add -- "
-                              "%s && git commit` (you, not Claude)" % tf)
+                    self.fail(f"`{tf}` has uncommitted changes", "review them, then `git add -- "
+                              f"{tf} && git commit` (you, not Claude)")
                 if s.endswith(".sh") and any(re.fullmatch(  # the shape of sourcelib._SOURCE_SCRIPT
-                        r"Bash\(bash (\S*/)?sources/types/%s/%s( \*)?\)" % (re.escape(t), re.escape(s)), r)
+                        rf"Bash\(bash (\S*/)?sources/types/{re.escape(t)}/{re.escape(s)}( \*)?\)", r)
                         for r in contract.list_(c, "read_tools")):
-                    self.info("local source type `%s`: `%s` also runs as `{wiki} run %s %s <arguments>`, from any "
+                    self.info(f"local source type `{t}`: `{s}` also runs as `{{wiki}} run {t} {s} <arguments>`, from any "
                               "shell and with no permission rule; its contract can name that form and drop the "
-                              "Bash rule" % (t, s, t, s))
+                              "Bash rule")
                 if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract.read_lines(root + "/" + tf)):
-                    self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
+                    self.fail(f"`{tf}` sources lib-source.sh, which the plugin no longer has",
                               "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
 
         # 6b. Copilot's ad hoc read tools: a row that opens nothing is the plugin's to fix.
@@ -612,18 +609,18 @@ class Check:
             except (Die, sourcelib.GitBashPath) as e:  # a lint refusal (lint.Die is the shared Die)
                 n, why = None, str(e)
             except Exception as e:  # noqa: BLE001  # a bug in lint is named as this check's FAIL; the other checks still run
-                n, why = None, "internal error: %s: %s" % (type(e).__name__, e)
+                n, why = None, f"internal error: {type(e).__name__}: {e}"
             if n == 0:
                 self.ok("lint finds no structural errors")
             elif n is None:
-                self.fail("lint didn't run (%s)" % " ".join(why.split()),
+                self.fail(f"lint didn't run ({' '.join(why.split())})",
                           "run `{wiki} lint` and read its error")
             else:
-                self.fail("lint finds %d structural error(s)" % n, "run /wiki:lint")
+                self.fail(f"lint finds {n} structural error(s)", "run /wiki:lint")
             if n is not None and hist:
-                self.info("lint flags %d past commit(s) that rewrote `wiki/log.md`; not a setup "
-                          "failure, restoring the lines won't clear it, the last ages out on %s"
-                          % (len(hist), max(c.ages_out for c in hist)))
+                self.info(f"lint flags {len(hist)} past commit(s) that rewrote `wiki/log.md`; not a setup "
+                          "failure, restoring the lines won't clear it, the last ages out on "
+                          f"{max(c.ages_out for c in hist)}")
 
         # 8. Setup files committed.
         _, dirty = git(root, "status", "--porcelain", "--", "CLAUDE.md", "ontology.md", ".gitignore",
@@ -635,7 +632,7 @@ class Check:
             for ln in dirty.rstrip("\n").split("\n"):
                 fs = [x for x in _AWK_FS.split(ln) if x]
                 names.append(fs[1] if len(fs) > 1 else "")
-            self.fail("uncommitted setup files: %s" % " ".join(names), "review and commit them")
+            self.fail(f"uncommitted setup files: {' '.join(names)}", "review and commit them")
 
         # 9. Markdown outside the layout: neither a source nor a page, so
         # lint, the index and ingest never see it. The wiki works with it.
@@ -646,26 +643,26 @@ class Check:
                  and f.split("/", 1)[0] not in _LAYOUT_DIRS
                  and not any(p.startswith(".") for p in f.split("/"))]
         if stray:
-            self.info("%d Markdown file(s) outside the wiki layout: %s. Move each to `work/` "
-                      "(drafts) or `raw/` (source material), or delete it"
-                      % (len(stray), " ".join("`%s`" % f for f in stray)))
+            shown = " ".join(f"`{f}`" for f in stray)
+            self.info(f"{len(stray)} Markdown file(s) outside the wiki layout: {shown}. Move each to `work/` "
+                      "(drafts) or `raw/` (source material), or delete it")
 
         # 10. Python for the scripts (this check runs in it) and for the
         # hooks, which start their own (hooks_python).
         v = sys.version_info
-        self.ok("the source scripts find Python %d.%d.%d %s"
-                % (v[0], v[1], v[2], sys.executable.replace("\\", "/")))
+        exe = sys.executable.replace("\\", "/")
+        self.ok(f"the source scripts find Python {v[0]}.{v[1]}.{v[2]} {exe}")
         self.hooks_python()
 
         # 11. The plugin root: printed as the call
         # form names it (C:/..., never as bash spells it), so past
         # sourcelib.out's show().
-        shown = len(self.out)
+        checked = len(self.out)
         self.plugin_root()
 
-        sourcelib.out("## Wiki check: %s\n\nFailures: %d.\n\n%s"
-                      % (root.rstrip("/").rsplit("/", 1)[-1], self.fails, "\n".join(self.out[:shown])))
-        sys.stdout.buffer.write("".join(ln + "\n" for ln in self.out[shown:]).encode("utf-8", "surrogateescape"))
+        name, listed = root.rstrip("/").rsplit("/", 1)[-1], "\n".join(self.out[:checked])
+        sourcelib.out(f"## Wiki check: {name}\n\nFailures: {self.fails}.\n\n{listed}")
+        sys.stdout.buffer.write("".join(ln + "\n" for ln in self.out[checked:]).encode("utf-8", "surrogateescape"))
         return 0 if self.fails == 0 else 1
 
 
