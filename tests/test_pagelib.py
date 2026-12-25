@@ -72,6 +72,22 @@ def test_page(text, want):
     assert pagelib.props(text) == want
 
 
+UNREAD = [
+    ("space", ["due date: 1", "title: a"], ("due date",)),
+    ("non-ascii", ["prisgrundlag_pr_m\u00e5ned: 2", "\u00e9:"], ("prisgrundlag_pr_m\u00e5ned", "\u00e9")),
+    ("quoted", ['"due date": 1'], ('"due date"',)),
+    ("space-before-colon", ["due : 1", "owner.name:\tx # c"], ("due", "owner.name")),
+    ("repeated", ["due date: 1", "due date: 2"], ("due date",)),
+    ("readable", ["due-date: 1", "Meeting_Note2:x", "title:"], ()),
+    ("not-a-key", [" due date: 1", "- a b: 1", "# a b: 1", "see https://example.com", "a b:c", "plain words", ""], ()),
+]
+
+
+@pytest.mark.parametrize("lines,want", [pytest.param(ls, w, id="pagelib/unread-" + n) for n, ls, w in UNREAD])
+def test_unread_keys(lines, want):
+    assert pagelib.unread_keys(page(*lines)) == want
+
+
 @pytest.mark.checks("pagelib/raw-props")
 def test_raw_props():
     """As written, so a caller can tell a block list of quoted links from

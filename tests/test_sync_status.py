@@ -12,10 +12,11 @@ import shutil
 import sys
 
 import contract
+import pagelib
 import pytest
 import sync_status
 
-from conftest import SCRIPTS, git, posix, reset_modules, write
+from conftest import SCRIPTS, TESTS, git, posix, reset_modules, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
 SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py", "wiki_settings.py")  # sourcelib imports wiki_settings
@@ -299,3 +300,71 @@ def test_core_project_root(tmp_path, monkeypatch):
     for given in ("", posix(tmp_path / "missing")):
         assert sync_status.project_root(given, posix(tmp_path / "w/sub")) == posix(tmp_path / "w")
     assert sync_status.project_root("", other) == ""
+
+
+# --- the ontology line (ontology.md) ---------------------------------------
+
+ONTOLOGY = (TESTS / "ontology-wiki" / "ontology.md").read_bytes()
+VOCABULARY = "Ontology v3: person, organisation, offer, decision, meeting, topic ({wiki} ontology show <type>)."
+
+
+def _filing(n):
+    """n open filing questions and one of another kind."""
+    return "".join("### q-2026-01-0%d-x\n- kind: %s\n- raised: someday\n\n" % (i, "filing" if i <= n else "unclear")
+                   for i in range(1, n + 2))
+
+
+@pytest.mark.parametrize("filing,suffix", [
+    pytest.param(0, "", id="sync-status/ontology-no-filing"),
+    pytest.param(2, "", id="sync-status/ontology-two-filing"),
+    pytest.param(3, " 3 filing questions: consider /wiki:init review.", id="sync-status/ontology-review"),
+])
+def test_ontology_line(filing, suffix, tmp_path):
+    write(tmp_path / "ontology.md", ONTOLOGY)
+    write(tmp_path / "raw/sync-log.md", "last_checked_gmail: never\n")
+    write(tmp_path / "open-questions.md", _filing(filing))
+    assert report(tmp_path).endswith("\nOpen questions (open-questions.md): %d. Answer them with /wiki:clarify.\n%s%s"
+                                     % (filing + 1, VOCABULARY, suffix))
+
+
+@pytest.mark.checks("sync-status/ontology-alone")
+def test_ontology_alone(tmp_path):
+    """With nothing else to say, the line is a report of its own; without a
+    sync-log there is none."""
+    write(tmp_path / "ontology.md", ONTOLOGY)
+    assert report(tmp_path) == ""
+    write(tmp_path / "raw/sync-log.md", "")
+    assert report(tmp_path) == "Wiki sync status (raw/sync-log.md):\n" + VOCABULARY
+
+
+@pytest.mark.checks("sync-status/ontology-unusable")
+def test_ontology_unusable(tmp_path):
+    """No ontology.md and a malformed one give the same report, byte for byte."""
+    write(tmp_path / "raw/sync-log.md", "last_checked_gmail: never\n")
+    write(tmp_path / "open-questions.md", _filing(3))
+    want = ("Wiki sync status (raw/sync-log.md):\n"
+            "- gmail: never checked (first ingest asks for a starting point)\n"
+            "Open questions (open-questions.md): 4. Answer them with /wiki:clarify.")
+    assert report(tmp_path) == want
+    write(tmp_path / "ontology.md", "# Ontology\n\n```json\n{\n```\n")
+    assert report(tmp_path) == want
+
+
+@pytest.mark.checks("sync-status/ontology-reads-no-page")
+def test_ontology_reads_no_page(tmp_path, monkeypatch):
+    write(tmp_path / "ontology.md", ONTOLOGY)
+    write(tmp_path / "raw/sync-log.md", "")
+    write(tmp_path / "wiki/meetings/a.md", "---\ntype: meeting\n---\n")
+    real_open = open
+
+    def refuse(*_):
+        raise AssertionError("a page was read")
+
+    def guarded(file, *args, **kwargs):
+        if "/wiki/" in str(file).replace("\\", "/")[len(posix(tmp_path)):]:
+            refuse()
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(pagelib, "pages_of", refuse)
+    monkeypatch.setattr("builtins.open", guarded)
+    assert report(tmp_path).endswith(VOCABULARY)

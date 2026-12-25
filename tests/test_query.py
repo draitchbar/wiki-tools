@@ -414,6 +414,16 @@ def test_summary(wiki, ask):
     assert out.endswith("\nTemplates with `status_as_of`: offer.\n")
 
 
+@pytest.mark.checks("query/summary-unread-keys")
+def test_summary_unread(wiki, ask):
+    page(wiki, "topics/a.md", "type: topic", "Due date: 1", "\u00e9: 2")
+    page(wiki, "topics/b.md", "type: topic", "Due date: 1", "Due date: 2")
+    page(wiki, "topics/c.md", "type: topic", "Due date: 1")
+    assert ask(wiki, "--summary").endswith(
+        "\nTemplates with `status_as_of`: none.\n"
+        "Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -): `Due date` 3, `\u00e9` 1.\n")
+
+
 # --- arguments -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("args", [pytest.param(a, id="query/usage-" + n) for n, a in [
