@@ -3,7 +3,7 @@
 
 **Why.**
 - One OneNote ingest had to run with the user's machine off; a routine is the runtime the connector sources already use (17 to 20), so there is no second cloud runtime.
-- The cache starts empty in each VM (20); `raw/` is pushed as content by an unattended save (18).
+- The cache starts empty in each VM (`plugins/wiki/cloud/SETUP.md`); `raw/` is pushed as content by an unattended save (18).
 - A refresh token within the model's reach bends the owner's token rule, accepted for a dedicated app with only `Notes.Read`, with the risk written down (`plugins/wiki/cloud/SETUP.md`, "Reader plugins").
 - Rejected: GitHub Actions with the state in `actions/cache` (a second runtime, more setup, a credential in a cache); OIDC and Key Vault (an Azure subscription and four resources); a token broker the user hosts (a later roadmap item); a OneNote-only state command (against 2); a top-level `state/` (every unattended save to a holding branch) or `.claude/sources/state/` (protected, so unusable).
 
