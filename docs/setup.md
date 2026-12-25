@@ -278,7 +278,7 @@ It lists each allow it skips, and why:
 
 Good to know:
 
-- **Start Copilot once first**, so the file exists. Copilot may be running when you run the command.
+- **Start Copilot once first.** It may be running when you run the command.
 - **Without `--write`** it only lists what it would add. It exits 1 when something is missing, 0 when up to date.
 - **It never removes an approval.** The old file is kept as `permissions-config.json.bak`.
 - **Linked worktrees** share the main one's entry.
@@ -410,7 +410,7 @@ Both together look like this. Keep only the sections you want:
 ```
 
 - **You write and commit it.** The guard keeps a session from writing the file; Claude shows you the content.
-- **Only the committed file counts.** A change in the working tree does nothing until you commit it.
+- **Only the committed file counts.** A change in the working tree doesn't take effect until you commit it, and a save refuses while the two differ.
 - **Git must not ignore it.** If it does, add `!.claude/settings.wiki.json` to `.gitignore`. `/wiki:init` writes the line into new wikis.
 - **A later change** to any section needs your permission before a save pushes it ([What a save pushes](#what-a-save-pushes)).
 - **Other top-level keys** are left for later features.
