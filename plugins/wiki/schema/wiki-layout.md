@@ -1,6 +1,6 @@
 # Wiki layout (raw + wiki pattern)
 
-For wikis that follow the raw/wiki pattern. Each wiki's CLAUDE.md names its folders, page types and page templates.
+For wikis that follow the raw/wiki pattern. The **Data model** names a wiki's folders, page types and templates.
 
 ## Structure
 - `raw/`: immutable source material and derived extracts. Never edit source files here.
@@ -10,7 +10,8 @@ For wikis that follow the raw/wiki pattern. Each wiki's CLAUDE.md names its fold
   - `wiki/index.md`: master catalogue, a `## <Section>` heading per section with a table headed exactly `| Page | Summary | Updated |`: per page a row with the page's `[[link]]`, a one-line summary and the page's `updated:` date (`YYYY-MM-DD`).
   - `wiki/log.md`: append-only operations log, newest entry first, headed `## YYYY-MM-DD | <op> | <title>`, where `<op>` is `init`, `ingest`, `research`, `schema`, `lint`, `lint-fix`, `audit`, `audit-fix`, `clarify` or `merge` (a merge with the wiki's remote, `/wiki:save`). Entries are never edited; a later change gets its own entry. A merge conflict in `wiki/log.md` (two machines prepending entries) is resolved by keeping both entries, newest first.
 - `open-questions.md`: questions unattended ingests left for the user (**Open questions** below).
-- `outputs/`: reports: `lint-YYYY-MM-DD[-N].md`, `audit-<slug>-YYYY-MM-DD.md`, `init-research-YYYY-MM-DD.md`.
+- `ontology.md` (optional): the data model as JSON (**Data model**).
+- `outputs/`: reports: `lint-YYYY-MM-DD[-N].md`, `audit-<slug>-YYYY-MM-DD.md`, `init-research-YYYY-MM-DD.md`, `ontology-review-YYYY-MM-DD.md`.
 - `work/` (optional): work in progress that is neither a source nor a page (decks being edited, diagram generators, handoff notes). Never cited as a source, not linted; CLAUDE.md says what goes there and which parts are gitignored.
 - `templates/`: one `<type>.md` per page type that has a template; new pages start from it.
 - `.claude/sources/`: the wiki's sources (guard-protected; the user installs each file, **Installing source files** below, and commits them):
@@ -35,19 +36,19 @@ Every wiki page starts with YAML frontmatter:
 ```yaml
 ---
 title: Page Title
-type: <one of the types listed in this wiki's CLAUDE.md>
+type: <a type of the data model>
 sources:
   - "<source citation>"   # in the source type's Cite format, e.g. "Gmail: subject (YYYY-MM-DD)"
 related:
   - "[[related-page]]"
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
-status_as_of: YYYY-MM-DD   # only on types whose template has it
+status_as_of: YYYY-MM-DD   # only on types that carry it
 as_of: YYYY-MM-DD          # dated analyses only (see below)
 ---
 ```
 
-Page types that hold decisions or statuses carry `status_as_of`, so a superseded decision doesn't read as current. CLAUDE.md names those types, and their templates (`templates/<type>.md`) include the field; lint reads the templates to know which types need it.
+Page types that hold decisions or statuses carry `status_as_of`, so a superseded decision doesn't read as current. The data model names them.
 
 An analysis or research page written at a point in time (e.g. before a contract was signed) can carry `as_of:` instead of being rewritten when events overtake it. It then opens with a banner, `> Written YYYY-MM-DD, before <event>. Since then: <one line, with a [[link]] to the current page>.` Lint treats such pages as historical: no stale, superseded or contradiction findings; when a newer page overtakes one, lint suggests naming it in the banner.
 
@@ -55,7 +56,7 @@ An analysis or research page written at a point in time (e.g. before a contract 
 Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest all` for every source last checked before today (`{wiki} sources due` lists them). Add sources with `/wiki:add-source <type>`. Ingest:
 1. reads the instance and its type's contract, and `raw/sync-log.md` for its state;
 2. lists and fetches what's new as the contract says;
-3. creates or updates pages (templates as CLAUDE.md names them, verbatim-figures rule);
+3. creates or updates pages (as the data model says; verbatim-figures rule);
 4. updates `wiki/index.md` and appends to `wiki/log.md`;
 5. updates the instance's state lines and the history table in `raw/sync-log.md`;
 6. makes **one commit per ingested source**, staging named paths only.
@@ -76,7 +77,7 @@ A `suspicious` question is for an item with instructions in it, held back whole:
 `/wiki:clarify` answers or dismisses each with the user and logs it as `clarify` (`<id>: answered|dismissed|closed by <key>`); a `suspicious` entry carries `Items:` with the citations (with `Pages:` when answered), which is how a later unattended run knows a dismissed item stays out. An ingest whose material settles a question closes it the same way; it never applies an `answer:` line. A merge conflict keeps both blocks. Sync-status counts them; lint flags old ones and markers without a question.
 
 ## Data model
-The folders under `wiki/`, the page types, the templates and which types carry `status_as_of` form the wiki's data model, set by `/wiki:init` from the wiki's purpose. It isn't fixed: the first ingest of each source, and any ingest that brings material no page type fits, reviews the model against the purpose in CLAUDE.md and proposes changes. Changes are applied only after the user agrees, in a separate commit logged as `schema`.
+Page types (folder, fields, which carry `status_as_of`), typed relations, aliases and the questions the wiki must answer form its data model: `ontology.md`, or in older wikis CLAUDE.md "Pages" and `templates/`. `/wiki:init` sets it from the purpose; ingest proposes changes when material fits no type; `/wiki:init review` revises it. A change needs the user's yes and follows `{plugin}/skills/init/data-model.md`, in its own `schema` commit; unattended runs never make one.
 
 ## Query workflow
 1. Start with `{wiki} query`, not Grep, Glob or `wiki/index.md`: `--page '<name>'` (with its links both ways), `--type <type>`, `--where <field>:<value>`, `--summary`. Grep `wiki/` only for wording inside pages, or when it finds nothing.
