@@ -665,7 +665,7 @@ Dated notes behind the instructions above. You don't need them to set up a wiki.
 **Copilot CLI:**
 
 - **`raw` and `local-folder`:** checked live on Windows 11 on 2026-12-02, with Copilot CLI 1.0.118 and Claude Code 2.1.334.
-- **The other source types:** checked on Windows by 2026-12-24. On Linux, only Google Drive was checked ([development.md, "Agents"](development.md#agents)).
+- **The other source types:** checked on Windows by 2026-12-24. On Linux, only Google Drive was ingested; Gmail's sign-in, search and paging were seen ([development.md, "Agents"](development.md#agents)).
 - **Phase 1c's checks** ran on 2026-12-02. L10 failed (#170, seen with 1.0.118), so unattended Copilot runs are out of scope ([decision 21](adr.md)). L4 and L8 were done with the Jira step's live run on 2026-12-06.
 - **A fresh machine (L8):** checked 2026-12-06 with 1.0.121.
   - Copilot reads `enabledPlugins` from `.claude/settings.json`, and ignored `extraKnownMarketplaces`.

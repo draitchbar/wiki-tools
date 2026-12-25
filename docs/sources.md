@@ -78,11 +78,14 @@ Why it is built this way: [decisions](adr.md) 2, 5 and 11.
 3. **Paste the settings lines** it gives you into the wiki's `.claude/settings.json`.
 4. **Get the reader ready,** if the type needs one: see the type's section below.
 5. **Bind the reader.** Type `/wiki:bind-reader <key>`, once in each client you use. It drafts the instance file again, now with the reader. Install that file as in step 2 and, for Claude Code, paste the new settings lines. The skill then tests each operation.
-6. **Commit** the files, then type `/wiki:ingest <key>`. For a codebase, use `/wiki:research` instead.
+6. **If you use Copilot CLI,** save the wiki's allows as its approvals: [What `copilot-allows` saves](setup.md#what-copilot-allows-saves).
+7. **Commit** the files, then type `/wiki:ingest <key>`. For a codebase, use `/wiki:research` instead.
 
 `raw`, `local-folder` and `codebase` need no reader, so skip steps 4 and 5 for them. What these steps do in detail: [Commands](#commands).
 
 ## Setting up each source
+
+First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sections below are its steps 4 and 5, getting the reader ready and binding it.
 
 | Type | The wiki reads | Reader | Cloud session |
 |---|---|---|---|
@@ -98,7 +101,7 @@ Why it is built this way: [decisions](adr.md) 2, 5 and 11.
 
 - **Linux and Windows** need the same.
 - **The readers are examples.** Another one with the same operations works too. The full list for a type is under **Caveats** in its contract, `plugins/wiki/sources/<type>/SOURCE.md`.
-- **The tables of tested readers** say what was seen in a real wiki. The runs are in [`tests/live/results.md`](../tests/live/results.md) and the contracts.
+- **The tables of tested readers** say what was seen in a real wiki. The runs are in [`tests/live/results.md`](../tests/live/results.md), the contracts and, for `raw` and `local-folder`, [What was checked](setup.md#what-was-checked).
 - **A cloud session** also needs the wiki's [cloud setting](setup.md#cloud-sessions). Which sources run there: [cloud/SETUP.md](../plugins/wiki/cloud/SETUP.md).
 
 ### Connect a claude.ai connector
@@ -106,15 +109,16 @@ Why it is built this way: [decisions](adr.md) 2, 5 and 11.
 For `gmail`, `google-drive`, `ms-teams` and `jira` in Claude Code. You connect once in claude.ai; it then works on every platform.
 
 1. Open claude.ai, Settings → Connectors, and connect the service ([Claude's guide](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)). On a Team or Enterprise plan, an Owner enables the connector first.
-2. Bind it: `/wiki:bind-reader <key>`.
-3. Add the lines it drafts to your settings. They allow the read tools and deny these:
+2. Go back to the type's section and bind it there.
 
-   | Type | Connector | Deny |
-   |---|---|---|
-   | `gmail` | Gmail | its write and draft tools |
-   | `google-drive` | Google Drive | its write tools, `get_file_permissions` |
-   | `ms-teams` | Microsoft 365 | its write, Outlook and people tools |
-   | `jira` | Atlassian MCP | its write tools |
+The bind drafts settings lines for you to paste. They allow the read tools and deny these:
+
+| Type | Connector | Deny |
+|---|---|---|
+| `gmail` | Gmail | its write and draft tools |
+| `google-drive` | Google Drive | its write tools, `get_file_permissions` |
+| `ms-teams` | Microsoft 365 | its write, Outlook and people tools |
+| `jira` | Atlassian MCP | its write tools |
 
 ### Install a reader plugin
 
@@ -182,11 +186,13 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 **Set up**
 
 1. Clone the repository on each machine that uses the wiki. `~/src/<repo>` is recommended.
-2. Add the source ([Adding a source](#adding-a-source)). Under `roots:`, list one path per machine; they are alternatives.
-3. **Only for pull request and issue context:** install the [GitHub CLI](https://github.com/cli/cli#installation), name an account that can read the repository in `gh_user`, and sign in with it:
+2. **Only for pull request and issue context:** install the [GitHub CLI](https://github.com/cli/cli#installation) and sign in with an account that can read the repository:
    ```bash
    gh auth login
    ```
+3. Add the source ([Adding a source](#adding-a-source)). When Claude asks for the parameters, give:
+   - `roots`: one path per machine; they are alternatives.
+   - `gh_user`: the account from step 2, if you want pull requests and issues.
 
 **Limits**
 
@@ -198,12 +204,13 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 ### gmail
 
-**The wiki reads** the mail threads under the instance's `labels`, `senders` and `recipients`. It starts 7 days before the last ingest and skips the thread IDs its sync log already names.
+**The wiki reads** the mail threads under the instance's `labels`, `senders` and `recipients`. It starts 7 days before the last ingest and skips a thread its sync log names, unless a message came on or after that run's date.
 
 | Reader | Client | Platform | Seen working | Not checked |
 |---|---|---|---|---|
-| Gmail (claude.ai connector) | Claude Code | Linux, Windows | its tools seen, 2026-11-22 | since the 2026-11 contract: an attachment, an HTML-only mail, a thread saved to a file |
-| Gmail (claude.ai connector) | Claude Code | cloud session | search and read, 2026-11-27 | an ingest in a scheduled run |
+| Gmail (claude.ai connector) | Claude Code | Linux | its tools seen, 2026-11-22 | since the 2026-11 contract: an attachment, an HTML-only mail, a thread saved to a file |
+| Gmail (claude.ai connector) | Claude Code | Windows | its tools seen, 2026-11-22; read in an audit, 2026-12-24 | the same as on Linux |
+| Gmail (claude.ai connector) | Claude Code | cloud session | ingested 2026-11-27 | an ingest in a scheduled run |
 | `google_gmail` (Google's MCP server) | Claude Code | Linux | ingested 2026-12-20 | an HTML-only mail |
 | `google_gmail` (Google's MCP server) | Claude Code | Windows | | not run |
 | `google_gmail` (Google's MCP server) | Copilot CLI 1.0.129 | Windows | bound and ingested 2026-12-20; a mail fetched 2026-12-22 | an HTML-only mail, a thread saved to a file |
@@ -297,7 +304,7 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 - **Files through Work IQ:** nothing over 4 MB, and small files that come back inline are skipped.
 - **Folders through Work IQ** must be a listed channel's files folder or below it, or be given as an item id.
 - **An expired Work IQ sign-in** stops the ingest. Reconnect with `/mcp auth workiq` and run it again.
-- **With the connector,** a file edited without a change of size, and an edit to an older chat message, go unseen.
+- **With the connector,** an edit to an older chat message goes unseen. So does a file edited without a change of size, unless a message links to it or you name it.
 
 ### jira
 
@@ -318,7 +325,13 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 **Set up in Copilot CLI**
 
-1. Add [Atlassian's MCP server](https://github.com/atlassian/atlassian-mcp-server) to `~/.copilot/mcp-config.json`, or to a project `.mcp.json`. The [Google setup](google-setup.md#2-copilot-cli) shows what an HTTP server's entry looks like.
+1. Add [Atlassian's MCP server](https://github.com/atlassian/atlassian-mcp-server) to `~/.copilot/mcp-config.json`, or to a project `.mcp.json`. The entry, inside `"mcpServers"` (the live runs didn't record theirs, so this exact form is not yet checked):
+   ```json
+   "atlassian": {
+     "type": "http", "url": "https://mcp.atlassian.com/v2/mcp",
+     "tools": ["*"]
+   }
+   ```
    - **URL:** `https://mcp.atlassian.com/v2/mcp`. Not `/v1/mcp`: it has other tool names and, says the server itself, is removed 2027-03-01.
    - **Server key:** any name of letters, digits, `_` and `-`, with no `__`, no `_` at its end and no `github` in it.
    - **No literal `$`** in its args and headers: Copilot expands `$VAR`.
