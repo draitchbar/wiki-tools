@@ -154,7 +154,7 @@ Start `claude` or `copilot` in the wiki's folder. The commands are the same in b
 | `/wiki:bind-reader <key>` | Bind a source to the reader (MCP server or connector) this agent uses |
 | `/wiki:ingest <source>` | Bring new material from a source into the pages; `all` does every due source in turn |
 | `/wiki:research <source> "<question>"` | Research a codebase (or another research source) with parallel agents |
-| `/wiki:clarify` | Answer or dismiss the questions an unattended ingest left in `open-questions.md` |
+| `/wiki:clarify` | Answer or dismiss the open questions in `open-questions.md` |
 | `/wiki:lint` | Check the wiki's health |
 | `/wiki:audit <page>` | Fact-check a page against its sources |
 | `/wiki:commit-themes` | Commit the changes as one commit per theme |

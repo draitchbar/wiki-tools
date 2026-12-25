@@ -9,7 +9,7 @@ For wikis that follow the raw/wiki pattern. The **Data model** names a wiki's fo
 - `wiki/`: pages written and maintained by Claude.
   - `wiki/index.md`: master catalogue, a `## <Section>` heading per section with a table headed exactly `| Page | Summary | Updated |`: per page a row with the page's `[[link]]`, a one-line summary and the page's `updated:` date (`YYYY-MM-DD`).
   - `wiki/log.md`: append-only operations log, newest entry first, headed `## YYYY-MM-DD | <op> | <title>`, where `<op>` is `init`, `ingest`, `research`, `schema`, `lint`, `lint-fix`, `audit`, `audit-fix`, `clarify` or `merge` (a merge with the wiki's remote, `/wiki:save`). Entries are never edited; a later change gets its own entry. A merge conflict in `wiki/log.md` (two machines prepending entries) is resolved by keeping both entries, newest first.
-- `open-questions.md`: questions unattended ingests left for the user (**Open questions** below).
+- `open-questions.md`: questions left for the user (**Open questions** below).
 - `ontology.md` (optional): the data model as JSON (**Data model**).
 - `outputs/`: reports: `lint-YYYY-MM-DD[-N].md`, `audit-<slug>-YYYY-MM-DD.md`, `init-research-YYYY-MM-DD.md`, `ontology-review-YYYY-MM-DD.md`.
 - `work/` (optional): work in progress that is neither a source nor a page (decks being edited, diagram generators, handoff notes). Never cited as a source, not linted; CLAUDE.md says what goes there and which parts are gitignored.

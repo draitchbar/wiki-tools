@@ -35,7 +35,7 @@ Question to answer: does the wiki make coding agents do better work on the produ
 ## Order of work
 
 ### 1. Ontology
-Proposed trigger for step 2: phases P1 (format and checks) and P2 (`{wiki} query`) merged. P3 and P4 can wait; the team wiki's first `ontology.md` can be written by hand.
+Proposed trigger for step 2: phases P1 (format and checks) and P2 (`{wiki} query`) merged. Both are, and P3 too: `/wiki:init` drafts the team wiki's `ontology.md`. P4 can wait.
 
 Use the team wiki as a test case. Competency questions:
 - Which decisions apply to this component?

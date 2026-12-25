@@ -1,6 +1,6 @@
 ---
 name: clarify
-description: Walk the open questions an unattended ingest left in open-questions.md with the user, answer or dismiss each, update the pages that carry its marker, and commit. Optional argument, one question ID.
+description: Walk the open questions in open-questions.md with the user, answer or dismiss each, update the pages that carry its marker, and commit. Optional argument, one question ID.
 argument-hint: "[question ID, e.g. q-2026-11-20-offer-vat-basis]"
 disable-model-invocation: true
 allowed-tools:
