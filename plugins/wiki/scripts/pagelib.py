@@ -7,7 +7,8 @@ frontmatter by the grammar the wikis use, which is less than YAML:
 - `key: [a, "b, c"]`;
 - `key:` with `- item` lines below it, all at the first item's indent.
 A comment (`#` first or after a space, outside quotes) is dropped. A nested
-map gives its key no value; any other line is ignored.
+map gives its key no value; any other line is ignored, and `unread_keys`
+names the keys such lines hold.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ _NOT_AT_END = re.compile(r"(?<!\S)[+#]+|[+#]+(?=[^\s+#])")
 
 _FENCE = re.compile(r"---[ \t\n\v\f\r]*")
 _PROP = re.compile(r"([A-Za-z0-9_-]+):(.*)", re.ASCII | re.DOTALL)
+# A line that reads as a top-level key, whatever its characters.
+_KEY_LINE = re.compile(r"([^ \t#-].*?):(?:[ \t]|$)")
 _ITEM = re.compile(r"([ \t]*)-(?:[ \t]+(.*))?", re.DOTALL)
 _NESTED = re.compile(r"[ \t]+[^\s-][^:]*:(?:\s|$)")
 _DQ_ESC = re.compile(r'\\(["\\])')
@@ -130,6 +133,13 @@ def raw_props(text: str) -> dict[str, RawProp]:
             found[key] = found[key]._replace(nested=True)
             key = ""
     return found
+
+
+def unread_keys(text: str) -> tuple[str, ...]:
+    """The top-level frontmatter keys, as written, that hold characters a key
+    may not, so `props` leaves them out; each once."""
+    return tuple(dict.fromkeys(m.group(1).rstrip(_SP) for ln in frontmatter(text)
+                               if not _PROP.fullmatch(ln) and (m := _KEY_LINE.match(ln))))
 
 
 def unquoted(s: str) -> str:

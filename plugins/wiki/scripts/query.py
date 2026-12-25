@@ -17,7 +17,7 @@ file. The conditions of the first form all hold for a page listed:
 --page takes a slug, title or alias, compared by pagelib.fold, or a page's
 path; it shows the page, its links both ways and its supersedes chain. --cq
 runs the query stored with a competency question; --summary counts what the
-pages hold.
+pages hold, and the pages with a key that can't be read.
 
 Without a usable ontology.md, a key whose items are all links is a relation,
 and `<-key` its inverse. index.md and log.md are not pages here.
@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ontology
 import query_view
 import sourcelib
-from pagelib import fold, pages_of, props, slug_of
+from pagelib import fold, pages_of, props, slug_of, unread_keys
 from sourcelib import Die
 from wikitext import links_of
 
@@ -64,6 +64,7 @@ NOT_PAGES = ("index.md", "log.md")
 class Page:
     path: str  # below the wiki's root
     props: Mapping[str, list[str] | str]
+    unread: tuple[str, ...] = ()  # the keys props leaves out
 
     @property
     def slug(self) -> str:
@@ -369,6 +370,11 @@ def summary(wiki: Wiki) -> tuple[TypeSummary, ...]:
     return tuple(_type_summary(wiki, t) for t in sorted({p.type for p in wiki.pages}))
 
 
+def unread_pages(wiki: Wiki) -> Mapping[str, int]:
+    """Each key that can't be read -> the pages that have it."""
+    return Counter(key for p in wiki.pages for key in p.unread)
+
+
 # --- the command -----------------------------------------------------------------
 
 USAGE = """\
@@ -410,8 +416,8 @@ def _where(condition: str) -> tuple[str, str]:
 
 def read_wiki(root: str, model: Ontology | None) -> Wiki:
     paths = pages_of(f"{root}/wiki")
-    return Wiki(tuple(Page(f"wiki/{p}", props(sourcelib.read_text(f"{root}/wiki/{p}")))
-                      for p in paths if p not in NOT_PAGES),
+    texts = ((f"wiki/{p}", sourcelib.read_text(f"{root}/wiki/{p}")) for p in paths if p not in NOT_PAGES)
+    return Wiki(tuple(Page(path, props(text), unread_keys(text)) for path, text in texts),
                 model, tuple(f"wiki/{p}" for p in NOT_PAGES if p in paths))
 
 
@@ -472,7 +478,7 @@ def _main(argv: list[str]) -> int:
     alone: dict[str, Callable[[str], list[str]]] = {
         "--page": lambda name: _page(wiki, name),
         "--cq": lambda wanted_id: _cq(wiki, wanted_id),
-        "--summary": lambda _: query_view.summary(summary(wiki), _status_templates(root))}
+        "--summary": lambda _: query_view.summary(summary(wiki), _status_templates(root), unread_pages(wiki))}
     option = next(iter(options))
     lines = alone[option](options[option][0]) if option in alone else query_view.found(find(wiki, wanted))
     sourcelib.out("\n".join(query_view.capped([*notice, *lines])))
