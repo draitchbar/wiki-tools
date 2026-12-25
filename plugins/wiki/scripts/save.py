@@ -152,11 +152,26 @@ class Refused(Exception):  # noqa: N818  # named for the outcome it prints (save
 
 class Conflict(Exception):  # noqa: N818  # named for the outcome: a merge left in progress
     """A merge left in progress with these files unmerged (and these
-    (path, rule) resolved by save): exit 3."""
+    (path, rule) resolved by save, with these warnings): exit 3."""
 
-    def __init__(self, base: str, files: list[str], resolved: list[tuple[str, str]] | None = None) -> None:
+    def __init__(self, base: str, files: list[str], resolved: list[tuple[str, str]], warnings: list[str]) -> None:
         super().__init__(base)
-        self.base, self.files, self.resolved = base, files, resolved or []
+        self.base, self.files, self.resolved, self.warnings = base, files, resolved, warnings
+
+
+class Progress:
+    """What run() has pushed and has to say, for main() also when an exception ends the run."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []  # for stderr once the save is done (a refusal shows only its own)
+        self.pushes: list[str] = []  # "<sha> is on <branch>"
+
+    def warn(self, text: str | None) -> None:
+        if text:
+            self.warnings.append(text)
+
+    def pushed(self, sha: str, branch: str) -> None:
+        self.pushes.append("%s is on %s" % (sha[:12], branch))
 
 
 def _put(stream: TextIO, s: str) -> None:
@@ -639,8 +654,7 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
         out = g.out("diff", "--name-only", "--diff-filter=U", "-z") or ""
         import save_merge
         resolved, left, warns = save_merge.resolve_rules(g, sorted({f for f in out.split("\0") if f}))
-        _later.extend(warns)
-        raise Conflict(base, left, resolved)
+        raise Conflict(base, left, resolved, warns)
     raise Refused("can't merge %s from the wiki's remote" % base, *output_lines(r.stderr + r.stdout))
 
 
@@ -865,35 +879,30 @@ def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False)
                               % branch, *err)
             raise Refused("%s on the wiki's remote moved meanwhile; run save again" % branch, *err)
         raise Refused("the push to %s failed" % url, *err)
-    _pushed.append("%s is on %s" % (sha[:12], branch))
 
 
-def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> str:
+def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> tuple[str, str | None]:
     """When the remote named origin is the pinned URL (a cloud session's
     clone), move refs/remotes/origin/<base> to what the remote's base now
     is: the push went to the URL, not to origin, so git's own view of
     origin would lag. Only ever after the remote's base is known; a
     failure is a warning, never a refusal (the push already happened).
-    origin: its URL as check_url read it, None when it didn't; returns
-    the URL used, for a second call."""
+    origin: its URL as check_url read it, None when it didn't; returns the URL used and the warning."""
     if origin is None:
         origin = (g.out("ls-remote", "--get-url", "origin") or "").rstrip("\r\n")
     if normal(origin) != normal(url):
-        return origin
+        return origin, None
     r = g.run("update-ref", "refs/remotes/origin/" + base, sha)
-    if r.returncode != 0:
-        _later.append("warning: origin/%s not updated: %s"
-                      % (base, " ".join(output_lines(r.stderr)) or "git update-ref failed"))
-    return origin
+    why = " ".join(output_lines(r.stderr)) or "git update-ref failed"
+    return origin, ("warning: origin/%s not updated: %s" % (base, why) if r.returncode != 0 else None)
 
 
-def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> None:
-    """A draft pull request for the holding branch (GitHub, REST)."""
+def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> str | None:
+    """A draft pull request for the holding branch (GitHub, REST), or the warning or note to show."""
     gr = github_repo(url)
     if gr is None:
-        _later.append("note: open a merge request for %s into %s on the wiki's host; merging it is the "
-                      "permission: merge it, then delete the branch" % (branch, base))
-        return
+        return ("note: open a merge request for %s into %s on the wiki's host; merging it is the "
+                "permission: merge it, then delete the branch" % (branch, base))
     gh = shutil.which("gh")
     body = ("An unattended wiki run changed paths that need your permission:\n\n%s\n\n"
             "Look at the diff; merging this pull request is the permission. Merge it, then delete "
@@ -909,25 +918,19 @@ def open_pr(g: Git, url: str, branch: str, base: str, perm: list[str]) -> None:
         except _GhError as e:
             why = str(e)
     if not isinstance(u, str):
-        _later.append("warning: no draft pull request opened (%s); open one for %s into %s" % (why, branch, base))
-        return
+        return "warning: no draft pull request opened (%s); open one for %s into %s" % (why, branch, base)
     _say("draft pull request: %s" % u)
+    return None
 
 
-# Warnings and notes for stderr once the save is done (a refusal shows only its own).
-_later: list[str] = []
-# What was pushed, for an internal error after it ("<sha> is on <branch>").
-_pushed: list[str] = []
-
-
-def dirty_warning(g: Git) -> None:
-    if g.out("status", "--porcelain", "-z"):
-        _later.append("warning: uncommitted changes aren't saved, only commits (`git status` lists them)")
+def dirty_warning(g: Git) -> str | None:
+    dirty = g.out("status", "--porcelain", "-z")
+    return "warning: uncommitted changes aren't saved, only commits (`git status` lists them)" if dirty else None
 
 
 # --- the forms --------------------------------------------------------------
 
-def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
+def run(progress: Progress, form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
     g = Git()
     # In a cloud session, HEAD's settings file is read first: every form is refused while
     # cloud sessions are off. Elsewhere it is read where the config is (the same call count).
@@ -967,7 +970,8 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
         # Before the merge: a save that stops after it (a conflict, a refusal,
         # a failed push) leaves the remote's commits merged in, and sync-status
         # would count them as local.
-        origin = track_origin(g, url, base, rsha, origin)
+        origin, warning = track_origin(g, url, base, rsha, origin)
+        progress.warn(warning)
     if update:
         how = integrate(g, head, rsha, mb, base)
         _say("updated %s: %s" % (base, how))
@@ -1013,9 +1017,8 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
         raise Refused("these changes need your permission: %s" % " ".join(perm), *look(),
                       call(plugin, perm))
 
-    dirty_warning(g)
-    if note:
-        _later.append(note)
+    progress.warn(dirty_warning(g))
+    progress.warn(note)
     if form == "check":
         _say("checked: would push %s to %s" % (short, base))
         if how == "merge":
@@ -1027,14 +1030,15 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
         revs = g.must("can't list the commits", "rev-list", "--reverse", "%s..%s" % (rsha, sha)).split()
         branch = HOLD_PREFIX + revs[0][:12]
         push(g, turl, url, sha, branch, held=True)
+        progress.pushed(sha, branch)
         _say("held %s" % branch)
-        open_pr(g, url, branch, base, perm)
+        progress.warn(open_pr(g, url, branch, base, perm))
         _say("needs your permission: %s" % " ".join(perm))
         return 0
     if not nothing:
         push(g, turl, url, sha, base)
-    if not nothing:  # the remote's base is now sha (rsha, tracked above, when it had sha already)
-        track_origin(g, url, base, sha, origin)
+        progress.pushed(sha, base)
+        progress.warn(track_origin(g, url, base, sha, origin)[1])  # the remote's base is now sha
     _say("saved %s to %s" % (short, base))
     if how != "up to date":
         _say("merged %s from the wiki's remote first (%s)" % (base, how))
@@ -1046,23 +1050,22 @@ def run(form: str, allow: list[str], plugin: str) -> int:  # noqa: C901, PLR0912
 def main(argv: list[str]) -> int:
     given, argv = contract.plugin_arg(argv)
     plugin = contract.PLUGIN if given is None else given
-    _later.clear()
-    _pushed.clear()
+    progress = Progress()
     try:
         form, allow = parse_args(argv)
-        rc = run(form, allow, plugin)
-        for w in _later:
+        rc = run(progress, form, allow, plugin)
+        for w in progress.warnings:
             _warn(w)
     except Refused as e:
         sys.stdout.flush()
         _put(sys.stderr, "save: refused: %s\n" % e.reason + "".join(d + "\n" for d in e.details))
         rc = 1
     except Conflict as e:
-        rc = _report_conflict(e)
+        rc = _report_conflict(e, progress.warnings + e.warnings)
     except Exception as e:  # noqa: BLE001  # the outer edge: an internal error is never a save
         sys.stdout.flush()
-        if _pushed:
-            _warn("internal error after the push (%s): %s: %s" % (", ".join(_pushed), type(e).__name__, e))
+        if progress.pushes:
+            _warn("internal error after the push (%s): %s: %s" % (", ".join(progress.pushes), type(e).__name__, e))
         else:
             _put(sys.stderr, "save: refused: internal error: %s: %s\n" % (type(e).__name__, e))
         rc = 1
@@ -1070,10 +1073,10 @@ def main(argv: list[str]) -> int:
     return rc
 
 
-def _report_conflict(e: Conflict) -> int:
+def _report_conflict(e: Conflict, warnings: list[str]) -> int:
     """stdout: a `resolved: <path>: <rule>` line per resolved file, then a
     `conflict: <path>` line per file left; stderr: the merge-conflict
-    warning, then the _later warnings; 3."""
+    warning, then the other warnings; 3."""
     for f, rule in e.resolved:
         _say("resolved: %s: %s" % (f, rule))
     for f in e.files:
@@ -1082,7 +1085,7 @@ def _report_conflict(e: Conflict) -> int:
             "save resolved every file by its rules (the resolved: lines): log the merge, commit it")
     _warn("merge conflict: the merge of %s from the wiki's remote is left in progress; %s, then save "
           "again" % (e.base, todo))
-    for w in _later:
+    for w in warnings:
         _warn(w)
     return 3
 

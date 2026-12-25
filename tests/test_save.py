@@ -484,7 +484,7 @@ def test_origin_ref_other_origin(wk):
     other = file_url(wk.t / "other.git")
     git(wk.w, "remote", "add", "origin", other)
     g = call_in(wk, save.Git)
-    assert save.track_origin(g, wk.url, "main", wk.head(), None) == other
+    assert save.track_origin(g, wk.url, "main", wk.head(), None) == (other, None)
     assert origin_ref(wk) is None
 
 

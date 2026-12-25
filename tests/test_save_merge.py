@@ -256,19 +256,22 @@ def test_resolved_unattended(args, setup):
     assert unmerged(wk) == ""
 
 
-@pytest.mark.checks("save/resolve-stage-fails")
+@pytest.mark.checks("save/resolve-stage-fails", "save/conflict-warnings-order")
 def test_stage_fails(setup, monkeypatch):
     """A failing git add: the files are conflict: lines, the warning after
-    the merge warning."""
+    the merge warning, and after the one from before the merge."""
     wk = setup({"wiki/index.md": INDEX_HEAD}, {"wiki/index.md": INDEX_THEIRS}, {"wiki/index.md": INDEX_OURS})
 
     def fail(r):
         return subprocess.CompletedProcess(r.args, 128, b"", b"fatal: index.lock exists\n")
     fake_run(monkeypatch, ("--literal-pathspecs", "add"), fail)
+    git(wk.w, "remote", "add", "origin", wk.url)
+    fake_run(monkeypatch, ("update-ref",), fail)
     r = wk.save()
     assert r.rc == 3, r
     assert so(r) == "conflict: wiki/index.md\n"
-    assert se(r) == SOME_LEFT + ("save: warning: couldn't stage wiki/index.md (fatal: index.lock exists); "
+    assert se(r) == SOME_LEFT + ("save: warning: origin/main not updated: fatal: index.lock exists\n"
+                                 "save: warning: couldn't stage wiki/index.md (fatal: index.lock exists); "
                                  "stage them with the merge\n")
     assert (wk.w / "wiki/index.md").read_text() == INDEX_DONE
 
@@ -368,9 +371,8 @@ def test_unprintable_path(tmp_path):
     pytest.param([], SOME_LEFT, id="save/conflict-nothing-listed"),
     pytest.param([("wiki/index.md", "r")], ALL_DONE, id="save/conflict-all-resolved"),
 ])
-def test_report_wording(resolved, want, monkeypatch):
+def test_report_wording(resolved, want):
     """The all-resolved wording only when save resolved files and none is left."""
-    monkeypatch.setattr(save, "_later", [])  # an earlier test's warnings (main clears it at its start)
-    r = call_main(lambda: save._report_conflict(save.Conflict("main", [], resolved)), None)
+    r = call_main(lambda: save._report_conflict(save.Conflict("main", [], resolved, []), []), None)
     assert r.rc == 3
     assert se(r) == want
