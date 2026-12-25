@@ -64,6 +64,7 @@ def test_github_api_error(ghw):
 
 
 RULES = [{"type": "non_fast_forward", "ruleset_id": 1}, {"type": "deletion", "ruleset_id": 1}]
+NEVER = {"current_user_can_bypass": "never"}
 
 
 def _raise(e):
@@ -84,14 +85,23 @@ def _raise(e):
     pytest.param(RULES + [{"type": "creation", "ruleset_id": 2}] * 98, None,
                  "example/wiki has 100 or more rules on main; too many to check",
                  id="save/refuse-github-too-many-rules"),
+    pytest.param([RULES[1]], NEVER, "example/wiki doesn't protect main: no non_fast_forward rule",
+                 id="save/refuse-github-no-force-push-rule"),
+    pytest.param([RULES[0], {"type": "deletion", "ruleset_id": 2}], NEVER,
+                 "example/wiki's ruleset 2 lets you bypass it (current_user_can_bypass: always)",
+                 id="save/refuse-github-bypass-second-ruleset"),
+    pytest.param({"rules": RULES}, None, "can't check example/wiki's protection of main: the rules reply is not a "
+                 "list", id="save/refuse-github-rules-not-a-list"),
     # The ruleset fix only: the account hint is for a 404.
     pytest.param(save._GhError("gh: Forbidden (HTTP 403)"), None, "can't check example/wiki's protection of main: "
                  "gh: Forbidden (HTTP 403)", id="save/refuse-github-403-no-account-hint"),
 ])
 def test_protection_refused(rules, ruleset, why, monkeypatch):
-    """What protection makes of GitHub's replies; test_github_refused and
+    """What protection makes of GitHub's replies (ruleset: number 1; number
+    2 can always be bypassed); test_github_refused and
     test_github_api_error have a refusal through save and gh."""
-    replies = {"repos/example/wiki/rules/branches/main?per_page=100": rules, "repos/example/wiki/rulesets/1": ruleset}
+    replies = {"repos/example/wiki/rules/branches/main?per_page=100": rules, "repos/example/wiki/rulesets/1": ruleset,
+               "repos/example/wiki/rulesets/2": {"current_user_can_bypass": "always"}}
 
     def gh_json(gh, env, path):
         r = replies[path]
