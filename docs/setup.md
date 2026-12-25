@@ -528,7 +528,7 @@ Rename such a path, or let it go through a holding branch. A larger change goes 
 
 - Scripts write it (`{wiki} file-snapshot`), never you or Claude by hand.
 - It is committed, and a save pushes it like the rest of `raw/`.
-- Keep it out of `.gitignore` ([sources.md](sources.md#onenote-reader), "Moving to repo state").
+- Keep it out of `.gitignore` ([sources.md, "Moving to repo state"](sources.md#moving-to-repo-state)).
 
 #### Holding branches
 
