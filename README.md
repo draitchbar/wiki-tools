@@ -170,7 +170,7 @@ Good to know:
 
 | Read | For |
 |---|---|
-| [`docs/setup.md`](docs/setup.md) | Prerequisites in full (with OCR), setting up a wiki in detail, Copilot specifics, settings (saving, cloud sessions), known issues |
+| [`docs/setup.md`](docs/setup.md) | Prerequisites in full (with OCR), setting up a wiki in detail, Copilot specifics, settings (saving, cloud sessions) |
 | [`docs/google-setup.md`](docs/google-setup.md) | Gmail, Drive, Calendar and Tasks, step by step, for both agents |
 | [`docs/skills.md`](docs/skills.md) | Every skill in detail |
 | [`docs/sources.md`](docs/sources.md) | Source types and instances, setting up each source, adding a source or a source type |

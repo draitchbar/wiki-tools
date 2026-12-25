@@ -37,6 +37,7 @@ LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+\.) ")
 ANCHOR = re.compile(r"\[[^\]]+\]\(#([^)\s]*)\)")
 CLOUD_PAGES = ("docs/setup.md", "plugins/wiki/cloud/SETUP.md")
 CLOUD_SCRIPT = re.compile(r"^```bash\n(#!/bin/bash\n.*?)^```$", re.M | re.S)
+READER_LINES = re.compile(r"^```bash\n(# reader:.*?)^```$", re.M | re.S)
 WIKI_DIR = "/opt/wiki-tools/plugins/wiki"
 PLUGIN_DIRS = re.compile(r"`(?:CLAUDE_CODE_PLUGIN_DIRS=)?(%s(?::[^`\s]+)?)`" % WIKI_DIR)
 
@@ -121,6 +122,11 @@ def script_problems(pages):
     return ["%s: the setup scripts differ" % ", ".join(scripts)]
 
 
+def reader_lines(text):
+    """The page's extra setup script lines for a reader plugin: every bash block that starts `# reader:`."""
+    return READER_LINES.findall(text)
+
+
 def plugin_dirs(text):
     """The CLAUDE_CODE_PLUGIN_DIRS values the page gives in code spans, without and with a reader plugin."""
     return set(PLUGIN_DIRS.findall(text))
@@ -152,6 +158,8 @@ def test_cloud_pages_agree():
     assert not bad, "\n".join(bad)
     setup, guided = (plugin_dirs(text) for text in found.values())
     assert setup == guided == {WIKI_DIR, WIKI_DIR + ":/opt/aitchbar-ai-tools/plugins/onenote"}
+    setup, guided = (reader_lines(text) for text in found.values())
+    assert setup == guided and len(setup) == 1, "the OneNote reader's setup script lines differ"
 
 
 @pytest.mark.checks("docs/parts-drawn")
