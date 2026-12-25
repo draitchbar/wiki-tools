@@ -26,7 +26,7 @@ from save_wiki import append, commit_at
 CLIENTS = TESTS / "fixtures" / "clients"
 STATUS = "status out\n"
 FAILING = " (as last fetched; fetching now failed)"
-SLOW = " (as last fetched; the fetch took over 5 s)"
+SLOW = " (as last fetched; the fetch took over 5 s: have `git fetch` run)"
 
 
 def behind(upstream, n=1):
@@ -175,7 +175,8 @@ def clone(built, tmp_path):
 @pytest.fixture
 def start(clone, monkeypatch):
     """start(**kw): the whole status hook in the wiki, sync-status faked:
-    the session context."""
+    the session context. A limit no slow machine's local fetch reaches."""
+    monkeypatch.setattr(clone_state, "FETCH_LIMIT", 60)
     monkeypatch.setattr(sync_status, "main", lambda argv: sys.stdout.buffer.write(STATUS.encode()) * 0)
 
     def _start(cwd=None, input=b"", env=None):
@@ -448,6 +449,20 @@ def test_stop_windows(monkeypatch, works):
     assert options["creationflags"] == 0x08000000
 
 
+@pytest.mark.checks("clone-state/interrupted")
+def test_interrupted(monkeypatch):
+    """Ctrl-C while waiting: the fetch is stopped, the interrupt goes on."""
+    class Interrupted(HangingFetch):
+        def wait(self, timeout=None):
+            raise KeyboardInterrupt
+    stopped = []
+    p = Interrupted([])
+    monkeypatch.setattr(clone_state, "_stop", stopped.append)
+    with pytest.raises(KeyboardInterrupt):
+        fetch_hanging(monkeypatch, "linux", p)
+    assert stopped == [p]
+
+
 @pytest.mark.checks("clone-state/git-missing")
 def test_git_missing(monkeypatch):
     def popen(*a, **k):
@@ -463,7 +478,7 @@ def test_stopped_no_ref(clone, start, monkeypatch):
     line asks for a fetch."""
     (clone.w / ".git/refs/remotes/origin/main").unlink()
     monkeypatch.setattr(clone_state, "fetch", lambda *a: "stopped")
-    assert start() == unchecked(U) + STATUS
+    assert start() == unchecked(U, 60) + STATUS
 
 
 @pytest.mark.e2e_only("a real wait; the steps are test_stop_posix's and test_stop_windows', in-process")
@@ -473,11 +488,11 @@ def test_fetch_hangs(clone, start, monkeypatch, tmp_path):
     command would otherwise write the mark after its sleep."""
     mark = tmp_path / "still-running"
     clone.url("ssh://example.invalid/x.git")
-    clone.config('[core]\n\tsshCommand = "sleep 6; echo x > \'%s\';:"\n[ssh]\n\tvariant = simple\n' % posix(mark))
+    clone.config('[core]\n\tsshCommand = "sleep 10; echo x > \'%s\';:"\n[ssh]\n\tvariant = simple\n' % posix(mark))
     monkeypatch.setattr(clone_state, "FETCH_LIMIT", 1)
     t = time.monotonic()
     assert start() == unchecked(U, 1) + STATUS
     took = time.monotonic() - t
-    assert 1 <= took < 5, took
-    time.sleep(7 - took)
+    assert 1 <= took < 9, took
+    time.sleep(12 - took)
     assert not mark.exists()

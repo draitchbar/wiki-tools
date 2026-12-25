@@ -72,7 +72,7 @@ def wording(name: str, ahead: int, behind: int, fetched: Fetched) -> str:
                 "Tell the user and have `git fetch` run.\n") if fetched == "stopped" else ""
     upstream = name + {"done": "",
                        "failed": " (as last fetched; fetching now failed)",
-                       "stopped": f" (as last fetched; the fetch took over {FETCH_LIMIT} s)"}[fetched]
+                       "stopped": f" (as last fetched; the fetch took over {FETCH_LIMIT} s: have `git fetch` run)"}[fetched]
     if not behind:
         return (f"This wiki has {ahead} local commit(s) not on {upstream}: /wiki:save pushes them where saving "
                 "is on for that branch, else the user does.\n")
@@ -135,6 +135,9 @@ def fetch(root: str, up: Upstream) -> Fetched:
     except subprocess.TimeoutExpired:
         _stop(p)
         return "stopped"
+    except BaseException:  # Ctrl-C reaches the hook, not the fetch's own session
+        _stop(p)
+        raise
 
 
 def state_line(root: str) -> str:
