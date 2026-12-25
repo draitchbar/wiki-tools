@@ -7,6 +7,7 @@ work tree and shares a run with others where it can."""
 
 import json
 import os
+import stat
 import subprocess
 
 import ontology_migrate
@@ -139,11 +140,13 @@ def test_refused(wiki, cli):
     git(wiki, "add", "wiki/notes/staged.md")
     with open(wiki / DECISION, "ab") as f:
         f.write(b"x\n")
+    git(wiki, "update-index", "--assume-unchanged", DECISION)
     before = files(wiki)
     rc, out, _ = migrate(cli, wiki, "--apply")
     assert rc == 1 and section(out, "Pages") == [ODD]
     assert set(section(out, "Refused")) == {CALL, DECISION, *(p for p in kept if p != CALL_TO)}
-    assert f"`{CALL}`: `{CALL_TO}` exists already" in out and "`wiki/notes/ignored.md`: not in git (new, or ignored)" in out
+    assert f"`{CALL}`: `{CALL_TO}` exists already" in out and "git is told not to look" in out
+    assert "`wiki/notes/ignored.md`: not in git (new, or ignored)" in out
     after = files(wiki)
     assert all(after[p] == before[p] for p in (CALL, DECISION, *kept)) and ODD_TO in after
 
@@ -167,6 +170,28 @@ def test_folder_changed(wiki, cli):
         " M ontology.md", f" D {ODD}", f" M {DECISION}", "D  templates/meeting_note.md", "A  templates/meeting.md",
         f"D  {CALL}", f"AM {new}heat-pump-call.md", f"D  {STRAY}", f"A  {new}gammelt besøg.md",
         "D  wiki/meetings/site-visit.md", f"A  {new}site-visit.md"])
+
+
+@pytest.mark.checks("ontology-migrate/read-only-page")
+def test_read_only_page(wiki, monkeypatch):
+    """As on Windows, which neither replaces nor deletes a read-only file."""
+    page, unlink = wiki / CALL, os.unlink
+
+    def refuse(*_):
+        raise PermissionError(13, "Permission denied")
+
+    def unlink_writable(path):
+        if not os.stat(path).st_mode & stat.S_IWRITE:
+            refuse()
+        unlink(path)
+    text = page.read_text(encoding="utf-8")
+    page.chmod(stat.S_IREAD)
+    monkeypatch.setattr(ontology_migrate.os, "replace", refuse)
+    monkeypatch.setattr(ontology_migrate.os, "unlink", unlink_writable)
+    assert ontology_migrate._write(posix(wiki), Change(CALL, CALL, (), text, "new")) == (
+        "can't be written (the file is read-only; make it writable): run this again")
+    assert not list(wiki.rglob(".ontology-migrate-*"))
+    page.chmod(stat.S_IREAD | stat.S_IWRITE)
 
 
 @pytest.mark.checks("ontology-migrate/moves-unknown")
@@ -193,7 +218,9 @@ def test_moves_and_cut_off_in_git_mv(wiki, cli):
     rc, out, _ = migrate(cli, wiki, "--moves", STRAY, CALL, "--apply")
     assert section(out, "Pages") == [CALL, ODD, STRAY] and "Refused" not in out and "Failed" not in out
     assert (wiki / STRAY_TO).is_file()
-    assert migrate(cli, wiki, "--moves", STRAY, CALL, "--apply") == (0, "ontology v3: nothing to migrate.\n", "")
+    assert migrate(cli, wiki, "--moves", STRAY, CALL, "--apply") == (0, (
+        f"already moved: `{STRAY}` is `{STRAY_TO}`\nalready moved: `{CALL}` is `{CALL_TO}`\n"
+        "ontology v3: nothing to migrate.\n"), "")
 
 
 @pytest.mark.checks("ontology-migrate/changed-meanwhile", "ontology-migrate/folder-is-a-link")

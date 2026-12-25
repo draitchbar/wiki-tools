@@ -22,9 +22,11 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import stat
 import sys
 import tempfile
 from types import MappingProxyType
+from typing import NamedTuple
 
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,8 +35,8 @@ import ontology
 import ontology_check
 import pagelib
 import sourcelib
+from ontology_migrate_links import INDEX
 from ontology_migrate_model import (
-    INDEX,
     TEMPLATES,
     WIKI,
     Facts,
@@ -49,7 +51,7 @@ from sourcelib import Die
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from ontology import Ontology
     from ontology_migrate_model import Change, Git, Plan, Rename
@@ -60,7 +62,7 @@ NO_GIT_STATE = "git can't say which pages are committed, so nothing is planned; 
 # --- reading ---------------------------------------------------------------------
 
 def _git(root: str) -> Git:
-    listed, files = sourcelib.git(root, "ls-files", "-z", "--", WIKI, TEMPLATES)
+    listed, files = sourcelib.git(root, "ls-files", "-v", "-z", "--", WIKI, TEMPLATES)
     # Compared by git, so line endings it converts are no change.
     shown, status = sourcelib.git(root, "--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=no",
                                   "--find-renames=100%", "--", WIKI, TEMPLATES)
@@ -76,26 +78,33 @@ def _template_files(root: str) -> tuple[str, ...]:
         return ()
 
 
-def _asked(root: str, model: Ontology, names: Sequence[str], pages: Sequence[Page]) -> frozenset[str]:
+class Asked(NamedTuple):
+    pages: frozenset[str] | None  # that --moves asks for, None for all
+    already: Mapping[str, str]  # a given path -> where an earlier run moved it
+
+
+def _asked(root: str, model: Ontology, names: Sequence[str], pages: Sequence[Page]) -> Asked:
     """The pages --moves names. One that is gone, while a page of its file
     name lies in its type's folder, was moved by an earlier run."""
     found = ontology_check.resolve(root, names, {p.path.removeprefix(WIKI): p.text for p in pages})
     settled = {p.path.rpartition("/")[2]: p.path for p in pages if is_settled(model, p)}
-    paths = {given: WIKI + page if page else settled.get(given.rpartition("/")[2], "") for given, page in found.items()}
-    if unknown := [given for given, path in paths.items() if not path]:
+    already = {given: settled.get(given.rpartition("/")[2], "") for given, page in found.items() if not page}
+    if unknown := [given for given, path in already.items() if not path]:
         raise ontology_check.no_such_page(unknown)
-    return frozenset(paths.values())
+    return Asked(frozenset([*(WIKI + page for page in found.values() if page), *already.values()]), already)
 
 
-def _plan(root: str, model: Ontology, moves: tuple[str, ...] | None) -> Plan:
+def _plan(root: str, model: Ontology, moves: tuple[str, ...] | None) -> tuple[Plan, Mapping[str, str]]:
+    """The plan, and the pages --moves names that were moved before."""
     texts = ontology_check.read_texts(root)
     pages = tuple(Page(WIKI + p, text, pagelib.key_lines(text)) for p, text in texts.items()
                   if p not in ontology_check.NOT_PAGES)
     links = {INDEX: texts.get(INDEX.removeprefix(WIKI), ""), "CLAUDE.md": sourcelib.read_text(root + "/CLAUDE.md")}
     # () means every page to the command, None to the model.
-    asked = frozenset[str]() if moves is None else _asked(root, model, moves, pages) if moves else None
-    return plan(Facts(model, ontology_check.model_at(root, "HEAD"), pages, _template_files(root),
-                      MappingProxyType(links), _git(root), asked))
+    asked = _asked(root, model, moves, pages) if moves else Asked(None if moves == () else frozenset(), {})
+    found = plan(Facts(model, ontology_check.model_at(root, "HEAD"), pages, _template_files(root),
+                      MappingProxyType(links), _git(root), asked.pages))
+    return found, asked.already
 
 
 # --- writing -----------------------------------------------------------------------
@@ -126,8 +135,17 @@ def _replace(path: str, text: str) -> None:
         shutil.copymode(path, tmp)
         os.replace(tmp, path)
     finally:
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError):  # gone, unless the replace failed
+            os.chmod(tmp, stat.S_IREAD | stat.S_IWRITE)  # Windows doesn't delete a read-only file
             os.unlink(tmp)
+
+
+def _why_unwritten(path: str, error: OSError) -> str:
+    try:
+        is_read_only = not os.stat(path).st_mode & stat.S_IWRITE
+    except OSError:
+        is_read_only = False
+    return "the file is read-only; make it writable" if is_read_only else error.strerror or "no reason given"
 
 
 def _write(root: str, change: Change) -> str:
@@ -142,7 +160,7 @@ def _write(root: str, change: Change) -> str:
             _replace(f"{root}/{change.target}", change.after)
         except OSError as e:
             moved = f"moved to `{change.target}`, but " if is_moved else ""
-            return f"{moved}can't be written ({e.strerror}): run this again"
+            return f"{moved}can't be written ({_why_unwritten(f'{root}/{change.target}', e)}): run this again"
     return ""
 
 
@@ -163,12 +181,12 @@ def op_migrate(root: str, args: Sequence[str]) -> int:
     if model is None:
         sourcelib.out(f"ontology: no {ontology.FILE}; nothing to migrate.")
         return 0
-    found = _plan(root, model, options.moves)
+    found, already = _plan(root, model, options.moves)
     if not options.apply:
-        sourcelib.out(report(found))
+        sourcelib.out(report(found, already=already))
         return 0
     failed = _apply(root, found.pages, found.templates)
-    sourcelib.out(report(found, applied=True, failed=failed))
+    sourcelib.out(report(found, applied=True, failed=failed, already=already))
     errors = 0
     if written := frozenset(c.target.removeprefix(WIKI) for c in found.pages if c.path not in failed):
         text, errors = ontology_check.pages_report(root, model, written)

@@ -32,19 +32,24 @@ def _section(title: str, lines: Iterable[str], rest: str = "") -> list[str]:
 
 def _head(plan: Plan, is_written: bool, *, applied: bool) -> str:
     if not (plan.pages or plan.templates or plan.refused):
-        return f"ontology v{plan.version}: nothing to migrate."
+        rest = "nothing migrate can do by itself." if plan.by_hand or plan.outside else "nothing to migrate."
+        return f"ontology v{plan.version}: {rest}"
     if not applied:
         return f"Ontology v{plan.version}: what migrate would do (write it with --apply)"
     return f"Ontology v{plan.version}: {'migrated.' if is_written else 'nothing migrated.'}"
 
 
-def report(plan: Plan, *, applied: bool = False, failed: Mapping[str, str] | None = None) -> str:
+def report(plan: Plan, *, applied: bool = False, failed: Mapping[str, str] | None = None,
+           already: Mapping[str, str] | None = None) -> str:
     """The plan, or with applied what became of it; failed: path -> why it
-    wasn't written, or not whole."""
+    wasn't written, or not whole; already: a path given to --moves -> the
+    page of that file name found in its folder."""
     failed = failed or {}
+    refused = {r.path for r in plan.refused}
     pages = [_page(c) for c in plan.pages if c.path not in failed]
     templates = [f"- `{t.path}` -> `{t.target}`" for t in plan.templates if t.path not in failed]
     return "\n".join([
+        *(one_line(f"already moved: `{given}` is `{path}`") for given, path in (already or {}).items() if path not in refused),
         _head(plan, bool(pages or templates), applied=applied),
         *_section("Pages", pages),
         *_section("Templates", templates),

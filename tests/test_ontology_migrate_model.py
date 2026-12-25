@@ -43,8 +43,8 @@ def page(*lines, body="Text.\n"):
     return "\n".join(["---", *lines, "---", body])
 
 
-def git(*tracked, changed=(), gone=()):
-    return model_.Git(frozenset(tracked), frozenset(changed), frozenset(gone))
+def git(*tracked, changed=(), gone=(), unwatched=()):
+    return model_.Git(frozenset(tracked), frozenset(changed), frozenset(gone), frozenset(unwatched))
 
 
 def plan(pages, state=None, model=MODEL, committed=None, templates=(), links=None, moves=()):
@@ -93,8 +93,8 @@ def test_git_state():
         f"2 R. {mode} aa aa R100 wiki/to 1.md", "wiki/1 from.md", f"2 RM {mode} aa aa R100 wiki/to-2.md", "wiki/from-2.md",
         f"2 R. {mode} aa bb R090 wiki/to-3.md", "wiki/from-3.md", f"2 C. {mode} aa aa C100 wiki/copy.md", "wiki/orig.md",
         "u UU N... 100644 100644 100644 100644 aa bb cc wiki/a conflict.md", ""])
-    assert model_.git_state("wiki/a.md\0wiki/b c.md\0", status) == git(
-        "wiki/a.md", "wiki/b c.md", gone=["wiki/gone.md"],
+    assert model_.git_state("H wiki/a.md\0h wiki/b c.md\0S wiki/s.md\0s wiki/hs.md\0", status) == git(
+        "wiki/a.md", "wiki/b c.md", "wiki/s.md", "wiki/hs.md", unwatched=["wiki/b c.md", "wiki/s.md", "wiki/hs.md"], gone=["wiki/gone.md"],
         changed=["wiki/edited page.md", "wiki/new.md", "wiki/gone.md", "wiki/to-2.md", "wiki/to-3.md", "wiki/copy.md",
                  "wiki/a conflict.md"])
 
@@ -150,6 +150,8 @@ CALL, MEETING = page("type: call", "held_on: 1"), page("type: meeting", "held_on
     ("retyped-inside", "wiki/meetings/sub/x.md", CALL, {}, "wiki/meetings/sub/x.md"),
     ("subfolder-kept", "wiki/calls/2026/x.md", CALL, {"committed": ontology(
         {**TYPES, "call": {**TYPES["meeting"], "folder": "calls"}}, {})}, "wiki/meetings/2026/x.md"),
+    ("subfolder-kept-renamed-twice", "wiki/calls/sub/x.md", CALL, {"committed": folders(meeting="calls")},
+     "wiki/meetings/sub/x.md"),
     ("folder-changed", "wiki/talks/a/x.md", MEETING, {"committed": folders(meeting="talks")}, "wiki/meetings/a/x.md"),
     ("folder-changed-elsewhere", "wiki/notes/a/x.md", MEETING, {"committed": folders(meeting="talks")},
      "wiki/meetings/x.md"),
@@ -177,9 +179,16 @@ X = "wiki/notes/x.md"
     ("untracked", {X: CALL}, {"state": git()}, X, "not in git (new, or ignored)"),
     ("changed", {X: CALL}, {"state": git(X, changed=[X])}, X, "has uncommitted changes"),
     ("cut-off", {"wiki/meetings/x.md": CALL}, {"state": git(X, gone=[X])}, "wiki/meetings/x.md",
-     f"not in git, and `{X}` is gone, as after a move that was cut off: move the file back there"),
+     f"not in git, while `{X}` is gone: if a move from there was cut off, move the file back"),
     ("cut-off-only-moved", {"wiki/meetings/x.md": MEETING}, {"state": git(X, gone=[X]), "moves": None},
-     "wiki/meetings/x.md", f"not in git, and `{X}` is gone"),
+     "wiki/meetings/x.md", f"not in git, while `{X}` is gone"),
+    ("same-name-gone-elsewhere", {"wiki/meetings/sub/x.md": CALL}, {"state": git(X, gone=[X])}, "wiki/meetings/sub/x.md",
+     "not in git (new, or ignored)"),
+    ("unwatched", {X: CALL}, {"state": git(X, unwatched=[X])}, X, "may have uncommitted changes, which git is told not"),
+    ("case-in-git", {"wiki/Notes/x.md": CALL}, {"state": git(X)}, "wiki/Notes/x.md",
+     f"git has it as `{X}`, which differs only in upper and lower case"),
+    ("case-of-another-page", {"wiki/Notes/x.md": CALL, X: page("type: person")}, {"state": git(X)}, "wiki/Notes/x.md",
+     "not in git (new, or ignored)"),
     ("both-keys", {X: page("date: 1", "held_on: 1")}, {}, X, "holds `date` and `held_on`, which both end as `held_on`"),
     ("old-key-twice", {X: page("date: 1", "date: 1")}, {}, X, "holds `date` twice"),
     ("type-twice", {X: page("type: call", "type: meeting")}, {}, X, "holds `type` twice"),
@@ -193,7 +202,7 @@ def test_refused(pages, facts, path, why):
     other = "wiki/meetings/other.md"
     state = facts.get("state") or git(*pages)
     found = plan({**pages, other: CALL}, **{**facts, "state": git(*state.tracked, other, changed=state.changed,
-                                                                 gone=state.gone)})
+                                                                 gone=state.gone, unwatched=state.unwatched)})
     assert [r.path for r in found.refused] == [path] and why in found.refused[0].reason
     assert targets(found) == {other: other} and path not in {o.path for o in found.outside}
 
@@ -274,3 +283,16 @@ def test_report():
     assert ontology_migrate_view.report(found, applied=True, failed={"wiki/notes/x\ny.md": "why"}).split("\n") == [
         "Ontology v1: migrated.", *templates, "", "## Failed (1)", "", r"- `wiki/notes/x\ny.md`: why", *rest]
     assert ontology_migrate_view.report(plan({})) == "ontology v1: nothing to migrate."
+    for pages, title in (({X: MEETING}, "Outside"), ({X: page("type: memo")}, "By hand")):
+        report = ontology_migrate_view.report(plan(pages))
+        assert report.startswith(f"ontology v1: nothing migrate can do by itself.\n\n## {title}")
+
+
+@pytest.mark.checks("ontology-migrate/report-already-moved", "ontology-migrate/report-already-moved-refused")
+def test_report_already_moved():
+    """Not said of a page that is refused as cut off on its way."""
+    there = "wiki/meetings/x.md"
+    refused = plan({there: MEETING}, git(X, gone=[X]), moves=None)
+    assert ontology_migrate_view.report(plan({there: MEETING}), already={X: there}) == (
+        f"already moved: `{X}` is `{there}`\nontology v1: nothing to migrate.")
+    assert "already moved" not in ontology_migrate_view.report(refused, already={X: there})

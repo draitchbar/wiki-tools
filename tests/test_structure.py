@@ -40,8 +40,8 @@ SOURCES = "plugins/wiki/sources/"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "merge_rules", "ontology_migrate_model", "ontology_migrate_view", "ontology_rules",
-             "query_view", "wikitext"},
+    "pure": {"hookjson", "merge_rules", "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
+             "ontology_rules", "query_view", "wikitext"},
     "contract": {"contract"},
     "guard, Copilot": {"guard_copilot"},
     "guard": {"guard"},
