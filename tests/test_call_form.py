@@ -64,6 +64,8 @@ ACCEPTED = [
      ["sources", "contract", "jira", "--section", "List new"]),
     # A page's name as query takes it: a quoted space and a non-ASCII letter.
     ("query-page-name", "query --page 'Søren Example'", ["query", "--page", "Søren Example"]),
+    ("ontology-moves", "ontology migrate --moves 'wiki/a/x y.md' 'wiki/b/sø.md' --apply",
+     ["ontology", "migrate", "--moves", "wiki/a/x y.md", "wiki/b/sø.md", "--apply"]),
     ("options", "lint --fix -a --since=2026-01-01 --x=1:2", ["lint", "--fix", "-a", "--since=2026-01-01",
                                                              "--x=1:2"]),
     ("pattern-file", "run codebase git.py code grep ref '@run/p.txt'",
