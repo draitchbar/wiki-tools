@@ -21,8 +21,8 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
-from hookjson import lower
-from wikitext import _DIR_CUT, _LINK, _LINK_CUT, _SP, links_of
+from ontology_migrate_links import code, file_name, folder_of, link_notes
+from wikitext import _LINK, _SP, links_of
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 WIKI = "wiki/"
 TEMPLATES = "templates/"
-INDEX = "wiki/index.md"
 MOVES, APPLY = "--moves", "--apply"
 
 # The value or item goes on below its key's line, which `props` doesn't read.
@@ -41,10 +40,6 @@ _GOES_ON = re.compile(r"[ \t]|-[ \t]")
 _NO_CONTENT = re.compile(r"\s*(?:#.*)?", re.DOTALL)
 _NOT_PLAIN = re.compile(r"""[-?:,\[\]{}#&*!|>'"%@`=~]|.*(?::\s|\s\#|:$)|(?:true|false|yes|no|on|off|null)$""",
                         re.IGNORECASE)
-_HEADING = re.compile(r"##[ \t]+(.*?)[ \t#]*")
-_MD_LINK = re.compile(r"\]\([ \t]*(<[^>\n]*>|(?:[^()\s]|\([^()\s]*\))+)")
-_NOT_RELATIVE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\#]")
-_PERCENT = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 
 
 # --- the arguments -------------------------------------------------------------
@@ -77,10 +72,11 @@ class Git:
     tracked: frozenset[str]  # in the index
     changed: frozenset[str]  # not as committed; an exact staged rename is
     gone: frozenset[str]  # tracked, no longer on disk
+    unwatched: frozenset[str] = frozenset()  # git is told not to look for changes
 
 
 def git_state(ls_files: str, status: str) -> Git:
-    """From `ls-files -z` and `status --porcelain=v2 -z`."""
+    """From `ls-files -v -z` and `status --porcelain=v2 -z`."""
     changed: list[str] = []
     gone: list[str] = []
     entries = iter(status.split("\0"))
@@ -99,38 +95,10 @@ def git_state(ls_files: str, status: str) -> Git:
             continue
         if xy[1] == "D":
             gone.append(path)
-    return Git(frozenset(filter(None, ls_files.split("\0"))), frozenset(changed), frozenset(gone))
-
-
-def _name(path: str) -> str:
-    return path.rpartition("/")[2]
-
-
-def _parent(path: str) -> str:
-    return path.rpartition("/")[0]
-
-
-def _cut_off(git: Git, path: str) -> str:
-    """Where a page moved without git's index knowing it came from, "" if it wasn't."""
-    if path in git.tracked or not path.startswith(WIKI):
-        return ""
-    return min((p for p in git.gone if p.startswith(WIKI) and _name(p) == _name(path)), default="")
-
-
-def _put_back(old: str) -> str:
-    return (f"not in git, and `{old}` is gone, as after a move that was cut off: "
-            f"move the file back there (without git), then run this again")
-
-
-def _blocked(git: Git, path: str) -> str:
-    """Why git couldn't give the page back as it is now, "" when it could."""
-    if old := _cut_off(git, path):
-        return _put_back(old)
-    if path not in git.tracked:
-        return "not in git (new, or ignored): commit it first"
-    if path in git.changed:
-        return "has uncommitted changes: commit them first, or change it by hand"
-    return ""
+    files = [(entry[0], entry[2:]) for entry in ls_files.split("\0") if entry]
+    # A lower-case tag is assume-unchanged, S skip-worktree.
+    return Git(frozenset(path for _, path in files), frozenset(changed), frozenset(gone),
+               frozenset(path for tag, path in files if tag.islower() or tag == "S"))
 
 
 # --- what goes in and comes out ----------------------------------------------------
@@ -321,8 +289,9 @@ def _target(facts: Facts, page: Page, live: str) -> str:
     if _is_inside(page.path, folder):
         return page.path
     committed = facts.committed
-    old = _folder(committed, page.type_name) if committed and page.type_name in committed.types else ""
-    return f"{folder}/{page.path[len(old) + 1:] if old and _is_inside(page.path, old) else _name(page.path)}"
+    old_type = _live_type(committed, page.type_name) if committed else None
+    old = _folder(committed, old_type) if committed and old_type else ""
+    return f"{folder}/{page.path[len(old) + 1:] if old and _is_inside(page.path, old) else file_name(page.path)}"
 
 
 def _is_new_folder(facts: Facts, live: str) -> bool:
@@ -351,17 +320,54 @@ def _folded(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
+def _put_back(old: str) -> str:
+    return (f"not in git, while `{old}` is gone: if a move from there was cut off, move the file back (without git) "
+            "and run this again; otherwise commit it first")
+
+
+def _cut_off(facts: Facts, page: Page, live: str | None) -> str:
+    """The path from which a move of the page may have been cut off before
+    git's index had it, "" if there is none."""
+    if live is None or page.path in facts.git.tracked:
+        return ""
+    return min((p for p in facts.git.gone if p.startswith(WIKI) and file_name(p) == file_name(page.path)
+                and _target(facts, replace(page, path=p), live) == page.path), default="")
+
+
+def _untracked(git: Git, path: str, on_disk: Iterable[str]) -> str:
+    """The reason for a path git's index doesn't have. Windows and macOS
+    find a file under its index name also when the disk has another case."""
+    twin = next((p for p in git.tracked.difference(on_disk) if p.casefold() == path.casefold()), "")
+    if twin:
+        return (f"git has it as `{twin}`, which differs only in upper and lower case: rename the file or folder on disk "
+                "to that, through another name, then run this again")
+    return "not in git (new, or ignored): commit it first"
+
+
+def _blocked(facts: Facts, page: Page, live: str | None) -> str:
+    """Why git couldn't give the page back as it is now, "" when it could."""
+    if page.path not in facts.git.tracked:
+        old = _cut_off(facts, page, live)
+        return _put_back(old) if old else _untracked(facts.git, page.path, (p.path for p in facts.pages))
+    if page.path in facts.git.changed:
+        return "has uncommitted changes: commit them first, or change it by hand"
+    if page.path in facts.git.unwatched:
+        return ("may have uncommitted changes, which git is told not to look for: clear that with `git update-index "
+                "--no-assume-unchanged` or `--no-skip-worktree`, then see `git status`")
+    return ""
+
+
 def _refusal(facts: Facts, draft: _Draft) -> str:
     """Why the page can't be changed, whatever the others do, "" if it can."""
     path = draft.page.path
     if draft.live is None and facts.moves and path in facts.moves:
         return "it has no type of the data model, so no folder to move to: settle its `type` first"
     if not draft.is_change:
-        return _put_back(old) if draft.is_due and (old := _cut_off(facts.git, path)) else ""
-    if blocked := _blocked(facts.git, path):
+        return _put_back(old) if draft.is_due and (old := _cut_off(facts, draft.page, draft.live)) else ""
+    if blocked := _blocked(facts, draft.page, draft.live):
         return blocked
     if draft.is_moved and draft.live and _is_inside(_folded(path), _folded(_folder(facts.model, draft.live))):
-        return (f"its folder differs from `{_parent(draft.target)}/` only in upper and lower case: rename the folder by "
+        return (f"its folder differs from `{folder_of(draft.target)}/` only in upper and lower case: rename the folder by "
                 "hand, through another name")
     return ""
 
@@ -417,7 +423,7 @@ def _templates(facts: Facts) -> _Templates:
         elif _folded(new) in others:
             by_hand.append(f"`{path}`: merge its body into `{target}`, then `git rm` it")
         elif path not in facts.git.tracked:
-            refused.append(Refusal(path, _blocked(facts.git, path)))
+            refused.append(Refusal(path, _untracked(facts.git, path, (TEMPLATES + t for t in facts.templates))))
         elif target in facts.git.gone:
             refused.append(Refusal(path, f"`{target}` is deleted but not committed: commit that, or restore it, first"))
         elif sources[new] > 1:
@@ -428,10 +434,6 @@ def _templates(facts: Facts) -> _Templates:
 
 
 # --- by hand ---------------------------------------------------------------------------------
-
-def _code(names: Iterable[str]) -> str:
-    return ", ".join(f"`{n}`" for n in names)
-
 
 def _dropped(model: Ontology, page: Page) -> list[str]:
     """The page's terms that were dropped without a replacement."""
@@ -447,84 +449,17 @@ def _unfit(model: Ontology, page: Page, live: str) -> Iterator[str]:
     held = {name for name, k in keys if (k.value.strip() if isinstance(k.value, str) else k.value)}
     lacks = [n for n in model.types[live].required if n not in held]
     if lacks:
-        yield f"lacks {_code(lacks)}, required for type `{live}`"
+        yield f"lacks {code(lacks)}, required for type `{live}`"
     if undeclared:
-        yield f"holds {_code(undeclared)}, not declared for type `{live}`"
+        yield f"holds {code(undeclared)}, not declared for type `{live}`"
 
 
 def _page_notes(facts: Facts, draft: _Draft) -> Iterator[str]:
     where = draft.page.path if draft.refusal else draft.target
     if dropped := _dropped(facts.model, draft.page):
-        yield f"`{where}`: holds {_code(dropped)}, dropped without a replacement: choose another type, or move or remove the value"
+        yield f"`{where}`: holds {code(dropped)}, dropped without a replacement: choose another type, or move or remove the value"
     if draft.live and draft.live != draft.page.type_name and not draft.refusal:
         yield from (f"`{where}`: {unfit}" for unfit in _unfit(facts.model, draft.page, draft.live))
-
-
-def _index_rows(index: str, slugs: Iterable[str]) -> Iterator[str]:
-    """The moved pages' rows of index.md, a line per section."""
-    rows: dict[str, list[str]] = {}
-    section = ""
-    for line in index.replace("\r", "").split("\n"):
-        if m := _HEADING.fullmatch(line):
-            section = m.group(1)
-        rows.setdefault(section, []).extend(slug for slug in links_of(line.replace("\\|", "|")) if slug in slugs)
-    for heading, found in rows.items():
-        if found:
-            links = ", ".join(f"`[[{slug}]]`" for slug in dict.fromkeys(found))
-            under = f"under `## {heading}`" if heading else "above its sections"
-            yield f"`{INDEX}`: {links}, {under}, moved: check that each row's section still fits"
-
-
-def _unescaped(link: str) -> str:
-    """A Markdown link's path: no angle brackets, heading, query or %20."""
-    path = re.split(r"[#?]", link.removeprefix("<").removesuffix(">"), maxsplit=1)[0]
-    return _PERCENT.sub(lambda m: bytes.fromhex(m.group().replace("%", "")).decode("utf-8", "replace"), path)
-
-
-def _path_links(text: str, slugs: Iterable[str]) -> list[str]:
-    """The links to the moved pages that name a folder or a file."""
-    wiki = [m.group() for m in _LINK.finditer(text)
-            if "/" in (target := _LINK_CUT.sub("", m.group()[2:-2], count=1).rstrip("\\"))
-            and lower(_DIR_CUT.sub("", target, count=1).strip(_SP).removesuffix(".md")) in slugs]
-    markdown = [f"]({m.group(1)})" for m in _MD_LINK.finditer(text)
-                if "://" not in m.group(1) and (path := _unescaped(m.group(1))).endswith(".md")
-                and lower(_name(path).removesuffix(".md")) in slugs]
-    return list(dict.fromkeys(wiki + markdown))
-
-
-def _resolved(folder: str, link: str) -> tuple[str, ...]:
-    """The path a relative link means in a page of the folder."""
-    parts: list[str] = []
-    for part in f"{folder}/{link}".split("/"):
-        if part == ".." and parts and parts[-1] != "..":
-            parts.pop()
-        elif part not in ("", "."):
-            parts.append(part)
-    return tuple(parts)
-
-
-def _broken_by_move(change: Change) -> list[str]:
-    """The moved page's relative links that mean another path in its new folder."""
-    links = dict.fromkeys(m.group(1) for m in _MD_LINK.finditer(change.after))
-    return [f"]({link})" for link in links
-            if (path := _unescaped(link)) and not _NOT_RELATIVE.match(path)
-            and _resolved(_parent(change.path), path) != _resolved(_parent(change.target), path)]
-
-
-def _link_notes(facts: Facts, moved: Iterable[Change]) -> Iterator[str]:
-    """What links to the moved pages by path, and from them."""
-    changes = {c.path: c for c in moved}
-    slugs = {lower(_name(p).removesuffix(".md")) for p in changes}
-    if not slugs:
-        return
-    yield from _index_rows(facts.links.get(INDEX, ""), slugs)
-    for path, text in (*facts.links.items(), *((p.path, p.text) for p in facts.pages)):
-        if links := _path_links(text, slugs):
-            where = changes[path].target if path in changes else path
-            yield f"`{where}`: links by path to a moved page: {_code(links)}"
-    for change in changes.values():
-        if links := _broken_by_move(change):
-            yield f"`{change.target}`: relative links written for `{_parent(change.path)}/`: {_code(links)}"
 
 
 # --- the plan -----------------------------------------------------------------------------------
@@ -543,5 +478,6 @@ def plan(facts: Facts) -> Plan:
     return Plan(facts.model.version, changes, templates.renames,
                 (*(Refusal(d.page.path, d.refusal) for d in drafts if d.refusal), *templates.refused),
                 (*(note for d in drafts for note in _page_notes(facts, d)),
-                 *_link_notes(facts, (c for c in changes if c.target != c.path)), *templates.by_hand),
+                 *link_notes({c.path: (c.target, c.after) for c in changes if c.target != c.path},
+                              {**facts.links, **{p.path: p.text for p in facts.pages}}), *templates.by_hand),
                 tuple(_outside(facts, drafts)))
