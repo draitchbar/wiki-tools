@@ -49,7 +49,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 - The instance file is protected: Claude drafts it, the user installs it with `wiki.py install-source-file` (`docs/adr.md`, 2).
 - Team changes apply to new listings only; a new member's PRs are listed from the cursor on, earlier ones are not backfilled. Ingest pending items before removing a login.
 - Not included: GitHub Enterprise or `ghe.com` (host fixed, `GH_HOST` dropped; an optional `host` parameter later changes no format), monorepo path filters, a skip list of authors.
-- State in `raw/sync-log.md` (ADR 2): `last_checked_<key>`; `cursor_<key>`, the `mergedAt` of the newest PR handled (ingested or deliberately skipped), as GitHub returns it, empty until the backfill is complete; the numbers handled in each batch's history row, as `jira` does (`plugins/wiki/sources/jira/SOURCE.md`, "Mark ingested").
+- State in `raw/sync-log.md` (`docs/sources.md`): `last_checked_<key>`; `cursor_<key>`, the `mergedAt` of the newest PR handled (ingested or deliberately skipped), as GitHub returns it, empty until the backfill is complete; the numbers handled in each batch's history row, as `jira` does (`plugins/wiki/sources/jira/SOURCE.md`, "Mark ingested").
 
 ## 2. Operations
 
@@ -243,7 +243,7 @@ No phase changes a format a later one needs: parameters, state lines, the Cite f
 | Rule | Change | Alternative that keeps it |
 |---|---|---|
 | ADR 4, wrapperlib's interface | Grows from path and instance checks to starting a program by path and picking a gh account (six names) | Design A: copy the ~60 lines into `sources/github-prs/` with a parity test against `gitrepo.py`; two copies to keep in step (the engineering-principles plan's duplication check would flag them) |
-| ADR 2 ("Hosts are outside the rule") | `wrapperlib` names the `gh` CLI for account handling, a host helper beside `save.py`'s, not a reader | Same alternative |
+| ADR 2 ("hosts aren't sources") | `wrapperlib` names the `gh` CLI for account handling, a host helper beside `save.py`'s, not a reader | Same alternative |
 | ADR 2, read-only wrappers | A wrapper may send a POST only as a GraphQL request whose query text is a constant in the wrapper, checked by a test | None workable: REST has no resolved flag, so it fails the owner's evidence requirement (review r2 n7) |
 
 A new decision goes under `docs/adr/` when the work is done: pull requests as an ingest source, the evidence rule as settled, roles instead of names.

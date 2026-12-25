@@ -68,3 +68,28 @@ flowchart TD
 ```
 
 `/wiki:save` runs `{wiki} save` and acts on its exit code: 0 saved (or nothing new), 1 refused, 3 a merge conflict left in progress (save first resolves what the rules below decide and prints a `resolved: <path>: <rule>` line per file it resolved whole; Claude resolves the rest). A permission refusal lists the commits it asks about as `commit:` lines. A refusal is shown with its fix and never worked around; most are yours to fix (the config, the remote, the host's protection). The conflict rules: `raw/sync-log.md` takes each source's state lines from the side with the later history row (the remote's on the same date) and keeps both sides' history rows; `raw/state/*.tsv` keeps both sides' rows (a URI with two different tokens is checked again by the next ingest); `open-questions.md` keeps both sides' blocks (a duplicate ID is renumbered); pages and `wiki/index.md` combine both sides, and two figures for one fact are both kept and raise a `conflict` question; anything else is combined, or else the remote's version is kept and what was dropped is recorded. Each merge gets a `## YYYY-MM-DD | merge | <files>` entry in `wiki/log.md`, one line per file, those save resolved included. Save leaves to Claude what no rule decides: page bodies, index rows for one page with different summaries, a history row edited on both sides, newest-first history tables, protected files and files with CRLF line endings. A conflict in a protected file (`.claude/…`) is yours to resolve.
+
+How the push is kept to the right place (`docs/adr.md`, 18; conflicts: 27; turning it on, and which paths need your permission: `docs/setup.md`, "Saving"):
+
+- **The target** is the URL and branch in the committed config, read from HEAD. Save takes no URL, and refuses when git's config would send the pinned URL elsewhere.
+- **Git runs in a cleaned environment:** without the git settings the session's environment carries, without hooks, without a prompt for a password, and with TLS checks on.
+- **Your permission** is an "ask" from the guard. A headless run can't be asked and is denied, so an unattended run uses a holding branch.
+- **`origin/<base>`** is moved to the remote's branch by a save and by `--update`, when `origin` is the pinned URL. If that fails, save only warns.
+
+Other ways, not taken:
+
+- **A `git push` the guard lets through:** git takes the remote, the branch and the URL from config a session can change.
+- **A pre-push hook:** it must be installed in every cloud VM, and `core.hooksPath` switches it off.
+- **A Stop hook:** it runs after every turn and would push half-finished work.
+- **A branch and pull request per run:** until one is merged, the next run ingests the same material again and the sync-log diverges.
+- **Rebase:** it rewrites commits and can stop at each one.
+- **A check of the content for personal data:** the wiki is private, so this is an accepted risk. What is pushed stays in the history.
+- **A list of refused git settings:** constant upkeep, and it would refuse the cloud proxy's own settings.
+
+Left open:
+
+- A command obfuscated enough to pass the guard can push anywhere.
+- `core.sshCommand` or a proxy can redirect the connection, and git's config can change between save's check and its push.
+- You can allow a change without reading its diff.
+- On a host other than GitHub, save can't check the protection against force pushes and deletion; it only reminds you.
+- Lint findings never block a save, since a cloud session's unpushed commits are lost.
