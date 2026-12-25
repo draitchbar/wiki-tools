@@ -221,8 +221,9 @@ ignore = ["E501", "C408", "UP036"]  # UP036: the version gates are deliberate (4
 
 | Decision | Words | Its detail goes to |
 |---|---|---|
-| 3 guard | 1,733 | `docs/guard.md` |
-| 11 reader binding, 2, 10 | 1,662, 564, 375 | `docs/sources.md` |
+| 3 guard | 1,733, now cut | `docs/guard.md` |
+| 11 reader binding | 1,662, now cut | `docs/sources.md` |
+| 2 sources, 10 tool-neutral types | 564, 375 | `docs/sources.md` |
 | 25, 20, 19, 24 cloud | 981, 744, 488, 463 | `docs/setup.md`, `plugins/wiki/cloud/SETUP.md` |
 | 23, 21 clients | 1,030, 342 | `docs/development.md`, "Agents" |
 | 4 entry point | 641 | `docs/layout.md` |
@@ -250,7 +251,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 5 | Ruff R3. Built | 4 |
 | 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut. Built | 2, 5 |
 | 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP. Built | 6 |
-| 8 on | The long decisions cut, 3 and 11 first | 1 |
+| 8 on | The long decisions cut. 3 and 11 built; left, in this order: 25, 23, 20, 4, 17, 2, 18, then the rest with a ceiling | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 
 - **Against other plans:** the ontology's P1 and P2 were built first (the owner, 2026-12-24), written to these rules: their modules (`pagelib`, `ontology`, `ontology_rules`, `ontology_check`, `query`, `query_view`) get rows in `LAYERS`, and `pagelib` already holds `links_of`. The rest of `docs/plans/code-size.md` keeps its order; its phase 4 converts the formatting first and adds rows to `LAYERS`.
