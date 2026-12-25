@@ -20,7 +20,7 @@ A pair is added by pull request to wiki-tools, only after the connector was seen
 
 ## Why both names stand in the committed settings
 
-A cloud session reads no other settings, a deny beats an allow, and a rule can't look at a call's input (so a tool bound only with a limit is denied in the cloud). Not taken:
+A deny beats an allow, and a rule can't look at a call's input. Not taken:
 
 - **A binding per environment:** it copies the same mapping into every instance.
 - **A binding changed by the environment's setup script:** a second source for the binding, which nobody reviews.
