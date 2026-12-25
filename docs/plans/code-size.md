@@ -39,7 +39,7 @@ Every top-level name in `sourcelib.py` is in the table (checked 2026-11-28; `TYP
 - `tests/test_sync_status.py`: `SS_FILES`, the files of its minimal plugin, adds the modules `sync_status.py` now reaches (`questions.py`, `validation.py` for `manual_keys` and `instance_fields`, and what they import).
 - `tests/conftest.py`: the reset of module state moves with it: `sourcelib._shown` and `_sink` stay, `_pairs` becomes `connectors._pairs`. A reset left on the old module would do nothing, silently.
 - `tests/test_structure.py`: the new modules' layers, between "shared" and "readers", hold the import direction and keep the guard off them. The entries of `ALLOWED` move with their functions, and a function that writes its findings (`validate_contract`, `validate_instance`) needs one until it returns them, as `sourcelib.py`'s output helpers do for good once it is off the `UP031` list.
-- Docs that name `sourcelib.py` for what moves: `plugins/wiki/sources/connectors.md` (line 17) and `docs/layout.md` (lines 30, 40, 42); ADR 12 (`sourcelib.open_questions`: now `questions.open_questions`).
+- Docs that name `sourcelib.py` for what moves: `plugins/wiki/sources/connectors.md` (line 17) and `docs/layout.md` (lines 30, 40, 42).
 
 Measure a script's start before and after on Windows (Git Bash): five more imports should cost little, but ADR 4 exists because process time there matters.
 

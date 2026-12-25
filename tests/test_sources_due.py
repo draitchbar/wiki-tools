@@ -134,7 +134,7 @@ def test_check_needed_same_day_ingest(cli, wiki):
     assert "Check needed" not in show(cli, wiki, "gmail")
 
     # gmail's row may end with the thread IDs it read (`; thread IDs: <id>,
-    # <id>`, docs/adr.md 10): still this key's ingest row.
+    # <id>`, the gmail contract): still this key's ingest row.
     write(gm, gm.read_bytes() + b"More notes.\n")
     commit("2026-10-03T16:00:00", "Edit the gmail instance again")
     assert "Check needed: the instance file changed" in show(cli, wiki, "gmail")

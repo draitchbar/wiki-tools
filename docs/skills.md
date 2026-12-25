@@ -33,6 +33,25 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 | `/wiki:audit <page> …` | Fact-checks pages against their sources, one or more per run; details below. | you |
 | `/wiki:commit-themes` | Commits the wiki's changes as one commit per theme. Never pushes. | you |
 
+## Unattended ingest
+
+Why `/wiki:ingest … --unattended` and `open-questions.md` work as they do (`docs/adr.md`, 12):
+
+- **Closing a question:** in any ingest, material that settles an `unclear` or `conflict` question closes it. A `filing` question needs your answer; a `suspicious` one needs `/wiki:clarify`.
+- **An answer you type into the file** (`answer: …`) is applied only by `/wiki:clarify`. While that edit is uncommitted, unattended runs refuse to start.
+- **Fixed bullets per question,** so that scripts can count them.
+- **No source name in an ID:** commit messages carry the IDs, and the guard refuses those words.
+- **The steps of reader selection** are a file the skills read, not part of the schema, whose parts are near the size limit for a session's context.
+- **The skills are prose:** a live run checks them, not the tests.
+
+## Research
+
+Why `/wiki:research` runs as it does (`docs/adr.md`, 5; what a run does: `docs/sources.md`, "Research types"):
+
+- **Model and effort:** the agents run on the session's model at medium effort, so start the session on the strongest model it offers. A smaller model or low effort gave thinner and some wrong answers. A cheaper setup must cost at least 15% less at equal quality.
+- **No code index:** searches scoped to a few paths, and leaving bulk files out, are the fix for slow searches. An index must save at least 25% of the time or cost at equal quality.
+- **If an index comes,** it only gives leads. It is built in the cache, never in the clone. The names kept for it are in the `codebase` contract's Caveats.
+
 ## Lint and audit
 
 `/wiki:lint` and `/wiki:audit` reimplement ideas from [kfchou/wiki-skills](https://github.com/kfchou/wiki-skills) (MIT) on our own schema. That plugin isn't installed: it requires its own wiki layout, and its optional cross-model audit sends wiki content to OpenAI or Google. See `docs/kfchou-security-review.md`.

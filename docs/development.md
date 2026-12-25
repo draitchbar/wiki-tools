@@ -184,6 +184,8 @@ The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new pl
 - **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path.
 - **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/guard.md`, "Source denies" and "Settings denies").
 
+Not taken: start commands for a wiki session (`docs/adr.md`, 21). They were built, with a check before the start and a live test that the guard refuses a call, and removed: about 2,000 lines, and a profile function and an environment variable on each machine, all for unattended Copilot runs. Every start, Claude Code's with `--dangerously-skip-permissions` included, relies on the guard's marker and canary in the session (`docs/guard.md`, "How the guard works").
+
 Why `wiki.py copilot-allows` works as it does (what it does: `docs/setup.md`, "Copilot only", step 6):
 
 - The user runs it in a terminal, not a hook or the session: Copilot's `permissions-config.json` is protected from the session, so the command refuses to run inside one.
