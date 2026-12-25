@@ -6,10 +6,10 @@ The limits and the shared `main` (phases 1 and 2) are built: `docs/adr.md`, 22 a
 
 Each split follows phase 2's boundary: the pieces are core functions that return findings, and the report wording stays in the command's output layer.
 
-Item 2 is built (`lint.py`, `lint_model.py`, `lint_view.py`). Item 1 follows as part of [the engineering principles](engineering-principles.md) too, in two steps: formatting converted in place, then the split into model, controller and view.
+Items 1 and 2 are built, as part of [the engineering principles](engineering-principles.md): `wiki_check.py` and `lint.py`, each with a `_model.py` and a `_view.py`. Item 3 is left.
 
 In this order, one pull request each or a few together:
-1. `wiki_check.py` `Check.run`: one method per numbered step; `run` calls them in order. The numbering stays in the method names or their docstrings.
+1. `wiki_check.py` `Check.run`: one function per numbered step; `checks` calls them in order. Built.
 2. `lint.py` `report`: one function per rule or group of rules. Built.
 3. `sources.py` `op_settings`, `op_check_settings`; `install_source.py` `check`; `save.py` `run`; `file_snapshot.py` `run`.
 

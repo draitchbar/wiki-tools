@@ -40,7 +40,8 @@ SOURCES = "plugins/wiki/sources/"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_rules", "query_view", "wikitext"},
+    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_rules", "query_view", "wiki_check_model",
+             "wiki_check_view", "wikitext"},
     "contract": {"contract"},
     "guard, Copilot": {"guard_copilot"},
     "guard": {"guard"},
@@ -74,7 +75,6 @@ ALLOWED = {
     "sourcelib._pairs": _CACHE,
     "sourcelib._shown": "the paths native() converted, shown again as the user gave them",
     "sourcelib._sink": "err()'s redirect while quietly() runs, which puts it back",
-    "wiki_check.Check.run": "prints its report, until its split into model, controller and view",
     "wiki_settings._cloud": _CACHE,
     "guard.Sources.add_deny": _GUARD,
     "guard.Sources.add_settings": _GUARD,
