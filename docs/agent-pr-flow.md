@@ -76,7 +76,7 @@ flowchart TD
   review -->|findings| fix
   fix -->|pushed| push
   review -->|"no blocking finding open, no refactoring review yet"| refactor["Refactoring review, once: at most three proposals"]
-  refactor --> answer["Following agent: fix the small ones, file the rest, one reply"]
+  refactor --> answer["Following agent: decline noise, fix the small ones, file the rest, one reply"]
   answer -->|pushed| push
   ci -->|green| ready["Ready once CI, findings and proposals are all done and nothing conflicts: the user merges"]
   fix -->|all answered| ready
@@ -88,7 +88,7 @@ flowchart TD
 - **Claude Code:** subscribe to the pull request's activity where the session has that tool and let the events wake you; otherwise check with `gh pr checks <n>` and `gh pr view <n> --comments`. **Copilot CLI:** `gh pr checks <n> --watch`, then the comments.
 - **CI red:** find the cause and fix it, through the implementer (send it the failure) or yourself on that branch. Never skip or disable a test, push an empty commit, or re-run more than once.
 - **Review findings:** check each against the code. Fix what is real and in proportion; answer the others on the pull request with what you found. A finding about security or a weakened guard goes to the user.
-- **Refactoring proposals** (the comment "Refactoring review", at most three), unless a reply already answers them: check each against the code. Small and part of the change: fix it. The rest: search the issues labelled `refactor`, open and closed, and file what is new with `gh issue create --label refactor` (without `gh`, the MCP tool, with the same label). Then one reply on the pull request, per proposal: fixed, filed as #n, or declined and why. A session that can't open an issue lists the proposals in its hand-over. The review runs once: its comment keeps the job from running after your push. To run it again, delete that comment and push (without `gh`, the user deletes it).
+- **Refactoring proposals** (the comment "Refactoring review", at most three), unless a reply already answers them: check each against the code. Decline one that isn't true there, one for copies that don't change for the same reason, and one you're unsure of: an issue is for a refactoring worth doing. Small and part of the change: fix it. The rest: search the issues labelled `refactor`, open and closed, and file what is new with `gh issue create --label refactor` (without `gh`, the MCP tool, with the same label). Then one reply on the pull request, per proposal: fixed, filed as #n, or declined and why. A session that can't open an issue lists the proposals in its hand-over. The review runs once: its comment keeps the job from running after your push. To run it again, delete that comment and push (without `gh`, the user deletes it).
 - **Conflict** (another pull request merged first): merge `origin/main` into the branch; no rebase or force-push.
 - **A failed attempt** (the work was wrong, not a slip in the brief): retry once one tier up ("Models"; from strong, that is strongest), with what went wrong in the brief. Already on the strongest tier: stop and tell the user. No endless loops.
 
