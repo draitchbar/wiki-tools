@@ -15,7 +15,7 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 
 **The guard marker and the canary.** The context holds `Wiki guard: active (<commit>)`, ahead of the wiki-conventions part's heading (the parts may arrive in any order, so not always at the top). Nothing proves the guard runs before a session starts; the wiki's CLAUDE.md rule has the first call be the canary, and the skills that read a source (`bind-reader`, `ingest`) also run `{wiki} guard-canary <nonce>` once per session and stops unless the output holds the guard's own refusal message (`guard canary: the guard ran and refused this call`).
 
-**Reader selection and the probe.** Every skill that reads a tool-neutral source (`ingest`, unattended too, `audit`, `research`, a re-read in `clarify`) first looks up the bound tools in the session's tool list, runs `{wiki} sources select <key> [<name>...]` with the names it found, and makes the probe call it prints, before any state, cursor or cache change (`plugins/wiki/skills/ingest/reader-selection.md`, `docs/adr.md` 12). Exit 4, no reader in this session, skips the source with nothing changed; a probe error is a failed Check; from then on only the printed items are called.
+**Reader selection and the probe.** Every skill that reads a tool-neutral source (`ingest`, unattended too, `audit`, `research`, a re-read in `clarify`) first looks up the bound tools in the session's tool list, runs `{wiki} sources select <key> [<name>...]` with the names it found, and makes the probe call it prints, before any state, cursor or cache change (`plugins/wiki/skills/ingest/reader-selection.md`, `docs/adr.md` 12). Exit 4, no reader in this session, skips the source with nothing changed; a probe error is a failed Check; from then on only the printed items are called. The steps are a file the skills read, not part of the schema, whose parts are near the size limit for a session's context.
 
 **Nobody to answer** (a headless or autopilot run, or a question answered "the user is not available"): the run is unattended, as `/wiki:ingest --unattended` is: each question is deferred to `open-questions.md`, nothing that needed the answer is written, and the run reports the open questions (`plugins/wiki/schema/wiki-conventions.md`).
 
@@ -32,6 +32,24 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 | `/wiki:lint` | Health-checks the wiki; details below. | you |
 | `/wiki:audit <page> …` | Fact-checks pages against their sources, one or more per run; details below. | you |
 | `/wiki:commit-themes` | Commits the wiki's changes as one commit per theme. Never pushes. | you |
+
+## Unattended ingest
+
+Why `/wiki:ingest … --unattended` and `open-questions.md` work as they do (`docs/adr.md`, 12):
+
+- **Closing a question:** in any ingest, material that settles an `unclear` or `conflict` question closes it. A `filing` question needs your answer; a `suspicious` one needs `/wiki:clarify`.
+- **An answer you type into the file** (`answer: …`) is applied only by `/wiki:clarify`. While that edit is uncommitted, unattended runs refuse to start.
+- **Fixed bullets per question,** so that scripts can count them.
+- **No source name in an ID:** commit messages carry the IDs, and the guard refuses those words.
+- **The skills are prose:** a live run checks them, not the tests.
+
+## Research
+
+Why `/wiki:research` runs as it does (`docs/adr.md`, 5; what a run does: `docs/sources.md`, "Research types"):
+
+- **Model and effort:** the agents run on the session's model at medium effort, so start the session on the strongest model it offers. A smaller model or low effort gave thinner and some wrong answers. A cheaper setup must cost at least 15% less at equal quality.
+- **No code index:** searches scoped to a few paths, and leaving bulk files out, are the fix for slow searches. An index must save at least 25% of the time or cost at equal quality.
+- **If an index comes,** it only gives leads. It is built in the cache, never in the clone. The names kept for it are in the `codebase` contract's Caveats.
 
 ## Lint and audit
 

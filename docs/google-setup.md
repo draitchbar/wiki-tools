@@ -189,5 +189,14 @@ Copilot keeps the secret and the sign-in in its own store, Claude Code in the sy
 | You have to sign in again every week | The project isn't in Personal mode. Create the client again with the link in step 1. |
 | Denied tools show up again in Claude Code | `.claude/settings.json` isn't valid JSON (often a comma after the last item), so Claude Code ignores the whole file. Fix it and start `claude` again. |
 
+## Why this route
+The decision is `docs/adr.md`, 26. Not taken:
+
+- **Only the claude.ai connectors:** they exist only in Claude, so Copilot needs another route.
+- **A reader over the `gwscli` CLI:** a closed program that calls itself unstable, with a hook and a guard word in every wiki.
+- **A reader plugin of our own** for the same servers: its code would do the paging and remove duplicates, which the model does now, but it is about 6,000 lines to maintain.
+
+No tool shows the access Google granted, so a source's Check reports read-only as not verified: it rests on the sign-in page, the deny rules and, in Copilot, the tool filter.
+
 ## What has been checked
 2026-12-19 and 20, with personal accounts: all four servers in Copilot CLI 1.0.129 and Claude Code on Linux, with no new sign-in the next morning; Gmail in Copilot CLI on Windows. 2026-12-24: Drive in Claude Code on Windows (added at user scope, signed in read-only, its write tools denied). Not checked: the one-page setup in step 1, which is from Google's guide (the projects used here were set up by hand, with the same settings).

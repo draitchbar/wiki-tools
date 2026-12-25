@@ -184,6 +184,8 @@ The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new pl
 - **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path.
 - **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/guard.md`, "Source denies" and "Settings denies").
 
+Not taken: start commands for a wiki session (`docs/adr.md`, 21). They were built, with a check before the start and a live test that the guard refuses a call, and removed: about 2,000 lines, and a profile function and an environment variable on each machine, all for unattended Copilot runs. Every start, Claude Code's with `--dangerously-skip-permissions` included, relies on the guard's marker and canary in the session (`docs/guard.md`, "How the guard works").
+
 Why `wiki.py copilot-allows` works as it does (what it does: `docs/setup.md`, "Copilot only", step 6):
 
 - The user runs it in a terminal, not a hook or the session: Copilot's `permissions-config.json` is protected from the session, so the command refuses to run inside one.
@@ -226,6 +228,22 @@ How they are set up: `docs/setup.md`, "Cloud sessions". The other ways, not take
 - **Server-managed settings:** a personal wiki has no organisation.
 - **`claude plugin marketplace add` in the setup script:** it worked in a trial and was not taken further, since the guard refuses commands naming `.claude/plugins`. The call form passes there now, but the self-update follows only a git clone.
 - **GitHub Copilot's cloud agent:** its docs speak against plugin hooks running in its sandbox, and a hook that times out lets the call through. It has no manual-only skills and no Gmail or Drive connectors.
+
+**For the plugin's self-update** ([decision 19](adr.md)):
+
+- **A copy of the plugin refreshed from the clone:** about three times the code, for what a fast-forward does.
+- **A commit pinned in each environment:** a manual step per release and environment, for a plugin that changes often.
+- **Following another branch:** dropped for now.
+- **A hook in each wiki:** upkeep per wiki, and a project hook would write outside the wiki.
+- **A check on every tool call:** a network call would slow and destabilise each one, and swap files under a running session.
+
+**For OneNote in a routine** ([decision 24](adr.md)):
+
+- **GitHub Actions with the state in `actions/cache`:** a second cloud runtime, more setup, a credential in a cache.
+- **A script with OIDC and Azure Key Vault:** an Azure subscription and four resources.
+- **A token broker you host:** later (`docs/roadmap.md`).
+- **Its state in a top-level `state/` folder:** it isn't content, so every unattended save would wait on a holding branch.
+- **Its state in `.claude/sources/state/`:** protected, so a session can't write it.
 
 ## Tests
 
