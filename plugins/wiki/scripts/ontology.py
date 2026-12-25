@@ -393,21 +393,21 @@ def op_show(root: str, args: list[str]) -> int:
 
 class Command(NamedTuple):
     most: int | None  # arguments, None for any number
-    options: tuple[str, ...]
     run: Callable[[str, list[str]], int]  # of the root and the arguments
+    takes_options: bool = False  # run checks which ones
 
 
 COMMANDS = MappingProxyType({
-    "check": Command(None, (), _check),
-    "show": Command(1, (), op_show),
-    "migrate": Command(None, ("--moves", "--apply"), _migrate)})
+    "check": Command(None, _check),
+    "show": Command(1, op_show),
+    "migrate": Command(None, _migrate, takes_options=True)})
 
 
 def _main(argv: list[str]) -> int:
     command = COMMANDS.get(argv[0] if argv else "")
     args = argv[1:]
     if (command is None or (command.most is not None and len(args) > command.most)
-            or any(a.startswith("-") and a not in command.options for a in args)):
+            or (not command.takes_options and any(a.startswith("-") for a in args))):
         sourcelib.err(USAGE)
         return 2
     root = sourcelib.toplevel(os.getcwd())
