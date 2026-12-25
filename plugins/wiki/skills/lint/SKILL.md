@@ -36,7 +36,7 @@ For each cluster under "Clusters for contradiction checks", dispatch a subagent,
 > - `note`: a problem within one page that none of the types above covers (e.g. a page that contradicts itself, or a broken table). Only what is worth fixing.
 > Return findings only, never page bodies.
 
-Then run **one more subagent across clusters** with `wiki/index.md` and the pages it names in the folders that hold the wiki's key figures, decisions or statuses (from CLAUDE.md's "Pages" section, e.g. the types that carry `status_as_of`; skip this pass if there are none). Ask it the same question, limited to contradictions between the index tables and those pages, and between figures that the same pages repeat. Tell it to leave out the index's Updated dates: Phase 1 checks those.
+Then run **one more subagent across clusters** with `wiki/index.md` and the pages it names in the folders that hold the wiki's key figures, decisions or statuses (from CLAUDE.md's "Pages" section, or, when the wiki has an `ontology.md`, from `{wiki} ontology show`; e.g. the types that carry `status_as_of`; skip this pass if there are none). Ask it the same question, limited to contradictions between the index tables and those pages, and between figures that the same pages repeat. Tell it to leave out the index's Updated dates: Phase 1 checks those.
 
 Deduplicate the findings in your own context. Then **spot-check** them before they go in the report: for each finding, open the quoted lines on both pages (Read with an offset) and confirm the pages really say that. Subagents misread dates, clause references and citation paths. Drop or correct what doesn't hold, and list each dropped finding under "Dropped after spot-checks" in the report, with what the page really says.
 

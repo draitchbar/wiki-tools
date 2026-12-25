@@ -81,10 +81,13 @@ def test_only_save_and_ingest_run_save():
 def test_conflict_rules_in_one_place():
     save = (SKILLS / "save" / "SKILL.md").read_text(encoding="utf-8")
     rules = save[save.index("## Conflicts"):]
-    for f in ("`raw/sync-log.md`", "`open-questions.md`", "`wiki/index.md`", "Anything else"):
+    for f in ("`raw/sync-log.md`", "`open-questions.md`", "`wiki/index.md`", "`ontology.md`", "Anything else"):
         assert "| %s" % f in rules or "| Pages under `wiki/`, %s" % f in rules, f
     assert "| merge |" in rules and "git commit --no-edit" in rules
     assert "same date: keep the remote's state lines" in rules
+    model = next(ln for ln in rules.splitlines() if ln.startswith("| `ontology.md`"))
+    assert "always in an unattended run: `git merge --abort`" in model
+    assert "Never migrate before the merge commit" in model
     ingest = (SKILLS / "ingest" / "SKILL.md").read_text(encoding="utf-8")
     assert "skills/save/SKILL.md" in ingest and "**Conflicts**" in ingest
     assert "| `raw/sync-log.md` |" not in ingest, "the rule table lives in the save skill only"
