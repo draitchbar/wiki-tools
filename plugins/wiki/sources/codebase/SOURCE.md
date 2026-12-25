@@ -133,3 +133,19 @@ Not supported.
 - Line numbers come from the wrappers; a citation typed by hand may point at the wrong lines (`verify` catches ranges past the end, not wrong ones).
 - The wrappers need no Git Bash: they run from any shell, and git runs a credential helper with its own `sh`. On Windows a root may be written `C:/src/...`, `~/src/...` or `/c/src/...`.
 - Not supported yet: a cache clone or worktree for another branch, a code graph (a `graph` setup step, and the operations graph-query/path/explain); see wiki-tools' docs/roadmap.md (parked: a code index).
+
+## Data model
+Suggestions for `/wiki:init` only. The wiki's model is `ontology.md` (or CLAUDE.md "Pages" without one); never use a type below that it doesn't have.
+
+Keep a term only when a competency question that needs it is adopted.
+
+| Term | Kind | Needed by |
+|---|---|---|
+| `component` (a module, service or library, by its build unit) | type | every question below |
+| `depends_on` ↔ `used_by` (component → component) | relation | "What depends on <component>?" (`--page`, incoming `used_by`) |
+| `interface` (an API, endpoint, event or file format the code exposes); `exposes` ↔ `exposed_by` (component → interface) | type, relation | "Which component exposes <interface>, and what uses it?" |
+| `data-entity` (a table, schema or message type); `job` (a scheduled or triggered run); `reads` ↔ `read_by` and `writes` ↔ `written_by` (component or job → data-entity) | types, relations | "What reads or writes <table>?" (`--page`, incoming `read_by`, `written_by`) |
+| `decision` (why the code is as it is: an ADR, a PR's reasoning); `explains` ↔ `explained_by` (decision → component, interface, data-entity) | type, relation | "Which decisions explain <component>?" (query: type `decision`, has `explains`); "Why is it built this way?" is for the model to answer from those pages |
+| `owned_by` ↔ `owns` (component, job → the wiki's `person` or `team` type) | relation | "Who owns <component>?"; offered only when the wiki has a `person` or `team` type, or the user adds one with it; otherwise left out with its question |
+
+A code graph is out of scope: pages hold what a research run learned, with citations at a pinned SHA. A type per class or file would go stale with every commit and duplicate what code tools already show.

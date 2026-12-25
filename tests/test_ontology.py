@@ -5,15 +5,17 @@ show` on the made-up wiki in tests/ontology-wiki, recorded byte for byte."""
 import copy
 import dataclasses
 import json
+import re
 
 import ontology
+import ontology_rules
 import pagelib
 import pytest
 import sourcelib
 import wikitext
 from ontology import OntologyError
 
-from conftest import TESTS, copytree, git, posix, recorded, write
+from conftest import PLUGIN, TESTS, copytree, git, posix, recorded, write
 
 WIKI = TESTS / "ontology-wiki"
 RECORDS = TESTS / "fixtures" / "ontology"
@@ -457,3 +459,38 @@ def test_fixture_pages(model):
             assert raw[name].value == "" and all(i.startswith('"[[') and i.endswith(']]"') for i in raw[name].items), path
             targets = wikitext.links_of("\n".join(props[name]))
             assert {types[x] for x in targets} <= set(model.targets(name, t.name)), path
+
+
+# --- the model codebase's contract suggests -------------------------------------
+
+# The names of the table in codebase's `## Data model`: change them together.
+SUGGESTED_TYPES = ("component", "interface", "data-entity", "job", "decision")
+SUGGESTED_RELATIONS = {  # name: (inverse, target types, the types that list it)
+    "depends_on": ("used_by", ["component"], ["component"]),
+    "exposes": ("exposed_by", ["interface"], ["component"]),
+    "reads": ("read_by", ["data-entity"], ["component", "job"]),
+    "writes": ("written_by", ["data-entity"], ["component", "job"]),
+    "explains": ("explained_by", ["component", "interface", "data-entity"], ["decision"]),
+    "owned_by": ("owns", ["person"], ["component", "job"]),
+}
+
+
+@pytest.mark.checks("ontology/codebase-suggestion")
+def test_codebase_suggestion():
+    """A wiki can take every suggested name: each passes the name patterns, and
+    all are distinct from each other and from the built-ins."""
+    contract = (PLUGIN / "sources/codebase/SOURCE.md").read_text(encoding="utf-8")
+    section = contract.split("\n## Data model\n")[1].split("\n## ")[0]
+    terms = "".join(line.split("|")[1] for line in section.split("\n") if line.startswith("| `"))
+    names = [*SUGGESTED_TYPES, *SUGGESTED_RELATIONS, *(r[0] for r in SUGGESTED_RELATIONS.values())]
+    # `person` and `team` are the wiki's own types, which the table only points at.
+    assert set(re.findall("`([^`]+)`", terms)) == {*names, "person", "team"}
+
+    types = {t: {"def": "d", "folder": t, "required": [],
+                 "optional": [name for name, (_, _, by) in SUGGESTED_RELATIONS.items() if t in by]}
+             for t in (*SUGGESTED_TYPES, "person")}
+    relations = {name: {"def": "d", "to": to, "inverse": inverse}
+                 for name, (inverse, to, _) in SUGGESTED_RELATIONS.items()}
+    relations["supersedes"] = {"def": "d", "to": "same", "inverse": "superseded_by"}
+    assert ontology_rules.problems({"format": 1, "version": 1, "fields": {}, "relations": relations,
+                                    "types": types, "deprecated": {}, "cqs": []}) == ()

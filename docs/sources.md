@@ -175,7 +175,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 ### codebase
 
-**The wiki reads** a git clone of a repository, and its pull requests and issues if you want. It is researched per question, not ingested: `/wiki:research <key> "<question>"`.
+**The wiki reads** a git clone of a repository, and its pull requests and issues if you want. It is researched per question, not ingested: `/wiki:research <key> "<question>"`. Its contract also suggests a data model for code (components, interfaces, decisions), which `/wiki:init` may offer.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
@@ -405,7 +405,7 @@ The rest of this page is reference. The wiki skills know no particular source. T
 
 - **Source type**: a `SOURCE.md` contract. The template, `plugins/wiki/templates/source-type/SOURCE.md`, explains each field.
   - **Frontmatter** (flat, bash-parseable): access kind, platforms, the parameters an instance must supply, the state it needs, `cite_prefix`, allowed read and bookkeeping tools, forbidden tools, guard words and wrapper scripts. A tool-neutral one may add `probe` (what a session tests first) and `cursor_groups` (operations that stand or fall together).
-  - **Body:** one section per operation, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, **Resolve citation**, plus **Caveats**.
+  - **Body:** one section per operation, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, **Resolve citation**, plus **Caveats**. Optional: **Data model**, page types, relations and competency questions that `/wiki:init` may offer; they are suggestions, not the wiki's model.
 - **Standard types** live in `plugins/wiki/sources/<type>/`: `gmail`, `google-drive`, `ms-teams`, `jira`, `proton-files`, `local-folder`, `codebase`, `onenote`.
 - **Local types** live in a wiki's `.claude/sources/types/<type>/`. They have no test harness, and can't reuse a standard type's name.
   - They may ship wrapper scripts. New ones are Python, stdlib only, using the shared checks of `wrapperlib.py`, and are run as `wiki.py run <type> <wrapper>.py`, as the standard `local-folder`'s `read.py` is.
