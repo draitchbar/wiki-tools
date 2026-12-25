@@ -234,7 +234,8 @@ ignore = ["E501", "C408", "UP036"]  # UP036: the version gates are deliberate (4
 | 26 Google | 326, now cut | `docs/google-setup.md` |
 | 18 save | 557, now cut | `docs/skills.md` |
 | 27 save; 12; 5 | 215 (under the limit); 354, 440, now cut | `docs/skills.md` |
-| 13 agent flows | 448 | `docs/agent-pr-flow.md` |
+| 13 agent flows; 14 | 448; 231 | `docs/agent-pr-flow.md` |
+| 15; 8, 9 | 307; 240, 268 | `docs/development.md` |
 
 Dates, measurements and pull request numbers go: they are in git.
 

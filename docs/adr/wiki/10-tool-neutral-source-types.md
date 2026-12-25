@@ -4,8 +4,8 @@
 **Why.** The contracts used to name one connector's tools. When that connector was replaced, every wiki with the source stopped until the contract changed; another connector, server, CLI or reader plugin would each have needed a new type. What a type defines (scopes, cursor, citations) doesn't depend on the tool.
 
 **Consequences.**
-- The guardrail is weaker until an instance is bound: the denies for a reader's write tools come from the instance, not the type. An unbound instance can't ingest, and its denies are installed before any test call.
-- Read-only rests on the connection's scope and those denies. Where no tool shows the scope, Check reports read-only as not verified.
+- The guardrail is weaker until an instance is bound: the denies for a reader's write tools come from the instance, not the type. An unbound instance can't ingest, and binding installs its denies before the reader's first test call.
+- Read-only rests on the connection's scope and those denies. Where no tool shows the scope, a source's Check reports read-only as not verified.
 - Such a contract can't declare a write to its source. So Gmail is read-only: the wiki records what was ingested, instead of a label in Gmail.
 - One exception names a tool: the `proton-files` contract denies and guards the `proton-drive` CLI.
 - Details: `docs/sources.md`, "Types and instances" and "Reader binding".

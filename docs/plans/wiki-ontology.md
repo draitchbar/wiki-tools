@@ -40,7 +40,7 @@ The owner's decisions (2026-12-13):
 Grading: the gate (meets the above and the repo rules), then maintenance 50%, requirements 30%, ease of setup 20%.
 
 **Two decisions bent, with reason** (the owner sees both at hand-back):
-- Decision 5 put the change procedure "in the schema". Every file in `schema/` is loaded into each session (`tests/test_session_start.py:250-253`) and wiki-layout is at 8,991 of its 9,000 bytes, so the procedure is a plugin file the skills read (`skills/init/data-model.md`); the schema keeps the rule and a pointer, as for `reader-selection.md` (`docs/skills.md`, "Unattended ingest").
+- Decision 5 put the change procedure "in the schema". Every file in `schema/` is loaded into each session (`tests/test_session_start.py:250-253`) and wiki-layout is at 8,991 of its 9,000 bytes, so the procedure is a plugin file the skills read (`skills/init/data-model.md`); the schema keeps the rule and a pointer, as for `reader-selection.md` (`docs/skills.md`, "Reader selection and the probe").
 - Decision 7 said "no guard change". A session may run only the commands in the guard's `MODEL_CALLABLE` (`guard.py:465-466`, refused at `:1411`), so the set gains `ontology` and `query`: an allowlist addition, no protection changed. `ontology migrate --apply` is the second model-callable command (after `save`) that rewrites tracked wiki pages; it only does what the model may already do with Edit and `git mv`. The commit and `docs/guard.md` say so.
 
 ## The design in brief

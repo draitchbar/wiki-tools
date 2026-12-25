@@ -4,8 +4,8 @@
 **Why.** OneNote had to be ingested with the user's machine off, and routines already ran the connector sources. Each cloud machine starts with an empty cache, while `raw/` is saved (18). Refused: GitHub Actions (a second cloud runtime, a credential in a cache); Azure Key Vault (a subscription and four resources); a OneNote-only state command (against 2).
 
 **Consequences.**
-- A token the model can reach is accepted only for a dedicated app that holds only `Notes.Read`, with the risk written down.
-- Accepted: any process in the session can use the token through the proxy; the guard's refusal is only a guardrail (3).
+- A token the model can reach is accepted only for a dedicated app that holds only `Notes.Read` and `offline_access`, with the risk written down.
+- Accepted: any process in the session can redeem the token through the proxy and get a new one; the token-endpoint deny is only a guardrail (3).
 - Accepted: the reader isn't pinned. What is merged to its `main` handles the token from the environment's next rebuild.
-- Untested: that revoking the token cuts off the cloud.
+- Untested: revoking the token.
 - Details: `plugins/wiki/cloud/SETUP.md`, "Reader plugins"; state: `docs/sources.md`, "OneNote reader"; other routes: `docs/setup.md`, "Cloud sessions".
