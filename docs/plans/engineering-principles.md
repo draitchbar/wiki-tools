@@ -33,7 +33,7 @@ Each lands in the pull request that makes it true ("Delivery").
 **Why.** The decisions had grown to 15,500 words in one file and were no longer read. A comment that restates the code or records an old change goes stale and hides the comments that matter. About a hundred files cite the numbers, so they stay.
 
 **Consequences.**
-- Tests check the word limit (older decisions have ceilings that only go down), the index, the TL;DRs or contents lists and the diagrams of the named parts (`tests/test_docs.py`).
+- Tests check the word limit, the index, the TL;DRs or contents lists and the diagrams of the named parts (`tests/test_docs.py`).
 
 ### 29. Engineering principles, checked by machine first (new, general)
 **Decision.** Three principles hold for all code. *Single responsibility:* gather what changes for the same reason, separate what doesn't. *Separation of concerns:* named layers with one import direction. *DRY:* one home for each piece of knowledge; code that only looks alike and changes for different reasons stays apart. Nothing is split for a number alone. Refactor what you touch; what doesn't fit the change becomes an issue labelled `refactor`. What lint or a test can check blocks the pull request; the rest is review. A refactoring review, a CI job of its own, reads beyond the diff once a pull request is ready and posts at most three ranked proposals; it never blocks.
@@ -73,7 +73,6 @@ Each lands in the pull request that makes it true ("Delivery").
 
 **Consequences.**
 - `RUF100` flags a `noqa` no longer needed.
-- Decisions use the same ratchet for their length (28).
 - What is left to split: `docs/plans/code-size.md`.
 
 ### 6. Tests: unit, functional, end to end (rewritten, general)
@@ -94,7 +93,7 @@ This settles the clash between today's 6 (every case through `main(argv)`) and 2
 - **14:** the review leaves duplication and responsibility to the refactoring review, and flags a raised ceiling or a new exception without a reason.
 - **15:** mypy runs on the folders, not a list of files.
 
-In 13 and 14 the clause is paid for by a cut, so their word ceilings don't rise.
+In 13 and 14 the clause is paid for by a cut, so they don't get longer.
 
 ### Other files
 - **`AGENTS.md`** (8,190 of at most 8,191 bytes today, `tests/test_agent_files.py`): the list of module names in the first rule becomes "the modules in `plugins/wiki/scripts/`", which pays for a "Principles" line in place of "Python style and size": *Principles (`docs/adr.md`, N; `docs/development.md`, "Principles"): a command is a model returning values, a thin controller (`main`) and a view for a report; pure functions by default, I/O at the edges; an expected outcome is a return value, not an exception; names over comments, history in the commit; refactor what you touch, a `refactor` issue for the rest. Comprehensions, higher-order functions and method chains for pure transforms; loops for I/O, state or ordered validation. Bash: builtins first. Guard: no style-only rewrites.* (N is "16, 22 and 28-30", left out here because a test refuses a reference to a decision not yet written.) In "Agents": *MCP tools may open PRs and the refactoring review's `refactor` issues, comment and close issues, nothing more*. In "Plans": *Decisions behind what is built: one file each under `docs/adr/`, added when the work is done*, and the list after "lists every plan" goes. With exactly these words the file ends at 8,171 bytes, 20 below the limit, so a longer wording needs a cut.
@@ -217,7 +216,7 @@ ignore = ["E501", "C408", "UP036"]  # UP036: the version gates are deliberate (4
 - **General:** 6, 7, 8, 9, 13, 14, 15, 16, 22, 28, 29, 30. **Wiki:** the other eighteen.
 - **Index:** `docs/adr.md` keeps its intro and has two tables, each row linking its file. Every `docs/adr.md, N` (about 300 in 107 files, 30 of them in the plugin) stays true, since they are text, not links.
 - **One mechanical move** of all 27, text unchanged, so the page is short at once and only one format exists. Then the long ones are cut, one pull request each or a few together: 3 and 11 first, then 25, 23, 20, 4, 17, 2, 18 and the rest.
-- **`tests/test_adr_refs.py`** reads the files: numbers without gaps across both folders, the index equal to the files, every reference resolving, and at most 220 words without the heading and diagrams ("about 200" with a margin). Longer ones have a ceiling, within 20 words of their size; a decision after 27 can't have one. `tests/test_agent_files.py` looks for model names in the new files.
+- **`tests/test_adr_refs.py`** reads the files: numbers without gaps across both folders, the index equal to the files, every reference resolving, and at most 220 words without the heading and diagrams ("about 200" with a margin). While the long ones were being cut, each had a ceiling; none is left. `tests/test_agent_files.py` looks for model names in the new files.
 
 | Decision | Words | Its detail goes to |
 |---|---|---|
@@ -234,8 +233,8 @@ ignore = ["E501", "C408", "UP036"]  # UP036: the version gates are deliberate (4
 | 26 Google | 326, now cut | `docs/google-setup.md` |
 | 18 save | 557, now cut | `docs/skills.md` |
 | 27 save; 12; 5 | 215 (under the limit); 354, 440, now cut | `docs/skills.md` |
-| 13 agent flows; 14 | 448; 231 | `docs/agent-pr-flow.md` |
-| 15; 8, 9 | 307; 240, 268 | `docs/development.md` |
+| 13 agent flows; 14 | 448; 231, now cut | `docs/agent-pr-flow.md` |
+| 15; 8, 9 | 307; 240, 268, now cut | `docs/development.md` |
 
 Dates, measurements and pull request numbers go: they are in git.
 
@@ -257,7 +256,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 5 | Ruff R3. Built | 4 |
 | 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut. Built | 2, 5 |
 | 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP. Built | 6 |
-| 8 on | The long decisions cut. All of `docs/adr/wiki/` built; left: 8, 9, 13, 14 and 15 | 1 |
+| 8 on | The long decisions cut. Built | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 
 - **Against other plans:** the ontology's P1 and P2 were built first (the owner, 2026-12-24), written to these rules: their modules (`pagelib`, `ontology`, `ontology_rules`, `ontology_check`, `query`, `query_view`) get rows in `LAYERS`, and `pagelib` already holds `links_of`. The rest of `docs/plans/code-size.md` keeps its order; its phase 4 converts the formatting first and adds rows to `LAYERS`.
@@ -269,7 +268,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 ## What goes, what comes
 - **Goes:** about 10,000 words of decisions, over time; eight copies of `--plugin` parsing and five contract blocks; the change log in `tests/test_code_size.py`; `mypy.ini`'s file list; `AGENTS.md`'s module list; the import bans in `test_shared_helpers.py`.
 - **Comes:** two test files (about 310 lines), `tests/ruff.toml`, `wikitext.py`, one CI job, three decisions.
-- **To look after:** `LAYERS`, `ALLOWED`, the standard-library list for pure modules, the ceilings (module lines, and about 21 decisions at the start), the `UP031` lists, the diagram list, and about 50 `noqa`s with a reason, about half of them in the guard.
+- **To look after:** `LAYERS`, `ALLOWED`, the standard-library list for pure modules, the ceilings (module lines), the `UP031` lists, the diagram list, and about 50 `noqa`s with a reason, about half of them in the guard.
 
 ## Risks
 | Risk | Answer |
@@ -278,7 +277,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | The ADR move collides with open pull requests | One mechanical pull request, merged the same day |
 | The proposals are noise or flood the issues | Three at most, two duplicate checks, the trial before merge |
 | The structure test gives false confidence | Its gaps are listed; the refactoring review covers them |
-| Ceilings never come down | The roadmap item stays open until the long decisions are cut |
+| Ceilings never come down | The decisions' are gone, all cut; the modules' come down with delivery 9 and `docs/plans/code-size.md` |
 
 ## Review outcomes
 Round 1 (two blockers, six majors, thirteen minors; all accepted):

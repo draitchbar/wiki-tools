@@ -4,4 +4,4 @@
 **Why.** The decisions had grown to 15,500 words in one file and were no longer read. A comment that restates the code or records an old change goes stale and hides the comments that matter. About a hundred files cite the numbers, so they stay.
 
 **Consequences.**
-- Tests check the word limit (older decisions have ceilings that only go down) and the index (`tests/test_adr_refs.py`), the TL;DRs, the tables of contents and the diagrams of the named parts (`tests/test_docs.py`).
+- Tests check the word limit and the index (`tests/test_adr_refs.py`), the TL;DRs, the tables of contents and the diagrams of the named parts (`tests/test_docs.py`).

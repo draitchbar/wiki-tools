@@ -5,5 +5,4 @@
 
 **Consequences.**
 - `RUF100` flags a `noqa` no longer needed.
-- Decisions use the same ratchet for their length (28).
 - What is left to split: `docs/plans/code-size.md`.
