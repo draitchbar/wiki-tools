@@ -65,6 +65,7 @@ import contract
 import copilot_allows
 import guard_copilot
 import lint
+import lint_model
 import reader_checks
 import readers
 import save
@@ -113,7 +114,7 @@ def _read_lines(path: str) -> list[str]:
 
 def _grep_lines(path: str) -> list[str]:
     """The lines grep sees: the last one even without a newline."""
-    return lint.text_lines(read_text(path))
+    return lint_model.text_lines(read_text(path))
 
 
 def _ok_date(v: str) -> bool:
@@ -602,7 +603,7 @@ class Check:
         if os.path.isdir(root + "/wiki"):
             # Read below only when n is not None, so after log_history returned;
             # bound on every path all the same.
-            hist: list[lint.LogEdit] = []
+            hist: list[lint_model.LogEdit] = []
             why = ""
             try:
                 hist = lint.log_history(root)

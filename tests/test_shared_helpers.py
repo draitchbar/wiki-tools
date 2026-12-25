@@ -24,6 +24,7 @@ import guard
 import hookjson
 import install_source
 import lint
+import lint_model
 import ocr
 import pytest
 import save
@@ -58,7 +59,7 @@ def repo(tmp_path):
 @pytest.mark.checks("shared/lower")
 def test_lower():
     assert hookjson.lower("ABC xyz Æ Å İ") == "abc xyz Æ Å İ"
-    assert lint.lower is hookjson.lower
+    assert lint_model.lower is hookjson.lower
 
 
 @pytest.mark.checks("shared/read-text")

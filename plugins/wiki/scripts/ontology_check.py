@@ -27,7 +27,7 @@ from typing import NamedTuple
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import lint
+import lint_model
 import ontology
 import pagelib
 import sourcelib
@@ -140,9 +140,9 @@ def _untyped(text: str, has_frontmatter: bool, type_name: str) -> str:
 def _page(path: str, text: str, waiting: frozenset[str]) -> Page:
     raw = pagelib.raw_props(text)
     type_name = pagelib.unquoted(raw["type"].value) if "type" in raw else ""
-    has_frontmatter, facts, sources = lint.facts(text)
+    has_frontmatter, facts, sources = lint_model.facts(text)
     untyped = _untyped(text, has_frontmatter, type_name)
-    lacks = tuple(k for k in lint.missing_fields(facts, sources) if k != "type") if has_frontmatter else ()
+    lacks = tuple(k for k in lint_model.missing_fields(facts, sources) if k != "type") if has_frontmatter else ()
     marked = dict.fromkeys(m.group(1) for m in sourcelib.MARKER.finditer(text))
     return Page(path, raw, pagelib.props(text), type_name, untyped, untyped != _UNCLOSED and not facts["type"], lacks,
                 tuple(q for q in marked if q in waiting))

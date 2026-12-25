@@ -23,7 +23,7 @@ flowchart TD
   guard["guard: guard.py"]
   copilot["guard, Copilot: guard_copilot.py"]
   contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py"]
   entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
 ```
 
@@ -95,7 +95,8 @@ plugins/wiki/
     sync_status.py                `wiki.py sync-status`: staleness report from raw/sync-log.md, the open questions' count, with an ontology.md its types and a hint to review it, and with saving on the `unsaved:` line for local commits to paths needing permission (also the SessionStart status hook)
     ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
-    lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only)
+    lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only); reads the wiki, git and the clock
+    lint_model.py, lint_view.py   lint's rules, from the pages' texts to findings, and the report's wording and section order; pure
     wikitext.py                   the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
     pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands
     ontology.py                   `wiki.py ontology check|show|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
