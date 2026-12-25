@@ -42,6 +42,8 @@ INPUTS = {
     # result, missing = padding and CRLF plain base64 decode too.
     "wrapped.json": '{"content":"%s\\n%s"}' % (B64[:20], B64[20:]),
     "two.json": '{"content":"%s","x":{"content":"QQ=="}}' % B64,
+    # A string that isn't whole JSON gives nothing, and the others still count.
+    "nested-cut.json": json.dumps([{"content": "QQ=="}, '{"content":"%s%s"' % (B64, B64), {"content": B64}]),
     "cut.json": '{"content":"%s' % B64,
     "nopad.b64": B64.rstrip("="),
     "crlf.b64": B64 + "\r\n",
@@ -434,20 +436,20 @@ def test_core_saved_output(tmp_path, short_names_tmp, monkeypatch):
     monkeypatch.setattr(tempfile, "gettempdir", no_temp)
     for k, v in (("TMPDIR", first), ("TEMP", second), ("TMP", first)):
         monkeypatch.setenv(k, posix(v))
-    tried = []
-    assert os.path.samefile(decode_download.saved_output(SAVED, tried), second / SAVED)
+    got, tried = decode_download.saved_output(SAVED)
+    assert os.path.samefile(got, second / SAVED)
     assert (tried, asked) == ([posix(first), posix(second)], [])
     write(first / SAVED, "y")
-    assert os.path.samefile(decode_download.saved_output(SAVED, []), first / SAVED)
-    tried = []
-    assert decode_download.saved_output(SAVED.replace("0123", "4567"), tried) is None
+    assert os.path.samefile(decode_download.saved_output(SAVED)[0], first / SAVED)
+    got, tried = decode_download.saved_output(SAVED.replace("0123", "4567"))
+    assert got is None
     assert (tried, asked) == ([posix(first), posix(second)] + ([] if IS_WIN else ["/tmp"]), [1])
     alias = _alias(first, tmp_path)
     if alias is None:
         # CI must not lose this unseen.
         (pytest.fail if os.environ.get("CI") else pytest.skip)("no other spelling of a folder here")
     monkeypatch.setenv("TMPDIR", alias)
-    assert os.path.samefile(decode_download.saved_output(SAVED, []), first / SAVED)
+    assert os.path.samefile(decode_download.saved_output(SAVED)[0], first / SAVED)
 
 
 @pytest.mark.checks("decode-download/outside-git")

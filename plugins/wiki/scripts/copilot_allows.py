@@ -205,9 +205,8 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
     skipped)]) the wiki's allows and bindings give: the seam for a report."""
     have = _settings(root + "/.claude/settings.json")
     allows = _of(have, "allow")
-    reader: set[str] = set()
     try:
-        need = sourcelib.needed_rules(root, plugin, reader)
+        need, reader, _ = sourcelib.needed(root, plugin)
     except (sourcelib.BindingMixError, sourcelib.ConnectorsError) as e:
         raise Die(str(e)) from None
     # As sourcelib.user_rules reads it, but a file that isn't valid is refused:

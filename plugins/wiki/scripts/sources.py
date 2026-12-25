@@ -681,9 +681,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     else:
         out("misspelled keys: none")
     hs = set(have)
-    reader: set[str] = set()
-    aux: set[str] = set()
-    need = sourcelib.needed_rules(w.root, w.plugin, reader, aux)
+    need, reader, aux = sourcelib.needed(w.root, w.plugin)
     used, lines = readers.cloud_check(w.root, w.plugin, need, have)
     for ln in lines:
         out(ln)

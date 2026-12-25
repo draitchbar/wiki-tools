@@ -196,7 +196,7 @@ def _repo(key: str, op: str, arg: str) -> tuple[list[str], str, str]:
         if not LOGIN.fullmatch(u):
             raise Refused("gh_user '%s' is not a GitHub login." % u)
     git, genv = gitrepo.git_tool(), gitrepo.git_env()
-    _, top, _, _ = gitrepo.pick_root(inst, git, genv, arg if op == "pr-of" else None)
+    top = gitrepo.pick_root(inst, git, genv, arg if op == "pr-of" else None).top
     rc, o, _ = run([git, "-C", top, "remote", "get-url", "origin"], genv)
     if rc != 0:
         raise Refused("the root of '%s' has no 'origin' remote." % key)
