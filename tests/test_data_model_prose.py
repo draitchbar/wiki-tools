@@ -61,10 +61,10 @@ def test_nothing_unshipped():
 @pytest.mark.checks("data-model/needs-a-user")
 def test_needs_a_user():
     """Init's non-interactive rule (accept every recommended answer) covers
-    neither derive nor review."""
+    neither derive, nor finishing a migration, nor review."""
     rules = " ".join(_text(INIT).split("## 0.")[0].split())
     assert "accept every recommended answer" in rules
-    assert "never covers **Derive** (check mode) and **Review mode**" in rules
+    assert "never covers **Derive** and finishing a migration (check mode), nor **Review mode**" in rules
     assert "reports the offer and changes nothing" in rules
     assert "With nobody to answer" in _section(INIT, "Review mode")
     who = _text(DATA_MODEL).split("## Format")[0]
