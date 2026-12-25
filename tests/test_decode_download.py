@@ -498,7 +498,7 @@ def test_decode_home_unset(args, dd, dw):
     assert (r.rc, r.out, r.err) == (1, b"", b"decode-download: HOME is not set.\n"), r
 
 
-# The core, with plain values (docs/adr.md, 22).
+# The core, with plain values (docs/adr.md, 6).
 
 @pytest.mark.checks("decode-download/core-input-file", "decode-download/refuse-relative-empty")
 def test_core_input_file(dw, monkeypatch):

@@ -248,12 +248,13 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 3 | Ruff R1, `tests/ruff.toml`, the `UP031` lists, mypy by folder (15). Built | 1 |
 | 4 | Ruff R2, the two shared helpers. Built | 3 |
 | 5 | Ruff R3. Built | 4 |
-| 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut | 2, 5 |
+| 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut. Built | 2, 5 |
 | 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP | 6 |
 | 8 on | The long decisions cut, 3 and 11 first | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 
 - **Against other plans:** the ontology's P1 and P2 were built first (the owner, 2026-12-24), written to these rules: their modules (`pagelib`, `ontology`, `ontology_rules`, `ontology_check`, `query`, `query_view`) get rows in `LAYERS`, and `pagelib` already holds `links_of`. The rest of `docs/plans/code-size.md` keeps its order; its phase 4 converts the formatting first and adds rows to `LAYERS`.
+- **Built differently in 6:** `LAYERS` and `ALLOWED` in `tests/test_structure.py` are the current lists (`pagelib` is shared, since it reads files; `sourcelib._sink` is a sixth piece of module state; `types` is on the pure standard-library list; the test holds the 26 older `UP031` names, not their number). In 22 a `noqa` names the decision, not a reason of its own, and 3 isn't cited for `guard.py` being one file; in 16 an older finding in the guard may be exempt in `ruff.toml`; in 30 a subcommand's controller is an `op_*`.
 - **No spike:** the one open behaviour, a cloud session opening an issue through MCP, has a fallback (its hand-over).
 - **Tests of the checks:** each check is a function from source text to problems, tested with one hit and one near miss per rule, and one test that the scan finds files at all.
 - **Live checks, after 7:** the job runs once on a real pull request, also when a push cancels its first run; an agent in Claude Code and one in Copilot CLI files an issue; a cloud session opens one through MCP; what the action's token can do to issues.

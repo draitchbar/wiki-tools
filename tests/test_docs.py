@@ -18,6 +18,7 @@ TLDR_LIMIT = 120
 # A named complex part and the page that holds its diagram.
 PARTS = {
     "guard": "docs/guard.md",
+    "layers": "docs/layout.md",
     "save": "docs/skills.md",
     "source": "docs/sources.md",
 }

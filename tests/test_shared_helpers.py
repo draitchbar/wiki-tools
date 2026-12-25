@@ -644,8 +644,8 @@ def test_inline_copies(text, want):
 @pytest.mark.checks("shared/no-copies")
 def test_no_copies():
     """The shared helpers are defined once (wiki_settings.py the one home of
-    clean_env and CONFIG), nor written out inline; the guard stays off sourcelib and wiki_settings, and
-    nothing below readers.py and reader_checks.py imports them."""
+    clean_env and CONFIG), nor written out inline. Who may import whom:
+    test_structure.py."""
     own = {"hookjson.py": {"lower"}, "contract.py": {"plugin_arg"}, "wiki_settings.py": {"clean_env", "CONFIG"},
            "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
                             "contracts_of"}}
@@ -661,19 +661,6 @@ def test_no_copies():
                  for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
         assert defs & shared == own.get(f.name, set()), f.name
         assert inline_copies(tree) == inline.get(f.name, []), f.name
-    for name in ("guard.py", "guard_copilot.py"):
-        guard = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
-        mods = {a.name for n in ast.walk(guard) if isinstance(n, ast.Import) for a in n.names}
-        mods |= {n.module for n in ast.walk(guard) if isinstance(n, ast.ImportFrom)}
-        assert "sourcelib" not in mods and not {"lint", "sources", "sync_status", "wiki_settings"} & mods, name
-    # readers.py imports contract and sourcelib, reader_checks.py also
-    # readers; never the reverse (nor the guard).
-    for name, banned in (("guard.py", {"readers", "reader_checks"}), ("guard_copilot.py", {"readers", "reader_checks"}),
-                         ("contract.py", {"readers", "reader_checks"}),
-                         ("sourcelib.py", {"readers", "reader_checks"}), ("readers.py", {"reader_checks"})):
-        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
-        mods = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        assert not banned & (mods | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}), name
 
 
 @pytest.mark.checks("shared/guard-copilot-imports")

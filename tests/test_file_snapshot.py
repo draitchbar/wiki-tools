@@ -186,7 +186,7 @@ def test_story(fs):
     assert fss("teams", "compare")[1] == 1
 
 
-# The core, with plain values (docs/adr.md, 22).
+# The core, with plain values (docs/adr.md, 6).
 
 @pytest.mark.checks("file-snapshot/core-clean", "file-snapshot/refuse-two-fields")
 def test_core_clean(tmp_path):

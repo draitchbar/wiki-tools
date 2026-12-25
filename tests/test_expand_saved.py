@@ -331,7 +331,7 @@ def test_expand_internal_error(es, dw, made, monkeypatch):
     assert not es.saved.exists()
 
 
-# The core, with plain values (docs/adr.md, 22).
+# The core, with plain values (docs/adr.md, 6).
 
 @pytest.mark.checks("expand-saved/core-expand")
 def test_core_expand():

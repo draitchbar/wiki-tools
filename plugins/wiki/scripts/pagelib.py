@@ -1,7 +1,7 @@
 """pagelib.py: reading a wiki's pages, shared by lint, ontology and query.
 
-The page list, slugs and link targets are lint's identities of a page and a
-link (lint.py's docstring has their rules). `props` reads a page's
+The page list and slugs are lint's identities of a page (lint.py's docstring
+has their rules); a link's is wikitext.py's. `props` reads a page's
 frontmatter by the grammar the wikis use, which is less than YAML:
 - `key: value`, one pair of quotes stripped (escapes undone as YAML does);
 - `key: [a, "b, c"]`;
@@ -23,15 +23,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 from hookjson import lower
+from wikitext import _LINK, _SP
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Iterable
-
-_SP = " \t\n\v\f\r"  # [[:space:]] as awk and sed take it here
-_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
-_LINK_CUT = re.compile(r"[|#].*", re.DOTALL)
-_DIR_CUT = re.compile(r".*/", re.DOTALL)
 
 # A run of + or # that doesn't end a word (fold): at its start, or inside it.
 _NOT_AT_END = re.compile(r"(?<!\S)[+#]+|[+#]+(?=[^\s+#])")
@@ -87,19 +83,6 @@ def fold(name: str) -> str:
     kept = (c if unicodedata.category(c)[0] in "LMN" or c in "+#" else " "
             for c in unicodedata.normalize("NFKC", name).casefold())
     return " ".join(_NOT_AT_END.sub(" ", "".join(kept)).split())
-
-
-def links_of(text: str) -> list[str]:
-    """The link targets of a page, in order (duplicates kept)."""
-    res: list[str] = []
-    for ln in text.split("\n"):
-        for m in _LINK.finditer(ln):
-            t = _LINK_CUT.sub("", m.group(0)[2:-2], count=1)
-            t = _DIR_CUT.sub("", t, count=1).strip(_SP)
-            t = lower(t)
-            if t:
-                res.append(t)
-    return res
 
 
 def _uncommented(s: str) -> str:

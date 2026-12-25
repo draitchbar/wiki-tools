@@ -79,7 +79,7 @@ jobs:
         # stays: Git Bash mounts /tmp on it, and only C: makes the 8.3 names
         # some guard tests need (conftest's short_names_tmp).
         # The timeout is a last stop, about twice the slowest runner's time;
-        # tests/process_starts.py holds the time down (docs/adr.md, 6).
+        # tests/process_starts.py holds the time down.
         timeout-minutes: 5
         run: |
           args=(${{ matrix.mode == 'e2e' && '--e2e' || '' }})

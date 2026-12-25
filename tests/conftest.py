@@ -322,7 +322,7 @@ def check_names(item):
 
 # Each module's time, setup to teardown, summed over its tests: with xdist's
 # --dist loadfile a module runs on one worker, so the slowest module bounds
-# the run (docs/adr.md, 6). Shown with --durations, which CI sets (#115).
+# the run (docs/development.md, "Tests"). Shown with --durations, which CI sets (#115).
 _MODULE_TIME: dict = {}
 
 # Each module's process starts, the same way: what the suite costs on Windows

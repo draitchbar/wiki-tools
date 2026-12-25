@@ -43,8 +43,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ontology
 import query_view
 import sourcelib
-from pagelib import fold, links_of, pages_of, props, slug_of
+from pagelib import fold, pages_of, props, slug_of
 from sourcelib import Die
+from wikitext import links_of
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

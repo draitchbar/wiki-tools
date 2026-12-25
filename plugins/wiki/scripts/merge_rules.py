@@ -70,6 +70,8 @@ from collections import Counter
 from itertools import pairwise
 from typing import NamedTuple
 
+from wikitext import links_of
+
 SYNC_LOG = "raw/sync-log.md"
 INDEX = "wiki/index.md"
 LOG = "wiki/log.md"
@@ -415,12 +417,10 @@ class _Row(NamedTuple):
 def _index_rows(lines: list[str]) -> list[_Row] | None:
     """A hunk side's index rows, or None when a line isn't one, a link names
     no page, or a page is there twice."""
-    import pagelib  # the "same page" rule is lint's
-
     rows: list[_Row] = []
     for line in lines:
         m = _INDEX_ROW.fullmatch(line)
-        pages = pagelib.links_of(m.group(1)) if m else []
+        pages = links_of(m.group(1)) if m else []
         if m is None or not pages or any(r.page == pages[0] for r in rows):
             return None
         rows.append(_Row(pages[0], m.group(1), m.group(2), m.group(3), line))

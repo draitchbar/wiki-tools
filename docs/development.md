@@ -5,8 +5,8 @@ Changing wiki-tools itself. The decisions behind the code are under `docs/adr/`,
 **TL;DR**
 - A change to a script, hook or wrapper comes with a test; `bash tests/run-tests.sh` (some changes also `--e2e`) and `bash scripts/dev-lint.sh` pass before the pull request.
 - Once per clone, `git config core.hooksPath .githooks`; once per clone and worktree, `uv sync --locked`. Never `uv run`.
-- Test every case in-process, the process boundary in a few chosen cases, with fakes, never a real source.
-- Every change works in Claude Code and Copilot CLI; "Agents" says what each supports.
+- "Principles": how code is built, and what checks it. Test each case at the lowest layer that shows it, with fakes.
+- Every change works in Claude Code and Copilot CLI ("Agents").
 - Nothing personal in a commit, branch name or pull request: a push to a public repo can't be taken back.
 - A new rule that code, tests or contributors follow is a decision, one short file under `docs/adr/`.
 
@@ -24,13 +24,48 @@ Edit this repo in an agent session opened in the clone, Claude Code or Copilot C
 
 ### Recording a decision
 
-A change gets a new decision under `docs/adr/` only when it sets a rule of its own that code, tests or contributors will follow and no existing decision covers: a new mechanism, guard check, dependency, layer or way of working. A change that applies, extends or narrows an existing decision edits that decision in place, keeping its number; the rule it changes goes in the decision, the history in the commit. A type's or reader's details go in its `SOURCE.md`, how-to in the `docs/` page, not in the ADR. Keep each decision to a 1–2 sentence **Decision**, short **Why** and **Consequences**, about 200 words.
+A change gets a new decision under `docs/adr/` only when it sets a rule of its own that code, tests or contributors will follow and no existing decision covers: a new mechanism, guard check, dependency, layer or way of working. A change that applies, extends or narrows an existing decision edits that decision in place, keeping its number; the rule it changes goes in the decision, the history in the commit. A type's or reader's details go in its `SOURCE.md`, how-to in the `docs/` page, not in the ADR. A decision has a **Decision**, a **Why** and **Consequences**, about 200 words in all, and says what holds now.
 
 A decision is one file, `NN-slug.md` with the heading `# N. Title`, in `docs/adr/general/` (how the repo is built and changed) or `docs/adr/wiki/` (the plugin and the wikis), with a row in that folder's table in `docs/adr.md`. Numbers are consecutive across both; other files cite them as `docs/adr.md, N`. `tests/test_adr_refs.py` checks the files, the index and every citation, and allows at most 220 words without the heading and mermaid diagrams. A longer decision up to 27 has a ceiling there, which only follows the file down; a later one gets none.
 
 ### Writing a docs page
 
 `tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` line after the title and at most one paragraph, with its text or list right below it, at most 120 words in all. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
+
+## Principles
+
+Why: `docs/adr.md`, 16, 22 and 28-30. Each with a place that does it and one that doesn't yet; code like the second changes when you touch it.
+
+| Principle | Good | Not yet |
+|---|---|---|
+| **Single responsibility:** gather what changes for the same reason | `merge_rules.py` holds the rules, `save_merge.py` the git calls around them | `sourcelib.py` holds validation, connector names, permission rules and shared helpers (`docs/plans/code-size.md`) |
+| **Separation of concerns:** layers, imports going down (`docs/layout.md`, "Layers") | `readers.py` imports `sourcelib.py`, never the reverse | `wiki_check.py`'s `Check.run` checks, words and prints the report in one function |
+| **DRY:** one home per piece of knowledge | `contract.plugin_arg` parses `--plugin` for every command | `_code` is written out in both `ontology.py` and `ontology_check.py` |
+| **Model, controller, view** | `query.find` returns what it found, `query_view.found` makes it text, `main` writes it | `sourcelib.validate_contract` writes its findings instead of returning them |
+| **Functional by default:** new values, I/O at the edges | `merge_rules.resolve` takes the file and both sides as bytes and returns the result | `sourcelib.needed_rules` fills sets its caller hands in |
+| **An expected outcome is a return value** | `ontology.load` returns `None` for a wiki without an `ontology.md` | `save.py` raises `Conflict` for a merge with conflicts |
+| **Names before comments** | `# -I leaves this folder off sys.path.` says what no name can | `sourcelib._b`, a line of output as bytes |
+
+Comprehensions, higher-order functions and method chains are for pure transforms. A loop stays when it does I/O, carries state, exits early, reports several different errors, or would become a nested comprehension. In bash, use builtins: each pipeline stage is a process, no script sets `pipefail`, and a piped `while` loses its variables.
+
+What is checked, and what review looks at:
+
+| Principle | Blocks the pull request | Review |
+|---|---|---|
+| Single responsibility | ruff `C901`, `PLR09xx`; 600 lines a module (`tests/test_code_size.py`) | what changes for the same reason |
+| Separation of concerns | `tests/test_structure.py`: layers; ruff `SLF001` | whether a module's layer is right |
+| DRY | `test_no_copies` (`tests/test_shared_helpers.py`) | a helper the change duplicates |
+| Model, controller, view | `tests/test_structure.py`: `*_model.py` and `*_view.py` are pure; in newer modules only `main`, `_main` and `op_*` write output | whether a result is a report; work left in `main` |
+| Functional by default | `tests/test_structure.py`: pure modules, module state, changed parameters; ruff `PLW0603`, `PLW2901`, `C4`, `PERF401`, `SIM`, `FURB` | which loops are stateful |
+| Exceptions | ruff `TRY201`, `TRY203`, `TRY301`, `BLE001`, `S110`, `S112` | whether an outcome was expected |
+| Names before comments | ruff `ERA001`, `N`, `FBT003` | a comment that restates code or tells history |
+| Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests | the layer of any other case |
+| Refactor what you touch | | what the change leaves behind |
+| Short decisions, docs that scan | `tests/test_adr_refs.py`, `tests/test_docs.py` | whether a diagram is still right |
+
+**An exception** has a reason where it is listed: a ruff hit a `noqa` on its line; changed state, a changed parameter or output outside the controller an entry in `ALLOWED` (`tests/test_structure.py`), which fails once it is no longer needed. A new module goes in a layer of `LAYERS`, and on none of the lists for older code: the size ceilings and `ruff.toml`'s `UP031` lists only shrink. To split a module on those lists, first convert its `%` formatting in place and take it off the list, then move the code.
+
+**Rules left out of ruff:** `D` asks for a docstring on every name, against names before comments. `EM` and `TRY003` want messages out of `raise`, but a `Die`'s message is what the user reads. `S603` and `S607` flag starting a process, which the scripts do by design. `PTH` wants `pathlib`; paths here are text, compared and printed as such. `ruff.toml` has the reasons for single rules.
 
 ## Running the plugin from a clone
 
@@ -148,17 +183,22 @@ With Copilot CLI:
 
 ## Tests
 
-The tests are pytest modules (`tests/test_*.py`, helpers in `tests/conftest.py`, `tests/codebase_story.py` for the codebase modules and `tests/save_wiki.py` for the save modules and others that need a wiki with a remote). They never call a real source CLI or account; they use fakes in `tests/sources/<type>/`. Before anything runs, the codebase story checks that the fake `gh` is the one the wrappers' own lookup (`shutil.which`) finds on its `PATH`, and aborts the run otherwise. Save's git calls are counted in the behaviour tests that already run each form, on their in-process save (`save_wiki.py`'s `calls` fixture, `counted` and `check`, check names `save/git-calls-*`), not in a module of their own. Recorded outputs (`tests/fixtures/*/*.out`) are rewritten with `bash tests/run-tests.sh --record`; review the diff. How the tests are built, and why: `docs/adr.md`, 6.
+Each case is tested at the lowest layer that can show it (`docs/adr.md`, 6); fakes and mocks push it down, real code first, then fakes, then mocks.
+- **Unit:** one function or class, called with plain values: a pure module, a command's model. A pure module's own test file uses no `tmp_path`, `monkeypatch`, `subprocess` or `call_main` (`tests/test_structure.py`).
+- **Functional:** what a user does, a command or hook through its `main(argv)`, in-process, on a scratch wiki with fakes; one test per case, so a failure names it. A command not yet split into model and controller keeps its cases here; they move down when it is split. A case that one function taking plain values decides may already call that function, if a kept case through `main` fails when the call to it is broken: break the call and see it. This saves the setup, mostly git.
+- **End to end:** the full flow through real processes, a few chosen cases per boundary (below). Scripts still in bash (`run-wrapper.sh`, a wiki's local `.sh` wrappers) have no `main` and are tested here in full.
+- **Live checks,** a real agent session with a model, are not tests: they run by hand (`tests/live/`), with their results in `tests/live/results.md`.
 
-The test strategy is a pyramid (`docs/adr.md`, 6), a principle for every test, not a speed fix: each layer tests what only it can.
-- **In-process, every case.** The full behaviour of a Python script, hook or the guard is tested in-process, through its module's `main`: a failure names the case, and one test per case. Scripts still in bash (`run-wrapper.sh`, a wiki's local `.sh` wrappers) have no `main` and are tested end to end; `ocr`, `decode-download` and `expand-saved` are tested in-process (`tests/test_ocr.py`, `tests/test_decode_download.py`, `tests/test_expand_saved.py`) with boundary cases through the call form, and `wrapperlib.py` and `local-folder`'s `read.py` in `tests/test_wrapperlib.py` and `tests/test_local_folder.py`.
-- **The function that decides, where there is one.** A case decided by one function that takes plain values may call that function instead of `main`, if a kept case through `main` fails when the call to it is broken: break the call and see it. This saves the setup, mostly git.
+A new test goes in the lowest of these; an end-to-end one says which boundary risk it covers.
+
+The tests are pytest modules (`tests/test_*.py`, helpers in `tests/conftest.py`, `tests/codebase_story.py` for the codebase modules and `tests/save_wiki.py` for the save modules and others that need a wiki with a remote). They never call a real source CLI or account; they use fakes in `tests/sources/<type>/`. Before anything runs, the codebase story checks that the fake `gh` is the one the wrappers' own lookup (`shutil.which`) finds on its `PATH`, and aborts the run otherwise. Save's git calls are counted in the behaviour tests that already run each form, on their in-process save (`save_wiki.py`'s `calls` fixture, `counted` and `check`, check names `save/git-calls-*`), not in a module of their own. Recorded outputs (`tests/fixtures/*/*.out`) are compared byte for byte and rewritten with `bash tests/run-tests.sh --record`; review the diff.
+
+- **One module per worker.** Most modules run one ordered story in a module-scoped fixture, so pytest-xdist hands out whole modules (`--dist loadfile`) and the slowest one bounds the run: split one that grows past the others, as `test_codebase*.py`. Print debugging and `--pdb` need `-n 0`. CI lists each module's time but checks no limit, since its runners differ by a factor of two.
 - **Process starts are the cost, above all git's on Windows.** `conftest.py` saves them for every test: `git init` and `cloud_on`'s first commit are copied from one made per worker, git's background maintenance is off, and `sourcelib.toplevel` and `guard.git_top` read the folders themselves where the answer is certain and ask git otherwise. Each module has a ceiling on its process starts (`tests/process_starts.py`; 60 for one not listed), and a run over it fails and names the module: first look for a cheaper test, then raise the ceiling and say why in the pull request. A test about those two functions, or one that counts git calls, takes the `real_git` fixture. A test that needs Windows' 8.3 names takes its folder from `short_names_tmp`: CI's test folder is on a drive that makes none.
 - **The boundary, a few chosen cases.** `--e2e` and the end-to-end tests check only the process boundary, with a few cases per script, each with a one-line reason: success, a refusal and its exit code (the guard's: exit 0 and the JSON deny on stdout; its failures exit 2), the stdout/stderr split, quoting and non-ASCII text, Windows and Git Bash specifics. A test is made a boundary case with `@pytest.mark.boundary("<area>/boundary-<name>", "<the risk it covers>")`: it runs twice in both modes, in-process and with `cli` (or the module's own runner, through `boundary_run()`) going through the call form, with the same assertions; it must not be parametrized. Where the cases are steps of a recorded sequence or data files (the lint edge sequence, the guard's fixtures run through `hooks.json`'s command in `tests/test_guard.py`, the installer, `file-snapshot`), the module names them in a `BOUNDARY` list with the reasons and runs them with `cli(..., launcher=True)`. Every other case runs in-process in both modes. Only save's and sources' chosen cases still cross the boundary under `--e2e` alone (`launcher="e2e"`).
 - **The process matrix under `--e2e`.** A plain run takes one chosen case of each process matrix; the rest is marked `@pytest.mark.e2e_only("<why>")` (a test or a parameter) and is deselected without `--e2e` (the summary counts it), so it runs in CI's e2e jobs and before a commit that needs `--e2e`: the hook lines under the shells their hosts don't use, the call form's sweeps, a real timeout. A test that loops over a matrix itself takes the `e2e` fixture. Cases that only read a tree (the guard wiki, a placed plugin) share one copy per module (`gw_read`, `dw_read`; `gw_read(True)` with a git repository, as `tests/test_guard_header.py` takes it): a copy per case costs the copy and the first reads of new files, slow on Windows, for nothing the case changes; a test that writes into the wiki takes its own (`gw`). A real wait is shortened by a test seam where the script has one: `WIKI_CLOUD_UPDATE_TEST_TIMEOUT` (one or two digits, below the 15 s default; it can only shorten the fetch limit) lets the e2e fetch-timeout case wait 2 s; `conftest.py` drops it, like `WIKI_SAVE_TEST_FILE_URLS`, from the environment every other test sees.
 - **The hooks' own boundary.** `tests/test_hooks_json.py` checks `hooks.json`'s shape in-process (every hook has `command` and `powershell`, both starting `wiki.py` with the same arguments; the tails; the explicit guard timeout), with check ids `hooks-json/*`. `tests/test_hooks_e2e.py` runs the `command` line under sh, dash and bash (Linux) and Git Bash's sh, bash and dash (Windows), and the `powershell` line under pwsh (Windows; Linux when on PATH) and `powershell.exe` (Windows); a plain run takes the shell each line's host runs it in (Git Bash's bash on Windows, sh on Linux; pwsh), the others are `e2e_only`: `ls` passed, a call-form `allow`, an ask and a deny with non-ASCII text, a SessionStart part's bytes equal to the in-process output, a missing Python exits 2 with its message, an old Python gets the JSON deny, one case per platform with the real `py -3` / `python3`. The tests' Python reaches the hook lines through the `hook_python` fixture in `conftest.py`: a shim folder first on `PATH`, passed with `env=` to hook runs only, never session-wide, with `python3` (sh, Linux), `py` (sh, Git Bash) and `py.cmd` (pwsh, `powershell.exe`), each dropping `-3` and running `sys.executable`; an old mode runs it with `sys.version_info` set to 3.9. `tests/test_hooks_skew.py` is the skew test above. `tests/test_call_form.py` runs the grammar's units and a list of counterexamples through the real shells (bash, Git Bash, pwsh) against a temp echo plugin, and asserts the shell's argv equals the parser's (counterexamples carry the shells they diverge on); with `--e2e` also every accepted call-form fixture, M1's generated texts and the slash texts. Many cases share one shell call; a failure still names its case, and a missing one fails.
 - **Phase 1c's modules.** `tests/test_install_terminal.py` (`wiki.py install-source-file` in Python, in-process, one pwsh case end to end); `tests/test_local_folder.py` (`sources/local-folder/read.py`, loaded from its file in-process, and through `wiki.main(["run", ...])`); `tests/test_guard_canary.py` (the canary's refusal in every form, with no side effect) and `tests/test_guard_header.py` (the guard accepts the `{wiki}` line as the context prints it, awkward folder names and 8.3 on Windows); `tests/test_session_start.py` covers the JSON and the header.
-- **A new test goes in-process** unless it tests the boundary itself; a boundary case says which boundary risk it covers.
 
 ## Personal data
 

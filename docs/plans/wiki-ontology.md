@@ -154,7 +154,7 @@ One reader for `ontology`, `query` and lint's link helpers, moved from `lint.py`
 A CQ with a `query` is checked by script: it names only live terms (else a load error; a deprecated term is a signal), and returns a page once the wiki has 20 or more pages (else a signal). Whether the result answers the question, and CQs without a query (why, how), only an LLM can judge: review mode does that (§4).
 
 ## 2. Commands
-All are a core plus a thin `main` through `sourcelib.run_main` (ADR 22), in `wiki.py`'s `MODULES` (`plugins/wiki/scripts/wiki.py:113-115`). Exit codes: 0 ok, 1 refusal or findings, 2 usage, 3 internal error.
+All are a core plus a thin `main` through `sourcelib.run_main` (ADR 30), in `wiki.py`'s `MODULES` (`plugins/wiki/scripts/wiki.py:113-115`). Exit codes: 0 ok, 1 refusal or findings, 2 usage, 3 internal error.
 
 **Arguments** (the guard's call-form grammar, `guard.py:470-486, 720-780`; checked with `parse_call_form` in review): an option takes its value as the **next argument**, a plain word or quoted text: `--type offer`, `--where status:open`, `--where 'role:project manager'`, `--page 'Jane Doe'`, `--page 'Søren Example'`. Quoted text may not start with `-`, so `'--page=Two words'` is refused; `--x=<value>` is accepted only for a plain ASCII value. Page paths are always quoted: `{wiki} ontology check 'wiki/offers/x.md'`. A name holding characters the quoted form refuses (`( ) & '`) is looked up by its slug, or through `'@<path>'` (`sourcelib.py:249`); `--page` also folds punctuation, so `Jane Doe CEO` finds `Jane Doe (CEO)`. The same forms hold in bash, Git Bash and PowerShell 7 (the call form is one grammar, ADR 23).
 
