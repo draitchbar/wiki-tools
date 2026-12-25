@@ -288,8 +288,7 @@ def test_cloud_binding_literal(tmp_path):
     ok, errs = sourcelib.quietly(sourcelib.validate_instance, w, "gmail", P)
     assert ok, errs
     for cloud in (None, True):
-        reader = set()
-        need = sourcelib.needed_rules(w, P, reader, cloud=cloud)
+        need, reader, _ = sourcelib.needed(w, P, cloud=cloud)
         assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
                         + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY]), cloud
         assert reader == set(), cloud

@@ -560,9 +560,7 @@ def _allow_wiki(tmp_path, allow):
     write(w / ".claude/sources/instances/x.md",
           "\n".join(["---", "key: x", "type: ms-teams", "reader:", "  - read file: %sread_resource" % M,
                      "reader_allow:"] + ["  - " + r for r in allow] + ["---", ""]))
-    reader, aux = set(), set()
-    need = sourcelib.needed_rules(posix(w), posix(PLUGIN), reader, aux)
-    return need, reader, aux
+    return sourcelib.needed(posix(w), posix(PLUGIN))
 
 
 def test_reader_allow_needed_rules(tmp_path):

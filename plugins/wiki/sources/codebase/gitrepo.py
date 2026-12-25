@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple
 
 import wrapperlib
 from wrapperlib import Instance, Refused, out
@@ -167,13 +168,19 @@ def _not_here(p: str) -> bool:
     return p.startswith("/") if os.name == "nt" else bool(_DRIVE.match(p))
 
 
-def pick_root(inst: Instance, git: str, env: dict[str, str],
-              sha: str | None = None, found: dict[str, str] | None = None) -> tuple[str, str, str, list[str]]:
-    """(root, top, prefix, skipped) for the first usable `roots:` item: a
-    folder here, inside a git work tree; with sha, the first usable one
-    that has it, else the first usable one. skipped: '<root> (<why>)' for
-    each item before it that isn't usable. None usable: Refused. found gets
-    sha's full commit SHA when that root has it, so the caller needn't ask again."""
+class Picked(NamedTuple):
+    root: str
+    top: str
+    prefix: str
+    skipped: list[str]  # '<root> (<why>)' for each item before it that isn't usable
+    full: str | None    # the asked SHA's full commit SHA when this root has it, so the caller needn't ask again
+
+
+def pick_root(inst: Instance, git: str, env: dict[str, str], sha: str | None = None) -> Picked:
+    """The first usable `roots:` item: a folder here, inside a git work
+    tree; with sha, the first usable one that has it, else the first usable
+    one. None usable: Refused."""
+    full = None
     skipped: list[tuple[str, str]] = []
     usable: list[tuple[str, str, str, int]] = []
     for i, given in enumerate(inst.values("roots")):
@@ -195,8 +202,7 @@ def pick_root(inst: Instance, git: str, env: dict[str, str],
             break
         rc, o, _ = run([git, "-C", top, "rev-parse", "--verify", "--quiet", sha + "^{commit}"], env)
         if rc == 0:
-            if found is not None:
-                found[sha] = text(o).rstrip("\n")
+            full = text(o).rstrip("\n")
             break
     else:
         if not usable and len(skipped) == 1:
@@ -206,7 +212,7 @@ def pick_root(inst: Instance, git: str, env: dict[str, str],
                 inst.key, "; ".join("'%s' %s" % s for s in skipped)))
         usable.append(usable[0])  # the SHA is in none: the first usable one
     p, top, prefix, before = usable[-1]
-    return p, top, prefix, ["%s (%s)" % s for s in skipped[:before]]
+    return Picked(p, top, prefix, ["%s (%s)" % s for s in skipped[:before]], full)
 
 
 class Repo:
@@ -217,8 +223,8 @@ class Repo:
         self.inst, self.key = inst, inst.key
         git = git_tool()
         self.exe, self.env = git, git_env()
-        self._found: dict[str, str] = {}  # sha as given: its full SHA, when self.top has it
-        self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha, self._found)
+        self.root, self.top, prefix, self.skipped, full = pick_root(inst, git, self.env, sha)
+        self._found = {sha: full} if sha and full else {}  # sha as given: its full SHA, when self.top has it
         self.pre = prefix.removesuffix("/")  # "" or "sub/dir"
         self.here = self.pre or "."          # the root as a path
         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name

@@ -56,6 +56,7 @@ import difflib
 import json
 import re
 import subprocess
+from typing import NamedTuple
 
 import contract
 import wiki_settings
@@ -960,24 +961,26 @@ def narrow_rules(lines: Iterable[str], w: str, k: str) -> list[str]:
     return res
 
 
-def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
-                 aux: set[str] | None = None, cloud: bool | None = None) -> list[str]:
-    """src_needed_rules: the rules the wiki's instances need, no repeats:
-    their contracts' rules, then the reader bindings of access: tools
-    instances (`reader`, `reader_deny`, then `reader_allow`, narrowed). A
-    set passed as reader gets the lines that come from a binding (they may
-    live in the user's settings too), except those in a connector's cloud
-    name, which count only from the wiki's settings. A `reader_allow` line
-    whose narrowed rule is already one of the instance's contract rules, or
-    of its earlier `reader_allow` lines, is left out: it stays the
-    contract's rule, met only in the wiki's settings. A set passed as aux
-    gets the `reader_allow` lines kept. Cloud names as cloud_setup and
-    reader_rules give them (off: only a limited tool's denies); a binding
-    written in a cloud name counts as one either way.
-    Raises BindingMixError (wiki_binding_error)."""
+class Needed(NamedTuple):
+    rules: list[str]
+    reader: set[str]  # the lines from a binding that the user's settings may meet too
+    aux: set[str]     # the `reader_allow` lines kept
+
+
+def needed(root: str, plugin: str | None, cloud: bool | None = None) -> Needed:
+    """The rules the wiki's instances need, no repeats: their contracts'
+    rules, then the reader bindings of access: tools instances (`reader`,
+    `reader_deny`, then `reader_allow`, narrowed). A binding's lines in a
+    connector's cloud name aren't in reader: they count only from the wiki's
+    settings. A `reader_allow` line whose narrowed rule is already one of
+    the instance's contract rules, or of its earlier `reader_allow` lines,
+    is left out: it stays the contract's rule, met only in the wiki's
+    settings. Cloud names as cloud_setup and reader_rules give them (off:
+    only a limited tool's denies); a binding written in a cloud name counts
+    as one either way. Raises BindingMixError (wiki_binding_error)."""
     w = root.rstrip("/").rsplit("/", 1)[-1] or "/"
     pairs, free, on = cloud_setup(root, plugin, cloud)
-    seen: set[str] = set()
+    seen, reader, aux = set[str](), set[str](), set[str]()
     res: list[str] = []
     for k, f, c in contracts_of(root, plugin, words(contract.instances(root))):
         tools = contract.field(c, "access") == "tools"
@@ -994,11 +997,14 @@ def needed_rules(root: str, plugin: str | None, reader: set[str] | None = None,
             if ln not in seen:
                 seen.add(ln)
                 res.append(ln)
-        if reader is not None:
-            reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], pairs))
-        if aux is not None:
-            aux.update(extra)
-    return res
+        reader.update(ln for ln in bound if not is_cloud(_fields(ln)[1], pairs))
+        aux.update(extra)
+    return Needed(res, reader, aux)
+
+
+def needed_rules(root: str, plugin: str | None, cloud: bool | None = None) -> list[str]:
+    """src_needed_rules: needed's rules alone."""
+    return needed(root, plugin, cloud).rules
 
 
 def user_rules() -> list[str]:
@@ -1165,8 +1171,7 @@ def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
     doesn't exist; for a settings.json that isn't valid JSON, reported
     elsewhere, a rule counts if it is quoted in it), blocked_rules ([] when
     sf is missing or invalid) and recommended_missing (never a failure)."""
-    reader: set[str] = set()
-    need = needed_rules(root, plugin, reader)
+    need, reader, _ = needed(root, plugin)
     user = user_rules()
     if not os.path.isfile(sf):
         return rules_check(need, reader, [], user)[0], [], recommended_missing(root, plugin, [], user=user)
