@@ -275,8 +275,14 @@ jobs:
             - says what gets cheaper to change;
             - is worth a diff of its own.
             Leave out any you aren't sure of. Rank them by the maintenance they
-            save. Prefer duplication over the wrong abstraction: code that only
-            looks alike and changes for different reasons stays apart.
+            save.
+
+            DRY holds only for copies that change for the same reason. A DRY
+            proposal names that reason: the one rule or decision that, when it
+            changes, must change in every copy, and what goes wrong if one is
+            missed. Lines that only look alike, or a common idiom, aren't
+            duplication, however many copies there are. Prefer duplication over
+            the wrong abstraction.
 
             Not your task: debt the change only stands next to; anything lint or
             the tests check (ruff.toml, tests/test_structure.py,
@@ -294,7 +300,8 @@ jobs:
             <!-- refactor-review -->
             ## Refactoring review
             1. **DRY**, small: `path:line` (new), `path:line` (reuse). Two
-               sentences: the change, and what gets cheaper.
+               sentences: the change, and what gets cheaper (for DRY, the rule
+               the copies share and what goes wrong if one is missed).
 
             Name the principle that is broken. The size is small when the
             refactoring stays inside files the pull request touches, otherwise
