@@ -17,7 +17,7 @@ One file per decision: `docs/adr/general/` for how the repo is built and changed
 | 15 | [Dev tools in a locked venv, type-checked strictly](adr/general/15-dev-tools-in-a-locked-venv-type-checked-strictly.md) | `uv sync --locked` into `.venv`; `mypy --strict` on the plugin's Python. |
 | 16 | [Functional by default](adr/general/16-functional-by-default.md) | Pure models, I/O at the edges; the pure modules are the lowest layer. |
 | 22 | [Size and complexity limits](adr/general/22-size-and-complexity-limits.md) | ruff's per-function limits at their defaults and a 600-line cap per module; older code carries a `noqa` or a ceiling. |
-| 28 | [Short decisions, pages that scan, few comments](adr/general/28-short-decisions-pages-that-scan-few-comments.md) | A decision is about 200 words, a long page starts with a TL;DR, a named complex part has a diagram, a name comes before a comment. |
+| 28 | [Short decisions, pages that scan, few comments](adr/general/28-short-decisions-pages-that-scan-few-comments.md) | A decision is about 200 words, a long page starts with a TL;DR or a table of contents, a named complex part has a diagram, a name comes before a comment. |
 | 29 | [Engineering principles, checked by machine first](adr/general/29-engineering-principles-checked-by-machine-first.md) | Single responsibility, separation of concerns, DRY; what a machine can check blocks the pull request. |
 | 30 | [A command is a model, a controller and, for a report, a view](adr/general/30-a-command-is-a-model-a-controller-and-for-a-report-a-view.md) | The model returns values, `main` parses and writes; an expected outcome is a return value; no CLI framework. |
 

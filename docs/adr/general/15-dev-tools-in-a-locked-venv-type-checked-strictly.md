@@ -3,7 +3,7 @@
 
 **Why.**
 - The same tool versions on laptops, in CI and agent sessions, with nothing put into the user's or system's Python.
-- `uv run` installs whatever a changed script declares (`docs/kfchou-security-review.md`, finding 3); a sync from a committed, hashed lock does not. Wheels only, so no package's build code runs; uv never downloads a Python.
+- `uv run` installs whatever a changed script declares; a sync from a committed, hashed lock does not. Wheels only, so no package's build code runs; uv never downloads a Python.
 - A stale venv that only warned would give "green locally, red in CI", so the scripts stop instead.
 - Wrong shapes had shipped unseen (`None` reaching a string method). Strict, because a checker that skips unannotated code checks little; `ANN` checks that annotations exist, mypy that they are right.
 

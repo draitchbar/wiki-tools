@@ -30,7 +30,7 @@ A decision is one file, `NN-slug.md` with the heading `# N. Title`, in `docs/adr
 
 ### Writing a docs page
 
-`tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` line after the title and at most one paragraph, with its text or list right below it, at most 120 words in all. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
+`tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` or a `**Contents**` line after the title and at most one paragraph. Below a TL;DR line comes its text or list, at most 120 words in all. Below a Contents line comes a list, each item with a `[text](#slug)` link to a heading of the page, every `##` heading among them. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
 
 ## Principles
 
@@ -202,13 +202,48 @@ What was checked live per source (`tests/live/results.md`; the dates are there):
 | `google-drive`, on Google's server | Windows: ingested on the binding made in Claude Code; Linux: ingest and downloads | Windows and Linux: bound, ingested, downloads |
 | `gmail`, on Google's server | Windows: bound and ingested | Linux: ingested; Windows not run |
 
-Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small files that come back inline skipped); Copilot CLI on Linux not checked per source, but for Drive. Not seen: in Copilot on Windows, a Drive file fetched and its download decoded; Drive's **read file** on Google's server; Gmail through the claude.ai connector, since its contract became tool-neutral, with an attachment, an HTML-only mail or a thread saved to a file.
+Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small files that come back inline skipped); Copilot CLI on Linux not checked per source, but for Drive and Gmail's sign-in, search and paging. Not seen: in Copilot on Windows, a Drive file fetched and its download decoded; Drive's **read file** on Google's server; Gmail through the claude.ai connector, since its contract became tool-neutral, with an attachment, an HTML-only mail or a thread saved to a file.
 
 **At each client upgrade** (Claude Code or Copilot CLI, when the live tests run, `tests/live/`): the guard lets every tool it doesn't classify pass to the client's own policy, which may not ask (`docs/guard.md`, "Built-in tools"), so list the new version's built-in tools as hooks see them (a live session's PreToolUse payloads; Copilot's tool list) and compare them with `docs/guard.md`, "Built-in tools". Check that Copilot still sends Claude's names (`Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`) for its bash, powershell, view, create, edit, apply_patch, grep and glob tools: the guard refuses their own names (`DENIED`, other spellings), so a release that stops renaming them is refused, not passed; record the new payloads. A new one that runs commands, writes files, pushes, or starts an unguarded session or delegation goes on `hookjson.DENIED` with its reason, a recorded payload in `tests/fixtures/clients/` and a refused guard fixture; one that reads files is named under "Known gaps" (it bypasses `agent_only`) until the guard classifies it.
 
 With Copilot CLI:
 - Trust the folder when asked; in this repo don't use `--allow-all`/`--yolo` (the wikis' Copilot setup is in the plan), and never `--enable-all-github-mcp-tools` here: the built-in GitHub MCP server is read-only by default, and its write tools would commit on GitHub, past the push hook. The same goes for `/delegate`.
 - `/instructions` shows the instruction files it loaded, `/skills list` the skills.
+
+## Cloud sessions
+
+How they are set up: `docs/setup.md`, "Cloud sessions". The other ways, not taken:
+
+**For the cloud setting** ([decision 25](adr.md)):
+
+- **On by default:** cloud use by accident, and cloud-name rules in every wiki.
+- **Read from the working tree:** a session could change it more easily, and local output would differ from what the cloud enforces.
+- **The guard refusing:** it would have to know the surface, and can't tell wiki work from the setup's checks.
+- **A hook in each wiki:** it can't name the plugin's folder, which differs per machine, and Copilot wouldn't run it.
+- **A key in `.claude/settings.json` or its `env`:** Claude Code's own file, the wrong shape for a feature flag.
+- **A list of allowed wikis in the environment:** it is outside the wiki's history and review, and matched against an `origin` a session can change. It is also no help for what `sources settings` prints locally.
+
+**For bringing the plugin to the cloud** ([decision 20](adr.md)):
+
+- **Server-managed settings:** a personal wiki has no organisation.
+- **`claude plugin marketplace add` in the setup script:** it worked in a trial and was not taken further, since the guard refuses commands naming `.claude/plugins`. The call form passes there now, but the self-update follows only a git clone.
+- **GitHub Copilot's cloud agent:** its docs speak against plugin hooks running in its sandbox, and a hook that times out lets the call through. It has no manual-only skills and no Gmail or Drive connectors.
+
+**For the plugin's self-update** ([decision 19](adr.md)):
+
+- **A copy of the plugin refreshed from the clone:** about three times the code, for what a fast-forward does.
+- **A commit pinned in each environment:** a manual step per release and environment, for a plugin that changes often.
+- **Following another branch:** dropped for now.
+- **A hook in each wiki:** upkeep per wiki, and a project hook would write outside the wiki.
+- **A check on every tool call:** a network call would slow and destabilise each one, and swap files under a running session.
+
+**For OneNote in a routine** ([decision 24](adr.md)):
+
+- **GitHub Actions with the state in `actions/cache`:** a second cloud runtime, more setup, a credential in a cache.
+- **A script with OIDC and Azure Key Vault:** an Azure subscription and four resources.
+- **A token broker you host:** later (`docs/roadmap.md`).
+- **Its state in a top-level `state/` folder:** it isn't content, so every unattended save would wait on a holding branch.
+- **Its state in `.claude/sources/state/`:** protected, so a session can't write it.
 
 ## Tests
 

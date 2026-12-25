@@ -33,7 +33,7 @@ Each lands in the pull request that makes it true ("Delivery").
 **Why.** The decisions had grown to 15,500 words in one file and were no longer read. A comment that restates the code or records an old change goes stale and hides the comments that matter. About a hundred files cite the numbers, so they stay.
 
 **Consequences.**
-- Tests check the word limit, the index, the TL;DRs and the diagrams of the named parts (`tests/test_docs.py`).
+- Tests check the word limit, the index, the TL;DRs or contents lists and the diagrams of the named parts (`tests/test_docs.py`).
 
 ### 29. Engineering principles, checked by machine first (new, general)
 **Decision.** Three principles hold for all code. *Single responsibility:* gather what changes for the same reason, separate what doesn't. *Separation of concerns:* named layers with one import direction. *DRY:* one home for each piece of knowledge; code that only looks alike and changes for different reasons stays apart. Nothing is split for a number alone. Refactor what you touch; what doesn't fit the change becomes an issue labelled `refactor`. What lint or a test can check blocks the pull request; the rest is review. A refactoring review, a CI job of its own, reads beyond the diff once a pull request is ready and posts at most three ranked proposals; it never blocks.
