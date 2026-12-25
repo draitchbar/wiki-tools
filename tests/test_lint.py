@@ -1,6 +1,7 @@
 """wiki.py lint against the fixture wiki in tests/lint-wiki (one planted
 problem per check), and the recorded edge cases of lint and wiki-check
-(formerly the lint and lint-edge sections of run-tests.sh). Every case
+(formerly the lint and lint-edge sections of run-tests.sh). The rules' own
+cases are in test_lint_model.py, the wording's in test_lint_view.py. Every case
 runs in-process in both modes; the edge cases in BOUNDARY also run through
 the call form, in both modes (docs/adr.md, 6)."""
 
@@ -105,49 +106,6 @@ def test_source_prefixes(lw2, cli):
     assert "`cites.md`: source `Proton: x.pdf, p. 1` matches no source of this wiki" in out
     # cites.md Proton + broken-person.md "Proton Drive"
     assert sum("matches no source" in ln for ln in out.splitlines()) == 2
-
-
-@pytest.mark.checks("lint/source-yaml-unescape")
-def test_source_yaml_unescape(tmp_path, cli):
-    """A double-quoted source shows \\" and \\\\ unescaped; a
-    single-quoted or bare one is shown as written."""
-    w = copytree(TESTS / "lint-wiki", tmp_path / "lw")
-    git(w, "init", "-q")
-    write(w / ".claude/sources/instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: X\n---\n")
-    write(w / "raw/sync-log.md", "last_checked_raw: never\nlast_checked_web: never\n")
-    write(w / "wiki/esc.md", '---\ntitle: Esc\ntype: note\nsources:\n'
-          '  - "Brave folder \\"garden\\" C:\\\\x (read 2026-09-06)"\n'
-          "  - 'Brave single \\\"kept\\\"'\n  - Brave bare \\\"kept\\\" x\n"
-          "related: []\ncreated: 2026-10-01\nupdated: 2026-10-01\n---\n")
-    out = text(cli("lint", cwd=w, env=TODAY))
-    assert '`esc.md`: source `Brave folder "garden" C:\\x (read 2026-09-06)` matches' in out
-    assert '`esc.md`: source `Brave single \\"kept\\"` matches' in out
-    assert '`esc.md`: source `Brave bare \\"kept\\" x` matches' in out
-
-
-@pytest.fixture(scope="module")
-def lint3(lw2, cli):
-    """Case-insensitive prefixes, "Local file: raw/", and as_of pages."""
-    write(lw2 / "wiki/cites2.md", '---\ntitle: Cites2\ntype: note\nsources:\n  - "Web: example.com"\n'
-          '  - "gmail: B (2026-09-02)"\n  - "Local file: raw/a.pdf"\nrelated: []\n'
-          'created: 2026-10-01\nupdated: 2026-10-01\n---\n[[cites]]\n')
-    write(lw2 / "wiki/old-analysis.md", "---\ntitle: Old analysis\ntype: research\nsources:\n  - raw/a.pdf\n"
-          "related: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nstatus_as_of: 2026-01-01\n"
-          "as_of: 2026-01-01\n---\nThe offer is still pending.\n")
-    write(lw2 / "wiki/old-note.md", "---\ntitle: Old note\ntype: research\nsources:\n  - raw/a.pdf\n"
-          "related: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nas_of: soon\n---\n"
-          "The offer is still pending.\n")
-    return text(cli("lint", cwd=lw2, env=TODAY))
-
-
-@pytest.mark.parametrize("needle,present", [
-    pytest.param("cites2.md`: source", False, id="lint/prefix-case-and-local-file"),
-    pytest.param("old-analysis.md`: updated", False, id="lint/as-of-not-stale"),
-    pytest.param("old-analysis.md` (research): status_as_of", False, id="lint/as-of-status-not-stale"),
-    pytest.param("old-note.md`: `as_of: soon` is not a YYYY-MM-DD date", True, id="lint/as-of-bad-date"),
-])
-def test_lint3(needle, present, lint3):
-    assert (needle in lint3) == present
 
 
 @pytest.mark.checks("lint/log-append-ok", "lint/log-uncommitted-edit", "lint/log-committed-edit",
@@ -380,44 +338,14 @@ def test_symlink_skipped(edge, cli):
 # Only the table format /wiki:init writes is checked: header
 # `| Page | Summary | Updated |`, Page one [[link]], Updated YYYY-MM-DD.
 
-@pytest.fixture(scope="module")
-def idx_out(tmp_path_factory, cli):
-    w = tmp_path_factory.mktemp("idx") / "iw"
-    w.mkdir()
+@pytest.mark.checks("lint/index-date-older", "lint/index-date-count")
+def test_index_date(tmp_path, cli):
+    w = tmp_path / "iw"
+    write(w / "wiki/n/stale.md", _lfm("stale"))
+    write(w / "wiki/index.md", "| Page | Summary | Updated |\n|---|---|---|\n| [[Stale]] | Older than the page | 2026-09-01 |\n")
     git(w, "init", "-q")
-    for name in ("same", "stale", "newer", "nodate", "other", "free", "crlf"):
-        write(w / ("wiki/n/%s.md" % name), _lfm(name))
-    write(w / "wiki/index.md",
-          "# Index\n\n## Notes\n\n| Page | Summary | Updated |\n|---|---|---|\n"
-          "| [[same]] | Matches | 2026-10-01 |\n"
-          "| [[Stale]] | Older than the page | 2026-09-01 |\n"
-          "| [[newer]] | Newer than the page | 2026-10-05 |\n"
-          "| [[nodate]] | No date | |\n"
-          "| [[ghost]] | No such page | 2026-01-01 |\n"
-          "| [[same]] and [[stale]] | Two links | 2026-01-01 |\n"
-          "\n## Other\n\n| Page | Notes | Date |\n|---|---|---|\n"
-          "| [[other]] | Not the fixed format | 2026-01-01 |\n"
-          "\n| Page | Summary | Updated |\r\n|---|---|---|\r\n"
-          "| [[crlf]] | CRLF row | 2026-02-02 |\r\n"
-          "\nFree text after a table: [[free]] 2026-01-01\n"
-          "| [[free]] | Not under a header | 2026-01-01 |\n")
-    return text(cli("lint", cwd=w, env=TODAY))
-
-
-@pytest.mark.parametrize("needle,present", [
-    pytest.param("`n/same.md`: index.md", False, id="lint/index-date-match"),
-    pytest.param("- `n/stale.md`: index.md says Updated 2026-09-01, the page says `updated: 2026-10-01`",
-                 True, id="lint/index-date-older"),
-    pytest.param("- `n/newer.md`: index.md says Updated 2026-10-05, the page says `updated: 2026-10-01`",
-                 True, id="lint/index-date-newer"),
-    pytest.param("`n/nodate.md`: index.md", False, id="lint/index-row-without-date"),
-    pytest.param("`n/other.md`: index.md", False, id="lint/index-other-table-skipped"),
-    pytest.param("`n/free.md`: index.md", False, id="lint/index-row-without-header-skipped"),
-    pytest.param("- `n/crlf.md`: index.md says Updated 2026-02-02", True, id="lint/index-date-crlf"),
-    pytest.param("### WARN: index.md Updated date differs from the page (3)", True, id="lint/index-date-count"),
-])
-def test_index_dates(needle, present, idx_out):
-    assert (needle in idx_out) == present
+    assert ("### WARN: index.md Updated date differs from the page (1)\n\n- `n/stale.md`: index.md says Updated "
+            "2026-09-01, the page says `updated: 2026-10-01`\n") in text(cli("lint", cwd=w, env=TODAY))
 
 
 # --- open questions (open-questions.md and ^[open: <id>] markers) ---------
@@ -492,27 +420,24 @@ def test_questions_absent(lint_out):
 
 @pytest.mark.checks("lint/questions-more")
 def test_questions_more(tmp_path, cli):
-    """A marker in index.md counts; a malformed marker is named; a future
-    raised date is malformed; pages: [[index]] is no page; an unmarked
-    duplicate is reported once; markers with no open-questions.md at all."""
+    """Markers with no open-questions.md at all: one in index.md counts, a
+    malformed one is named, log.md's are left alone. Then with questions:
+    index.md is no page for one's `pages:`."""
     w = tmp_path / "qm"
-    write(w / "wiki/index.md", "# Index\n\n[[a]] ^[open: q-2026-10-01-in-index]\n")
-    write(w / "wiki/a.md", _lfm("A") + "\n^[open: q-2026-10-1-bad] ^[open: q-2026-10-05-later]\n")
+    write(w / "wiki/index.md", "# Index\n\n^[open: q-2026-10-01-in-index]\n")
+    write(w / "wiki/a.md", _lfm("A") + "\n^[open: q-2026-10-1-bad]\n")
+    write(w / "wiki/log.md", "# Log\n^[open: bad]\n")
     git(w, "init", "-q")
-    out = text(cli("lint", cwd=w, env=TODAY))
-    assert "- `index.md`: marker q-2026-10-01-in-index has no question in open-questions.md\n" in out
-    assert "- `a.md`: marker q-2026-10-05-later has no question in open-questions.md\n" in out
-    assert "- `a.md`: marker `^[open: q-2026-10-1-bad]` is not a question ID (q-YYYY-MM-DD-<slug>)" in out
-    write(w / "open-questions.md",
+    assert ("### WARN: open question markers that don't match (2)\n\n"
+            "- `a.md`: marker `^[open: q-2026-10-1-bad]` is not a question ID (q-YYYY-MM-DD-<slug>)\n"
+            "- `index.md`: marker q-2026-10-01-in-index has no question in open-questions.md\n\n") \
+        in text(cli("lint", cwd=w, env=TODAY))
+    write(w / "open-questions.md", "# Open questions\n\n"
           "### q-2026-10-01-in-index\n- kind: unclear\n- raised: 2026-10-01, raw\n- pages: [[index]]\n\n"
-          "### q-2026-10-05-later\n- kind: unclear\n- raised: 2026-12-01, raw\n- pages: [[a]]\n\n"
-          "### q-2026-10-09-dup\n- kind: unclear\n- raised: 2026-10-09, raw\n\n"
-          "### q-2026-10-09-dup\n- kind: unclear\n- raised: 2026-10-09, raw\n")
+          "### q-2026-10-05-later\n- kind: unclear\n- raised: 2026-12-01, raw\n- pages: [[a]]\n")
     out = text(cli("lint", cwd=w, env=TODAY))
     assert "- `q-2026-10-01-in-index`: pages links to [[index]], no such page" in out
     assert "- `q-2026-10-05-later`: raised 2026-12-01 is in the future" in out
-    assert out.count("`q-2026-10-09-dup`: no page carries its marker") == 1
-    assert "has no question" not in out
 
 
 # --- a wiki with an ontology.md (ontology_check's findings: test_ontology_check.py) ---
