@@ -67,6 +67,7 @@ from __future__ import annotations
 import heapq
 import re
 from collections import Counter
+from itertools import pairwise
 from typing import NamedTuple
 
 SYNC_LOG = "raw/sync-log.md"
@@ -284,7 +285,7 @@ def side_info(text: str) -> SideInfo:
         keys.add(k)
         newest[k] = max(d, newest.get(k, d))
         dates.append(d)
-    ascending = all(x <= y for x, y in zip(dates, dates[1:], strict=False))
+    ascending = all(x <= y for x, y in pairwise(dates))
     return SideInfo(ok, ascending, keys, newest, tables)
 
 
@@ -427,7 +428,7 @@ def _index_rows(lines: list[str]) -> list[_Row] | None:
 
 
 def _sorted(rows: list[_Row]) -> bool:
-    return all(a.page <= b.page for a, b in zip(rows, rows[1:], strict=False))
+    return all(a.page <= b.page for a, b in pairwise(rows))
 
 
 def index_hunk(h: Hunk) -> list[str] | None:

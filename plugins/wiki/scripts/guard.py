@@ -225,7 +225,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json  # noqa: I001  # no style-only change here (docs/adr.md, 16)
 import re
 
-import contract as C
+import contract as C  # noqa: N812  # no style-only change here (docs/adr.md, 16)
 import hookjson
 from guard_copilot import (_UNREAD, copilot_names, copilot_read, copilot_reads, copilot_unread, instance_servers,
                            read_servers, unopened)
@@ -437,7 +437,7 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     rest = [p for p in rest if p]
     if not rest:
         return (pieces[0].rstrip(" :"),)
-    return (pieces[0].lstrip(" "),) + tuple(rest)
+    return (pieces[0].lstrip(" "),) + tuple(rest)  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
 
 
 def deny_shown(parts: tuple[str, ...]) -> str:
@@ -533,7 +533,7 @@ def bad_root_char(root: str) -> bool:
 
 def form_hint(c: str, t: str) -> str:
     """Where the form for an argument a call can't carry is, from type t's contract c (neutral)."""
-    if any("pattern file" in ln.lower() for ln in C._lines(c)):
+    if any("pattern file" in ln.lower() for ln in C.read_lines(c)):
         return (" For an argument that needs one (e.g. a regex): one -e per alternative for a | or a group, the "
                 "source's case-insensitive flag for (?i) or its path filter for a regex on the path (no leading /) "
                 "if it has them, else (an end anchor $, anything else) a pattern file, as %s's SOURCE.md says." % t)
@@ -596,7 +596,7 @@ def real_path(raw: str) -> str:
     except (OSError, ValueError):
         return ""
     r = r.replace("\\", "/")
-    if r.startswith("//?/unc/") or r.startswith("//?/UNC/"):
+    if r.startswith("//?/unc/") or r.startswith("//?/UNC/"):  # noqa: PIE810  # no style-only change here (docs/adr.md, 16)
         r = "//" + r[len("//?/unc/"):]
     elif r.startswith("//?/"):
         r = r[len("//?/"):]
@@ -900,7 +900,7 @@ class Context:
     agent_only_read needs them, so harmless, MCP and git push calls touch
     no path."""
 
-    __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",
+    __slots__ = ("call", "plugin", "plugin_forms", "protected_paths", "home_prefixes", "_homes",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
                  "_given_homes", "_above",
                  "_resolved", "_guard_forms", "_plugins_root_re", "_copilot_home", "_roots",
                  "_wiki_root", "_sources", "_scripts", "_cwd_top", "_wiki_check", "_reads")
@@ -956,7 +956,7 @@ class Context:
         if p.endswith("/plugins/wiki") and top and os.path.exists(
                 native(self.plugin[: len(top)]) + "/.git"):
             clone = forms3(top)
-        home = norm(C._home())
+        home = norm(C.raw_home())
         self._homes = forms3(home) if home else []
         self._given_homes = list(self._homes)
         self._above = None
@@ -1048,7 +1048,7 @@ class Context:
         home's realpath forms to _homes and home_prefixes, so ~/ and the
         user's ~/.claude/skills are known through them too."""
         if self._above is None:
-            home = C._home()
+            home = C.raw_home()
             real = [f for f in forms3(norm(real_path(home))) if f not in self._homes] if home else []
             self._homes = self._homes + real
             self.home_prefixes = self.home_prefixes + [h + "/" for h in real]
@@ -1262,7 +1262,7 @@ class Context:
         types: list[str] = []
         for f in (glob_files(self.plugin + "/sources", "SOURCE.md")
                   + glob_files(self.wiki_root + "/.claude/sources/types", "SOURCE.md")):
-            if any(_AGENT_ONLY.fullmatch(ln) for ln in C._lines(f)):
+            if any(_AGENT_ONLY.fullmatch(ln) for ln in C.read_lines(f)):
                 t = f[: -len("/SOURCE.md")].rsplit("/", 1)[-1]
                 if C.NAME_RE.fullmatch(t):
                     types.append(t)
@@ -1272,7 +1272,7 @@ class Context:
         roots: list[str] = []
         raws: list[str] = []
         for f in glob_files(C.instance_dir(self.wiki_root)):
-            if any(type_re.fullmatch(ln) for ln in C._lines(f)):
+            if any(type_re.fullmatch(ln) for ln in C.read_lines(f)):
                 roots += self.root_forms(f)
                 raws += C.values(f, "roots")
         # Their realpath forms after all given ones, only when there is a root.
@@ -1334,7 +1334,7 @@ class Context:
         if not m or not m.group(1):
             return None
         s = m.group(1)
-        if s.startswith("./"):
+        if s.startswith("./"):  # noqa: FURB188  # no style-only change here (docs/adr.md, 16)
             s = s[2:]
         if C.has_dots(s):
             return None
@@ -1600,7 +1600,7 @@ class Sources:
     the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
                  "bound", "copilot", "copilot_open", "servers", "unbound_for_copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
@@ -1719,7 +1719,7 @@ class Sources:
         is the settings' alone."""
         for name in C.mcp_names(rule):
             mcp.setdefault(name, why)
-        if not C._SHELL_RULE.match(rule):
+        if not C.SHELL_RULE.match(rule):
             return
         p = deny_pattern(rule)
         self.deny_patterns.setdefault(p, why)
@@ -1753,7 +1753,7 @@ class Sources:
             m = _SETTINGS_MCP.fullmatch(r)
             if m:
                 mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
-            elif C._SHELL_RULE.match(r):
+            elif C.SHELL_RULE.match(r):
                 inner = r[r.index("(") + 1:-1]
                 last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
                 glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
@@ -1953,7 +1953,7 @@ def texts(call: HookCall) -> tuple[str, ...]:
     them), as written: what the text checks match. Exemptions (a plain
     script call, a wiki.py call, a diagnostic) are judged on the command
     alone; a command with a line break holds a ; and is none of them."""
-    return (call.command,) + call.readings
+    return (call.command,) + call.readings  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
 
 
 def args_are_data(call: HookCall, ctx: Context) -> bool:
@@ -2311,7 +2311,7 @@ def git_problem(words: Iterable[tuple[str, int]]) -> str | None:  # noqa: PLR091
         if not w.startswith("-"):
             sub = lower(w)
             break
-        if w.startswith("-c") or w.startswith("--config-env"):
+        if w.startswith("-c") or w.startswith("--config-env"):  # noqa: PIE810  # no style-only change here (docs/adr.md, 16)
             return ("git -c and git --config-env are not allowed in wiki sessions: a setting given "
                     "on git's command line can run a program (core.pager, core.sshCommand, "
                     "alias.*). Run git without it, even a harmless one such as core.quotepath=off; "
@@ -2502,8 +2502,8 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
         return None
     if any(call.inputs.get(fld) == val for fld, val in lim):
         return None
-    allowed = sorted(set(lim), key=lambda p: C._bytes_key(p[0] + "=" + p[1]))
-    keys = sorted({k for ks in lim.values() for k in ks}, key=C._bytes_key)
+    allowed = sorted(set(lim), key=lambda p: C.bytes_key(p[0] + "=" + p[1]))
+    keys = sorted({k for ks in lim.values() for k in ks}, key=C.bytes_key)
     return ("%s may be called here only with %s (the reader binding of %s). Call it only for the "
             "operations the source's binding names." % (
                 tool, " or ".join("%s=%s" % p for p in allowed), ", ".join(keys)))

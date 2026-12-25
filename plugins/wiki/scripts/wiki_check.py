@@ -113,7 +113,7 @@ def _read_lines(path: str) -> list[str]:
 
 def _grep_lines(path: str) -> list[str]:
     """The lines grep sees: the last one even without a newline."""
-    return lint._lines(read_text(path))
+    return lint.text_lines(read_text(path))
 
 
 def _ok_date(v: str) -> bool:
@@ -211,10 +211,10 @@ class Check:
         ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
         if ver[:2] < FLOOR:
             self.fail("the hooks find Python %d.%d.%d as `%s` (%s), older than %d.%d"
-                      % (ver + (label, m.group(4)) + FLOOR), fix)
+                      % (*ver, label, m.group(4), *FLOOR), fix)
         else:
             # Its path last: tests normalise "find Python <version> <path>".
-            self.ok("the hooks find Python %d.%d.%d %s" % (ver + (m.group(4),)))
+            self.ok("the hooks find Python %d.%d.%d %s" % (*ver, m.group(4)))
 
     def source_rules(self, root: str, miss_l: list[tuple[str, str]], blocked_l: list[tuple[str, str]],
                      rec_l: list[tuple[str, str, str, bool]]) -> None:
@@ -427,7 +427,7 @@ class Check:
         # 4. .gitignore.
         gi = root + "/.gitignore"
         if os.path.isfile(gi):
-            have = {ln[:-1] if ln.endswith("\r") else ln for ln in _grep_lines(gi)}
+            have = {ln.removesuffix("\r") for ln in _grep_lines(gi)}
             pats = [".obsidian/", ".claude/*", "!.claude/settings.json"]
             if instances:
                 pats.append("!.claude/sources/")
@@ -563,7 +563,7 @@ class Check:
         td = root + "/.claude/sources/types"
         try:
             types = sorted((e for e in os.listdir(td) if not e.startswith(".")),
-                           key=contract._bytes_key)
+                           key=contract.bytes_key)
         except OSError:
             types = []
         for t in types:
@@ -576,7 +576,7 @@ class Check:
             else:
                 self.fail("local source type `%s` doesn't validate: %s" % (t, errs),
                           "correct `.claude/sources/types/%s/` (you, not Claude)" % t)
-            for s in ["SOURCE.md"] + sourcelib.words(contract.list_(c, "scripts")):
+            for s in ["SOURCE.md", *sourcelib.words(contract.list_(c, "scripts"))]:
                 tf = ".claude/sources/types/%s/%s" % (t, s)
                 if tf not in self.files:
                     self.fail("`%s` isn't committed" % tf, "`git add -- .claude/sources/types/%s "
@@ -590,7 +590,7 @@ class Check:
                     self.info("local source type `%s`: `%s` also runs as `{wiki} run %s %s <arguments>`, from any "
                               "shell and with no permission rule; its contract can name that form and drop the "
                               "Bash rule" % (t, s, t, s))
-                if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract._lines(root + "/" + tf)):
+                if s.endswith(".sh") and any(_LIB_SOURCE.search(ln) for ln in contract.read_lines(root + "/" + tf)):
                     self.fail("`%s` sources lib-source.sh, which the plugin no longer has" % tf,
                               "port it to Python on wrapperlib (`/new-source-type` in a wiki-tools session)")
 

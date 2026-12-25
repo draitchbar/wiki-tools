@@ -37,6 +37,7 @@ Run it from inside a wiki (any directory of its git repo).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -179,10 +180,8 @@ def make_sidecar(root: str, pdf: str, given: str, langs: str) -> str:
         if _ocrmypdf(exe, langs, sidecar, pdf, tmp) != 0:
             raise Die("ocrmypdf failed on %s" % pdf)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp)
-        except OSError:
-            pass
     return sidecar
 
 

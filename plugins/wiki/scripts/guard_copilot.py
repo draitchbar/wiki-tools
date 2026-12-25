@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 
-import contract as C
+import contract as C  # noqa: N812  # no style-only change here (docs/adr.md, 16)
 from hookjson import lower
 
 # Annotation-only names: typing is never imported at run time (AGENTS.md).

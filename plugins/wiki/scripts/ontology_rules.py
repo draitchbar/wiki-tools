@@ -276,9 +276,8 @@ def _deprecated(terms: _Terms, path: str, v: object) -> Iterator[str]:
     since, new = v.get("since"), v.get("replaced_by")
     if type(since) is int and terms.version is not None and since > terms.version:
         yield f"{path}.since: {since} is above the ontology's version {terms.version}"
-    if isinstance(new, str) and v.get("kind") in TERM_KINDS:
-        if terms.kind_of(new) != v["kind"]:
-            yield f"{path}.replaced_by: {_shown(new)} is not a {v['kind']}, live or deprecated"
+    if isinstance(new, str) and v.get("kind") in TERM_KINDS and terms.kind_of(new) != v["kind"]:
+        yield f"{path}.replaced_by: {_shown(new)} is not a {v['kind']}, live or deprecated"
 
 
 def _cycles(deprecated: dict[str, Any]) -> Iterator[str]:

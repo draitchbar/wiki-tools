@@ -161,7 +161,7 @@ class _Asked:
     def diff(self, *args: str) -> list[str]:
         """git diff's output lines, once per arguments."""
         if args not in self.diffs:
-            rc, o, e = self.r.g("diff", "--no-ext-diff", "--no-textconv", *args)
+            _rc, o, e = self.r.g("diff", "--no-ext-diff", "--no-textconv", *args)
             err(e)
             self.diffs[args] = lines(o)
         return self.diffs[args]
@@ -230,7 +230,7 @@ def _clone(r: Repo, sha: str, clones: dict[str, Repo]) -> Repo:
 def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
     """(the file as named in messages, its distinct citations in order) of
     @<path below the cache> or a path relative to the wiki."""
-    pf = f[1:] if f.startswith("@") else f
+    pf = f.removeprefix("@")
     if not _FILE.fullmatch(pf):
         raise Refused("'%s': give @<path below %s/> or a path relative to the wiki." % (f, r.cshow))
     if wrapperlib.has_dots(pf):

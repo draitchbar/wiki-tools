@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import json
 import os
 import re
@@ -97,10 +98,8 @@ def _contents(v: object, out: list[str]) -> None:
     elif isinstance(v, str):
         s = v.strip()
         if s[:1] in ("{", "[") and any(k in s for k in _KEYS):
-            try:
+            with contextlib.suppress(ValueError):
                 _contents(json.loads(s), out)
-            except ValueError:
-                pass
 
 
 def find_b64(text: str) -> str:
@@ -161,10 +160,8 @@ def _temp_dirs() -> Iterator[str]:
     """The temp folders, as given: TMPDIR, TEMP, TMP, then (only when asked
     for, skipped if it fails) Python's, then /tmp on POSIX."""
     yield from (os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k))
-    try:
+    with contextlib.suppress(OSError):
         yield tempfile.gettempdir()
-    except OSError:
-        pass
     if os.name != "nt":
         yield "/tmp"
 
@@ -231,9 +228,7 @@ def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> s
 def target(root: str, key: str, rel: str) -> str:
     """rel's path below key's cache folder, its folder made; Die if rel
     isn't a relative path without `.` or `..` segments."""
-    rel = re.sub("/+", "/", rel.replace("\\", "/"))
-    if rel.startswith("./"):
-        rel = rel[2:]
+    rel = re.sub("/+", "/", rel.replace("\\", "/")).removeprefix("./")
     if not rel or rel.startswith("/") or _DRIVE.match(rel):
         raise Die("the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'.")
     if contract.has_dots("/" + rel):

@@ -73,6 +73,7 @@ transport(); nothing in the environment can redirect it.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -124,8 +125,8 @@ _CONTROL = {"claude.md", "claude.local.md", ".claude", ".mcp.json", ".gitattribu
             ".github", ".githooks"}
 # A conflict left in a file: both a start and an end marker line (a lone
 # ======= line is a Markdown setext heading).
-_MARK_START = re.compile(rb"^<<<<<<< ", re.M)
-_MARK_END = re.compile(rb"^>>>>>>> ", re.M)
+_MARK_START = re.compile(rb"^<<<<<<< ", re.MULTILINE)
+_MARK_END = re.compile(rb"^>>>>>>> ", re.MULTILINE)
 
 # URL forms (printable ASCII, no spaces). The host is group 1, the path group 2.
 _HOST = r"([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)"
@@ -141,7 +142,7 @@ _PUSH_INSTEAD = re.compile(r"url\..*\.pushinsteadof", re.DOTALL)  # git's ^...$,
 _FETCHED = re.compile(rb"([0-9a-f]{40}|[0-9a-f]{64})(?:\t|\n|\Z)")  # FETCH_HEAD's first sha
 
 
-class Refused(Exception):
+class Refused(Exception):  # noqa: N818  # named for the outcome it prints (save: refused:)
     """`save: refused: <reason>` and the details on stderr, exit 1."""
 
     def __init__(self, reason: str, *details: str) -> None:
@@ -149,7 +150,7 @@ class Refused(Exception):
         self.reason, self.details = reason, details
 
 
-class Conflict(Exception):
+class Conflict(Exception):  # noqa: N818  # named for the outcome: a merge left in progress
     """A merge left in progress with these files unmerged (and these
     (path, rule) resolved by save): exit 3."""
 
@@ -223,9 +224,7 @@ def github_repo(url: str) -> tuple[str, str] | None:
     p = url_parts(url)
     if not p or not (p[0] == "github.com" or p[0].endswith(".github.com")):
         return None
-    path = p[1].strip("/")
-    if path.endswith(".git"):
-        path = path[:-4]
+    path = p[1].strip("/").removesuffix(".git")
     parts = path.split("/")
     if len(parts) != 2 or not all(_GH_NAME.fullmatch(x) for x in parts):
         raise Refused("can't check a GitHub repository named %s" % path,
@@ -314,7 +313,7 @@ class Git:
         self.merge_head, self.fetch_head = (os.path.join(os.getcwd(), p) for p in got[1:3])
 
     def argv(self, *args: str) -> list[str]:
-        return ["git", "-c", "core.hooksPath=" + self.hooks, "-c", "http.sslVerify=true"] + list(args)
+        return ["git", "-c", "core.hooksPath=" + self.hooks, "-c", "http.sslVerify=true", *args]
 
     def run(self, *args: str, input: bytes = b"") -> subprocess.CompletedProcess[bytes]:
         try:
@@ -335,7 +334,7 @@ class Git:
     def must(self, why: str, *args: str) -> str:
         r = self.run(*args)
         if r.returncode != 0:
-            raise Refused(why, *_lines(r.stderr))
+            raise Refused(why, *output_lines(r.stderr))
         return r.stdout.decode("utf-8", "surrogateescape")
 
     def blob(self, spec: str) -> bytes | None:
@@ -346,7 +345,7 @@ class Git:
         return (self.out("rev-parse", "--short", sha) or sha[:7]).strip()
 
 
-def _lines(b: bytes) -> list[str]:
+def output_lines(b: bytes) -> list[str]:
     return [ln for ln in b.decode("utf-8", "surrogateescape").replace("\r", "").split("\n") if ln]
 
 
@@ -450,9 +449,9 @@ def check_url(g: Git, url: str) -> str | None:
                       "Remove it (you, not Claude): `git config --show-origin --get-regexp '^remote\\.'` "
                       "shows where it is.")
     r = g.run("remote", "get-url", "--push", "--all", url)
-    if r.returncode == 0 and any(ln != url for ln in _lines(r.stdout)):
+    if r.returncode == 0 and any(ln != url for ln in output_lines(r.stdout)):
         raise Refused("git has a remote named like the wiki's URL, which could send the push elsewhere",
-                      *_lines(r.stdout))
+                      *output_lines(r.stdout))
     got = (g.out("ls-remote", "--get-url", url) or "").rstrip("\r\n")
     if got != url:
         raise Refused("git rewrites the wiki's URL %s to %s (a url.*.insteadOf setting)" % (url, got),
@@ -479,7 +478,7 @@ def gh_json(gh: str, env: dict[str, str], *args: str, body: object = None) -> ob
     (`--input -`), never in the arguments: on Windows gh can be a .cmd
     launcher, which cuts an argument at a newline."""
     env = {k: v for k, v in env.items() if k.upper() != "GH_HOST"}
-    argv = [gh, "api", "--hostname", "github.com"] + list(args)
+    argv = [gh, "api", "--hostname", "github.com", *args]
     if body is not None:
         argv += ["--input", "-"]
     try:
@@ -489,7 +488,7 @@ def gh_json(gh: str, env: dict[str, str], *args: str, body: object = None) -> ob
     except (OSError, subprocess.TimeoutExpired) as e:
         raise _GhError("gh can't be run: %s" % e) from None
     if r.returncode != 0:
-        msg = _lines(r.stderr) or _lines(r.stdout) or ["gh exit %d" % r.returncode]
+        msg = output_lines(r.stderr) or output_lines(r.stdout) or ["gh exit %d" % r.returncode]
         raise _GhError(msg[-1])
     try:
         return json.loads(r.stdout.decode("utf-8"))
@@ -642,7 +641,7 @@ def integrate(g: Git, head: str, rsha: str, mb: str, base: str) -> str:
         resolved, left, warns = save_merge.resolve_rules(g, sorted({f for f in out.split("\0") if f}))
         _later.extend(warns)
         raise Conflict(base, left, resolved)
-    raise Refused("can't merge %s from the wiki's remote" % base, *_lines(r.stderr + r.stdout))
+    raise Refused("can't merge %s from the wiki's remote" % base, *output_lines(r.stderr + r.stdout))
 
 
 def changes(g: Git, a: str, b: str) -> list[tuple[str, str, str, str]]:
@@ -694,10 +693,8 @@ def marked(g: Git, ch: list[tuple[str, str, str, str]]) -> list[str]:
             if b"\0" not in body[:8000] and _MARK_START.search(body) and _MARK_END.search(body):
                 bad.append(path)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             p.stdin.close()
-        except OSError:
-            pass
         p.stdout.close()
         p.wait()
     return bad
@@ -836,7 +833,7 @@ def call(plugin: str, paths: list[str]) -> str:
     bad = [p for p in paths if not allow_path_ok(p) or not call_arg_ok(p)]
     if bad:
         return "can't be allowed by --allow: %s. %s" % (" ".join(shlex.quote(p) for p in bad), _WAY_OUT)
-    if len(paths) > ALLOW_MAX_PATHS or len(" ".join(["--allow"] + paths)) > ALLOW_MAX_CHARS:
+    if len(paths) > ALLOW_MAX_PATHS or len(" ".join(["--allow", *paths])) > ALLOW_MAX_CHARS:
         return ("can't be allowed by --allow: %d paths, more than one call carries (at most %d paths "
                 "and %d characters). Save with --unattended (a holding branch for you to merge)"
                 % (len(paths), ALLOW_MAX_PATHS, ALLOW_MAX_CHARS))
@@ -861,7 +858,7 @@ def push(g: Git, turl: str, url: str, sha: str, branch: str, held: bool = False)
     r = g.run("push", "--no-follow-tags", "--no-signed", "--recurse-submodules=no", turl,
               "%s:refs/heads/%s" % (sha, branch))
     if r.returncode != 0:
-        err = _lines(r.stderr)
+        err = output_lines(r.stderr)
         if any("[rejected]" in ln or "non-fast-forward" in ln or "fetch first" in ln for ln in err):
             if held:
                 raise Refused("%s already exists on the wiki's remote: merge it, then delete the branch"
@@ -886,7 +883,7 @@ def track_origin(g: Git, url: str, base: str, sha: str, origin: str | None) -> s
     r = g.run("update-ref", "refs/remotes/origin/" + base, sha)
     if r.returncode != 0:
         _later.append("warning: origin/%s not updated: %s"
-                      % (base, " ".join(_lines(r.stderr)) or "git update-ref failed"))
+                      % (base, " ".join(output_lines(r.stderr)) or "git update-ref failed"))
     return origin
 
 

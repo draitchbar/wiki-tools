@@ -404,7 +404,7 @@ def reader_notes(f: str, family: str) -> list[str]:
     """The lines of the `### <family>` subsection of f's `## Reader`
     section (headings inside fenced code don't count), without blank lines
     at either end."""
-    lines = contract._lines(f)
+    lines = contract.read_lines(f)
     if contract.has_fm(f):
         lines = lines[len(contract.fm(f)) + 2:]
     res: list[str] = []

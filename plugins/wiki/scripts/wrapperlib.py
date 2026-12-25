@@ -107,6 +107,7 @@ add, don't change. A standard type's read.py is the model wrapper.
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import os
 import re
@@ -127,7 +128,7 @@ _MOUNT_POINT = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: a junction
 _label = "wrapper"
 
 
-class Refused(Exception):
+class Refused(Exception):  # noqa: N818  # named for what it means: the wrapper refuses
     """A refusal: its message goes to stderr, exit 1."""
 
 
@@ -165,7 +166,7 @@ def native(p: str) -> str:
 
 
 def sort_key(s: str) -> bytes:
-    return contract._bytes_key(s)
+    return contract.bytes_key(s)
 
 
 def has_dots(p: str) -> bool:
@@ -195,10 +196,8 @@ class Root:
     def __init__(self, n: int, given: str) -> None:
         self.n = n
         self.path = _expand(given)
-        try:
+        with contextlib.suppress(sourcelib.GitBashPath):  # never exists below; reported as missing
             self.path = sourcelib.native(self.path)
-        except sourcelib.GitBashPath:
-            pass  # never exists below; reported as missing
 
     def is_file(self) -> bool:
         return not os.path.isdir(self.path)
@@ -266,7 +265,7 @@ def _relative_only(p: str, arg: str, where: str) -> None:
     """Refuse p (arg with `/` for `\\`, leading `./` dropped) when it
     starts with `/` or `~/`, or, on Windows, when a segment starts with
     `<letter>:` (a drive, or a stream: NTFS names have no `:`)."""
-    if p.startswith("/") or p.startswith("~/"):
+    if p.startswith(("/", "~/")):
         raise Refused("'%s' is not a relative path; give a path below %s." % (arg, where))
     if os.name == "nt" and any(_DRIVE_SEG.match(s) for s in p.split("/")):
         raise Refused("'%s' names a drive or a stream (a letter and ':'); give a path below %s." % (arg, where))

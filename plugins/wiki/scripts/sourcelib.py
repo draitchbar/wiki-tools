@@ -80,7 +80,7 @@ _NAME_CUT = re.compile(r"[\s(:]")
 SECTIONS = ("Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats")
 
 
-class GitBashPath(Exception):
+class GitBashPath(Exception):  # noqa: N818  # named for the path it refuses
     pass
 
 
@@ -168,7 +168,7 @@ def names(items: Iterable[str]) -> list[str]:
 
 
 def _grep_file(path: str, regex: re.Pattern[str]) -> bool:
-    return any(regex.fullmatch(ln) for ln in contract._lines(path))
+    return any(regex.fullmatch(ln) for ln in contract.read_lines(path))
 
 
 # Helpers the scripts share. lower() is hookjson.lower, which
@@ -210,13 +210,13 @@ def toplevel(root: str | None) -> str:
 # One main for the scripts (docs/adr.md, 22): a command's core raises Die
 # or returns; main(argv) is run_main around its parse.
 
-class Die(Exception):
+class Die(Exception):  # noqa: N818  # named for what it does: the script ends
     """A refusal: run_main prints `<prog>: <message>` on stderr, exit 1."""
 
 
 def home() -> str:
     """The home folder (HOME, else USERPROFILE, slashes); Die if unset."""
-    h = contract._home()
+    h = contract.raw_home()
     if not h:
         raise Die("HOME is not set.")
     return h
@@ -477,7 +477,7 @@ def is_cloud(rule: str, pairs: Pairs) -> bool:
     return s is not None and any(s in cs for cs in pairs.values())
 
 
-def _unquoted(s: str) -> str:
+def unquoted(s: str) -> str:
     return s[1:-1] if _quoted(s) else s
 
 
@@ -486,7 +486,7 @@ def binding_rules(f: str, unquote: bool = False) -> list[str]:
     tool or rule, then each `reader_deny` rule; quoted items taken without
     their quotes only with unquote (validation), as the settings and the
     guard skip them."""
-    q = _unquoted if unquote else (lambda s: s)
+    q = unquoted if unquote else (lambda s: s)
     res = [p[1] for p in (contract.reader_item(q(it)) for it in contract.list_(f, "reader")) if p]
     res.extend(r for r in map(contract.deny_rule, map(q, contract.list_(f, "reader_deny"))) if r)
     return res
@@ -613,7 +613,7 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
         if not fld(k):
             ce("missing '%s'" % k)
     t = fld("type")
-    d = f[:-len("/SOURCE.md")] if f.endswith("/SOURCE.md") else f
+    d = f.removesuffix("/SOURCE.md")
     base = d.rsplit("/", 1)[-1]
     if t != base:
         ce("type '%s' doesn't match its folder '%s'" % (t, base))
@@ -790,7 +790,7 @@ def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[st
         if _quoted(item):
             res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % item)
-        r = _unquoted(item)
+        r = unquoted(item)
         if not allow_ok(r):
             res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
                        "Edit(~/.cache/wiki-sources/*/*/<path>)%s" % (r, hint))
@@ -823,7 +823,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
         if _quoted(it):
             res.append("reader item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % it)
-        p = contract.reader_entry(_unquoted(it))
+        p = contract.reader_entry(unquoted(it))
         if isinstance(p, str):
             res.append(p)
             continue
@@ -837,7 +837,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
         if kind in (contract.RULE, contract.MCP):
             (limited if fld else free).add(rule)
     res.extend("reader binds %s both with and without a limit; the limit would have no effect" % t
-               for t in sorted(limited & free, key=contract._bytes_key))
+               for t in sorted(limited & free, key=contract.bytes_key))
     if items:
         res.extend("reader doesn't bind '%s', a required operation" % o
                    for o, lvl in ops.items() if lvl == "required" and o not in {b for b, _ in bound})
@@ -846,13 +846,13 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
         if _quoted(item):
             res.append("reader_deny item %s is in quotes; write it without them (the frontmatter isn't "
                        "YAML: quotes become part of the item)" % item)
-        r = _unquoted(item)
+        r = unquoted(item)
         e = contract.deny_entry(r)
         if isinstance(e, str):
             res.append(e)
         elif e[1] in rules:
             res.append("reader_deny denies %s, which reader binds" % r)
-    res.extend(_allow_errors(f, c, allow, set(map(_unquoted, deny))))
+    res.extend(_allow_errors(f, c, allow, set(map(unquoted, deny))))
     if pairs:
         res.extend("reader and reader_deny name one connector under both its local name (mcp__%s__…) and "
                    "its cloud name (mcp__%s__…); bind the local names only: {wiki} sources settings adds the "
@@ -864,7 +864,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
 def has_body_section(f: str, name: str) -> bool:
     """True if file f has a `## <name>` heading in its body: after the
     frontmatter (when it has one) and outside fenced code blocks."""
-    lines = contract._lines(f)
+    lines = contract.read_lines(f)
     if contract.has_fm(f):
         lines = lines[len(contract.fm(f)) + 2:]
     head = re.compile("## " + re.escape(name) + r"\s*")
@@ -929,7 +929,7 @@ def manual_keys(root: str) -> list[str]:
         if m:
             keys.add(m.group(1))
     idir = contract.instance_dir(root)
-    return [k for k in sorted(keys, key=contract._bytes_key)
+    return [k for k in sorted(keys, key=contract.bytes_key)
             if k != "raw" and not os.path.isfile("%s/%s.md" % (idir, k))]
 
 
@@ -1005,7 +1005,7 @@ def user_rules() -> list[str]:
     """The permission rules in the user's settings (~/.claude/settings.json),
     as settings_rules lines; [] when the file is missing or not valid JSON.
     Only reader rules may be met there (docs/adr.md, 11)."""
-    sf = contract._home() + "/.claude/settings.json"
+    sf = contract.raw_home() + "/.claude/settings.json"
     try:
         with open(native(sf), "rb") as fh:
             text = fh.read().decode("utf-8", errors="surrogateescape")
@@ -1062,7 +1062,7 @@ def stale_rules(need: Iterable[str], have: Iterable[str]) -> list[str]:
     return res
 
 
-_PATH_RULE = re.compile(r"(Read|Edit)\((.*)\)\Z", re.S)
+_PATH_RULE = re.compile(r"(Read|Edit)\((.*)\)\Z", re.DOTALL)
 
 
 def covers(have: str, need: str) -> bool:
@@ -1080,7 +1080,7 @@ def covers(have: str, need: str) -> bool:
 
 def _fields(ln: str) -> tuple[str, str, str]:
     """A needed_rules line as (list, rule, as in the contract)."""
-    fs = ln.split("\t") + ["", ""]
+    fs = [*ln.split("\t"), "", ""]
     return fs[0], fs[1], fs[2]
 
 
@@ -1228,7 +1228,7 @@ class _ParseState:
     """settings_rules' parser state: i, the 1-based position in the text;
     err, the first error ("" while none); last, the last string read."""
 
-    __slots__ = ("i", "err", "last")
+    __slots__ = ("err", "i", "last")
 
     def __init__(self) -> None:
         self.i = 1

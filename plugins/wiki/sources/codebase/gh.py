@@ -87,7 +87,7 @@ def check_arg(op: str, arg: str) -> None:
 def check_syntax(gh: str, op: str) -> None:
     for name in ("auth", op):
         cmd, wants = SYNTAX[name]
-        rc, o, e = run([gh, *cmd, "--help"], gitrepo.gh_env())
+        _rc, o, e = run([gh, *cmd, "--help"], gitrepo.gh_env())
         help_ = text(o + e)
         for want in wants:
             if want not in help_:

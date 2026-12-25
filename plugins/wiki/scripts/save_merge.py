@@ -30,6 +30,7 @@ list is empty or a path holds a newline.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -40,7 +41,7 @@ import save
 
 MAX_COMMITS = 20
 SUBJECT_MAX = 200  # characters of a commit: line's subject (sync-status cuts paths alike)
-_START = re.compile(rb"^<<<<<<< ", re.M)
+_START = re.compile(rb"^<<<<<<< ", re.MULTILINE)
 
 
 def resolve_rules(g: save.Git, files: list[str]) -> tuple[list[tuple[str, str]], list[str], list[str]]:
@@ -149,10 +150,8 @@ def write(full: str, data: bytes) -> bool:
         shutil.copymode(full, tmp)
         os.replace(tmp, full)
     except OSError:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         return False
     return True
 
@@ -167,7 +166,7 @@ def stage(g: save.Git, paths: list[str]) -> str | None:
     else:
         if r.returncode == 0:
             return None
-        why = " ".join(save._lines(r.stderr)) or "git add failed"
+        why = " ".join(save.output_lines(r.stderr)) or "git add failed"
     return ("warning: couldn't stage %s (%s); stage them with the merge"
             % (save.printable(" ".join(paths)), save.printable(why)))
 
