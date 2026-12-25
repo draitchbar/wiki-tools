@@ -137,13 +137,13 @@ Not supported.
 ## Data model
 Suggestions for `/wiki:init` only. The wiki's model is `ontology.md` (or CLAUDE.md "Pages" without one); never use a type below that it doesn't have.
 
-Keep a term only when a competency question that needs it is adopted.
+Keep a term only when a competency question that needs it is adopted, and leave out of a relation any target type that isn't.
 
 | Term | Kind | Needed by |
 |---|---|---|
 | `component` (a module, service or library, by its build unit) | type | every question below |
 | `depends_on` ↔ `used_by` (component → component) | relation | "What depends on <component>?" (`--page`, incoming `used_by`) |
-| `interface` (an API, endpoint, event or file format the code exposes); `exposes` ↔ `exposed_by` (component → interface) | type, relation | "Which component exposes <interface>, and what uses it?" |
+| `interface` (an API, endpoint, event or file format the code exposes); `exposes` ↔ `exposed_by` (component → interface) | type, relation | "Which component exposes <interface>?" |
 | `data-entity` (a table, schema or message type); `job` (a scheduled or triggered run); `reads` ↔ `read_by` and `writes` ↔ `written_by` (component or job → data-entity) | types, relations | "What reads or writes <table>?" (`--page`, incoming `read_by`, `written_by`) |
 | `decision` (why the code is as it is: an ADR, a PR's reasoning); `explains` ↔ `explained_by` (decision → component, interface, data-entity) | type, relation | "Which decisions explain <component>?" (query: type `decision`, has `explains`); "Why is it built this way?" is for the model to answer from those pages |
 | `owned_by` ↔ `owns` (component, job → the wiki's `person` or `team` type) | relation | "Who owns <component>?"; offered only when the wiki has a `person` or `team` type, or the user adds one with it; otherwise left out with its question |

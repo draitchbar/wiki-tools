@@ -485,6 +485,7 @@ def test_codebase_suggestion():
     names = [*SUGGESTED_TYPES, *SUGGESTED_RELATIONS, *(r[0] for r in SUGGESTED_RELATIONS.values())]
     # `person` and `team` are the wiki's own types, which the table only points at.
     assert set(re.findall("`([^`]+)`", terms)) == {*names, "person", "team"}
+    assert dict(re.findall("`([^`]+)` ↔ `([^`]+)`", terms)) == {n: r[0] for n, r in SUGGESTED_RELATIONS.items()}
 
     types = {t: {"def": "d", "folder": t, "required": [],
                  "optional": [name for name, (_, _, by) in SUGGESTED_RELATIONS.items() if t in by]}
