@@ -1,9 +1,10 @@
 """The docs scan (docs/adr.md, 28): a page of PAGES over LONG words opens with
 a TL;DR of at most TLDR_LIMIT words, or with a table of contents that links
-only to headings of the page and lists every `##` one; each part in PARTS has
+only to headings of the page and lists every `##` one, which a shorter page's
+table of contents does too; each part in PARTS has
 its mermaid diagram on its page, marked by a line `%% part: <name>` in it; and
 every `name.py` in a mermaid diagram on those pages is a tracked file. Also
-how two pages' copies of the cloud setup script are compared."""
+the two CLOUD_PAGES have the same cloud setup script and plugin folders."""
 
 import re
 import subprocess
@@ -34,7 +35,10 @@ HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$", re.M)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+\.) ")
 ANCHOR = re.compile(r"\[[^\]]+\]\(#([^)\s]*)\)")
+CLOUD_PAGES = ("docs/setup.md", "plugins/wiki/cloud/SETUP.md")
 CLOUD_SCRIPT = re.compile(r"^```bash\n(#!/bin/bash\n.*?)^```$", re.M | re.S)
+WIKI_DIR = "/opt/wiki-tools/plugins/wiki"
+PLUGIN_DIRS = re.compile(r"`(?:CLAUDE_CODE_PLUGIN_DIRS=)?(%s(?::[^`\s]+)?)`" % WIKI_DIR)
 
 
 def slug(title):
@@ -67,18 +71,20 @@ def contents_problems(name, text, block):
 
 
 def opening_problems(name, text):
-    """What is wrong with a long page's opening: the block (up to a blank line)
-    that starts with the line TLDR or CONTENTS, after the title and at most one
-    intro paragraph, before the first `##` heading."""
-    if len(text.split()) <= LONG:
-        return []
+    """What is wrong with a page's opening: the block (up to a blank line) that
+    starts with the line TLDR or CONTENTS, after the title and at most one intro
+    paragraph, before the first `##` heading. A page of at most LONG words needs
+    none, but a table of contents there is checked too."""
     blocks = re.split(r"\n\s*\n", text.strip())
     at = next((i for i, b in enumerate(blocks[:3]) if i and b.split("\n")[0].rstrip() in (TLDR, CONTENTS)), None)
-    if at is None or any(re.search(r"^##", b, re.M) for b in blocks[:at]):
+    opens = at is not None and not any(re.search(r"^##", b, re.M) for b in blocks[:at])
+    if opens and blocks[at].split("\n")[0].rstrip() == CONTENTS:
+        return contents_problems(name, text, blocks[at])
+    if len(text.split()) <= LONG:
+        return []
+    if not opens:
         return ["%s: over %d words without a `%s` or `%s` line after the title and at most one paragraph"
                 % (name, LONG, TLDR, CONTENTS)]
-    if blocks[at].split("\n")[0].rstrip() == CONTENTS:
-        return contents_problems(name, text, blocks[at])
     size = len(blocks[at].split())
     if blocks[at].strip() == TLDR:
         return ["%s: the TL;DR is empty (no blank line after `%s`)" % (name, TLDR)]
@@ -115,6 +121,11 @@ def script_problems(pages):
     return ["%s: the setup scripts differ" % ", ".join(scripts)]
 
 
+def plugin_dirs(text):
+    """The CLAUDE_CODE_PLUGIN_DIRS values the page gives in code spans, without and with a reader plugin."""
+    return set(PLUGIN_DIRS.findall(text))
+
+
 def pages():
     return {p.relative_to(REPO).as_posix(): p.read_text(encoding="utf-8")
             for glob in PAGES for p in sorted(REPO.glob(glob))}
@@ -132,6 +143,15 @@ def test_scan_finds_the_pages():
 def test_long_pages_start_with_a_tldr():
     bad = [p for name, text in pages().items() for p in opening_problems(name, text)]
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("docs/cloud-script-same", "docs/cloud-plugin-dirs-same")
+def test_cloud_pages_agree():
+    found = {name: (REPO / name).read_text(encoding="utf-8") for name in CLOUD_PAGES}
+    bad = script_problems(found)
+    assert not bad, "\n".join(bad)
+    setup, guided = (plugin_dirs(text) for text in found.values())
+    assert setup == guided == {WIKI_DIR, WIKI_DIR + ":/opt/aitchbar-ai-tools/plugins/onenote"}
 
 
 @pytest.mark.checks("docs/parts-drawn")
@@ -200,12 +220,15 @@ A, B = "- [A](#a)", "- [B](#b)"
     (page("# T", contents(A, B), "## A", "```\n## B\n```"), True),
     (page("# T", contents(A, "- [A again](#a-1)"), "## A", "## A"), False),
     (page("# T", contents(A), "## A", "## A"), True),
+    (page("# T", contents(A, B), "## A", size=0), True),
+    (page("# T", contents(A), "## A", size=0), False),
     (page("# T", contents("- [Run it](#run-wikipy---e2e-now)"), "## Run `wiki.py` (`--e2e`), now?"), False),
 ], ids=["docs/contents-complete", "docs/contents-nested-item", "docs/contents-no-word-limit",
         "docs/contents-after-heading", "docs/contents-empty", "docs/contents-item-without-link",
         "docs/contents-line-not-an-item", "docs/contents-missing-heading", "docs/contents-heading-unlisted",
         "docs/contents-fenced-heading-ignored", "docs/contents-link-into-fence", "docs/contents-repeated-heading",
-        "docs/contents-repeat-unlisted", "docs/contents-punctuation"])
+        "docs/contents-repeat-unlisted", "docs/contents-short-page-dead-link", "docs/contents-short-page",
+        "docs/contents-punctuation"])
 def test_contents_problems(text, flagged):
     assert bool(opening_problems("f", text)) == flagged
 
@@ -225,6 +248,15 @@ def script(*lines, indent=""):
         "docs/script-two", "docs/script-missing-on-both"])
 def test_script_problems(one, other, flagged):
     assert bool(script_problems({"one.md": one, "other.md": other})) == flagged
+
+
+@pytest.mark.parametrize("text, found", [
+    ("| `V` | `%s` |" % WIKI_DIR, {WIKI_DIR}),
+    ("- `CLAUDE_CODE_PLUGIN_DIRS=%s:/opt/b`" % WIKI_DIR, {WIKI_DIR + ":/opt/b"}),
+    ("`python3 '%s/scripts/wiki.py'` and %s" % (WIKI_DIR, WIKI_DIR), set()),
+], ids=["docs/plugin-dirs-in-table", "docs/plugin-dirs-assigned", "docs/plugin-dirs-other-paths"])
+def test_plugin_dirs(text, found):
+    assert plugin_dirs(text) == found
 
 
 def diagram(*lines):

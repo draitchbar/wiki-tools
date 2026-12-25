@@ -80,6 +80,105 @@ How a tool-neutral instance names its reader, and why it is done this way: `docs
 
 The steps that built this, as comments and tests name them: **J1** the item forms and the session surface, **J2** the guard's exact Copilot names (`docs/guard.md`), **J3** the merged bind, `sources select` and the probe, **O1** `copilot_names` and what it opens, **W1** the `plugin:` form and its two keys withdrawn ("OneNote reader", below): a reader plugin is bound through its MCP server.
 
+## Setting up each source
+
+Every source starts the same way, in the wiki:
+
+1. Run `/wiki:add-source <type> <key>` and install the files it drafts.
+2. For a type read through an online service, get its reader ready on this machine (below).
+3. Run `/wiki:bind-reader <key>`, once in each client you use. It drafts the rules: the reader's read tools allowed, its write tools denied.
+
+What each type needs. "-" means nothing more:
+
+| Type | On the machine | Claude Code | Copilot CLI |
+|---|---|---|---|
+| `raw` | the files, in the wiki's `raw/` | - | - |
+| `local-folder` | the folder | - | - |
+| `codebase` | a git clone, `gh` signed in | - | - |
+| `gmail` | - | the claude.ai connector, or [Google's server](#gmail-and-google-drive) | [Google's server](#gmail-and-google-drive) |
+| `google-drive` | - | [Google's server](#gmail-and-google-drive), or the claude.ai connector | [Google's server](#gmail-and-google-drive) |
+| `ms-teams` | - | the claude.ai connector | [Work IQ](#teams-in-copilot-cli) |
+| `jira` | - | the claude.ai connector | [Atlassian's server](#jira-in-copilot-cli) |
+| `onenote` | a sign-in in a terminal | the [`onenote` plugin](#reader-plugins-onenote-proton-drive) | the same plugin |
+| `proton-files` | `uv`, the `proton-drive` CLI, a sign-in in a terminal | the [`proton` plugin](#reader-plugins-onenote-proton-drive) | the same plugin |
+
+- Linux and Windows need the same.
+- These are examples of readers. Another one with the same operations works too.
+- The full list for a type is under **Caveats** in its contract, `plugins/wiki/sources/<type>/SOURCE.md`.
+
+### Codebase
+
+1. Clone the repository on each machine that uses the wiki.
+2. For pull request and issue context, sign in with the account named in `gh_user`:
+   ```bash
+   gh auth login
+   ```
+
+### claude.ai connectors in Claude Code
+
+Connect the connector once in claude.ai, Settings → Connectors. Then allow its read tools and deny the tools below in your settings. `/wiki:bind-reader` drafts both lists.
+
+| Type | Connector | Deny |
+|---|---|---|
+| `gmail` | Gmail | its write and draft tools |
+| `google-drive` | Google Drive | its write tools |
+| `ms-teams` | Microsoft 365 | its write, Outlook and people tools |
+| `jira` | Atlassian MCP | its write tools |
+
+Teams also needs Graph permissions, granted to the Microsoft 365 connector: see `ms-teams` under [Types and instances](#types-and-instances).
+
+### Gmail and Google Drive
+
+Google's own MCP servers work in both clients.
+
+1. Set up the server and sign in, step by step: [google-setup.md](google-setup.md). The servers are named `google_gmail` and `google_drive`.
+2. Run `/wiki:bind-reader <key>`.
+
+- **Gmail attachments** can't be downloaded through Google's server. Save the ones the wiki needs to `raw/`, or use the claude.ai connector in Claude Code.
+- **Calendar and Tasks** have servers too, on the same page.
+
+### Teams in Copilot CLI
+
+1. Install the Work IQ plugin. This command is not yet checked live:
+   ```bash
+   copilot plugin install workiq@copilot-plugins
+   ```
+2. Sign in when it asks.
+3. Run `/wiki:bind-reader <key>` and bind the server `workiq`. Don't bind a Copilot connector: the guard refuses those.
+4. Allow `workiq(fetch)` and `workiq(fetch_blob)` once, at their first prompt.
+
+### Jira in Copilot CLI
+
+1. Add Atlassian's remote MCP server to `~/.copilot/mcp-config.json`, or to a project `.mcp.json`:
+   - URL: `https://mcp.atlassian.com/v2/mcp`. Not `/v1/mcp`: it has other tool names and is removed 2027-03-01.
+   - Server key: any name with no `__` and no `github` in it.
+   - Keep a literal `$` out of its args and headers: Copilot expands `$VAR`.
+2. Sign in (OAuth): `/mcp auth <server>`.
+3. Run `/wiki:bind-reader <key>` and bind that server. Don't bind a Copilot connector: the guard refuses its tools.
+
+### Reader plugins (OneNote, Proton Drive)
+
+These readers are plugins in `draitchbar/aitchbar-ai-tools`. Each ships an MCP server, which the wiki binds.
+
+1. **Add the `aitchbar-ai-tools` marketplace** in each client, as the reader's own setup page says. In Copilot CLI, add it as a directory marketplace, from a clone.
+2. **Install the plugin** in each client. For Proton Drive, write `proton` in place of `onenote`:
+   ```bash
+   claude plugin install onenote@aitchbar-ai-tools
+   copilot plugin install onenote@aitchbar-ai-tools
+   ```
+3. **Prepare the machine and sign in**, in a terminal:
+
+   | Reader | Before you sign in | Sign in with |
+   |---|---|---|
+   | OneNote | For a work account: a config file, with an app registration that has only `Notes.Read` | the line its `status` prints |
+   | Proton Drive | `uv` installed, and the `proton-drive` CLI on the PATH the client starts with | `proton-drive auth login` |
+
+4. **Bind it** in each client: `/wiki:bind-reader <key>`.
+
+The details are on each reader's own page there: `plugins/onenote/docs/setup.md` and `plugins/proton/README.md`.
+
+The binding needs no clone, no script path and no per-command rule in your user settings. An old binding is rebound once: [OneNote reader](#onenote-reader), [Proton Drive reader](#proton-drive-reader).
+
 ## OneNote reader
 
 The reader for the `onenote` type, its setup (sign-in, the config file for a work account) and its tests live in the `onenote` plugin of `draitchbar/aitchbar-ai-tools` (`plugins/onenote/docs/setup.md` there). Here: the contract (`plugins/wiki/sources/onenote/SOURCE.md`), whose Caveats list the tools the wiki uses and the rules for allowing them; sign-in is the user's, never an allow rule.

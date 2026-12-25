@@ -20,7 +20,7 @@ The plugin, `wiki`, gives each wiki:
 
 | Part | What it does |
 |---|---|
-| **Skills** | Set up, add sources, ingest, research, check and commit (`/wiki:init`, `/wiki:ingest`, … [below](#use-it)) |
+| **Skills** | Set up a wiki, add sources, ingest, research, check and commit ([below](#use-it)) |
 | **Source types** | Read-only access to each kind of source |
 | **Guard hooks** | Keep the sources read-only and block `git push` |
 | **Shared schema** | The wiki's conventions and layout, loaded into every session |
@@ -121,7 +121,7 @@ Then restart `copilot` in the wiki. On a machine with both agents, Copilot may r
 
 `/wiki:init` agrees the wiki's purpose, page types and sources with you and creates the layout. A folder with existing notes is adopted rather than started fresh. It ends with a few steps only you can do: saving `.claude/settings.json` and the source files, committing them, and restarting the agent.
 
-OCR and what each source needs: [`docs/setup.md`](docs/setup.md), "Per machine". Full walkthrough: "Setting up a wiki" (Claude Code) and "Copilot only" there.
+What each source needs: [Setting up each source](docs/sources.md#setting-up-each-source). OCR: [`docs/setup.md`](docs/setup.md), "Per machine". Full walkthrough: "Setting up a wiki" (Claude Code) and "Copilot only" there.
 
 ## Sources
 
@@ -141,7 +141,7 @@ The plugin comes with these source types:
 | `proton-files` | Files in Proton Drive |
 | `codebase` | A git repository; too big to read in full, so it is researched per question (`/wiki:research`) instead of ingested |
 
-A wiki can have several sources of one type, each with its own key, e.g. `work-mail` and `home-mail`, both `gmail`. You add one with `/wiki:add-source <type> <key>`, then bring its new material in with `/wiki:ingest <key>`. For a type read through an online service, the agent also needs a **reader**: the connector or MCP server that reaches the service. `/wiki:bind-reader <key>` sets it up; what each type needs is in [`docs/setup.md`](docs/setup.md), "Per machine". A wiki can also define a source type of its own ([`docs/sources.md`](docs/sources.md)).
+A wiki can have several sources of one type, each with its own key, e.g. `work-mail` and `home-mail`, both `gmail`. You add one with `/wiki:add-source <type> <key>`, then bring its new material in with `/wiki:ingest <key>`. For a type read through an online service, the agent also needs a **reader**: the connector or MCP server that reaches the service. `/wiki:bind-reader <key>` sets it up; what each type needs: [Setting up each source](docs/sources.md#setting-up-each-source). A wiki can also define a source type of its own ([`docs/sources.md`](docs/sources.md)).
 
 ## Use it
 
@@ -158,7 +158,7 @@ Start `claude` or `copilot` in the wiki's folder. The commands are the same in b
 | `/wiki:lint` | Check the wiki's health |
 | `/wiki:audit <page>` | Fact-check a page against its sources |
 | `/wiki:commit-themes` | Commit the changes as one commit per theme |
-| `/wiki:save` | Push the wiki's commits to its remote, once you have [turned saving on](docs/setup.md#optional-saving-from-claude) |
+| `/wiki:save` | Push the wiki's commits to its remote, once you have [turned saving on](docs/setup.md#saving) |
 
 Good to know:
 
@@ -170,10 +170,10 @@ Good to know:
 
 | Read | For |
 |---|---|
-| [`docs/setup.md`](docs/setup.md) | Prerequisites in full (OCR, each source's needs), setting up a wiki in detail, Copilot specifics, cloud sessions, known issues |
+| [`docs/setup.md`](docs/setup.md) | Prerequisites in full (with OCR), setting up a wiki in detail, Copilot specifics, settings (saving, cloud sessions), known issues |
 | [`docs/google-setup.md`](docs/google-setup.md) | Gmail, Drive, Calendar and Tasks, step by step, for both agents |
 | [`docs/skills.md`](docs/skills.md) | Every skill in detail |
-| [`docs/sources.md`](docs/sources.md) | Source types and instances, adding a source or a source type |
+| [`docs/sources.md`](docs/sources.md) | Source types and instances, setting up each source, adding a source or a source type |
 | [`docs/guard.md`](docs/guard.md) | The security model, what the guard blocks, known false positives |
 | [`docs/development.md`](docs/development.md) | Changing wiki-tools: tests, lint, pull requests |
 | [`docs/layout.md`](docs/layout.md) | What lives where in this repository |

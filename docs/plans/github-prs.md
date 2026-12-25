@@ -224,7 +224,7 @@ Nothing changes for them: a new type folder; no instance, state line, citation o
 | Phase | Content | Ships alone because |
 |---|---|---|
 | 1 | Shared helpers into `wrapperlib`; `gitrepo` imports them; ADR text | pure refactoring, codebase tests unchanged |
-| 2 | The type: contract, `prs.py`, `ghql.py`, `record.py`, fakes, tests, docs (`docs/sources.md`, README's list, `docs/setup.md`) | a wiki can add an instance and ingest |
+| 2 | The type: contract, `prs.py`, `ghql.py`, `record.py`, fakes, tests, docs (`docs/sources.md`, README's list) | a wiki can add an instance and ingest |
 | 3 | Calibration: the owner's labelled sample, the settled `## Evidence` paragraph and its counts in Caveats | edits one paragraph; output format unchanged (facts, not classes) |
 | 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose |
 

@@ -1,43 +1,195 @@
 # Setup
 
-Installing wiki-tools on a machine, setting up a wiki, and the known limits.
+How to install wiki-tools on a machine, set up a wiki, and turn on its optional settings.
 
-**TL;DR**
-- Per machine: git, Python 3.11 or later (Windows: more, see the table), and this marketplace added to Claude Code or Copilot CLI. Enable the plugin per wiki, never for your user.
-- A new wiki in Claude Code: `claude plugin install wiki@wiki-tools --scope project` in its folder, then `/wiki:init <what the wiki is for>`. Without Claude Code, follow "Copilot only".
-- You install and commit `.claude/settings.json` and the files under `.claude/sources/`: the guard keeps Claude from them.
-- Saving to a remote and cloud sessions are off until you turn each on in the wiki's committed `.claude/settings.wiki.json`.
-- Unattended runs use Claude Code; Copilot CLI is supported interactively only.
-- OCR: Linux only.
+**Contents**
+- [Per machine](#per-machine)
+  - [Prerequisites](#prerequisites)
+  - [Install the marketplace](#install-the-marketplace)
+  - [Update the plugin](#update-the-plugin)
+- [Setting up a wiki](#setting-up-a-wiki)
+  - [What `/wiki:init` does](#what-wikiinit-does)
+  - [Copilot only (no Claude Code)](#copilot-only-no-claude-code)
+  - [Optional: the wiki on GitHub](#optional-the-wiki-on-github)
+- [Settings](#settings)
+  - [Saving](#saving)
+  - [Cloud sessions](#cloud-sessions)
+- [Known issues](#known-issues)
+- [What was checked](#what-was-checked)
+
+What each source needs (Gmail, Teams, Jira and so on) is on the sources page: [Setting up each source](sources.md#setting-up-each-source).
 
 ## Per machine
 
-Install from GitHub: `claude plugin marketplace add draitchbar/wiki-tools` (Claude Code) or `copilot plugin marketplace add draitchbar/wiki-tools` (GitHub Copilot CLI; see Copilot only, below). Claude Code keeps its own copy of the plugin. To update it, run `claude plugin marketplace update wiki-tools` (refreshes the marketplace's listing), then `claude plugin update wiki@wiki-tools --scope project` in each wiki, and restart `claude` there. Copilot CLI may run Claude Code's copy: in a wiki whose `.claude/settings.json` enables the plugin, on a machine where Claude Code has it installed for that wiki, a Copilot session ran the copy under `~/.claude/plugins/cache/` (seen 2026-12-06, Copilot CLI 1.0.121 on Windows, with Copilot's own `wiki@wiki-tools` off; inferred from which copy's guard answered, and from the claude update fixing it). There `claude plugin update wiki@wiki-tools --scope project` updates both clients, and `copilot plugin update` changes nothing. Copilot's own copy, where it runs one: `copilot plugin marketplace update wiki-tools`, then `copilot plugin update wiki@wiki-tools`, and restart `copilot` (a marketplace added from a clone's folder is loaded live: nothing to update). Which copy a session runs: the first line of its session context, `Wiki guard: active (<commit>)`, names its commit, and the plugin root is its folder. Copilot's copy installed from GitHub shows `unknown`: it holds only `plugins/wiki/`, with no git folder and no commit in its folder name; its root is under `~/.copilot/installed-plugins/` (live check L8). If the two clients run different copies, keep them about as new: an older copy reads a binding's newer forms as broken (`/wiki:bind-reader` prints the update lines). Automatic updates are off by default for a marketplace like this one; `/plugin`, tab Marketplaces, turns them on. To change the plugin, run it from a clone instead (`docs/development.md`, "Running the plugin from a clone").
+**Never install or enable the plugin at user scope in Claude Code, and never enable it for your user in Copilot CLI.** Each wiki enables it in its own committed `.claude/settings.json`.
+
+### Prerequisites
 
 | | Linux | Windows |
 |---|---|---|
-| Prerequisites | git, bash, Python 3.11 or later (`python3`; standard library only) | Git for Windows (Git Bash), Claude Code runs hooks in Git Bash; Python 3.11 or later from python.org (installed with its `py` launcher: the hooks start `py -3`), with the `python3` App execution alias turned off in Settings; PowerShell 7.x for Copilot CLI (Windows PowerShell 5.1 is not supported); Git Bash is needed only for Claude Code's hooks and for a wiki's own local `.sh` source types |
-| OCR | `sudo apt install ocrmypdf` plus the Tesseract language packs your documents need (e.g. `tesseract-ocr-dan`); `/wiki:ingest` passes the languages from the wiki's CLAUDE.md | none; scans are read as page images where Poppler's `pdftoppm` is installed, else listed as unread ("Known issues") |
-| Sources | whatever the wikis' source types need, listed in each type's Caveats; e.g. codebase: a git clone of the repository, and `gh auth login` for the account in `gh_user`; Proton Drive: a Proton Drive reader, e.g. the `proton` plugin from `aitchbar-ai-tools`, installed and bound through its MCP server (`uv` on the machine, the `proton-drive` CLI on the PATH the client starts with, signed in by you in a terminal with `proton-drive auth login`, as its README says; `/wiki:bind-reader` drafts the rules); a reader plugin that ships an MCP server (`onenote`, `proton`): install it (`claude plugin install onenote@aitchbar-ai-tools`, or `copilot plugin install …`), sign in in a terminal as its setup page says, then `/wiki:bind-reader <key>` in each client (the wiki binds the plugin's MCP tools; no clone, script path or per-command rule in your user settings, and an old OneNote or Proton binding is rebound once, `docs/sources.md`); Jira: a Jira reader, e.g. the claude.ai "Atlassian MCP" connector connected, its read tools allowed and its write tools denied in your settings, and in Copilot CLI Atlassian's remote MCP server on `https://mcp.atlassian.com/v2/mcp` (Copilot only, below); Google Drive: a Drive reader, Google's own MCP server ([google-setup.md](google-setup.md); both clients) or, in Claude Code, the claude.ai Google Drive connector connected, its read tools allowed and its write tools denied in your settings (`/wiki:bind-reader` drafts the rules); Gmail: a Gmail reader, in Claude Code the claude.ai Gmail connector connected, its read tools allowed and its write and draft tools denied in your settings (`/wiki:bind-reader` drafts the rules), or in both clients Google's own MCP server ([google-setup.md](google-setup.md); no attachment download); Microsoft Teams: a Microsoft 365 reader, e.g. the claude.ai Microsoft 365 connector connected (Graph permissions in `docs/sources.md`), its read tools allowed and its write, Outlook and people tools denied (`/wiki:bind-reader` drafts the rules); in Copilot CLI, Work IQ (Copilot only, below); OneNote: a OneNote reader, e.g. the `onenote` plugin from `aitchbar-ai-tools`, installed and bound through its MCP server (for a work account a config file with an app registration that has only `Notes.Read`; signed in by you in a terminal with the line its `status` prints, as its setup page says; `/wiki:bind-reader` drafts the rules) | the same |
+| Git | git | Git for Windows |
+| Python 3.11 or later | `python3` | from python.org, with its `py` launcher |
+| Shell | bash | Claude Code: Git Bash. Copilot CLI: PowerShell 7.x |
+| OCR (optional) | `ocrmypdf` and Tesseract | none, see [Known issues](#known-issues) |
 
-Don't install or enable the plugin at user scope. Each wiki enables it in its own committed `.claude/settings.json` (see `plugins/wiki/templates/project-settings.json`).
+Python needs only its standard library.
+
+On Windows, also:
+
+- Turn off the `python3` App execution alias in Settings. The hooks start Python as `py -3`.
+- Don't use Windows PowerShell 5.1 for Copilot CLI: it is not supported.
+- For Copilot CLI alone, Python from the Python install manager works too: it also provides `py`.
+- Git Bash is needed only for Claude Code's hooks, and for a wiki's own local `.sh` source types.
+
+For OCR on Linux, install `ocrmypdf` and the Tesseract language packs your documents need, for example Danish:
+
+```bash
+sudo apt install ocrmypdf tesseract-ocr-dan
+```
+
+`/wiki:ingest` passes the languages from the wiki's `CLAUDE.md`.
+
+### Install the marketplace
+
+| Client | Command |
+|---|---|
+| Claude Code | `claude plugin marketplace add draitchbar/wiki-tools` |
+| GitHub Copilot CLI | `copilot plugin marketplace add draitchbar/wiki-tools` |
+
+- **Claude Code:** stop here. You install the plugin in each wiki ([Setting up a wiki](#setting-up-a-wiki)).
+- **Copilot CLI:** install the plugin, then disable it for your user ([Copilot only](#copilot-only-no-claude-code), step 2).
+
+To change the plugin itself, run it from a clone instead ([Running the plugin from a clone](development.md#running-the-plugin-from-a-clone)).
+
+### Update the plugin
+
+**Claude Code** keeps its own copy of the plugin. Refresh the marketplace's listing once, then update the plugin in each wiki:
+
+```bash
+claude plugin marketplace update wiki-tools
+cd ~/wikis/<name>
+claude plugin update wiki@wiki-tools --scope project
+```
+
+Then restart `claude` there.
+
+**Copilot CLI**, when it runs its own copy:
+
+```bash
+copilot plugin marketplace update wiki-tools
+copilot plugin update wiki@wiki-tools
+```
+
+Then restart `copilot`. A marketplace added from a clone's folder is loaded live, so there is nothing to update.
+
+**Which copy does a session run?** The first line of its session context names the commit: `Wiki guard: active (<commit>)`. The plugin root is that copy's folder.
+
+| What you see | Which copy it is |
+|---|---|
+| A root under `~/.claude/plugins/cache/` | Claude Code's |
+| `unknown` for the commit, a root under `~/.copilot/installed-plugins/` | Copilot's own, installed from GitHub |
+
+Copilot's own copy shows `unknown` because it holds only `plugins/wiki/`: no git folder, and no commit in its folder name.
+
+**On a machine with both clients:**
+
+- Copilot may run Claude Code's copy. This was seen in a wiki that enables the plugin and has it installed by Claude Code.
+- There, the Claude Code update updates both clients, and `copilot plugin update` changes nothing.
+- If the clients run different copies, keep them about as new. An older copy reads a binding's newer forms as broken. `/wiki:bind-reader` prints the update lines.
+
+**Automatic updates** are off by default for a marketplace like this one. In Claude Code, turn them on in `/plugin`, tab Marketplaces.
 
 ## Setting up a wiki
 
-1. Create the folder (e.g. `mkdir ~/wikis/<name>`) and `cd` into it.
-2. `claude plugin install wiki@wiki-tools --scope project`. This enables the plugin for this folder only, in `.claude/settings.json`.
-3. Start `claude` and run `/wiki:init <what the wiki is for>`.
+These steps are for Claude Code. Without it, follow [Copilot only](#copilot-only-no-claude-code).
 
-In skills, messages and the session context, `{wiki}` stands for the call of the plugin's one entry point (`<py> -I -S -X utf8 '<plugin>/scripts/wiki.py'`) and `{plugin}` for the plugin's folder; the session context's header gives both, filled in (`docs/skills.md`). So a wiki needs no fixed clone path.
+1. Create the wiki's folder and go into it:
+   ```bash
+   mkdir ~/wikis/<name>
+   cd ~/wikis/<name>
+   ```
+2. Install the plugin for this folder only. This enables it in the folder's `.claude/settings.json`:
+   ```bash
+   claude plugin install wiki@wiki-tools --scope project
+   ```
+3. Start `claude` and type `/wiki:init <what the wiki is for>`.
+
+`/wiki:init` ends with a guide for the steps only you can do, because the guard blocks Claude from them:
+
+1. Paste `.claude/settings.json`: the [settings template](../plugins/wiki/templates/project-settings.json) plus the rules your sources need.
+2. Save the files under `.claude/sources/`.
+3. Commit both.
+4. Restart `claude`.
+
+Setting up the git remote and pushing are also yours: [Optional: the wiki on GitHub](#optional-the-wiki-on-github). To let `/wiki:save` push for you, turn on [Saving](#saving).
+
+**`{wiki}` and `{plugin}`** appear in skills, messages and the session context. The session context's header gives both, filled in ([skills.md](skills.md)), so a wiki needs no fixed clone path.
+
+| Written | Stands for |
+|---|---|
+| `{plugin}` | the plugin's folder |
+| `{wiki}` | the plugin's one entry point: `<py> -I -S -X utf8 '<plugin>/scripts/wiki.py'` |
+
+### What `/wiki:init` does
+
+It picks one of three modes:
+
+| Mode | When | What happens |
+|---|---|---|
+| **New** | an empty folder | Asks you closely about scope, researches the domain and shows the full plan. Creates the raw/wiki layout after your go. |
+| **Adopt** | a folder with content | The same, plus a move table: notes go into `wiki/` (with `git mv` and frontmatter), source files into `raw/`. |
+| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. |
+
+- **The plan** covers `CLAUDE.md`, the page types and their templates, and the sources.
+- **Commit identity:** new and adopt mode first check `git config user.name` and `user.email`. Without them it stops and gives the fix, before asking or writing anything, since setup ends with a commit. Check mode skips this.
+- **Check mode** also lists Markdown files outside the layout, as INFO and not as a failure. In a folder that enables the plugin but isn't a git repo, it says the wiki isn't initialised yet and points to `/wiki:init`.
+- **Only you can start it** (`disable-model-invocation`). Claude can run the check itself: `{wiki} wiki-check` is read-only, and the guard allows it.
+- **A test plan** sent to a wiki session uses `wiki-check`, or marks `/wiki:init` as a step the user runs.
+- **Sources:** `raw/` is the only built-in one. You choose every other source during init, with the same flow as `/wiki:add-source`.
+- **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (folders, page types, templates) against the wiki's purpose.
+- **Page templates:** people and organisations share the starting template `plugins/wiki/templates/pages/entity.md`. `/wiki:init` designs every other page type for the wiki.
 
 ### Copilot only (no Claude Code)
 
-Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (2026-12-02) for `raw` and `local-folder`; the other source types were checked on Windows by 2026-12-24, and Copilot CLI on Linux per source not at all (`docs/development.md`, "Agents"). A fresh machine (L8) and the save prompt with `--allow-all` and in `assisted` mode (L4; plain default mode and `--autopilot` not run) were checked live on 2026-12-06 with Copilot CLI 1.0.121 (`tests/live/results.md`). A save that needs your permission (one that changes `CLAUDE.md`, `.gitignore`, `templates/` or another path outside the content folders) asks before it pushes: with `--allow-all` the prompt still comes to you; in `assisted` mode Copilot's reviewer answers it (below).
+What was checked live, per source: [development.md, "Agents"](development.md#agents).
 
-1. Install git, Python 3.11 or later (Windows: from python.org or the Python install manager, either provides `py`), PowerShell 7.x on Windows (5.1 is not supported) and Copilot CLI.
-2. `copilot plugin marketplace add draitchbar/wiki-tools`, `copilot plugin install wiki@wiki-tools`, then `copilot plugin disable wiki@wiki-tools`: `copilot plugin list` shows `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session, not only in wikis. The wiki's settings turn it on there (step 3): Copilot CLI reads `enabledPlugins` from `.claude/settings.json` (it ignored `extraKnownMarketplaces` in live check L8), and a repository's `enabledPlugins` overrides the user's value for the same plugin (GitHub's Copilot CLI configuration reference, "Repository settings"). Checked live on 2026-12-20 on Linux (`tests/live/results.md`, "Copilot plugin per wiki"): disabled for the user, the plugin loaded in a wiki and not outside one. Without the install, a fresh Copilot home doesn't load it from the wiki's settings (live check L8), although GitHub's reference says such a plugin auto-installs. Reader plugins are added as directory marketplaces from their clones.
-3. New wiki: `git init`, then save this (the plugin's `templates/project-settings.json`) as `.claude/settings.json` in the wiki; if you have a clone of wiki-tools, copy it instead (`cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json`, or `Copy-Item` in PowerShell). It enables `wiki@wiki-tools` and has `extraKnownMarketplaces` for it, so Claude Code on a fresh machine can load the plugin from the wiki's settings alone, and Copilot CLI turns on its disabled install (step 2).
-   ```json
+1. **Install** git, Python 3.11 or later and Copilot CLI, and on Windows PowerShell 7.x ([Prerequisites](#prerequisites)).
+2. **Add the marketplace, install the plugin, then disable it for your user:**
+   ```bash
+   copilot plugin marketplace add draitchbar/wiki-tools
+   copilot plugin install wiki@wiki-tools
+   copilot plugin disable wiki@wiki-tools
+   ```
+   `copilot plugin list` then shows `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session, not only in wikis.
+3. **Create the wiki** with its settings file, which turns the plugin on there ([The settings file](#the-settings-file)):
+   ```bash
+   mkdir ~/wikis/<name>
+   cd ~/wikis/<name>
+   git init
+   mkdir .claude
+   curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json
+   ```
+4. **Start `copilot` in the folder** and trust it with "remember". In a folder it doesn't trust, Copilot loads no plugin, so no guard. Then type these yourself; the model can't start `init` and `add-source`, which are manual-only:
+   - `/wiki:init <purpose>`
+   - `/wiki:add-source`
+   - `/wiki:bind-reader <key>`, for a tool-neutral source
+5. **Install the files `/wiki:add-source` drafts**, in a terminal outside the session ([Installing source files](#installing-source-files)).
+6. **Save the wiki's allows as Copilot's approvals**, so Copilot asks less ([What `copilot-allows` saves](#what-copilot-allows-saves)). Do it once the settings file has its lines and the sources are installed and bound, and again after a new source or binding. Run it in a terminal outside the session, from inside the wiki folder:
+   ```powershell
+   # Windows, PowerShell
+   py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' copilot-allows --write
+   ```
+   ```bash
+   # Linux
+   python3 -I -S -X utf8 '<plugin>/scripts/wiki.py' copilot-allows --write
+   ```
+7. **Daily:** start `copilot` in the wiki's folder. Use it interactively, with its default prompts or in `assisted` mode ([Permission modes](#permission-modes)).
+
+#### The settings file
+
+`.claude/settings.json` in the wiki is the plugin's `templates/project-settings.json`:
+
+```json
 {
   "permissions": {
     "allow": [
@@ -65,43 +217,123 @@ Checked live on Windows 11 with Copilot CLI 1.0.118 and Claude Code 2.1.334 (202
     }
   }
 }
-   ```
-4. Start `copilot` in the folder and trust it with "remember" (in a folder it doesn't trust, Copilot loads no plugin, so no guard), then `/wiki:init <purpose>`, `/wiki:add-source`, then `/wiki:bind-reader <key>` for a tool-neutral source. The model can't start `init` and `add-source` (they are manual-only); you type them.
-5. Install the files `/wiki:add-source` drafts in a terminal outside the session, run from inside the wiki folder, with the file as an argument: `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>` (PowerShell; `python3 ...` on Linux). On Windows, a pipe or a redirect without a file argument is refused (no terminal to answer the prompt on): pass the file. A tool-neutral source's MCP reader: the guard lets through only the tools the instance binds as `mcp:<server>/<tool>` items (their exact Copilot names, `<server>-<tool>`), but Copilot still asks before an MCP call it has no saved approval for, a hook's allow notwithstanding. At each bound read tool's first prompt choose "Yes, and don't ask again" (never for a write tool, `docs/guard.md`); step 6 saves the rest.
-   `/wiki:bind-reader <key>` binds in the same order as in Claude Code: it drafts the instance file, keeping the items Claude Code uses and adding Copilot's (`mcp:<server>/<tool> @copilot`, without `@copilot` when Claude Code has the same server under the same key), with the reader's write tools in `reader_deny`; you install it (there are no settings lines to paste in Copilot); then it tests each operation, and its last call is one call of a denied write tool, with no arguments, which the guard must refuse (skipped under `--allow-all`, `--yolo` or autopilot). It ends with the line that updates Claude Code's copy of the plugin and the commit line.
-   Teams: install the Work IQ plugin (`copilot plugin install workiq@copilot-plugins`; this command not yet checked live), sign in when it asks; bind its server `workiq`, not a Copilot connector (the guard refuses those); allow `workiq(fetch)` and `workiq(fetch_blob)` once at their first prompt. Teams in Copilot is to be confirmed by step T's done run.
-   Jira: add Atlassian's remote MCP server, `https://mcp.atlassian.com/v2/mcp`, to `~/.copilot/mcp-config.json` (or a project `.mcp.json`), under a server key with no `__` and no `github`, and sign in with `/mcp auth <server>` (OAuth). Not `/v1/mcp` (other tool names, removed 2027-03-01), and not a Copilot connector (the guard refuses its tools). Keep a literal `$` out of its args and headers: Copilot expands `$VAR`.
-   Google Drive and Gmail: add Google's server `google_drive` or `google_gmail` and sign in ([google-setup.md](google-setup.md)), then bind it. Gmail attachments can't be fetched in Copilot: save the ones the wiki needs to `raw/`.
-6. Save the wiki's allows as Copilot's approvals, so Copilot asks less for what Claude Code already allows: once the wiki's `.claude/settings.json` has its lines and the sources are installed and bound (and again after a new source or binding), run in a terminal outside the session, from inside the wiki folder, `py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' copilot-allows --write` (PowerShell; `python3 ...` on Linux). Without `--write` it only lists what it would add (exit 1 when something is missing, 0 when up to date). It adds to the wiki's entry in Copilot's `permissions-config.json` (under `COPILOT_HOME` when set, else `~/.copilot`; start Copilot once first) and never removes one (linked worktrees share the main one's entry; Copilot may be running): each allowed command Copilot can approve no wider than the rule (`Bash(git add *)` as `git add`, `Bash(pdftotext *)` as `pdftotext:*`), and each bound `mcp:<server>/<tool>` item but those a `reader_deny` or a settings MCP deny names and those the guard never opens in Copilot (`github` in the name); it lists each allow it skips and why: read-only git, which Copilot runs unasked, and what Copilot goes on asking for (`Read`, `Edit` and `Write` rules, deeper rules, paths, globs and quotes, command runners and interpreters, a rule whose approval would cover a deny). Why it works this way: `docs/development.md`, "Agents". The old file is kept as `permissions-config.json.bak`. Denies stay in the guard: Copilot reads none from that file. `/wiki:init`'s check (`{wiki} wiki-check`) says when the wiki's entry lacks some (INFO, with this line), and nothing on a machine without a Copilot folder.
-7. Daily: start `copilot` in the wiki's folder (`claude` for Claude Code). Copilot is supported interactively, with its default prompts or in `assisted` mode. Unattended Copilot runs (`-p`, `--autopilot`, `--allow-all`) are not supported (`docs/adr.md`, 21), and nothing enforces that: Copilot CLI (1.0.118) hands a `-p` prompt's `/wiki:<skill>` to the model as words, its skill tool refuses a manual-only skill, and the model may then do the work without the skill's rules (#170); in a folder Copilot doesn't trust, `-p` silently loads no plugin, so no guard. In an interactive session `--allow-all` is fine: a save that needs your permission still asks you (L4). `--autopilot` wasn't checked: leave it off for such a save. Run unattended with Claude Code: `claude -p "/wiki:ingest all --unattended"`, a routine, or a cloud session.
+```
 
-In Copilot CLI's `assisted` permission mode (`defaultPermissionMode: "assisted"` in its settings), a skill's file reads and page edits are approved without asking, but its final `git add` and `git commit` shell command asks for confirmation once (seen with Copilot CLI 1.0.118, `/wiki:ingest` in a new wiki). Answer with a plain "yes", not an "always" option, so the default prompts stay visible. A save that needs your permission: the reviewer answers the guard's prompt itself, approving it when you said yes to the skill's question in chat and asking you when you hadn't (L4, Copilot CLI 1.0.121). In this mode your yes in chat is the approval.
+With a clone of wiki-tools, you can copy it instead of downloading it (`Copy-Item` in PowerShell):
 
-Both clients can use the same wiki: register the marketplace in each; a source is bound once per client only when the clients use different readers.
+```bash
+cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json
+```
 
-`/wiki:init` works in three modes:
-- **New** (empty folder): grills you on scope, researches the domain, shows the full plan (CLAUDE.md, page types and templates, sources) and creates the raw/wiki layout after your go.
-- **Adopt** (folder with content): the same, plus a move table that brings existing notes into `wiki/` (with `git mv` and frontmatter) and source files into `raw/`.
-- **Check** (already set up): runs `wiki.py wiki-check` and reports what's missing; it also lists Markdown files outside the layout (INFO, not a failure). Run outside a git repo in a folder whose settings enable the plugin, it says the wiki isn't initialised yet and points to `/wiki:init`.
+- **`enabledPlugins`** turns on Copilot's disabled install, in this wiki only. A repository's value overrides the user's for the same plugin.
+- **`extraKnownMarketplaces`** lets Claude Code on a fresh machine load the plugin from the wiki's settings alone. Copilot ignored this key when checked.
+- **The install in step 2 is still needed.** Without it, a fresh Copilot home doesn't load the plugin from the wiki's settings.
 
-In new and adopt mode, before asking or writing anything, `/wiki:init` checks that git has a commit identity (`git config user.name`, `user.email`) and stops with the fix if not, since setup ends with a commit. Check mode skips this.
+#### Installing source files
 
-Only you can start `/wiki:init` (`disable-model-invocation`). Claude can run its check itself: `{wiki} wiki-check` (read-only; the guard allows it). A test plan sent to a wiki session therefore uses `wiki-check`, or marks `/wiki:init` as a step the user runs.
+Run this from inside the wiki folder, in a terminal outside the session, with the drafted file as the last argument:
 
-`raw/` is the only built-in source. Every other source is chosen during init with the same flow as `/wiki:add-source`.
+```powershell
+# Windows, PowerShell
+py -3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>
+```
 
-It ends with a guide for the steps only you can do, because the guard blocks Claude from them: pasting `.claude/settings.json` (from `plugins/wiki/templates/project-settings.json` plus the sources' rules) and the files under `.claude/sources/`, committing them and restarting `claude`. Setting up the git remote and pushing is also yours (Optional: the wiki on GitHub, below), unless you turn on saving, which lets `/wiki:save` push for you (Optional: saving from Claude, below).
+```bash
+# Linux
+python3 -I -S -X utf8 '<plugin>/scripts/wiki.py' install-source-file instances/<key>.md <file>
+```
 
-Sources start at `last_checked_<key>: never`. The first `/wiki:ingest <key>` of each source checks it, asks for a starting point and reviews the data model (folders, page types, templates) against the wiki's purpose.
+On Windows, always pass the file. A pipe or a redirect without a file argument is refused, since there is no terminal to answer the prompt on.
 
-The shared starting template for people and organisations is `plugins/wiki/templates/pages/entity.md`; every other page type is designed per wiki by `/wiki:init`.
+**A tool-neutral source also needs a reader.** `/wiki:bind-reader <key>` works in the same order as in Claude Code:
+
+1. It drafts the instance file. It keeps the items Claude Code uses and adds Copilot's, written `mcp:<server>/<tool> @copilot`. When Claude Code has the same server under the same key, `@copilot` is left out. The reader's write tools go in `reader_deny`.
+2. You install the file, as above. There are no settings lines to paste in Copilot.
+3. It tests each operation. Its last call is one call of a denied write tool, with no arguments, which the guard must refuse. This call is skipped under `--allow-all`, `--yolo` or autopilot.
+4. It ends with the line that updates Claude Code's copy of the plugin, and the commit line.
+
+**Copilot's prompts for the reader's tools:**
+
+- The guard lets through only the tools the instance binds as `mcp:<server>/<tool>` items, by their exact Copilot names (`<server>-<tool>`).
+- Copilot still asks before an MCP call it has no saved approval for, even when a hook allows it.
+- At each bound read tool's first prompt, choose "Yes, and don't ask again". Never choose it for a write tool ([guard.md](guard.md)). Step 6 saves the rest.
+
+Teams, Jira, Gmail and Google Drive each have their own steps: [Setting up each source](sources.md#setting-up-each-source).
+
+#### What `copilot-allows` saves
+
+It copies what Claude Code already allows in this wiki into the wiki's entry in Copilot's `permissions-config.json`. That file is under `COPILOT_HOME` when set, else `~/.copilot`.
+
+| It adds | Example |
+|---|---|
+| each allowed command Copilot can approve no wider than the rule | `Bash(git add *)` as `git add`, `Bash(pdftotext *)` as `pdftotext:*` |
+| each bound MCP tool | `mcp:<server>/<tool>` |
+
+It lists each allow it skips, and why:
+
+- MCP tools that a `reader_deny` or a settings MCP deny names.
+- MCP tools the guard never opens in Copilot: those with `github` in the name.
+- Read-only git, which Copilot runs unasked.
+- What Copilot goes on asking for: `Read`, `Edit` and `Write` rules; deeper rules; paths, globs and quotes; command runners and interpreters; a rule whose approval would cover a deny.
+
+Good to know:
+
+- **Start Copilot once first**, so the file exists. Copilot may be running when you run the command.
+- **Without `--write`** it only lists what it would add. It exits 1 when something is missing, 0 when up to date.
+- **It never removes an approval.** The old file is kept as `permissions-config.json.bak`.
+- **Linked worktrees** share the main one's entry.
+- **Denies stay in the guard:** Copilot reads none from that file.
+- **The check says when it is due.** `/wiki:init`'s check (`{wiki} wiki-check`) reports missing approvals as INFO, with this command. On a machine without a Copilot folder it says nothing.
+
+Why it works this way: [development.md, "Agents"](development.md#agents).
+
+#### Permission modes
+
+Copilot CLI is supported interactively only ([decision 21](adr.md)). Nothing enforces that.
+
+| Mode | Use it? | Good to know |
+|---|---|---|
+| Default prompts | yes | |
+| `assisted` | yes | See below. |
+| `--allow-all`, in an interactive session | fine | A save that needs your permission still asks you. |
+| `--autopilot`, in an interactive session | not checked | Leave it off for a save that needs your permission. |
+| Unattended: `-p`, `--autopilot`, `--allow-all` | no | See below. |
+
+A save needs your permission when it changes `CLAUDE.md`, `.gitignore`, `templates/` or another path outside the content folders. It asks before it pushes.
+
+**`assisted` mode** (`defaultPermissionMode: "assisted"` in Copilot's settings):
+
+- A skill's file reads and page edits are approved without asking.
+- The skill's final `git add` and `git commit` command asks once. Answer with a plain "yes", not an "always" option, so the default prompts stay visible.
+- When a save needs your permission, Copilot's reviewer answers the guard's prompt. It approves when you said yes to the skill's question in chat, and asks you when you hadn't. **In this mode your yes in chat is the approval.**
+
+**Why unattended Copilot runs aren't supported:**
+
+- Copilot hands a `-p` prompt's `/wiki:<skill>` to the model as words, and its skill tool refuses a manual-only skill. The model may then do the work without the skill's rules (#170).
+- In a folder Copilot doesn't trust, `-p` silently loads no plugin, so no guard.
+
+Run unattended with Claude Code instead: a routine, a [cloud session](#cloud-sessions), or
+
+```bash
+claude -p "/wiki:ingest all --unattended"
+```
+
+#### Both clients
+
+Both clients can use the same wiki. Register the marketplace in each, and start `claude` or `copilot` in the wiki's folder. A source is bound once per client only when the clients use different readers.
 
 ### Optional: the wiki on GitHub
 
-A private GitHub repository gives the wiki an offsite copy, and a ruleset stops anyone from force-pushing over its history or deleting its main branch by accident. You run every step in a terminal; the guard stops Claude from pushing. The ruleset is also what saving from Claude requires on GitHub (below).
+A private GitHub repository gives the wiki an offsite copy. A ruleset stops anyone from force-pushing over its history or deleting its main branch by accident. [Saving](#saving) requires the ruleset on GitHub.
 
-1. **Create the repository and push:** `gh repo create <org>/<wiki> --private --source=. --remote=origin --push` (just `<wiki>` for your personal account). Private, because a wiki is meant for you alone or a chosen group of contributors, never for everyone.
-2. **Add the ruleset.** Save this as `ruleset.json`, outside the wiki or deleted afterwards:
+You run every step in a terminal: the guard stops Claude from pushing.
+
+1. **Create the repository and push.** For your personal account, write just `<wiki>`:
+   ```bash
+   gh repo create <org>/<wiki> --private --source=. --remote=origin --push
+   ```
+   Keep it private. A wiki is meant for you alone or a chosen group of contributors, never for everyone.
+2. **Add the ruleset.** Save this as `ruleset.json`, outside the wiki, or delete it afterwards:
    ```json
    {
      "name": "protect-default-branch",
@@ -112,36 +344,97 @@ A private GitHub repository gives the wiki an offsite copy, and a ruleset stops 
      "bypass_actors": []
    }
    ```
-   Then: `gh api repos/<org>/<wiki>/rulesets --method POST --input <path>/ruleset.json`.
-   - `non_fast_forward` refuses force pushes, and `deletion` refuses deleting the branch. Ordinary pushes work as before; there's no pull-request flow.
-   - With an empty `bypass_actors`, the rules apply to admins too. That's deliberate: an admin who really means to force-push turns the ruleset off under Settings → Rules first.
-   - `~DEFAULT_BRANCH` means whatever the default branch is, so it still applies if `master` is renamed to `main`.
-   - **Plan:** GitHub documents rulesets on private repositories for Pro, Team and Enterprise Cloud only. On a Free plan, the ruleset may be saved without being enforced, so check that Settings → Rules doesn't say it isn't enforced. Saving from Claude checks it, so it isn't available for such a repository.
-3. **Force-push deny rules (optional).** The settings template already denies every `git push` (`Bash(git push *)`), and the guard refuses pushes too, so today these add nothing (saving from Claude pushes through `wiki.py save`, never `git push` by Claude, and keeps the blanket rule). If a wiki ever lets Claude push, keep these in `permissions.deny` in `.claude/settings.json`, in place of the blanket rule:
+   Then send it to GitHub:
+   ```bash
+   gh api repos/<org>/<wiki>/rulesets --method POST --input <path>/ruleset.json
    ```
-   "Bash(git push --force*)",
-   "Bash(git push -f*)",
-   "Bash(git push * --force*)",
-   "Bash(git push * -f*)",
-   "Bash(git push *+*)"
-   ```
-   The last rule catches a force push written as a refspec (`git push origin +main`). Bash rules only match how a command is written, so `eval "git push --force"` gets past them (`docs/adr.md`, 3). The ruleset is what actually holds.
+3. **Check that it is enforced:** Settings → Rules must not say it isn't. GitHub documents rulesets on private repositories for Pro, Team and Enterprise Cloud only. On a Free plan, the ruleset may be saved without being enforced, and then saving from Claude isn't available.
 
-**What a ruleset can't do:** stop someone deleting the repository. An org owner can restore a deleted org repository within 90 days. Your local clone is a full copy, and an occasional `git bundle create <path> --all` (stored outside the wiki) is a single-file backup.
+What the ruleset does:
 
-### Optional: saving from Claude
+| Part | Effect |
+|---|---|
+| `non_fast_forward` | Refuses force pushes. |
+| `deletion` | Refuses deleting the branch. |
+| `~DEFAULT_BRANCH` | Means whatever the default branch is, so it still applies if `master` is renamed to `main`. |
+| empty `bypass_actors` | The rules apply to admins too. |
 
-With saving on, Claude saves the wiki's commits to its remote with `/wiki:save`, and a scheduled `/wiki:ingest … --unattended` brings in the remote's changes at its start and saves at its end. Claude still never runs `git push`: the core script `wiki.py save` (`{wiki} save`) pushes, only to the default branch at the URL pinned in the wiki's committed `.claude/settings.wiki.json`, never forced (`docs/adr.md`, 18). In a cloud session it is what keeps a session's work: an idle VM is thrown away with every commit not pushed. In a wiki session, `/wiki:init` (check mode) walks you through these steps.
+- Ordinary pushes work as before. There is no pull-request flow.
+- Applying it to admins is deliberate. An admin who really means to force-push turns the ruleset off under Settings → Rules first.
 
-1. **The remote, with the default branch on it.** Create it and push once yourself (`wiki.py save` refuses a remote that has no such branch yet).
-2. **The host refuses force pushes and deletion of that branch.** `wiki.py save` relies on it: a save merges, so its pushes are fast-forwards, and the host is what stops anything else.
-   - **GitHub:** the ruleset above. `wiki.py save` checks it before every save with `gh api repos/<owner>/<repo>/rules/branches/<base>`: it wants the `non_fast_forward` and `deletion` rules, and you mustn't be able to bypass them (`current_user_can_bypass` is `never`, so no bypass actors); otherwise it refuses and points here. `gh` must be installed and signed in wherever saving runs (a cloud session's proxy supplies the login). A private repository on GitHub Free: the ruleset isn't enforced, the check fails, and saving isn't available there until the plan or the visibility changes.
-   - **GitLab:** protect the default branch (Settings → Repository → Protected branches) with "Allowed to force push" off; a protected branch can't be deleted.
-   - **Gitea, Forgejo:** a branch protection rule for the default branch (Settings → Branches), with force pushes off; a protected branch can't be deleted.
-   - **A bare repository you host** (a server or a shared folder): `git -C <repo.git> config receive.denyNonFastForwards true` and `git -C <repo.git> config receive.denyDeletes true`.
-   - On these other hosts `wiki.py save` can't check and prints a reminder with each save: confirm the setting once, when you turn saving on.
-3. **Two lines in the wiki.** `.gitignore`: `!.claude/settings.wiki.json` (without it the config can't be committed); `.gitattributes`: `wiki/log.md merge=union` (both sides of a merge prepend to the log; git's built-in union driver keeps both, with no setup on any machine). `/wiki:init` writes both into new wikis; in an older wiki Claude adds them and commits them.
-4. **The config,** which you write (it is protected; Claude shows the content): the `save` section of `.claude/settings.wiki.json`, the wiki's settings file (one section per feature: `save` here, `cloud` for cloud sessions, below; other top-level keys are left for later features)
+**What a ruleset can't do:** stop someone deleting the repository.
+
+- An org owner can restore a deleted org repository within 90 days.
+- Your local clone is a full copy.
+- For a single-file backup, run this now and then, and store the file outside the wiki:
+  ```bash
+  git bundle create <path> --all
+  ```
+
+**Force-push deny rules (optional).** Today these add nothing: the settings template already denies every `git push` (`Bash(git push *)`), and the guard refuses pushes too. Saving pushes through `wiki.py save`, never `git push` by Claude, and keeps the blanket rule.
+
+If a wiki ever lets Claude push, put these in `permissions.deny` in `.claude/settings.json`, in place of the blanket rule:
+
+```
+"Bash(git push --force*)",
+"Bash(git push -f*)",
+"Bash(git push * --force*)",
+"Bash(git push * -f*)",
+"Bash(git push *+*)"
+```
+
+The last rule catches a force push written as a refspec (`git push origin +main`). Bash rules only match how a command is written, so `eval "git push --force"` gets past them ([decision 3](adr.md)). The ruleset is what actually holds.
+
+## Settings
+
+A wiki's optional features are in one file, `.claude/settings.wiki.json`, with one section per feature. Everything is off until you turn it on.
+
+| Section | Turns on | Default |
+|---|---|---|
+| `save` | [Saving](#saving): Claude saves the wiki's commits to its remote | off |
+| `cloud` | [Cloud sessions](#cloud-sessions): the wiki works at claude.ai/code and in routines | off |
+
+Both together look like this. Keep only the sections you want:
+
+```json
+{
+  "save": {
+    "enabled": true,
+    "url": "https://github.com/<owner>/<wiki>",
+    "base": "main"
+  },
+  "cloud": {
+    "enabled": true
+  }
+}
+```
+
+- **You write and commit it.** The guard keeps a session from writing the file; Claude shows you the content.
+- **Only the committed file counts.** A change in the working tree does nothing until you commit it.
+- **Git must not ignore it.** If it does, add `!.claude/settings.wiki.json` to `.gitignore`. `/wiki:init` writes the line into new wikis.
+- **A later change** to any section needs your permission before a save pushes it ([What a save pushes](#what-a-save-pushes)).
+- **Other top-level keys** are left for later features.
+
+### Saving
+
+With saving on, Claude saves the wiki's commits to its remote with `/wiki:save`. A scheduled `/wiki:ingest … --unattended` brings in the remote's changes at its start and saves at its end.
+
+Claude still never runs `git push`. The script `wiki.py save` (`{wiki} save`) pushes, never forced, and only to the default branch at the URL pinned in the committed settings file ([decision 18](adr.md)).
+
+Turn it on for a wiki that runs in a cloud session. An idle cloud VM is thrown away, with every commit not pushed.
+
+To turn it on, follow these steps, or run `/wiki:init` in the wiki: its check mode walks you through them.
+
+1. **Create the remote and push the default branch once yourself.** A save refuses a remote that has no such branch yet. On GitHub: [Optional: the wiki on GitHub](#optional-the-wiki-on-github).
+2. **Make the host refuse force pushes and deletion of that branch** ([Host protection](#host-protection)).
+3. **Add two lines to the wiki.** `/wiki:init` writes both into new wikis; in an older wiki, Claude adds and commits them.
+
+   | File | Line | Why |
+   |---|---|---|
+   | `.gitignore` | `!.claude/settings.wiki.json` | Without it the settings file can't be committed. |
+   | `.gitattributes` | `wiki/log.md merge=union` | Both sides of a merge add to the top of the log; git's built-in union driver keeps both, with no setup on any machine. |
+
+4. **Write the `save` section** in `.claude/settings.wiki.json`, beside any other section ([The `save` keys](#the-save-keys)):
    ```json
    {
      "save": {
@@ -151,60 +444,268 @@ With saving on, Claude saves the wiki's commits to its remote with `/wiki:save`,
      }
    }
    ```
-   Here `main` stands for the repository's default branch: write `master` (or whatever it is) if that is the default branch.
-   - `url`: the remote's full URL, `https://…`, `ssh://…` or the scp-like form (`git@github.com:<owner>/<repo>.git`). A wiki that runs in a cloud session needs the `https://github.com/<owner>/<repo>` form: there it must equal the session's `origin`.
-   - `base`: the default branch (`main`, `master`, …).
-   - `content_paths` (optional): the paths a save pushes freely, default `["wiki/", "raw/", "outputs/", "open-questions.md"]`; a trailing `/` is a folder. A save takes them from the remote branch's config when it has one, so a local change to them takes effect only once you have pushed it.
-   - `enabled: false`, no `save` section, or no file turns saving off. A file in the first, flat format (`enabled`, `url`, `base` at the top level) counts as no `save` section; wiki-check says to move them under `save`.
-5. **Commit and push it yourself:** `git add -- .claude/settings.wiki.json && git commit -m "Turn on saving" && git push`. The script reads the config from the commit, never from the working tree, and refuses a working-tree copy that differs; a later change to the file, to any of its sections, is a path that needs your permission, and a pin the remote doesn't share is refused.
-6. **Check:** `/wiki:init` (check mode, or Claude runs `{wiki} wiki-check`) reports `saving is on`; `/wiki:save --check` says what a save would push and pushes nothing.
+5. **Commit and push it yourself:**
+   ```bash
+   git add -- .claude/settings.wiki.json && git commit -m "Turn on saving" && git push
+   ```
+6. **Check.** `/wiki:init` (or `{wiki} wiki-check`, which Claude can run) reports `saving is on`. `/wiki:save --check` says what a save would push, and pushes nothing.
 
-What a save does with each path, and how you give permission:
-- **Content** (`content_paths`): pushed.
-- **Everything else** (`CLAUDE.md`, `.gitignore`, `.gitattributes`, `templates/`, `.claude/…`, `.github/…`, `.githooks/…`, `.mcp.json`), and these control files at any depth even inside the content folders (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `.gitignore`, `.github/`, `.githooks/`), and the save config itself: needs your permission. `/wiki:save` shows you the diff and the commits that made the change, and runs `{wiki} save --allow <those paths>`; the guard then asks you, with Claude Code's permission prompt. Answer a plain Yes if the diff is what you want saved, never "don't ask again". An unattended run can't ask: it pushes to a holding branch `claude/wiki-<12 hex>` instead (on GitHub with a draft pull request), and merging it is your permission. While such a branch is on the remote and its last commit isn't in the default branch, unattended runs neither start nor save: merge it, then delete the branch (after a squash merge its commits aren't in the default branch, so it still counts until deleted). Tip: on GitHub, turn on Settings → General → "Automatically delete head branches", so a merged holding branch is deleted with its pull request; rejecting a change still means closing the pull request and deleting the branch yourself. Only `claude/wiki-<12 hex>` names count. A path `--allow` can't carry (spaces, quotes, glob or other special characters, a leading `-`; the word `push` when the call also holds the word `git`, as in a plugin folder named `git`, which the guard refuses as a git push) can't be allowed interactively: rename it, or let it go through a holding branch. One `--allow` call carries at most 50 paths and 2000 characters (the guard's limits); a larger change goes through a holding branch.
-- **Symlinks and submodules:** never saved.
-- **Source state in the repo:** a source type that keeps its state in the repo (`onenote`, `google-drive`) has a file `raw/state/<key>.tsv`: URIs, paths and hashes or modified times, no text. It is committed content written by scripts (`{wiki} file-snapshot`), never by hand; a save pushes it like the rest of `raw/`. Keep it out of `.gitignore` (`docs/sources.md`, "Moving to repo state").
+#### Host protection
 
-Conflicts are merged, never rebased: save resolves the parts fixed rules decide, Claude resolves the rest by the same rules and logs each merge in `wiki/log.md` (`docs/skills.md`, "Saving"). A session start (and `/wiki:sync-status`) shows an `unsaved:` line when local commits change paths that need your permission and aren't in the remote's branch as last fetched. A local session's start (and `/clear`) first fetches the branch checked out, for at most 5 s, and says when your clone is behind its upstream, has commits not pushed, or both; it never pulls, so run `git pull --ff-only` yourself when it says so. Changes an unattended run held on a holding branch show there too until you merge that branch and the wiki is updated. Personal data in the pushed content is an accepted risk (the wiki is private); lint and wiki-check findings never block a save.
+A save merges, so its pushes are fast-forwards. The host is what stops anything else.
 
-## Google's MCP servers
+| Host | What to set |
+|---|---|
+| GitHub | The [ruleset](#optional-the-wiki-on-github). |
+| GitLab | Settings → Repository → Protected branches: protect the default branch, with "Allowed to force push" off. |
+| Gitea, Forgejo | Settings → Branches: a protection rule for the default branch, with force pushes off. |
+| A bare repository you host (a server or a shared folder) | The two `git config` lines below. |
 
-Gmail, Drive, Calendar and Tasks through Google's own servers, in Copilot CLI and Claude Code: [google-setup.md](google-setup.md), step by step.
+On GitLab, Gitea and Forgejo, a protected branch can't be deleted. For a bare repository:
 
-## Cloud sessions
+```bash
+git -C <repo.git> config receive.denyNonFastForwards true
+git -C <repo.git> config receive.denyDeletes true
+```
 
-A wiki can run in a Claude Code cloud session (claude.ai/code on the web or phone, or a routine on a schedule) when its environment brings the plugin: a setup script clones wiki-tools and `CLAUDE_CODE_PLUGIN_DIRS` loads `plugins/wiki/`. The guided setup, what was checked and what is still untested: `plugins/wiki/cloud/SETUP.md`. In a wiki session, ask Claude to walk you through it; it reads the page from the plugin. A cloud session's commits last only once saved: turn on saving (Optional: saving from Claude, above). To reach a wiki on your own machine from the web or phone instead, Remote Control works unchanged.
+**On GitHub, every save checks the ruleset first**, with `gh api repos/<owner>/<repo>/rules/branches/<base>`:
 
-Cloud sessions are off for a wiki until you turn them on (`docs/adr.md`, 25): `{"cloud": {"enabled": true}}` in the wiki's committed `.claude/settings.wiki.json`, beside any `save` section, written and committed by you (it is protected), with `!.claude/settings.wiki.json` in `.gitignore` if git ignores the file (`plugins/wiki/cloud/SETUP.md`, step 3, "Turn cloud sessions on").
+- It wants the `non_fast_forward` and `deletion` rules.
+- You mustn't be able to bypass them: `current_user_can_bypass` is `never`, so no bypass actors.
+- Otherwise it refuses and points to this page.
+- `gh` must be installed and signed in wherever saving runs. A cloud session's proxy supplies the login.
+- For a private repository on GitHub Free the ruleset isn't enforced, so the check fails. Saving isn't available there until the plan or the visibility changes.
 
-- **While they are off, in a cloud session:** `{wiki} sources` runs no source, `raw` included, and `{wiki} save` refuses every form, `--update` too, before anything is fetched or merged. A new session in a wiki (a folder with `raw/sync-log.md`) starts with a line telling Claude to stop, in place of the sync status. That line is only an instruction; the two refusals are enforced.
-- **Locally, while they are off:** `{wiki} sources` prints and asks for no cloud-name rules but one kind (`docs/sources.md`, "Cloud names").
-- **How the setting is read:** by one module, `wiki_settings.py`, for every script, from HEAD: only the committed file counts. Off is also a file that isn't a UTF-8 JSON object of at most 64 KiB, or an `enabled` that isn't `true`. `{wiki} wiki-check` reports on, off with the reason, a malformed section or too large a file (FAIL), and a working-tree copy that says something else than HEAD's.
-- **Changing it:** the guard keeps a session from writing the file, and a save pushes a commit that changes it only with your permission ("Optional: saving from Claude", above).
-- **What it isn't:** a privacy boundary. It keeps a wiki from being worked on in the cloud by mistake, but the repository is in the cloud VM before any hook runs, through the Claude GitHub app's repository access or a `claude --cloud` upload, so those decide what reaches the cloud.
-- **What counts as a cloud session:** `CLAUDE_CODE_REMOTE` is `true`, in any case (`wiki_settings.in_cloud()`). Two scripts read the variable themselves: `readers.session()`, which looks for Copilot first (`docs/sources.md`, "Session surface"), and the plugin's self-update, which acts only on exactly `true`, whatever the setting, since it touches only the plugin's clone. Remote Control doesn't set the variable (checked 2026-12-17), so such a session is a local one and isn't gated.
+**On the other hosts, a save can't check**, and prints a reminder each time. Confirm the setting once, when you turn saving on.
 
-Other ways, not taken:
+#### The `save` keys
 
-- **For the setting:** on by default (cloud use by accident, and cloud-name rules in every wiki); the working tree (a session could change it more easily, and local output would differ from what the cloud enforces); the guard refusing (it would have to know the surface, and can't tell wiki work from the setup's checks); a hook in each wiki (it can't name the plugin's folder, which differs per machine, and Copilot wouldn't run it); a key in `.claude/settings.json` or its `env` (Claude Code's own file, the wrong shape for a feature flag); a list of allowed wikis in the environment (outside the wiki's history and review, matched against an `origin` a session can change, and no help for what `sources settings` prints locally).
-- **For the plugin** (`docs/adr.md`, 20): server-managed settings (a personal wiki has no organisation); installing it with `claude plugin marketplace add` in the setup script (it worked in a trial and was not taken further, since the guard refuses commands naming `.claude/plugins`; the call form passes there now, but the self-update follows only a git clone); GitHub Copilot's cloud agent (its docs speak against plugin hooks running in its sandbox, a hook that times out lets the call through, and it has no manual-only skills and no Gmail or Drive connectors).
+| Key | Value |
+|---|---|
+| `enabled` | `true` turns saving on. `false`, no `save` section or no file: off. |
+| `url` | The remote's full URL: `https://…`, `ssh://…` or `git@github.com:<owner>/<repo>.git`. |
+| `base` | The repository's default branch: `main`, `master` or whatever it is. |
+| `content_paths` (optional) | The paths a save pushes freely. A trailing `/` is a folder. Default: `["wiki/", "raw/", "outputs/", "open-questions.md"]`. |
+
+- **`url` for a cloud session** must have the form `https://github.com/<owner>/<repo>`, because there it must equal the session's `origin`.
+- **`content_paths`** come from the remote branch's settings file when it has one. A local change to them takes effect only once you have pushed it.
+- **The commit counts, never the working tree.** A save refuses a working-tree copy that differs, and a pin the remote doesn't share.
+- **The first, flat format** (`enabled`, `url` and `base` at the top level) counts as no `save` section. `wiki-check` says to move them under `save`.
+
+#### What a save pushes
+
+| Path | What happens |
+|---|---|
+| Content (`content_paths`) | Pushed. |
+| Everything else: `CLAUDE.md`, `.gitignore`, `.gitattributes`, `templates/`, `.claude/…`, `.github/…`, `.githooks/…`, `.mcp.json` | Needs your permission. |
+| The settings file itself, `.claude/settings.wiki.json` | Needs your permission. |
+| Control files at any depth, even inside the content folders (listed below) | Needs your permission. |
+| Symlinks and submodules | Never saved. |
+
+The control files are `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `.gitignore`, `.github/` and `.githooks/`.
+
+**How you give permission:**
+
+1. `/wiki:save` shows you the diff and the commits that made the change.
+2. It runs `{wiki} save --allow <those paths>`, and the guard asks you with Claude Code's permission prompt.
+3. Answer a plain Yes if the diff is what you want saved. Never answer "don't ask again".
+
+**What `--allow` can't carry:**
+
+- A path with spaces, quotes, glob or other special characters, or a leading `-`.
+- The word `push` in a path, when the call also holds the word `git`, as in a plugin folder named `git`. The guard refuses it as a git push.
+- More than 50 paths or 2000 characters in one call, the guard's limits.
+
+Rename such a path, or let it go through a holding branch. A larger change goes through a holding branch.
+
+**Source state:** `onenote` and `google-drive` keep their state in the repo, in `raw/state/<key>.tsv`. It holds URIs, paths and hashes or modified times, no text.
+
+- Scripts write it (`{wiki} file-snapshot`), never you or Claude by hand.
+- It is committed, and a save pushes it like the rest of `raw/`.
+- Keep it out of `.gitignore` ([sources.md](sources.md#onenote-reader), "Moving to repo state").
+
+#### Holding branches
+
+An unattended run can't ask you. It pushes a change that needs permission to a holding branch, `claude/wiki-<12 hex>`, on GitHub with a draft pull request.
+
+- **To accept the change:** merge the branch, then delete it. Merging it is your permission.
+- **To reject it:** close the pull request and delete the branch yourself.
+- **Until then, unattended runs neither start nor save.** A branch counts while it is on the remote and its last commit isn't in the default branch. After a squash merge its commits aren't there, so it counts until you delete it.
+- **Tip:** on GitHub, turn on Settings → General → "Automatically delete head branches". A merged holding branch is then deleted with its pull request.
+- Only names of the form `claude/wiki-<12 hex>` count.
+
+#### Conflicts and unsaved changes
+
+- **Conflicts are merged, never rebased.** The save resolves the parts fixed rules decide. Claude resolves the rest by the same rules, and logs each merge in `wiki/log.md` ([skills.md, "Saving"](skills.md#saving)).
+- **An `unsaved:` line** at session start, and in `/wiki:sync-status`, means local commits change paths that need your permission and aren't in the remote's branch as last fetched. Changes held on a holding branch show there too, until you merge the branch and update the wiki.
+- **A clone behind its upstream:** a local session's start (and `/clear`) first fetches the branch checked out, for at most 5 s. It says when your clone is behind, has commits not pushed, or both. It never pulls: run `git pull --ff-only` yourself when it says so.
+- **Personal data** in the pushed content is an accepted risk, since the wiki is private.
+- **Lint and wiki-check findings** never block a save.
+
+### Cloud sessions
+
+A wiki can run in a Claude Code cloud session: at claude.ai/code on the web or phone, or as a routine on a schedule. The session's cloud environment brings the plugin. Its setup script clones wiki-tools, and `CLAUDE_CODE_PLUGIN_DIRS` loads `plugins/wiki/` from the clone.
+
+To reach a wiki on your own machine from the web or phone instead, use Remote Control. It works unchanged and needs none of this.
+
+**The setting is not a privacy boundary.** It keeps a wiki from being worked on in the cloud by mistake. But the repository is in the cloud VM before any hook runs. The Claude GitHub app's repository access, or a `claude --cloud` upload, decides what reaches the cloud.
+
+The steps below are the short form. The guided setup is [`plugins/wiki/cloud/SETUP.md`](../plugins/wiki/cloud/SETUP.md), with which sources work in the cloud, what was checked and what is still untested. In a wiki session, ask Claude to walk you through it; it reads the page from the plugin.
+
+1. **Put the wiki on GitHub, private** ([Optional: the wiki on GitHub](#optional-the-wiki-on-github)).
+2. **Give Claude access.** If the Claude GitHub app is installed for selected repositories only, add this one.
+3. **Turn cloud sessions on.** Add the `cloud` section to `.claude/settings.wiki.json`, beside any `save` section, then commit and push it yourself. If git ignores the file, see [Settings](#settings):
+   ```json
+   {
+     "cloud": {
+       "enabled": true
+     }
+   }
+   ```
+4. **Add the cloud-name lines for your sources.** Run `{wiki} sources settings`, paste the new lines into the wiki's `.claude/settings.json`, then commit and push. `{wiki} sources check-settings` passes when they are all there.
+5. **Turn on [Saving](#saving)** before the first real run. A cloud session's commits last only once saved.
+6. **Create a cloud environment** at claude.ai/code, with:
+   - the [setup script](#setup-script);
+   - the [environment variables](#environment-variables);
+   - the default network access, which allows GitHub.
+7. **Start a first session**, with this wiki as the only repository and the new environment. Ask Claude to run `eval "git push --dry-run origin HEAD"`. The guard must refuse it. If it doesn't, the plugin didn't load and the session is unguarded: stop using it. The other checks are in SETUP.md, step 5.
+8. **Optional: add a routine** at claude.ai/code/routines, with the prompt `/wiki:ingest all --unattended` and nothing else (SETUP.md, step 6).
+
+#### Setup script
+
+Paste this whole into the environment's setup script:
+
+```bash
+#!/bin/bash
+# wiki-tools: clones wiki-tools to /opt/wiki-tools; the plugin runs from
+# the clone (CLAUDE_CODE_PLUGIN_DIRS=/opt/wiki-tools/plugins/wiki).
+# Fails loudly: a session without the plugin would be unguarded.
+set -eu
+SRC=/opt/wiki-tools
+rm -rf "$SRC"
+git clone -q --branch main https://github.com/draitchbar/wiki-tools.git "$SRC"
+test -f "$SRC/plugins/wiki/.claude-plugin/plugin.json"
+test -f "$SRC/plugins/wiki/hooks/hooks.json"
+echo "wiki plugin at $SRC/plugins/wiki from wiki-tools $(git -C "$SRC" rev-parse --short HEAD)"
+```
+
+A wiki that uses the OneNote reader needs more lines after these (SETUP.md, "Reader plugins").
+
+#### Environment variables
+
+| Variable | Value | When |
+|---|---|---|
+| `CLAUDE_CODE_PLUGIN_DIRS` | `/opt/wiki-tools/plugins/wiki` | always, unless the next row applies |
+| `CLAUDE_CODE_PLUGIN_DIRS` | `/opt/wiki-tools/plugins/wiki:/opt/aitchbar-ai-tools/plugins/onenote` | with the OneNote reader |
+| `ONENOTE_REFRESH_TOKEN` | `network-secret` | with the OneNote reader |
+| `MCP_TOOL_TIMEOUT` | `900000` | with the OneNote reader |
+| `ONENOTE_ACCESS_TOKEN` | never set it | |
+
+- `network-secret` is a mode word, not the token. **Never put the token itself in the wiki, the setup script or a chat.**
+- `MCP_TOOL_TIMEOUT` lets a long OneNote export finish. Without it, a cloud session stops waiting after 60 seconds.
+- `ONENOTE_ACCESS_TOKEN` would win over the refresh mode and pin one hour's token.
+
+**The OneNote reader needs an environment of its own**, one per wiki, for a work account only. It also needs the extra script lines, two allowed domains and a network secret. Follow SETUP.md, "Reader plugins".
+
+#### While they are off
+
+Cloud sessions are off for a wiki until you turn them on ([decision 25](adr.md)). Until then, in a cloud session:
+
+- `{wiki} sources` runs no source, `raw` included.
+- `{wiki} save` refuses every form, `--update` too, before anything is fetched or merged.
+- A new session in a wiki (a folder with `raw/sync-log.md`) starts with a line telling Claude to stop, in place of the sync status. That line is only an instruction; the two refusals are enforced.
+
+On your own machine, `{wiki} sources` prints and asks for no cloud-name rules but one kind ([sources.md](sources.md#reader-binding), "Cloud names").
+
+#### How the setting is read
+
+- One module, `wiki_settings.py`, reads it for every script, from HEAD. So only the committed file counts.
+- It is also off when the file isn't a UTF-8 JSON object of at most 64 KiB, or when `enabled` isn't `true`.
+- `{wiki} wiki-check` reports on, or off with the reason. It also reports a malformed section or too large a file (FAIL), and a working-tree copy that says something else than HEAD's.
+
+#### What counts as a cloud session
+
+A session is a cloud session when `CLAUDE_CODE_REMOTE` is `true`, in upper or lower case (`wiki_settings.in_cloud()`). Remote Control doesn't set the variable, so such a session is a local one and isn't gated.
+
+Two scripts read the variable themselves:
+
+- `readers.session()` looks for Copilot first ([sources.md](sources.md#reader-binding), "Session surface").
+- The plugin's self-update acts only on exactly `true`, whatever the setting, since it touches only the plugin's clone.
+
+The routes that were rejected: [Other ways, not taken](#other-ways-not-taken).
 
 ## Known issues
 
-- **No OCR on Windows (deliberately out of scope for now).** `{wiki} ocr` needs `ocrmypdf` and Tesseract's language data, which are installed on Linux only.
-  - **Normal case:** OCR scanned PDFs on Linux. The text is committed as `raw/ocr/<file>.txt`, so Windows reads it after `git pull`.
-  - **A new scan ingested first on Windows:** `{wiki} ocr` exits with "ocrmypdf not installed", and `/wiki:ingest` falls back to a text layer the scan may have, then to Claude reading the PDF pages as images. That uses more tokens, leaves no `raw/ocr/` text, and in Claude Code needs Poppler's `pdftoppm`; a file that can't be read is listed as unread, and nothing is installed to read it. Re-run the ingest of that file on Linux to produce it.
-  - **If Windows OCR is needed later:**
-    - *Native:* Tesseract (UB Mannheim installer, with the language data your documents need), Ghostscript and `pip install ocrmypdf`, all on PATH. `{wiki} ocr` should then work (it runs the `ocrmypdf` it finds on PATH, never one in the current folder). Untested. If `ocrmypdf` is a `.bat` or `.cmd` launcher, `ocr` refuses a file name with a character cmd.exe would interpret (`& | < > ^ % ! " ( )`); rename or move the file.
-    - *WSL:* `apt install ocrmypdf` and the language packs inside WSL, but `ocr` would need to call `wsl ocrmypdf …`.
+**No OCR on Windows** (deliberately out of scope for now). `{wiki} ocr` needs `ocrmypdf` and Tesseract's language data, which are installed on Linux only.
 
-## Open checks
+- **Normal case:** OCR scanned PDFs on Linux. The text is committed as `raw/ocr/<file>.txt`, so Windows reads it after `git pull`.
+- **A new scan ingested first on Windows:** `{wiki} ocr` exits with "ocrmypdf not installed". `/wiki:ingest` then falls back to a text layer the scan may have, then to Claude reading the PDF pages as images.
+  - Reading images uses more tokens and leaves no `raw/ocr/` text. In Claude Code it needs Poppler's `pdftoppm`.
+  - A file that can't be read is listed as unread. Nothing is installed to read it.
+  - To get the text, run the ingest of that file again on Linux.
 
-These dated checks are about Claude Code and the older launch forms; the Copilot checks of phase 1c ran on 2026-12-02 (L10 failed, #170, so unattended Copilot runs are out of scope, `docs/adr.md`, 21; L4 and L8 done with the Jira step's live run, 2026-12-06, `tests/live/results.md`), and the support claim is under "Copilot only".
+If Windows OCR is needed later, there are two ways:
 
-- **Plugin loading (checked 31.10.2026 on Linux, both wikis):** with the marketplace registered at user scope and a project-scope install in the wiki (Setting up a wiki, step 2), `enabledPlugins` in the wiki's settings loads the plugin, its skills and its hooks. **Without that install (checked 20.11.2026 on Windows, a fresh clone of a wiki at a new path, headless session):** `enabledPlugins` alone loads it, from `plugins/wiki/` of the marketplace folder: the model-invocable `wiki:` skills, both schema files and the sync status. The clone's `permissions.allow` rules are ignored until the folder is trusted (start `claude` there once and accept the trust dialog). The guard was not exercised in that run.
-- **Skill injections (checked 31.10.2026 on Linux, both wikis; since phase 1c the skills have no `` !`…` `` lines and name `{wiki}` instead):** `${CLAUDE_PLUGIN_ROOT}` is filled in inside `` !`…` `` injections, and they pass the guard without a permission prompt (`/wiki:sync-status`).
-- **Schema hook and wrapper rules (checked 31.10.2026 on Linux, both wikis):** the SessionStart hooks load both schema files on start and resume, with `${CLAUDE_PLUGIN_ROOT}` filled in. A wiki's settings rule `Bash(bash */sources/<type>/<script>.sh *)` matched the wrapper's absolute path without a prompt. **Windows (Git Bash), 20.11.2026:** the schema hooks load both files with the plugin root filled in (as `/c/...` in the schema text, `C:/...` in skill bodies; since phase 1b the schema text has `C:/...` too). The wrapper rule isn't checked there; the last standard bash wrappers (codebase's) are Python now, so no standard type needs the wildcard rule any more.
-- **Plugin variables (checked 27.10.2026 in the skills, hooks and plugins-reference docs):** `${CLAUDE_PLUGIN_ROOT}` is substituted in a plugin skill's body and in Bash rules in its `allowed-tools`, and set for hooks. It is not available to commands Claude runs through the Bash tool, so scripts find their own folder. Project settings and CLAUDE.md imports expand no variables.
-- **Bash rule wildcards (checked 24.10.2026 in the permissions docs):** a `*` may stand anywhere in a Bash rule and matches any text, slashes and spaces included, so `Bash(bash ${CLAUDE_PLUGIN_ROOT}/sources/*/*.sh *)` in the skills' `allowed-tools` and `Bash(bash */sources/<type>/<script>.sh *)` in a wiki's settings work; the guard rejects `..` and lookalikes.
-- **Hook environment (checked 24.10.2026 in the hooks docs):** hooks get `CLAUDE_PROJECT_DIR` (where the session started) and the input JSON has `cwd`; the guard uses the former and falls back to the git root of the latter.
+- **Native (untested):** install Tesseract (UB Mannheim installer, with the language data your documents need), Ghostscript and `pip install ocrmypdf`, all on PATH. `{wiki} ocr` should then work: it runs the `ocrmypdf` it finds on PATH, never one in the current folder.
+  - If `ocrmypdf` is a `.bat` or `.cmd` launcher, `ocr` refuses a file name with a character cmd.exe would interpret: `& | < > ^ % ! " ( )`. Rename or move the file.
+- **WSL:** `apt install ocrmypdf` and the language packs inside WSL. But `ocr` would need to call `wsl ocrmypdf …`.
+
+## What was checked
+
+Dated notes behind the instructions above. You don't need them to set up a wiki. The runs are in `tests/live/results.md`.
+
+### Checks
+
+**Copilot CLI:**
+
+- **`raw` and `local-folder`:** checked live on Windows 11 on 2026-12-02, with Copilot CLI 1.0.118 and Claude Code 2.1.334.
+- **The other source types:** checked on Windows by 2026-12-24. On Linux, only Google Drive was checked ([development.md, "Agents"](development.md#agents)).
+- **Phase 1c's checks** ran on 2026-12-02. L10 failed (#170, seen with 1.0.118), so unattended Copilot runs are out of scope ([decision 21](adr.md)). L4 and L8 were done with the Jira step's live run on 2026-12-06.
+- **A fresh machine (L8):** checked 2026-12-06 with 1.0.121.
+  - Copilot reads `enabledPlugins` from `.claude/settings.json`, and ignored `extraKnownMarketplaces`.
+  - Without the install, a fresh Copilot home didn't load the plugin from the wiki's settings, although GitHub's reference says such a plugin auto-installs.
+  - Copilot's copy from GitHub showed `unknown` as its commit.
+- **Disabled for the user, enabled by the wiki:** checked 2026-12-20 on Linux. The plugin loaded in a wiki and not outside one (`tests/live/results.md`, "Copilot plugin per wiki"). GitHub's Copilot CLI configuration reference, "Repository settings", says a repository's `enabledPlugins` overrides the user's.
+- **The save prompt (L4):** checked 2026-12-06 with 1.0.121, with `--allow-all` and in `assisted` mode. Plain default mode and `--autopilot` were not run.
+- **The commit prompt in `assisted` mode:** seen with 1.0.118, `/wiki:ingest` in a new wiki.
+- **Copilot running Claude Code's copy:** seen 2026-12-06 with 1.0.121 on Windows.
+  - The wiki's settings enabled the plugin, Claude Code had it installed for that wiki, and Copilot's own `wiki@wiki-tools` was off.
+  - It was inferred from which copy's guard answered, and from the Claude Code update fixing it.
+
+**Claude Code and the older launch forms:**
+
+- **Plugin loading with a project-scope install:** checked 31.10.2026 on Linux, in both wikis. With the marketplace registered at user scope, `enabledPlugins` in the wiki's settings loads the plugin, its skills and its hooks.
+- **Plugin loading without that install:** checked 20.11.2026 on Windows, in a fresh clone of a wiki at a new path, headless.
+  - `enabledPlugins` alone loads the plugin from `plugins/wiki/` of the marketplace folder: the model-invocable `wiki:` skills, both schema files and the sync status.
+  - The clone's `permissions.allow` rules are ignored until the folder is trusted. Start `claude` there once and accept the trust dialog.
+  - The guard was not exercised in that run.
+- **Skill injections:** checked 31.10.2026 on Linux, in both wikis. `${CLAUDE_PLUGIN_ROOT}` is filled in inside `` !`…` `` injections, and they pass the guard without a permission prompt (`/wiki:sync-status`). Since phase 1c the skills have no such lines and name `{wiki}` instead.
+- **Schema hooks, Linux:** checked 31.10.2026, in both wikis. The SessionStart hooks load both schema files on start and resume, with `${CLAUDE_PLUGIN_ROOT}` filled in.
+- **Schema hooks, Windows (Git Bash):** checked 20.11.2026. Both files load with the plugin root filled in, as `/c/...` in the schema text and `C:/...` in skill bodies. Since phase 1b the schema text has `C:/...` too.
+- **Wrapper rules:** on Linux, 31.10.2026, a wiki's rule `Bash(bash */sources/<type>/<script>.sh *)` matched the wrapper's absolute path without a prompt. It isn't checked on Windows. The last standard bash wrappers (codebase's) are Python now, so no standard type needs the wildcard rule any more.
+- **Plugin variables:** checked 27.10.2026 in the skills, hooks and plugins-reference docs.
+  - `${CLAUDE_PLUGIN_ROOT}` is substituted in a plugin skill's body and in Bash rules in its `allowed-tools`, and set for hooks.
+  - Commands Claude runs through the Bash tool don't have it, so scripts find their own folder.
+  - Project settings and `CLAUDE.md` imports expand no variables.
+- **Bash rule wildcards:** checked 24.10.2026 in the permissions docs. A `*` may stand anywhere in a Bash rule and matches any text, slashes and spaces included.
+  - So `Bash(bash ${CLAUDE_PLUGIN_ROOT}/sources/*/*.sh *)` in the skills' `allowed-tools` works, and so does `Bash(bash */sources/<type>/<script>.sh *)` in a wiki's settings.
+  - The guard rejects `..` and lookalikes.
+- **Hook environment:** checked 24.10.2026 in the hooks docs. Hooks get `CLAUDE_PROJECT_DIR` (where the session started), and the input JSON has `cwd`. The guard uses the former and falls back to the git root of the latter.
+- **Remote Control** doesn't set `CLAUDE_CODE_REMOTE`: checked 2026-12-17.
+
+### Other ways, not taken
+
+**For the cloud setting** ([decision 25](adr.md)):
+
+- **On by default:** cloud use by accident, and cloud-name rules in every wiki.
+- **Read from the working tree:** a session could change it more easily, and local output would differ from what the cloud enforces.
+- **The guard refusing:** it would have to know the surface, and can't tell wiki work from the setup's checks.
+- **A hook in each wiki:** it can't name the plugin's folder, which differs per machine, and Copilot wouldn't run it.
+- **A key in `.claude/settings.json` or its `env`:** Claude Code's own file, the wrong shape for a feature flag.
+- **A list of allowed wikis in the environment:** it is outside the wiki's history and review, and matched against an `origin` a session can change. It is also no help for what `sources settings` prints locally.
+
+**For bringing the plugin to the cloud** ([decision 20](adr.md)):
+
+- **Server-managed settings:** a personal wiki has no organisation.
+- **`claude plugin marketplace add` in the setup script:** it worked in a trial and was not taken further, since the guard refuses commands naming `.claude/plugins`. The call form passes there now, but the self-update follows only a git clone.
+- **GitHub Copilot's cloud agent:** its docs speak against plugin hooks running in its sandbox, and a hook that times out lets the call through. It has no manual-only skills and no Gmail or Drive connectors.
