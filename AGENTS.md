@@ -18,11 +18,11 @@ Contribution rules:
 - Sources: the core (skills, schema, scripts, guard, templates) is source- and reader-neutral; a type's or reader's details go in its `SOURCE.md` (`docs/adr.md`, 2). New standard types: `/new-source-type`.
 - Test plans for a wiki session: Claude can't start a skill with `disable-model-invocation` (`init`, `add-source`, `ingest`, `clarify`, `lint`, `audit`, `commit-themes`): mark such a step as the user's; for `/wiki:init`'s check mode, Claude can run `{wiki} wiki-check`.
 - `bash scripts/dev-lint.sh` (ruff, mypy, shellcheck, LF) must be clean to commit.
-- Once per clone or worktree and whenever a script says `.venv` is missing or out of date: `uv sync --locked`. Never `uv run`.
+- Once per clone or worktree and when a script says `.venv` is missing or out of date: `uv sync --locked`. Never `uv run`.
 
 ## Agents
 - If the push hook, a guard or the push itself is blocked or fails, stop and report it; never get around it (another remote URL, `git -c`, the GitHub API or web UI). Switch the hook on in every clone before its first push, cloud sessions included.
-- Change GitHub only through `git push` and `gh` (PRs, issues, comments). Never Copilot's `/delegate` or a GitHub MCP tool that writes files, commits, branches or merges: they bypass the push hook. Without `gh` (a Claude Code cloud session), MCP tools may open PRs, comment and close issues, nothing more (`docs/adr.md`, 13).
+- Change GitHub only through `git push` and `gh` (PRs, issues, comments). Never Copilot's `/delegate` or a GitHub MCP tool that writes files, commits, branches or merges: they bypass the push hook. Without `gh` (a Claude Code cloud session), MCP tools may open PRs and the refactoring review's `refactor` issues, comment and close issues, nothing more (`docs/adr.md`, 13).
 - Issues to pull requests: `/fix-issues-ai <numbers or titles>`. Features: `/design-feature-ai`, `/implement-feature-ai <goal>`. Shared flow: `docs/agent-pr-flow.md`.
 - Files for agents (this file, `CLAUDE.md`, skills in `.claude/skills/`) use only what both Claude Code and Copilot CLI support (`docs/development.md`, "Agents"); a step one agent can't do names the other's way. No instruction, skill or config files that only one agent reads (`.github/copilot-instructions.md`, `.github/instructions/`, `.github/skills/`, `.github/agents/`, `.github/mcp.json`, `.github/copilot/settings.json`, `.agents/`, `GEMINI.md`, `.claude/CLAUDE.md`) and no symlinks; `tests/test_agent_files.py` checks this.
 - Copilot CLI refuses a manual-only skill (`disable-model-invocation`) at its `skill` tool, but a model can read and follow the file, so such a skill starts its body with: Run only when the user typed `/<name>`; if you loaded this skill yourself, stop and ask whether to start it.

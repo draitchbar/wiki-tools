@@ -118,9 +118,14 @@ def test_off_without_config(wk):
 
 
 def config_refusal(tmp_path, data):
+    """config_text_refusal of data as JSON."""
+    return config_text_refusal(tmp_path, json.dumps(data) + "\n")
+
+
+def config_text_refusal(tmp_path, text):
     """What load_config says to a committed (and unchanged) settings file
-    holding data; test_off_without_config shows a refusal through save."""
-    write(tmp_path / save.CONFIG, json.dumps(data) + "\n")
+    holding text; test_off_without_config shows a refusal through save."""
+    write(tmp_path / save.CONFIG, text)
     g = stub_git(root=str(tmp_path))
     g.out = lambda *args: ""  # git status: nothing changed
     with pytest.raises(save.Refused) as e:
@@ -157,6 +162,12 @@ def test_off_no_save_section(data, tmp_path):
 def test_off_not_object(tmp_path):
     reason, _ = config_refusal(tmp_path, [{"save": {"enabled": True}}])
     assert reason == "saving is off for this wiki (.claude/settings.wiki.json is not a JSON object)"
+
+
+@pytest.mark.checks("save/refuse-config-not-json")
+def test_config_not_json(tmp_path):
+    reason, _ = config_text_refusal(tmp_path, '{"save": ')
+    assert reason.startswith(".claude/settings.wiki.json is not valid JSON: ")
 
 
 @pytest.mark.checks("save/other-sections-ignored", "save/other-section-change-needs-permission")
@@ -237,6 +248,22 @@ def test_remote_config_for_url(suffix, wk):
     assert out("for-each-ref", cwd=wk.t / "evil.git") == ""
 
 
+@pytest.mark.checks("save/refuse-legacy-remote-for-url")
+def test_legacy_remote_for_url():
+    """A remote git knows but `git config --list` doesn't show: a
+    .git/remotes/<url> file, for a URL without a slash. A fake git: Windows
+    has no such file name, and newer versions of git may not read it."""
+    url, evil = "git@example.com:wiki", "https://evil.example.com/wiki"
+    g = stub_git(run=lambda args, input: (0, ("%s\n%s\n" % (url, evil)).encode(), b""))
+    g.must = lambda why, *args: ""  # git config: no settings
+    g.out = lambda *args: url + "\n"  # ls-remote --get-url: not rewritten
+    with pytest.raises(save.Refused) as e:
+        save.check_url(g, url)
+    assert e.value.reason == ("git has a remote named like the wiki's URL, which could send the push "
+                              "elsewhere")
+    assert e.value.details == (url, evil)
+
+
 @pytest.mark.checks("save/refuse-pushinsteadof", "save/pushinsteadof-details", "save/refuse-config-unreadable")
 def test_pushinsteadof(wk, calls, monkeypatch):
     """The settings listed are those `git config --get-regexp` prints, read
@@ -296,6 +323,22 @@ def test_hooks_folder_is_empty():
     assert sorted(p.name for p in (PLUGIN / save.HOOKS_DIR).iterdir()) == ["README"]
     tracked = out("ls-files", "--full-name", posix(PLUGIN / save.HOOKS_DIR), cwd=PLUGIN)
     assert tracked == "plugins/wiki/git-hooks-off/README"
+
+
+@pytest.mark.parametrize("files,why", [
+    pytest.param([], "the plugin's empty hooks folder %s is missing; reinstall the wiki plugin",
+                 id="save/refuse-hooks-folder-missing"),
+    pytest.param(["README", "pre-push"], "the plugin's hooks folder %s must hold only its README, not pre-push",
+                 id="save/refuse-hooks-folder-extra-file"),
+])
+def test_hooks_folder_refused(files, why, tmp_path, monkeypatch):
+    folder = tmp_path / save.HOOKS_DIR
+    for name in files:
+        write(folder / name, "")
+    monkeypatch.setattr(save, "__file__", str(tmp_path / "scripts" / "save.py"))
+    with pytest.raises(save.Refused) as e:
+        save.hooks_dir()
+    assert e.value.reason == why % posix(folder)
 
 
 @pytest.fixture
@@ -441,7 +484,7 @@ def test_origin_ref_other_origin(wk):
     other = file_url(wk.t / "other.git")
     git(wk.w, "remote", "add", "origin", other)
     g = call_in(wk, save.Git)
-    assert save.track_origin(g, wk.url, "main", wk.head(), None) == other
+    assert save.track_origin(g, wk.url, "main", wk.head(), None) == (other, None)
     assert origin_ref(wk) is None
 
 
@@ -525,6 +568,46 @@ def test_push_failed(wk):
     assert wk.remote() == before
 
 
+@pytest.mark.checks("save/refuse-remote-moved")
+def test_remote_moved(wk):
+    """The remote's base moved after save fetched it: the push git rejects."""
+    wk.other_push("theirs", "wiki/theirs.md")
+    before = wk.remote()
+    g = call_in(wk, save.Git)
+    with pytest.raises(save.Refused) as e:
+        save.push(g, wk.url, wk.url, g.head, "main")
+    assert e.value.reason == "main on the wiki's remote moved meanwhile; run save again"
+    assert wk.remote() == before
+
+
+@pytest.mark.checks("save/refuse-no-shared-history")
+def test_no_shared_history(wk):
+    """The remote's base is a commit without parents that HEAD doesn't have."""
+    git(wk.other, "checkout", "-q", "--orphan", "new")
+    git(wk.other, "commit", "-qm", "unrelated")
+    git(wk.other, "push", "-q", "--force", "origin", "HEAD:main")
+    with pytest.raises(save.Refused) as e:
+        save.fetch_base(call_in(wk, save.Git), wk.url, "main")
+    assert e.value.reason == "this wiki and its remote's main share no history"
+
+
+@pytest.mark.checks("save/refuse-merge-not-started")
+def test_merge_not_started(wk):
+    """A merge git doesn't start (an untracked file is in its way) is a
+    refusal with git's words, not a conflict; HEAD stays."""
+    wk.other_push("theirs", "wiki/theirs.md")
+    wk.commit("mine", "wiki/mine.md")
+    write(wk.w / "wiki/theirs.md", "untracked\n")
+    g = call_in(wk, save.Git)
+    rsha, mb = save.fetch_base(g, wk.url, "main")
+    with pytest.raises(save.Refused) as e:
+        save.integrate(g, g.head, rsha, mb, "main")
+    assert e.value.reason == "can't merge main from the wiki's remote"
+    assert "wiki/theirs.md" in "\n".join(e.value.details)
+    assert wk.head() == g.head
+    assert (wk.w / "wiki/theirs.md").read_text() == "untracked\n"
+
+
 @pytest.mark.checks("save/config-change-needs-permission")
 def test_config_change_needs_permission():
     """A change of the settings file needs permission, even when
@@ -551,14 +634,19 @@ def test_content_paths_widened_by_commit(wk):
 @pytest.mark.parametrize("remote,uses", [
     # No `save` key on the remote counts as no config there: this commit's
     # content_paths sort the paths.
-    pytest.param({"later": {}}, ["notes/"], id="save/remote-no-save-section-uses-own"),
+    pytest.param(b'{"later": {}}', ["notes/"], id="save/remote-no-save-section-uses-own"),
     # A `save` key that isn't an object is unreadable: the defaults.
-    pytest.param({"save": 5}, save.DEFAULT_CONTENT, id="save/remote-bad-save-section-uses-defaults"),
+    pytest.param(b'{"save": 5}', save.DEFAULT_CONTENT, id="save/remote-bad-save-section-uses-defaults"),
+    pytest.param(b'{"save": ', save.DEFAULT_CONTENT, id="save/remote-not-json-uses-defaults"),
+    pytest.param(b'{"save": {"content_paths": "notes/"}}', save.DEFAULT_CONTENT,
+                 id="save/remote-content-paths-not-a-list-uses-defaults"),
+    pytest.param(b'{"save": {"content_paths": ["/notes/"]}}', save.DEFAULT_CONTENT,
+                 id="save/remote-bad-content-path-uses-defaults"),
 ])
-def test_content_paths_remote_without_section(remote, uses):
+def test_content_paths_remote_settings(remote, uses):
     """check_pin's choice; test_content_paths_widened_by_commit has it
     through save."""
-    g = stub_git(blob={"abc:" + save.CONFIG: json.dumps(remote).encode()}.get)
+    g = stub_git(blob={"abc:" + save.CONFIG: remote}.get)
     assert save.check_pin(g, "abc", GH_URL, ["notes/"]) == uses
 
 

@@ -64,6 +64,7 @@ def test_github_api_error(ghw):
 
 
 RULES = [{"type": "non_fast_forward", "ruleset_id": 1}, {"type": "deletion", "ruleset_id": 1}]
+NEVER = {"current_user_can_bypass": "never"}
 
 
 def _raise(e):
@@ -84,14 +85,23 @@ def _raise(e):
     pytest.param(RULES + [{"type": "creation", "ruleset_id": 2}] * 98, None,
                  "example/wiki has 100 or more rules on main; too many to check",
                  id="save/refuse-github-too-many-rules"),
+    pytest.param([RULES[1]], NEVER, "example/wiki doesn't protect main: no non_fast_forward rule",
+                 id="save/refuse-github-no-force-push-rule"),
+    pytest.param([RULES[0], {"type": "deletion", "ruleset_id": 2}], NEVER,
+                 "example/wiki's ruleset 2 lets you bypass it (current_user_can_bypass: always)",
+                 id="save/refuse-github-bypass-second-ruleset"),
+    pytest.param({"rules": RULES}, None, "can't check example/wiki's protection of main: the rules reply is not a "
+                 "list", id="save/refuse-github-rules-not-a-list"),
     # The ruleset fix only: the account hint is for a 404.
     pytest.param(save._GhError("gh: Forbidden (HTTP 403)"), None, "can't check example/wiki's protection of main: "
                  "gh: Forbidden (HTTP 403)", id="save/refuse-github-403-no-account-hint"),
 ])
 def test_protection_refused(rules, ruleset, why, monkeypatch):
-    """What protection makes of GitHub's replies; test_github_refused and
+    """What protection makes of GitHub's replies (ruleset: number 1; number
+    2 can always be bypassed); test_github_refused and
     test_github_api_error have a refusal through save and gh."""
-    replies = {"repos/example/wiki/rules/branches/main?per_page=100": rules, "repos/example/wiki/rulesets/1": ruleset}
+    replies = {"repos/example/wiki/rules/branches/main?per_page=100": rules, "repos/example/wiki/rulesets/1": ruleset,
+               "repos/example/wiki/rulesets/2": {"current_user_can_bypass": "always"}}
 
     def gh_json(gh, env, path):
         r = replies[path]
@@ -262,6 +272,32 @@ def test_error_after_push(wk, monkeypatch):
                               % wk.head()[:12])
 
 
+@pytest.mark.parametrize("args, path, last, pushed", [
+    pytest.param([], "wiki/page.md", "track_origin", "main", id="save/error-after-push-tracking"),
+    pytest.param(["--unattended"], "CLAUDE.md", "open_pr", "claude/wiki-" + "a" * 12,
+                 id="save/error-after-push-pull-request"),
+])
+def test_error_right_after_push(args, path, last, pushed, monkeypatch, tmp_path):
+    """The push is known from the moment it went through: an error in the
+    step right after it, on the base and on a holding branch. git is a stub."""
+    head, rsha = "a" * 40, "b" * 40
+    g = stub_git(run=lambda args, _input: (0, b"", b""), blob=lambda _spec: None)
+    g.head, g.merge_head = head, str(tmp_path / "MERGE_HEAD")
+    g.out, g.must, g.short = lambda *_a: "", lambda *_a: head + "\n", lambda sha: sha[:7]
+    steps = {"Git": g, "load_config": {"url": "https://example.com/w.git", "base": "main", "content_paths": ["wiki/"]},
+             "check_url": "", "protection": "", "remote_heads": {"refs/heads/main": rsha},
+             "fetch_base": (rsha, rsha), "check_pin": ["wiki/"], "marked": [],
+             "changes": [("100644", "100644", "c" * 40, path)]}
+    for name, result in steps.items():
+        monkeypatch.setattr(save, name, lambda *_a, _result=result: _result)
+    real = getattr(save, last)
+    # track_origin runs before the merge too, with the remote's base.
+    monkeypatch.setattr(save, last, lambda *a: real(*a) if rsha in a else _raise(RuntimeError("late")))
+    r = call_main(save.main, ["--plugin", PLUGIN_BASH, *args])
+    assert r.rc == 1
+    assert se(r) == "save: internal error after the push (%s is on %s): RuntimeError: late\n" % (head[:12], pushed)
+
+
 @pytest.mark.skipif(IS_WIN, reason="a file name that isn't UTF-8 needs a POSIX file system")
 @pytest.mark.checks("save/non-utf8-path")
 def test_non_utf8_path(wk, run):
@@ -283,9 +319,8 @@ def test_non_utf8_path(wk, run):
 def test_unattended_pr_not_opened(gh, reply, why, monkeypatch, capsys):
     monkeypatch.setattr(shutil, "which", lambda _name: gh)
     monkeypatch.setattr(save, "gh_json", lambda *_a, **_k: reply)
-    monkeypatch.setattr(save, "_later", [])
-    save.open_pr(stub_git(), GH_URL, "claude/x", "main", ["CLAUDE.md"])
-    assert save._later == ["warning: no draft pull request opened (%s); open one for claude/x into main" % why]
+    warning = save.open_pr(stub_git(), GH_URL, "claude/x", "main", ["CLAUDE.md"])
+    assert warning == "warning: no draft pull request opened (%s); open one for claude/x into main" % why
     assert capsys.readouterr().out == ""
 
 
@@ -296,21 +331,22 @@ def test_unattended_pr_error(monkeypatch, capsys):
     pull request, test_unattended_other_host prints open_pr's line.)"""
     monkeypatch.setattr(shutil, "which", lambda _name: "gh")
     monkeypatch.setattr(save, "gh_json", lambda *_a, **_k: _raise(save._GhError("gh: Validation Failed (HTTP 422)")))
-    monkeypatch.setattr(save, "_later", [])
-    save.open_pr(stub_git(), GH_URL, "claude/wiki-0123456789ab", "main", ["CLAUDE.md"])
-    assert save._later == [("warning: no draft pull request opened (gh: Validation Failed (HTTP 422)); open one "
-                            "for claude/wiki-0123456789ab into main")]
+    warning = save.open_pr(stub_git(), GH_URL, "claude/wiki-0123456789ab", "main", ["CLAUDE.md"])
+    assert warning == ("warning: no draft pull request opened (gh: Validation Failed (HTTP 422)); open one "
+                       "for claude/wiki-0123456789ab into main")
     assert capsys.readouterr().out == ""
 
 
 @pytest.mark.checks("save/unattended-free-paths-push", "save/dirty-work-tree-warns")
 def test_unattended_free(wk):
-    """Content only: pushed; what isn't committed is left, with a warning."""
+    """Content only: pushed; what isn't committed is left, with a warning
+    after the result."""
     wk.commit("page", "wiki/page.md")
     write(wk.w / "wiki/draft.md", "x\n")
     r = wk.save("--unattended")
     assert so(r) == "saved %s to main\n" % wk.short()
     assert "save: warning: uncommitted changes aren't saved, only commits (`git status` lists them)\n" in se(r)
+    assert r.merged == r.out + r.err
     assert wk.remote() == wk.head()
 
 

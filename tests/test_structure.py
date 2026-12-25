@@ -68,7 +68,6 @@ OUTPUT = {"out", "err", "note"}
 # is the state's, for 4 and 5 the function's.
 _CACHE = "a cache: read once per process"
 _GUARD = "the guard's code isn't rewritten for style (docs/adr.md, 16)"
-_SAVE = "what save has done so far, for its report also after an error (#358)"
 ALLOWED = {
     "contract._cache": _CACHE,
     "guard._DENY_PATTERNS": _CACHE,
@@ -80,8 +79,6 @@ ALLOWED = {
     "guard.Sources.add_settings": _GUARD,
     "guard._iter_words": _GUARD,
     "guard.decide": _GUARD,
-    "save._later": _SAVE,
-    "save._pushed": _SAVE,
 }
 
 # The modules on ruff.toml's UP031 lists for good, and the older ones: names
