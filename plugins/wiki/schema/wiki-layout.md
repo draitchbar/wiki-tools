@@ -79,7 +79,7 @@ A `suspicious` question is for an item with instructions in it, held back whole:
 The folders under `wiki/`, the page types, the templates and which types carry `status_as_of` form the wiki's data model, set by `/wiki:init` from the wiki's purpose. It isn't fixed: the first ingest of each source, and any ingest that brings material no page type fits, reviews the model against the purpose in CLAUDE.md and proposes changes. Changes are applied only after the user agrees, in a separate commit logged as `schema`.
 
 ## Query workflow
-1. Find pages with `{wiki} query` (`--type`, `--where`, `--page` for a name and its neighbours), and `wiki/index.md`.
+1. Start with `{wiki} query`, not Grep, Glob or `wiki/index.md`: `--page '<name>'` (with its links both ways), `--type <type>`, `--where <field>:<value>`, `--summary`. Grep `wiki/` only for wording inside pages, or when it finds nothing.
 2. Read those pages and answer, citing them with `[[wikilinks]]`.
 3. For exact figures, confirm against the cited source.
 4. Offer to save a valuable new synthesis as a page.
