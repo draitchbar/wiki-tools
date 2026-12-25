@@ -20,7 +20,7 @@ import pytest
 import wiki
 
 from conftest import NO_MAINTENANCE, PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
-from save_wiki import append, commit_at
+from save_wiki import append, commit_at, out
 
 REMOTE = {"CLAUDE_CODE_REMOTE": "true"}
 # The clone's scripts: the hook as hooks.json starts it.
@@ -113,10 +113,32 @@ def unchanged(cu):
     assert not (cu["root"] / "new.md").exists()
 
 
-@pytest.mark.checks("cloud-update/updates")
-def test_updates(hook, cu):
+@pytest.fixture
+def git_calls(monkeypatch):
+    """The argv of each git call cloud_update.py makes (the tests' own too)."""
+    seen = []
+    real = subprocess.Popen
+
+    def popen(argv, **kw):
+        seen.append(argv)
+        return real(argv, **kw)
+    monkeypatch.setattr(cloud_update.subprocess, "Popen", popen)
+    return seen
+
+
+@pytest.mark.checks("cloud-update/updates", "cloud-update/tls-checked", "cloud-update/no-tags")
+def test_updates(hook, cu, git_calls):
+    """An update; each of its git calls checks TLS, whatever git's config
+    says, and its fetch brings no tag, though one names the new commit."""
     new = cu["second"]
+    write(cu["bare"] / "refs/tags/v1", new + "\n")
+    git_calls.clear()
     assert hook() == "wiki plugin updated %s -> %s\n" % (cu["first"][:7], new[:7])
+    assert any("fetch" in argv for argv in git_calls) and any("merge" in argv for argv in git_calls)
+    for argv in git_calls:
+        assert [pair for pair in zip(argv, argv[1:], strict=False) if "sslverify" in pair[1].lower()] == [
+            ("-c", "http.sslVerify=true")], argv
+    assert out("tag", cwd=cu["clone"]) == ""
     root = cu["root"]
     assert (root / "schema/a.md").read_text() == "new a\n"
     assert (root / "new.md").read_text() == "added\n"
@@ -203,6 +225,15 @@ def test_not_at_plugins_wiki(hook, cu, tmp_path):
     shutil.copytree(cu["root"], root)
     assert hook(root=root) == ""
     assert head(other) == cu["first"]
+
+
+@pytest.mark.checks("cloud-update/nested-repository")
+def test_nested_repository(hook, cu):
+    """plugins/wiki of a clone, but a git repository of its own (a
+    submodule, say): the clone around it is left alone."""
+    git(cu["root"], "init", "-q")
+    assert hook() == ""
+    unchanged(cu)
 
 
 @pytest.mark.checks("cloud-update/old-style-copy")
