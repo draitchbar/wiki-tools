@@ -68,7 +68,6 @@ OUTPUT = {"out", "err", "note"}
 # is the state's, for 4 and 5 the function's.
 _CACHE = "a cache: read once per process"
 _GUARD = "the guard's code isn't rewritten for style (docs/adr.md, 16)"
-_FILLS = "fills a collection its caller hands in (#359)"
 ALLOWED = {
     "contract._cache": _CACHE,
     "guard._DENY_PATTERNS": _CACHE,
@@ -80,12 +79,6 @@ ALLOWED = {
     "guard.Sources.add_settings": _GUARD,
     "guard._iter_words": _GUARD,
     "guard.decide": _GUARD,
-    "decode_download._contents": _FILLS,
-    "decode_download.saved_output": _FILLS,
-    "gitcite._answers": _FILLS,
-    "gitcite._clone": _FILLS,
-    "gitrepo.pick_root": _FILLS,
-    "sourcelib.needed_rules": _FILLS,
 }
 
 # The modules on ruff.toml's UP031 lists for good, and the older ones: names

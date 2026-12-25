@@ -23,6 +23,7 @@ import re
 import subprocess
 import tempfile
 from collections import Counter
+from functools import cache, partial
 from typing import IO
 
 import wrapperlib
@@ -37,14 +38,15 @@ _HEAD = re.compile(rb"([0-9a-f]+) ([a-z]+) ([0-9]+)")
 _NONE = ("", "", 0)
 
 
-def _answers(src: IO[bytes], names: list[str], got: dict[str, tuple[str, str, int]]) -> bool:
-    """cat-file --batch's answers to names, read into got as they come
-    (no body is kept); False when the output ends before the last answer
-    is whole."""
+def _answers(src: IO[bytes], names: list[str]) -> tuple[dict[str, tuple[str, str, int]], bool]:
+    """cat-file --batch's answers to names, read as they come (no body is
+    kept), and whether they are whole: False when the output ends before
+    the last answer does."""
+    got = dict[str, tuple[str, str, int]]()
     for n in names:
         head = src.readline()
         if not head.endswith(b"\n"):
-            return False
+            return got, False
         m = _HEAD.fullmatch(head[:-1])
         if not m:  # `<name> missing` or `<name> ambiguous`
             continue
@@ -52,12 +54,12 @@ def _answers(src: IO[bytes], names: list[str], got: dict[str, tuple[str, str, in
         while left:
             chunk = src.read(min(left, 1 << 16))
             if not chunk:
-                return False
+                return got, False
             left, nl, last = left - len(chunk), nl + chunk.count(b"\n"), chunk[-1:]
         if src.read(1) != b"\n":
-            return False
+            return got, False
         got[n] = text(m.group(1)), text(m.group(2)), nl + (last != b"\n")  # a last line without a newline counts
-    return True
+    return got, True
 
 
 def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
@@ -72,7 +74,6 @@ def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
     Refused with its first fatal: or error: line (gitrepo.said): half an
     answer is never judged."""
     argv = [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", "cat-file", "--batch"]
-    got = dict[str, tuple[str, str, int]]()
     with tempfile.TemporaryFile() as ask, tempfile.TemporaryFile() as errs:  # files: a full pipe would block git
         ask.write("".join(n + "\n" for n in names).encode("utf-8", "surrogateescape"))
         ask.seek(0)
@@ -81,7 +82,7 @@ def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
         except OSError as e:
             raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
         with p:
-            whole = p.stdout is not None and _answers(p.stdout, names, got)
+            got, whole = _answers(p.stdout, names) if p.stdout is not None else ({}, False)
         if not whole or p.returncode != 0:
             errs.seek(0)
             raise Refused("git cat-file failed: %s" % (said(errs.read()) or "exit code %d" % p.returncode))
@@ -217,14 +218,12 @@ def one(r: Repo, op: str, args: list[str]) -> int:
     return 0 if ok else 1
 
 
-def _clone(r: Repo, sha: str, clones: dict[str, Repo]) -> Repo:
+def _clone(r: Repo, sha: str) -> Repo:
     """The clone to check a citation at sha in, as verify and drift pick
     theirs: r, the first usable root, when it has the SHA or is the only
     root; else the first usable root that has it (pick_root), r if none."""
-    if sha not in clones:
-        here = len(r.inst.values("roots")) < 2 or r.out1("rev-parse", "--verify", "--quiet", sha + "^{commit}")
-        clones[sha] = r if here else Repo(r.inst, sha)
-    return clones[sha]
+    here = len(r.inst.values("roots")) < 2 or r.out1("rev-parse", "--verify", "--quiet", sha + "^{commit}")
+    return r if here else Repo(r.inst, sha)
 
 
 def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
@@ -248,12 +247,12 @@ def _ask(r: Repo, op: str, cites: list[str]) -> list[tuple[str, _Asked | None, _
     arguments, or (None, the refusal) when its clone can't be used. Every
     clone is asked first, each name once; the answers are read before this
     returns."""
-    clones, asked = dict[str, Repo](), dict[str, _Asked]()
+    clone, asked = cache(partial(_clone, r)), dict[str, _Asked]()
     jobs: list[tuple[str, _Asked | None, _Cite | str]] = []
     for c in cites:
         p, span, sha = c.split("#", 1)[0], c.split(" @", 1)[0].split("#", 1)[1], c.rsplit("@", 1)[1]
         try:
-            cr = _clone(r, sha, clones)
+            cr = clone(sha)
             if cr.top not in asked:
                 asked[cr.top] = _Asked(cr, op)
             jobs.append((c, asked[cr.top], asked[cr.top].ask(sha, p, span)))

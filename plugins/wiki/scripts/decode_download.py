@@ -84,22 +84,22 @@ _SAVED = re.compile(r"[0-9]+-copilot-tool-output-[0-9a-fA-F]{32}\.txt", re.ASCII
 _SESSION = re.compile(r"copilot-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", re.ASCII)
 
 
-def _contents(v: object, out: list[str]) -> None:
+def _contents(v: object) -> Iterator[str]:
     """Every string under a "content" or "base64Content" key, also inside
     JSON held in strings."""
     if isinstance(v, dict):
         for k, x in v.items():
             if k in _KEYS and isinstance(x, str):
-                out.append(x)
-            _contents(x, out)
+                yield x
+            yield from _contents(x)
     elif isinstance(v, list):
         for x in v:
-            _contents(x, out)
+            yield from _contents(x)
     elif isinstance(v, str):
         s = v.strip()
         if s[:1] in ("{", "[") and any(k in s for k in _KEYS):
             with contextlib.suppress(ValueError):
-                _contents(json.loads(s), out)
+                yield from _contents(json.loads(s))
 
 
 def find_b64(text: str) -> str:
@@ -109,9 +109,7 @@ def find_b64(text: str) -> str:
     except ValueError:
         data = None
     if isinstance(data, (dict, list)):
-        found: list[str] = []
-        _contents(data, found)
-        return max((_SPACE.sub("", c) for c in found), key=len, default="")
+        return max((_SPACE.sub("", c) for c in _contents(data)), key=len, default="")
     if _CONTENT.search(text):
         return max((m.group(1).replace("\\", "") for m in _CONTENT.finditer(text)),
                    key=len, default="")
@@ -174,11 +172,12 @@ def _session_dirs(top: str) -> list[str]:
         return []
 
 
-def saved_output(name: str, tried: list[str]) -> str | None:
+def saved_output(name: str) -> tuple[str | None, list[str]]:
     """Copilot CLI's saved tool output name, a file of that name directly in
     a temp folder or one of its session folders (resolved, so no link out
-    or to another name, and 8.3 names compare), or None; each temp folder
-    looked in is added to tried, as given, once."""
+    or to another name, and 8.3 names compare), or None; and each temp
+    folder looked in, as given, once."""
+    tried: list[str] = []
     seen: set[str] = set()
     for d in _temp_dirs():
         top = os.path.realpath(d)
@@ -190,8 +189,8 @@ def saved_output(name: str, tried: list[str]) -> str | None:
             f = os.path.realpath(os.path.join(folder, name))
             if (os.path.isfile(f) and _SAVED.fullmatch(os.path.basename(f))
                     and os.path.normcase(os.path.dirname(f)) == os.path.normcase(folder)):
-                return f
-    return None
+                return f, tried
+    return None, tried
 
 
 def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> str:
@@ -211,13 +210,13 @@ def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> s
         if not os.path.isfile(nat(inp)):
             inp = "%s/%s" % (sourcelib.cache_dir(root, key), irel)
         if saved and not os.path.isfile(nat(inp)):
-            tried: list[str] = []
-            inp = saved_output(irel, tried) or ""
-            if not inp:
+            found, tried = saved_output(irel)
+            if found is None:
                 raise Die("no input file '%s' below the wiki, the cache folder of %s or the temp folder (%s); "
                           "Copilot CLI deletes its saved tool output (<ms>-copilot-tool-output-<32 hex>.txt) "
                           "when the session ends: run %s in the same session"
                           % (irel, key, ", ".join(tried), cmd))
+            inp = found
         if not os.path.isfile(nat(inp)):
             raise Die("no input file '%s' below the wiki or the cache folder of %s" % (irel, key))
     if not os.path.isfile(nat(inp)):
