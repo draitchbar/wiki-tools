@@ -114,7 +114,7 @@ K1 to K4 and R1 are steps of the Copilot readers work, as comments and tests nam
 | Nested Claude or Copilot | shell | `claude` (also `claude-code`) or `copilot` as a command word, found also after `if`, `while`, `sudo`, `npx`, `env -u X`, `cmd /c`, `Start-Process`, `iex`, an opening quote, and as `.cmd`/`.ps1` (paths such as `.claude/` and `.copilot/notes`, and text, pass) | you run `claude` or `copilot` in a terminal |
 | Git's settings | shell | `git -c` and `git --config-env` among git's own options, wherever `git` is a command word (found as `claude` is, after options such as `-C <dir>`); `git clone -c`/`--config`; `git config` other than a read: `--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`, `get`, `list`, or a key alone (`git config user.name`; scope options such as `--global` are fine); `GIT_CONFIG_COUNT`, `_PARAMETERS`, `_GLOBAL`, `_SYSTEM`, `_KEY_<n>`, `_VALUE_<n>` assigned in a command; git's words read as bash and as PowerShell read them, so an option or subcommand that is a variable, a glob, a command substitution or an open quote is refused | git without them; you run the rest in a terminal |
 
-Every tool call launches the guard: about 28 ms on Linux, mostly starting Python. Windows is slower. A write or shell call also resolves each filesystem root (realpath), so a root on a network drive costs I/O on every such call.
+Every tool call launches the guard: about 28 ms on Linux, mostly starting Python. Windows is slower: a Python start takes 100 to 250 ms there, and each process Git Bash starts about 25 ms. A write or shell call also resolves each filesystem root (realpath), so a root on a network drive costs I/O on every such call.
 
 ## Known false positives
 
