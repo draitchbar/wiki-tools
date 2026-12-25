@@ -232,7 +232,7 @@ def log_history(root: str) -> list[LogEdit]:
     wiki/log.md, as LogEdits (when: "date, subject"; ages_out: the commit
     date plus LOG_DAYS). Restoring the lines can't clear these: the commit
     stays in the window until then."""
-    _, d = git(root, "log", "--no-merges", "--since=%d days ago" % LOG_DAYS, "--no-color", "-U0",
+    _, d = git(root, "log", "--no-merges", f"--since={LOG_DAYS} days ago", "--no-color", "-U0",
                "--date=short", "--format=%x01%h%x02%cd%x02%ad, %s", "-p", "--", "wiki/log.md")
     res: list[LogEdit] = []
     for chunk in ("\n" + d).split("\n\x01")[1:]:
@@ -270,7 +270,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
     try:
         today = parse_today(today_s)
     except ValueError:
-        raise Die("bad WIKI_LINT_TODAY '%s'" % today_s) from None
+        raise Die(f"bad WIKI_LINT_TODAY '{today_s}'") from None
 
     all_ = pages_of(wiki)
     pages = [p for p in all_ if p not in ("index.md", "log.md")]
@@ -299,26 +299,26 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
     for p in pages:
         hasfm, f, nsrc = facts(texts[p])
         if not hasfm:
-            e_nofm.append("- `%s`: no YAML frontmatter" % p)
+            e_nofm.append(f"- `{p}`: no YAML frontmatter")
             continue
         missing = missing_fields(f, nsrc)
         if missing:
-            e_fields.append("- `%s`: missing %s" % (p, " ".join(missing)))
+            e_fields.append(f"- `{p}`: missing {' '.join(missing)}")
         if nsrc == 0:
-            w_nosrc.append("- `%s`: `sources:` is empty; every claim is uncited" % p)
+            w_nosrc.append(f"- `{p}`: `sources:` is empty; every claim is uncited")
         for d in ("created", "updated", "status_as_of", "as_of"):
             v = f[d]
             if not v:
                 continue
             age = days_since(v, today)
             if age is None:
-                w_dates.append("- `%s`: `%s: %s` is not a YYYY-MM-DD date" % (p, d, v))
+                w_dates.append(f"- `{p}`: `{d}: {v}` is not a YYYY-MM-DD date")
             elif age < 0:
-                w_dates.append("- `%s`: `%s: %s` is in the future" % (p, d, v))
+                w_dates.append(f"- `{p}`: `{d}: {v}` is in the future")
         cr, up = f["created"], f["updated"]
         updated[p] = up
         if cr and up and _key(up) < _key(cr):
-            w_dates.append("- `%s`: updated (%s) is before created (%s)" % (p, up, cr))
+            w_dates.append(f"- `{p}`: updated ({up}) is before created ({cr})")
         # A page with as_of: is a dated analysis, historical by design.
         age = days_since(up, today) if up else None
         if not f["as_of"] and age is not None and age > STALE_DAYS:
@@ -326,15 +326,15 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
             for ln in body_lines(texts[p]):
                 hits.update(lower(m.group(0)) for m in STALE_WORDS.finditer(ln))
             if hits:
-                w_stale.append("- `%s`: updated %d days ago and still says: %s"
-                               % (p, age, ",".join(sorted(hits, key=_word_key))))
+                words = ",".join(sorted(hits, key=_word_key))
+                w_stale.append(f"- `{p}`: updated {age} days ago and still says: {words}")
         st = f["status_as_of"]
         if st:
             age = days_since(st, today)
             if not f["as_of"] and age is not None and age > STALE_DAYS:
-                w_stale.append("- `%s` (%s): status_as_of %s is %d days old" % (p, f["type"], st, age))
+                w_stale.append(f"- `{p}` ({f['type']}): status_as_of {st} is {age} days old")
         elif f["type"] and f["type"] in stypes:
-            i_status.append("- `%s` (%s): no `status_as_of`" % (p, f["type"]))
+            i_status.append(f"- `{p}` ({f['type']}): no `status_as_of`")
 
     # Citations that match no source: an entry must start with a configured
     # type's cite_prefix, a manual key ("web: ..."), "raw/" or "raw:",
@@ -354,19 +354,18 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                     continue
                 ls = lower(s)
                 if not any(ls.startswith((x + ":", x + " ")) for x in prefixes):
-                    i_srcprefix.append("- `%s`: source `%s` matches no source of this wiki" % (p, s))
+                    i_srcprefix.append(f"- `{p}`: source `{s}` matches no source of this wiki")
 
     # Broken links (grouped by target, with how many pages reference it).
     # Links in log.md are skipped: entries are never edited, so after a
     # rename old entries keep the old name.
-    pairs = sorted({"%s\t%s" % (t, src) for src, t in set(links)
+    pairs = sorted({f"{t}\t{src}" for src, t in set(links)
                     if src != "log.md" and t not in known}, key=_key)
     by: dict[str, list[str]] = {}
     for ln in pairs:
         t, src = ln.split("\t", 1)
         by.setdefault(t, []).append(src)
-    e_broken.extend("- `[[%s]]` (no such page) linked from %s"
-                    % (t, ", ".join("`%s`" % s for s in by[t]))
+    e_broken.extend(f"- `[[{t}]]` (no such page) linked from {', '.join(f'`{s}`' for s in by[t])}"
                     for t in sorted(by, key=_key))
 
     # Orphans: no inbound link from any other page (index.md and log.md don't
@@ -375,9 +374,9 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
         if p in ("index.md", "log.md"):
             continue
         if not any(t == s and src != p and src not in ("index.md", "log.md") for src, t in links):
-            w_orphan.append("- `%s`: no inbound links from other pages" % p)
+            w_orphan.append(f"- `{p}`: no inbound links from other pages")
         if not any(src == "index.md" and t == s for src, t in links):
-            w_noindex.append("- `%s`: not listed in index.md" % p)
+            w_noindex.append(f"- `{p}`: not listed in index.md")
 
     # index.md's Updated column mirrors each page's updated: (the fixed
     # /wiki:init table format only; a slug shared by two pages is skipped).
@@ -390,8 +389,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
             continue
         up = updated.get(ps[0], "")
         if days_since(up, today) is not None and up != d:
-            w_idxdate.append("- `%s`: index.md says Updated %s, the page says `updated: %s`"
-                             % (ps[0], d, up))
+            w_idxdate.append(f"- `{ps[0]}`: index.md says Updated {d}, the page says `updated: {up}`")
 
     # Deferred questions (open-questions.md, sourcelib.open_questions) and
     # their ^[open: <id>] markers in wiki/ (log.md aside).
@@ -402,17 +400,16 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
     _, d = git(root, "diff", "--no-color", "-U0", "HEAD", "--", "wiki/log.md")
     n = log_removed(d)
     if n:
-        e_log.append("- uncommitted changes remove or rewrite %d line(s) of existing entries" % n)
-    e_log.extend("- commit %s (%s) removes or rewrites %d line(s) (ages out on %s)"
-                 % (le.hash, le.when, le.lines, le.ages_out)
+        e_log.append(f"- uncommitted changes remove or rewrite {n} line(s) of existing entries")
+    e_log.extend(f"- commit {le.hash} ({le.when}) removes or rewrites {le.lines} line(s) (ages out on {le.ages_out})"
                  for le in (log_history(root) if history is None else history))
 
     n_err = len(e_nofm) + len(e_fields) + len(e_broken) + len(e_log) + onto.errors
     n_warn = (len(w_orphan) + len(w_noindex) + len(w_idxdate) + len(w_nosrc) + len(w_dates)
               + len(w_stale) + len(w_qold) + len(w_qmark) + len(w_qbad) + onto.warnings)
     n_info = len(i_status) + len(i_srcprefix) + onto.infos
-    o = ["## Mechanical checks: %s (%s)" % (root.rstrip("/").rsplit("/", 1)[-1], today_s), "",
-         "Pages: %d. Errors: %d. Warnings: %d. Info: %d." % (len(pages), n_err, n_warn, n_info)]
+    o = [f"## Mechanical checks: {root.rstrip('/').rsplit('/', 1)[-1]} ({today_s})", "",
+         f"Pages: {len(pages)}. Errors: {n_err}. Warnings: {n_warn}. Info: {n_info}."]
     for lines, title in ((e_nofm, "ERROR: missing frontmatter"),
                          (e_fields, "ERROR: missing required fields"),
                          (e_broken, "ERROR: broken links"),
@@ -422,23 +419,23 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                          (w_idxdate, "WARN: index.md Updated date differs from the page"),
                          (w_nosrc, "WARN: no sources"),
                          (w_dates, "WARN: bad dates"),
-                         (w_stale, "WARN: possibly stale (not updated in %d+ days)" % STALE_DAYS),
-                         (w_qold, "WARN: open questions older than %d days" % QUESTION_DAYS),
+                         (w_stale, f"WARN: possibly stale (not updated in {STALE_DAYS}+ days)"),
+                         (w_qold, f"WARN: open questions older than {QUESTION_DAYS} days"),
                          (w_qmark, "WARN: open question markers that don't match"),
                          (w_qbad, "WARN: open-questions.md malformed"),
                          (i_status, "INFO: missing status_as_of"),
                          (i_srcprefix, "INFO: citations with no matching source")):
         if lines:
-            o += ["", "### %s (%d)" % (title, len(lines)), "", *lines]
+            o += ["", f"### {title} ({len(lines)})", "", *lines]
     o += onto.lines
 
     # Clusters for the judgement pass: one per top-level folder of wiki/.
     cl: dict[str, list[str]] = {}
     for p in pages:
         k = p.split("/", 1)[0] if "/" in p else "(top level)"
-        cl.setdefault(k, []).append("`%s`" % p)
+        cl.setdefault(k, []).append(f"`{p}`")
     o += ["", "## Clusters for contradiction checks", ""]
-    o += sorted(("- **%s**: %s" % (k, ", ".join(v)) for k, v in cl.items()), key=_key)
+    o += sorted((f"- **{k}**: {', '.join(v)}" for k, v in cl.items()), key=_key)
     return "\n".join(o), n_err
 
 
@@ -458,12 +455,12 @@ def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set
     for p in all_:
         if p == "log.md":
             continue
-        mark.extend("- `%s`: marker `%s` is not a question ID (q-YYYY-MM-DD-<slug>)" % (p, m.group(0))
+        mark.extend(f"- `{p}`: marker `{m.group(0)}` is not a question ID (q-YYYY-MM-DD-<slug>)"
                     for m in sourcelib.MARKER_ANY.finditer(texts[p])
                     if not sourcelib.MARKER.fullmatch(m.group(0)))
     for p, i in marks:
         if i not in ids:
-            mark.append("- `%s`: marker %s has no question in %s" % (p, i, sourcelib.QUESTIONS))
+            mark.append(f"- `{p}`: marker {i} has no question in {sourcelib.QUESTIONS}")
     marked = {i for _, i in marks}
     if conflict:
         bad.append("- merge conflict lines (<<<<<<<, =======, >>>>>>>)")
@@ -471,9 +468,9 @@ def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set
     for q in qs:
         d = q.raised_date
         if d is not None and (age := (today - d).days) > QUESTION_DAYS:
-            old.append("- `%s` raised %s (%d days ago)" % (q.id, d.isoformat(), age))
+            old.append(f"- `{q.id}` raised {d.isoformat()} ({age} days ago)")
         if q.valid and q.kind != "suspicious" and q.id not in marked and q.id not in seen:
-            mark.append("- `%s`: no page carries its marker" % q.id)
+            mark.append(f"- `{q.id}`: no page carries its marker")
         probs: list[str] = []
         if not q.valid:
             probs.append("not a question ID (q-YYYY-MM-DD-<slug>)")
@@ -481,16 +478,16 @@ def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set
             probs.append("duplicate ID")
         seen.add(q.id)
         if q.kind not in sourcelib.KINDS:
-            probs.append("kind `%s` is not one of %s" % (q.kind, ", ".join(sourcelib.KINDS))
+            probs.append(f"kind `{q.kind}` is not one of {', '.join(sourcelib.KINDS)}"
                          if q.kind else "no kind")
         if d is None:
-            probs.append("raised `%s` has no YYYY-MM-DD date" % q.raised if q.raised else "no raised")
+            probs.append(f"raised `{q.raised}` has no YYYY-MM-DD date" if q.raised else "no raised")
         elif (today - d).days < 0:
-            probs.append("raised %s is in the future" % d.isoformat())
-        probs.extend("pages links to [[%s]], no such page" % t
+            probs.append(f"raised {d.isoformat()} is in the future")
+        probs.extend(f"pages links to [[{t}]], no such page"
                      for t in links_of(q.pages) if t not in page_slugs)
         if probs:
-            bad.append("- `%s`: %s" % (q.id, "; ".join(probs)))
+            bad.append(f"- `{q.id}`: {'; '.join(probs)}")
     return old, mark, bad
 
 
@@ -506,7 +503,7 @@ def _main(argv: list[str]) -> int:
     plugin = contract.PLUGIN if given is None else sourcelib.native(given)
     root = wiki_root()
     if not os.path.isdir(root + "/wiki"):
-        sourcelib.out("lint: no wiki/ folder in %s; this wiki does not use the raw/wiki layout." % root)
+        sourcelib.out(f"lint: no wiki/ folder in {root}; this wiki does not use the raw/wiki layout.")
         return 0
     text, _ = report(root, plugin)
     sourcelib.out(text)

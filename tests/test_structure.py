@@ -85,7 +85,7 @@ ALLOWED = {
 # only leave.
 UP031_KEPT = {"contract", "guard", "guard_copilot", "hookjson", "pii_check", "wiki"}
 UP031_OLDER = {"cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot", "gh", "git",
-               "gitcite", "gitgrep", "gitrepo", "install_source", "lint", "merge_rules", "ocr",
+               "gitcite", "gitgrep", "gitrepo", "install_source", "merge_rules", "ocr",
                "read", "reader_checks", "readers", "save", "save_merge", "session_start",
                "sourcelib", "sources", "sync_status", "wiki_check", "wiki_settings", "wrapperlib"}
 
