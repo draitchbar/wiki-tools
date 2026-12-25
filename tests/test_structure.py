@@ -40,7 +40,7 @@ SOURCES = "plugins/wiki/sources/"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "merge_rules", "ontology_rules", "query_view", "wikitext"},
+    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_rules", "query_view", "wikitext"},
     "contract": {"contract"},
     "guard, Copilot": {"guard_copilot"},
     "guard": {"guard"},

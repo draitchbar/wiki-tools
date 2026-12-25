@@ -1,7 +1,7 @@
 """wikitext.py: a page's link targets. What counts as the same page is lint's
 rule, tested through its report too (test_lint)."""
 
-import lint
+import lint_model
 import merge_rules
 import ontology_check
 import pytest
@@ -21,5 +21,5 @@ def test_links_of(text, want):
 
 @pytest.mark.checks("wikitext/one-rule")
 def test_one_rule():
-    for module in (lint, merge_rules, ontology_check, query):
+    for module in (lint_model, merge_rules, ontology_check, query):
         assert module.links_of is wikitext.links_of, module.__name__
