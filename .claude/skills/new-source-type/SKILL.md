@@ -71,7 +71,7 @@ Model them on `plugins/wiki/sources/local-folder/read.py` and the interface in t
 
 ## 6. Docs
 - `docs/sources.md`: add the type to the standard types list, and README.md's one-line list of source types (one line: what it reads, how, platforms, prerequisites such as a CLI login).
-- Anything the user must do per machine (install, auth) goes in the contract's Caveats and the table in `docs/sources.md`, "Setting up each source".
+- Anything the user must do per machine (install, auth) goes in the contract's Caveats and in `docs/sources.md`, "Setting up each source": a row in its table and a section for the type, with its tested readers and steps.
 
 ## 7. Commit
 One commit, staging named paths only: `Add source type <type>` (or `Promote source type <type>`). Say in the message what the guard now lets through (the new wrapper) and what it now blocks (guard words). Never push.
