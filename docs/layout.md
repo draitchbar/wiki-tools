@@ -29,6 +29,16 @@ flowchart TD
 
 A source's wrapper (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder; `scripts/pii_check.py` nothing of the plugin. `tests/test_structure.py` holds the list (`LAYERS`) and checks every import; what else it checks: `docs/development.md`, "Principles".
 
+## The entry point
+
+Hooks, skills, contracts and the user start the plugin's code one way: `<py> -I -S -X utf8 <plugin>/scripts/wiki.py <command>`, `<py>` being `py -3` on Windows and `python3` elsewhere. Why: `docs/adr.md`, 4. What the guard lets through, and how its own start fails closed: `docs/guard.md`, "How the guard works".
+
+- **The plugin's modules** run in `wiki.py`'s own process. It checks the Python version first; on an older Python the guard hook refuses the call and names the version needed.
+- **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python, under the plugin's rules: 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
+- **`wrapperlib.py`'s public functions** are used by the wikis' own wrappers too, so they are kept and only added to.
+- **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh`.
+- **Paths on Windows:** the scripts refuse Git Bash's mount paths (`/tmp/x`), which Python can't open; pass the path as `pwd -W` prints it. A drive path (`/c/x`) is converted. Paths below the home folder are printed as `C:/...`.
+
 ## Files
 
 ```
