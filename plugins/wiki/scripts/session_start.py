@@ -40,7 +40,11 @@ project folder holds raw/sync-log.md, sync-status's marker) whose committed
 .claude/settings.wiki.json doesn't turn cloud sessions on: only the stop
 line (cloud_stop), in place of the rest; a folder outside any repository, a
 repository that isn't a wiki, and a local session get what follows.
-Otherwise sync_status.main([]), how long ago each source was checked, as
+Otherwise, in a local session in a wiki, first clone_state.state_line: one
+line when the clone is behind its upstream, ahead of it or both, after a
+fetch of that one branch stopped after a few seconds (docs/adr.md, 31), so
+that sync-status's `unsaved:` line sees the fresh ref. Then
+sync_status.main([]), how long ago each source was checked, as
 the text; then, when instances of the wiki don't validate (the check
 `sources list` marks them with), one line naming their keys and
 `{wiki} sources show <key>`. Only for a new session: the hook's input (stdin, JSON, read
@@ -48,7 +52,7 @@ when stdin is not a terminal) with `source` resume or compact prints
 nothing; any other source, none, or no readable input prints it (Copilot
 runs startup hooks on resume too; Claude's matcher already limits it).
 
-Read-only.
+Read-only but for that fetch, which moves one remote-tracking ref.
 
 Tests set PLUGIN (the root in the header) and SCHEMA (the folder read).
 """
@@ -199,6 +203,21 @@ def invalid() -> str:
             % ", ".join(bad))
 
 
+def behind() -> str:
+    """clone_state's line for the wiki, "" in a cloud session (no git call
+    there: its clone is fresh); never raises."""
+    import sync_status
+    import wiki_settings
+    if wiki_settings.in_cloud():
+        return ""
+    try:
+        import clone_state
+        root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
+        return clone_state.state_line(root) if root else ""
+    except Exception:  # noqa: BLE001  # a hook: no line, never a failed session start
+        return ""
+
+
 def cloud_stop() -> str:
     """The stop line when this is a cloud session in a wiki with cloud
     sessions off, else "". The wiki is the project folder with
@@ -239,8 +258,9 @@ def main(argv: list[str]) -> int:
         if stop:
             emit(stop)
             return 0
+        first = behind()
         rc, text = status()
-        emit(text + invalid())
+        emit(first + text + invalid())
         return rc
     if len(argv) != 1 or argv[0] not in SCHEMA_PARTS:
         sys.stderr.write(USAGE)

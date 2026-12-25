@@ -47,8 +47,8 @@ LAYERS = {
     "shared": {"pagelib", "sourcelib", "wiki_settings"},
     "readers": {"readers"},
     "reader checks": {"reader_checks"},
-    "commands": {"cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot",
-                 "install_source", "lint", "ocr", "ontology", "ontology_check", "query", "save", "save_merge",
+    "commands": {"clone_state", "cloud_update", "copilot_allows", "decode_download", "expand_saved",
+                 "file_snapshot", "install_source", "lint", "ocr", "ontology", "ontology_check", "query", "save", "save_merge",
                  "session_start", "sources", "sync_status", "wiki_check", "wrapperlib"},
     "entry": {"wiki"},
 }
