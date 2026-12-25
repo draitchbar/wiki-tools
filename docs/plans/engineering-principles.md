@@ -209,7 +209,7 @@ ignore = ["E501", "C408", "UP036"]  # UP036: the version gates are deliberate (4
 - **Output:** one comment: per proposal the principle, where (the new code and the code to reuse), the change in two sentences, and a size: small (inside files the pull request touches) or large.
 - **The following agent** (`docs/agent-pr-flow.md`, "Following a pull request"; the same in both clients): checks each proposal against the code. Small and part of the change: fixes it. The rest: searches `refactor` issues, open and closed, and files what is new with `gh issue create --label refactor`. Then it answers the comment: fixed, filed as #n, or declined and why. A pull request is ready once the proposals are answered, or the job was skipped or failed. A session that can't open an issue lists the proposals in its hand-over.
 - **The code review drops** duplication and "functions doing too much". It gains: a name added to a `ruff.toml` list or a new `ALLOWED` entry without a reason, and a diagram a change makes wrong.
-- **Before merge:** the prompt is run locally with `claude -p` on five merged pull requests; the owner rates each proposal, and it is tuned until at most one in three is noise. The pull request that adds the job gets neither review, since it changes `claude-review.yml`: the owner reviews it, and the job first runs on the next one.
+- **Before merge:** the prompt is run locally with `claude -p` on five merged pull requests; the owner rates each proposal, and it is tuned until at most one in three is noise. Done: first run, 4 of 13 rated noise (six pull requests); then a DRY proposal had to name why the copies change together: 2 of 13 (eight pull requests, two with nothing to propose). The pull request that adds the job gets neither review, since it changes `claude-review.yml`: the owner reviews it, and the job first runs on the next one.
 - **Cost:** one more agent run per pull request.
 
 ## The ADR
@@ -249,7 +249,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 4 | Ruff R2, the two shared helpers. Built | 3 |
 | 5 | Ruff R3. Built | 4 |
 | 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut. Built | 2, 5 |
-| 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP | 6 |
+| 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP. Built | 6 |
 | 8 on | The long decisions cut, 3 and 11 first | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 

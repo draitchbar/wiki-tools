@@ -19,6 +19,7 @@ TLDR_LIMIT = 120
 PARTS = {
     "guard": "docs/guard.md",
     "layers": "docs/layout.md",
+    "review": "docs/agent-pr-flow.md",
     "save": "docs/skills.md",
     "source": "docs/sources.md",
 }
