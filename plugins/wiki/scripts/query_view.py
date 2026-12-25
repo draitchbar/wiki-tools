@@ -124,12 +124,14 @@ def _type_lines(t: TypeSummary) -> list[str]:
 def _unread_line(unread: Mapping[str, int]) -> list[str]:
     if not unread:
         return []
-    return [f"Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -): {_counts(unread, '`')}."]
+    return [("Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -, with the colon right after it): "
+             f"{_counts(unread, '`')}.")]
 
 
 def summary(types: tuple[TypeSummary, ...], status_templates: tuple[str, ...],
             unread: Mapping[str, int]) -> list[str]:
-    return [f"Pages: {sum(t.pages for t in types)}. Types: {sum(bool(t.type) for t in types)}.", "",
+    # The unread keys come first: capped() cuts the end of a long summary.
+    return [f"Pages: {sum(t.pages for t in types)}. Types: {sum(bool(t.type) for t in types)}.",
+            *_unread_line(unread), "",
             *(line for t in types for line in _type_lines(t)),
-            f"Templates with `status_as_of`: {', '.join(status_templates) or 'none'}.",
-            *_unread_line(unread)]
+            f"Templates with `status_as_of`: {', '.join(status_templates) or 'none'}."]

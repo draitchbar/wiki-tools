@@ -419,9 +419,10 @@ def test_summary_unread(wiki, ask):
     page(wiki, "topics/a.md", "type: topic", "Due date: 1", "\u00e9: 2")
     page(wiki, "topics/b.md", "type: topic", "Due date: 1", "Due date: 2")
     page(wiki, "topics/c.md", "type: topic", "Due date: 1")
-    assert ask(wiki, "--summary").endswith(
-        "\nTemplates with `status_as_of`: none.\n"
-        "Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -): `Due date` 3, `\u00e9` 1.\n")
+    # Second, so that a summary too long to show in full still has it.
+    assert ask(wiki, "--summary").split("\n")[1:3] == [
+        ("Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -, with the colon right after it): "
+         "`Due date` 3, `\u00e9` 1."), ""]
 
 
 # --- arguments -------------------------------------------------------------------------
