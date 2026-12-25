@@ -1,11 +1,11 @@
 # 10. Tool-neutral source types
-**Decision.** A type whose reader is a tool on the user's machine is `access: tools`: its contract lists the operations it needs (`required`, `recommended` or `optional`) and names, allows and denies no tools; each instance binds a reader with `/wiki:bind-reader` (11). The standard types `jira`, `google-drive`, `ms-teams` and `gmail` are tool-neutral, like `onenote` and `proton-files`.
+**Decision.** A tool-neutral type (`access: tools`) names the operations it needs, such as "list pages" or "read a page", not the tools that do them. Each wiki's instance binds those operations to a reader the user has (11). The standard types `jira`, `google-drive`, `ms-teams`, `gmail`, `onenote` and `proton-files` are tool-neutral.
 
-**Why.** The contracts named one connector's tools, so when the claude.ai Atlassian connector was replaced, every Jira wiki stopped until the contract changed (2026-11-19); another connector version, server, CLI or reader plugin would each have needed a new type. What a type defines (scopes, cursor, citations) doesn't depend on the tool; which tool reads the source is a fact about the machine.
+**Why.** The contracts used to name one connector's tools. When that connector was replaced, every wiki with the source stopped until the contract changed; another connector, server, CLI or reader plugin would each have needed a new type. What a type defines (scopes, cursor, citations) doesn't depend on the tool.
 
 **Consequences.**
-- The readers seen working, their operation names, the write tools to deny and their quirks are notes in each type's `SOURCE.md` (`## Bind`, Caveats), not rules. A reader with code ships its own MCP server in a generic plugin beside `wiki`, as for `onenote` and `proton-files`; the contract keeps the notes on it (`docs/sources.md`).
-- A weaker guardrail until an instance is bound: `wiki.py sources settings <type>` gives no reader rules, and the denies come from each instance's `reader_deny`. An unbound instance can't ingest: Check starts `/wiki:bind-reader`, which has the user add the denies before any test call.
-- Read-only rests on the connection's scope and those denies; with no **show scope**, Check reports it as not verified.
-- A tool-neutral contract can't declare a write, so Gmail is read-only and keeps date state plus the thread IDs in `raw/sync-log.md` instead of a label (the `gmail` contract has the rules).
-- Generic mechanisms any such type may use: Check requires the operations a used parameter needs (a table in the contract; `ms-teams`); `/wiki:bind-reader` hands over a contract's `## Bind` extras; `{wiki} file-snapshot` compares a walk with the saved one by URI and version (a size, or a token such as a hash), replacing the saved walk or, with `--merge`, updating it; saved in the cache or, by the contract's `snapshot: repo`, in `raw/state/<key>.tsv` (24). It finds changed files when a reader's list folder has no modified times, and edited items when a reader writes a hash per item; it stays core, also with reader plugins (`docs/sources.md`).
+- The guardrail is weaker until an instance is bound: the denies for a reader's write tools come from the instance, not the type. An unbound instance can't ingest, and binding installs its denies before the reader's first test call.
+- Read-only rests on the connection's scope and those denies. Where no tool shows the scope, a source's Check reports read-only as not verified.
+- Such a contract can't declare a write to its source. So Gmail is read-only: the wiki records what was ingested, instead of a label in Gmail.
+- One exception names a tool: the `proton-files` contract denies and guards the `proton-drive` CLI.
+- Details: `docs/sources.md`, "Types and instances" and "Reader binding".

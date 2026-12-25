@@ -88,7 +88,7 @@ def test_one_word_key():
 
 @pytest.mark.checks("bind-reader/ms-teams-contract")
 def test_ms_teams_contract():
-    """ms-teams (docs/adr.md 10): Check stops for a parameter's unbound
+    """ms-teams (docs/sources.md, "Reader binding"): Check stops for a parameter's unbound
     operation; Bind names the connector's denies (write, Outlook, people)
     and hands over no snapshot allow (the call form needs none)."""
     text = (SOURCES / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
