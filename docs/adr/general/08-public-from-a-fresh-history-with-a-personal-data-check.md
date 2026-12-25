@@ -5,5 +5,5 @@
 
 **Consequences.**
 - The check has committed patterns and a private denylist. A hit names its place and the rule, never the text. CI's check is required for a merge. The rules: `docs/development.md`, "Personal data".
-- Accepted: edits in the GitHub web UI skip the hook, and issues and comments aren't scanned. CI's check and the Claude review run a pull request's own workflow code with the repo's secrets, so the owner reviews every change to `.github/workflows/` and the check.
+- Edits in the GitHub web UI skip the hook, and issues and comments aren't scanned. CI's check and the Claude review run a pull request's own workflow code with the repo's secrets, so the owner reviews every change to `.github/workflows/` and the check.
 - A clone made before the repo was public holds the earlier history and must never push here.

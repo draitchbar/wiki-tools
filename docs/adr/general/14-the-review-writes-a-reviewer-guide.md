@@ -5,5 +5,5 @@
 
 **Consequences.**
 - The guide is derived from the diff, says what it did not assess, holds no findings and no advice on merging, and is rewritten only when a push changes it.
-- The review leaves duplication and responsibility to the refactoring review (29), and flags a raised ceiling or new exception without a reason.
+- The review leaves duplication and responsibility to the refactoring review (29), and flags a raised ceiling (22) or new exception without a reason.
 - A pull request that changes `claude-review.yml` gets no review, so the owner reviews it. Trying out a prompt: `docs/development.md`, "Pull requests and CI".
