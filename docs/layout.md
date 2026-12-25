@@ -59,6 +59,7 @@ plugins/wiki/
   cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (turning cloud sessions on for the wiki, environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
   skills/ingest/reading-files.md  core rules for reading fetched files (pdftotext, LibreOffice, OCR)
   skills/ingest/reader-selection.md  select-then-probe steps for a tool-neutral source (ingest, audit, clarify, research, bind-reader)
+  skills/init/data-model.md       a wiki's ontology.md: the format, drafting, derive, the change procedure and review (init, ingest, research, clarify, save)
   hooks/hooks.json                PreToolUse guard + SessionStart cloud update (first; startup and resume), schema and status; every hook has a bash `command` and a `powershell` line, both starting wiki.py
   git-hooks-off/                  an empty hooks folder (a README only): save.py, cloud_update.py and clone_state.py run git with core.hooksPath set to it
   sources/                        standard source types
