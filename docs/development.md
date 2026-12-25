@@ -177,6 +177,31 @@ On Windows (Copilot CLI 1.0.113 from PowerShell, the same day, plan step 1.7): t
 
 Also seen: a claude.ai login applies its organization's synced plugins and settings even to a fresh configuration folder; Copilot connects its GitHub MCP server by default, whose tool calls the spike didn't exercise.
 
+The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new plugin file is written for both:
+
+- **Hooks:** each has a `command` line (bash: Claude everywhere, Copilot on Linux) and a `powershell` line (Copilot on Windows) with the same `wiki.py` arguments; `tests/test_hooks_json.py` checks it.
+- **Session context:** each part is one JSON object with the same text under both clients' keys; the first opens with the guard's marker, the plugin's folder and the `{wiki}` line. `tests/test_session_start.py` checks it.
+- **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path.
+- **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/guard.md`, "Source denies" and "Settings denies").
+
+Why `wiki.py copilot-allows` works as it does (what it does: `docs/setup.md`, "Copilot only", step 6):
+
+- The user runs it in a terminal, not a hook or the session: Copilot's `permissions-config.json` is protected from the session, so the command refuses to run inside one.
+- MCP approvals come from the bindings, not from the settings' `mcp__` lines: an `@copilot` item gives no Claude rule, and a plugin reader's Claude name (`mcp__plugin_x_x__<tool>`) would split into a wrong server name.
+- `Read(…)` never becomes an allowed directory: Copilot has no approval for reading or writing one path, and beside the bare `write` approval a wiki soon holds, a saved folder would be wider than the rule. The price is one prompt per session.
+- Copilot needn't be closed: it rereads the file before it writes and keeps outside edits (`tests/live/results.md`, "Spike S").
+- The file's format is undocumented, so one of another shape is refused, nothing written. `wiki-check` reports missing approvals, or a file it can't compare, as INFO: lost approvals cost prompts, not protection.
+
+What was checked live per source (`tests/live/results.md`; the dates are there):
+
+| Source | Copilot CLI | Claude Code |
+|---|---|---|
+| `jira`, `ms-teams`, `onenote`, `proton-files`, `codebase` | Windows: bound and ingested (`codebase`: researched) | a regression run each |
+| `google-drive`, on Google's server | Windows: ingested on the binding made in Claude Code; Linux: ingest and downloads | Windows and Linux: bound, ingested, downloads |
+| `gmail`, on Google's server | Windows: bound and ingested | Linux: ingested; Windows not run |
+
+Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small files that come back inline skipped); Copilot CLI on Linux not checked per source, but for Drive. Not seen: in Copilot on Windows, a Drive file fetched and its download decoded; Drive's **read file** on Google's server; Gmail through the claude.ai connector, since its contract became tool-neutral, with an attachment, an HTML-only mail or a thread saved to a file.
+
 **At each client upgrade** (Claude Code or Copilot CLI, when the live tests run, `tests/live/`): the guard lets every tool it doesn't classify pass to the client's own policy, which may not ask (`docs/guard.md`, "Built-in tools"), so list the new version's built-in tools as hooks see them (a live session's PreToolUse payloads; Copilot's tool list) and compare them with `docs/guard.md`, "Built-in tools". Check that Copilot still sends Claude's names (`Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`) for its bash, powershell, view, create, edit, apply_patch, grep and glob tools: the guard refuses their own names (`DENIED`, other spellings), so a release that stops renaming them is refused, not passed; record the new payloads. A new one that runs commands, writes files, pushes, or starts an unguarded session or delegation goes on `hookjson.DENIED` with its reason, a recorded payload in `tests/fixtures/clients/` and a refused guard fixture; one that reads files is named under "Known gaps" (it bypasses `agent_only`) until the guard classifies it.
 
 With Copilot CLI:

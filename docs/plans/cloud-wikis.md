@@ -8,7 +8,7 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 
 ## Setup and the guard (20, 19)
 
-1. **A failing setup script.** An environment whose setup script exits 1. Passes if the session doesn't start, or starts with the plugin's absence obvious and every tool call refused. If it starts unguarded, build the decision's open item (a project hook in the wiki that refuses everything when `CLAUDE_CODE_REMOTE` is `true` and the plugin isn't loaded) and check again.
+1. **A failing setup script.** An environment whose setup script exits 1. Passes if the session doesn't start, or starts with the plugin's absence obvious and every tool call refused. If it starts unguarded, build the open item of `plugins/wiki/cloud/SETUP.md`, "Still to test" (a project hook in the wiki that refuses everything when `CLAUDE_CODE_REMOTE` is `true` and the plugin isn't loaded) and check again.
 2. **Self-update from a stale snapshot.** After a commit lands on wiki-tools `main`, a new session in an environment whose snapshot is older. Passes if `/opt/wiki-tools/.git/refs/heads/main` (or `packed-refs`) is the new `main` and the session start shows `wiki plugin updated <old> -> <new>` once. If the session shows a fresh clone instead, the snapshot was rebuilt: try again later.
 
 ## Saving (18)
