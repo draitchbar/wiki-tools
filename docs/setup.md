@@ -14,6 +14,8 @@ How to install wiki-tools on a machine, set up a wiki, and turn on its optional 
 - [Settings](#settings)
   - [Saving](#saving)
   - [Cloud sessions](#cloud-sessions)
+    - [Setup script](#setup-script)
+    - [Environment variables](#environment-variables)
 - [Known issues](#known-issues)
 - [What was checked](#what-was-checked)
 
@@ -105,8 +107,7 @@ These steps are for Claude Code. Without it, follow [Copilot only](#copilot-only
 
 1. Create the wiki's folder and go into it:
    ```bash
-   mkdir ~/wikis/<name>
-   cd ~/wikis/<name>
+   mkdir -p ~/wikis/<name> && cd ~/wikis/<name>
    ```
 2. Install the plugin for this folder only. This enables it in the folder's `.claude/settings.json`:
    ```bash
@@ -140,14 +141,19 @@ It picks one of three modes:
 | **Adopt** | a folder with content | The same, plus a move table: notes go into `wiki/` (with `git mv` and frontmatter), source files into `raw/`. |
 | **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. |
 
+**What it does:**
+
 - **The plan** covers `CLAUDE.md`, the page types and their templates, and the sources.
 - **Commit identity:** new and adopt mode first check `git config user.name` and `user.email`. Without them it stops and gives the fix, before asking or writing anything, since setup ends with a commit. Check mode skips this.
 - **Check mode** also lists Markdown files outside the layout, as INFO and not as a failure. In a folder that enables the plugin but isn't a git repo, it says the wiki isn't initialised yet and points to `/wiki:init`.
-- **Only you can start it** (`disable-model-invocation`). Claude can run the check itself: `{wiki} wiki-check` is read-only, and the guard allows it.
-- **A test plan** sent to a wiki session uses `wiki-check`, or marks `/wiki:init` as a step the user runs.
 - **Sources:** `raw/` is the only built-in one. You choose every other source during init, with the same flow as `/wiki:add-source`.
 - **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (folders, page types, templates) against the wiki's purpose.
 - **Page templates:** people and organisations share the starting template `plugins/wiki/templates/pages/entity.md`. `/wiki:init` designs every other page type for the wiki.
+
+**Who starts it:**
+
+- **Only you can start it** (`disable-model-invocation`). Claude can run the check itself: `{wiki} wiki-check` is read-only, and the guard allows it.
+- **A test plan** sent to a wiki session uses `wiki-check`, or marks `/wiki:init` as a step the user runs.
 
 ### Copilot only (no Claude Code)
 
@@ -163,17 +169,17 @@ What was checked live, per source: [development.md, "Agents"](development.md#age
    `copilot plugin list` then shows `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session, not only in wikis.
 3. **Create the wiki** with its settings file, which turns the plugin on there ([The settings file](#the-settings-file)):
    ```bash
-   mkdir ~/wikis/<name>
-   cd ~/wikis/<name>
-   git init
-   mkdir .claude
+   mkdir -p ~/wikis/<name> &&
+   cd ~/wikis/<name> &&
+   git init &&
+   mkdir .claude &&
    curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json
    ```
+   Keep the `&&`: they stop the commands when the folder can't be made, so the download never lands in another folder's `.claude/settings.json`.
 4. **Start `copilot` in the folder** and trust it with "remember". In a folder it doesn't trust, Copilot loads no plugin, so no guard. Then type these yourself; the model can't start `init` and `add-source`, which are manual-only:
    - `/wiki:init <purpose>`
    - `/wiki:add-source`
-   - `/wiki:bind-reader <key>`, for a tool-neutral source
-5. **Install the files `/wiki:add-source` drafts**, in a terminal outside the session ([Installing source files](#installing-source-files)).
+5. **Install the files `/wiki:add-source` drafts**, in a terminal outside the session ([Installing source files](#installing-source-files)). For a tool-neutral source, then type `/wiki:bind-reader <key>` and install the file it drafts the same way. Commit the settings and source files, and restart `copilot`.
 6. **Save the wiki's allows as Copilot's approvals**, so Copilot asks less ([What `copilot-allows` saves](#what-copilot-allows-saves)). Do it once the settings file has its lines and the sources are installed and bound, and again after a new source or binding. Run it in a terminal outside the session, from inside the wiki folder:
    ```powershell
    # Windows, PowerShell
@@ -294,10 +300,10 @@ Copilot CLI is supported interactively only ([decision 21](adr.md)). Nothing enf
 | Mode | Use it? | Good to know |
 |---|---|---|
 | Default prompts | yes | |
-| `assisted` | yes | See below. |
+| `assisted` | yes | Your yes in chat approves a save (below). |
 | `--allow-all`, in an interactive session | fine | A save that needs your permission still asks you. |
 | `--autopilot`, in an interactive session | not checked | Leave it off for a save that needs your permission. |
-| Unattended: `-p`, `--autopilot`, `--allow-all` | no | See below. |
+| Unattended: `-p`, `--autopilot`, `--allow-all` | no | The model may work without the skill's rules, or without the guard (below). |
 
 A save needs your permission when it changes `CLAUDE.md`, `.gitignore`, `templates/` or another path outside the content folders. It asks before it pushes.
 
@@ -489,7 +495,7 @@ git -C <repo.git> config receive.denyDeletes true
 
 - **`url` for a cloud session** must have the form `https://github.com/<owner>/<repo>`, because there it must equal the session's `origin`.
 - **`content_paths`** come from the remote branch's settings file when it has one. A local change to them takes effect only once you have pushed it.
-- **The commit counts, never the working tree.** A save refuses a working-tree copy that differs, and a pin the remote doesn't share.
+- **A pin the remote doesn't share** is refused.
 - **The first, flat format** (`enabled`, `url` and `base` at the top level) counts as no `save` section. `wiki-check` says to move them under `save`.
 
 #### What a save pushes
@@ -562,7 +568,7 @@ The steps below are the short form. The guided setup is [`plugins/wiki/cloud/SET
      }
    }
    ```
-4. **Add the cloud-name lines for your sources.** Run `{wiki} sources settings`, paste the new lines into the wiki's `.claude/settings.json`, then commit and push. `{wiki} sources check-settings` passes when they are all there.
+4. **Add the cloud-name lines for your sources.** In a wiki session on your machine, ask Claude to run `{wiki} sources settings`. Paste the new lines it prints into the wiki's `.claude/settings.json`, then commit and push. Claude's `{wiki} sources check-settings` passes when they are all there.
 5. **Turn on [Saving](#saving)** before the first real run. A cloud session's commits last only once saved.
 6. **Create a cloud environment** at claude.ai/code, with:
    - the [setup script](#setup-script);
@@ -619,7 +625,7 @@ On your own machine, `{wiki} sources` prints and asks for no cloud-name rules bu
 
 #### How the setting is read
 
-- One module, `wiki_settings.py`, reads it for every script, from HEAD. So only the committed file counts.
+- One module, `wiki_settings.py`, reads it for every script, from HEAD.
 - It is also off when the file isn't a UTF-8 JSON object of at most 64 KiB, or when `enabled` isn't `true`.
 - `{wiki} wiki-check` reports on, or off with the reason. It also reports a malformed section or too large a file (FAIL), and a working-tree copy that says something else than HEAD's.
 

@@ -51,9 +51,9 @@ Install no plugin yet. Never install it at user scope.
 ### 2. Create a wiki
 
 ```bash
-mkdir ~/wikis/<name>
-cd ~/wikis/<name>
-claude plugin install wiki@wiki-tools --scope project
+mkdir -p ~/wikis/<name> &&
+cd ~/wikis/<name> &&
+claude plugin install wiki@wiki-tools --scope project &&
 claude
 ```
 
@@ -94,11 +94,11 @@ copilot plugin disable wiki@wiki-tools
 ### 2. Create a wiki
 
 ```bash
-mkdir ~/wikis/<name>
-cd ~/wikis/<name>
-git init
-mkdir .claude
-curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json
+mkdir -p ~/wikis/<name> &&
+cd ~/wikis/<name> &&
+git init &&
+mkdir .claude &&
+curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json &&
 copilot
 ```
 
