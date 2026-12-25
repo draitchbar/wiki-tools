@@ -40,7 +40,8 @@ SOURCES = "plugins/wiki/sources/"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "merge_rules", "ontology_rules", "query_view", "wikitext"},
+    "pure": {"hookjson", "merge_rules", "ontology_migrate_model", "ontology_migrate_view", "ontology_rules",
+             "query_view", "wikitext"},
     "contract": {"contract"},
     "guard, Copilot": {"guard_copilot"},
     "guard": {"guard"},
@@ -48,7 +49,8 @@ LAYERS = {
     "readers": {"readers"},
     "reader checks": {"reader_checks"},
     "commands": {"clone_state", "cloud_update", "copilot_allows", "decode_download", "expand_saved",
-                 "file_snapshot", "install_source", "lint", "ocr", "ontology", "ontology_check", "query", "save", "save_merge",
+                 "file_snapshot", "install_source", "lint", "ocr", "ontology", "ontology_check", "ontology_migrate", "query",
+                 "save", "save_merge",
                  "session_start", "sources", "sync_status", "wiki_check", "wrapperlib"},
     "entry": {"wiki"},
 }

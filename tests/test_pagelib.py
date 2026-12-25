@@ -46,6 +46,8 @@ PROPS = [
     ("comment-block-list", ["aliases: # c", '  - "b" # d', "  - # e", '  - "[[x#y]]"'], {"aliases": ["b", "[[x#y]]"]}),
     ("key-characters", ["due-date: 1", "Meeting_Note2: 2"], {"due-date": "1", "Meeting_Note2": "2"}),
     ("key-unreadable", ["due date: 1", "é: 2", " x: 3"], {}),
+    # The list below an unreadable key is not the key before it's.
+    ("key-unreadable-list", ["about:", "  - a", "due date:", "  - b"], {"about": ["a"]}),
     ("key-repeated", ["title: a", "title: b"], {"title": "b"}),
     ("item-without-key", ["  - a", "title: b"], {"title": "b"}),
 ]
@@ -95,6 +97,37 @@ def test_raw_props():
     raw = pagelib.raw_props(page("about:", '  - "[[a]]"', "  - [[b]]", 'by: ["[[c]]"]', "role: 'x'", "to:", "  a: b"))
     assert raw == {"about": ("", ('"[[a]]"', "[[b]]"), False), "by": ('["[[c]]"]', (), False), "role": ("'x'", (), False),
                    "to": ("", (), True)}
+
+
+KEY_LINES = [
+    ("scalar", "role:  'x y'  # c", "'x y'", "x y", ("'x y'",)),
+    ("no-space", "role:x", "x", "x", ("x",)),
+    ("empty", "role:   ", "", "", ()),
+    ("comment-only", "role: # c", "", "", ()),
+    ("inline-list", 'about: ["[[a]]", "", [[b, c]]]\t# c', '["[[a]]", "", [[b, c]]]', ["[[a]]", "[[b, c]]"],
+     ('"[[a]]"', "[[b, c]]")),
+    ("bare-link", "about: [[a]]", "[[a]]", "[[a]]", ("[[a]]",)),
+]
+
+
+@pytest.mark.parametrize("line,written,value,items", [pytest.param(*c, id="pagelib/key-lines-" + n)
+                                                      for n, *c in KEY_LINES])
+def test_key_lines(line, written, value, items):
+    """The span holds the value as written, also behind a byte order mark
+    and with a CR, both left outside it."""
+    text = "\ufeff" + page("title: a", line).replace("\n", "\r\n")
+    found = pagelib.key_lines(text)[1]
+    at = text.split("\n")[found.line]
+    assert at == line + "\r" and at[found.start:found.end] == written
+    assert (found.key, found.value, found.items) == (line.split(":")[0], value, items)
+
+
+@pytest.mark.checks("pagelib/key-lines-each")
+def test_key_lines_each():
+    """A repeated key's lines too; the items below a key are its value."""
+    lines = pagelib.key_lines(page("role: a", "about:", "  - b", "due date: 1", "role: c"))
+    assert [(k.line, k.key, k.value, k.items) for k in lines] == [
+        (1, "role", "a", ("a",)), (2, "about", ["b"], ()), (5, "role", "c", ("c",))]
 
 
 @pytest.mark.checks("pagelib/lint-shares-the-helpers")

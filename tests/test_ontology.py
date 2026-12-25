@@ -398,10 +398,12 @@ def test_skeleton():
 
 
 @pytest.mark.parametrize("args", [pytest.param(a, id="ontology/usage-" + n) for n, a in (
-    ("none", []), ("unknown", ["migrate"]), ("too-many", ["show", "offer", "meeting"]), ("option", ["show", "--all"]))])
+    ("none", []), ("unknown", ["move"]), ("too-many", ["show", "offer", "meeting"]), ("option", ["show", "--all"]),
+    ("other-commands-option", ["check", "--apply"]), ("migrate", ["migrate", "wiki/offers/x.md"]))])
 def test_usage(args, wiki, cli):
     r = cli("ontology", *args, cwd=wiki)
-    assert (r.rc, r.out, r.err) == (2, b"", b"usage: {wiki} ontology check ['<page>'...] | show [<type>]\n")
+    assert (r.rc, r.out, r.err) == (2, b"", (b"usage: {wiki} ontology check ['<page>'...] | show [<type>] | "
+                                            b"migrate [--moves ['<page>'...]] [--apply]\n"))
 
 
 @pytest.mark.checks("ontology/show-no-ontology")

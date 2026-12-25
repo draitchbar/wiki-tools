@@ -2,6 +2,7 @@
 
   {wiki} ontology check ['<page>'...]
   {wiki} ontology show [<type>]
+  {wiki} ontology migrate [--moves ['<page>'...]] [--apply]
 
 `ontology.md` holds prose for the reader and exactly one ```json block: the
 page types, their fields and typed relations, the deprecated terms and the
@@ -18,8 +19,9 @@ its own direction only; its inverse is the name of the same link seen from
 the target.
 
 Exit 0, also without an ontology.md; 1 for a malformed one, an unknown type
-or page, or an error `check` (ontology_check.py) finds; 2 for bad usage; 3
-for an internal error.
+or page, an error `check` (ontology_check.py) finds, or a page `migrate
+--apply` (ontology_migrate.py) refused; 2 for bad usage; 3 for an internal
+error.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import re
 import sys
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import NamedTuple
 
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -362,12 +365,17 @@ def show_type(model: Ontology, page_type: str) -> str:
 
 # --- the command ---------------------------------------------------------------
 
-USAGE = "usage: {wiki} ontology check ['<page>'...] | show [<type>]"
+USAGE = "usage: {wiki} ontology check ['<page>'...] | show [<type>] | migrate [--moves ['<page>'...]] [--apply]"
 
 
 def _check(root: str, args: list[str]) -> int:
     import ontology_check  # it imports this module
     return ontology_check.op_check(root, args)
+
+
+def _migrate(root: str, args: list[str]) -> int:
+    import ontology_migrate  # it imports this module
+    return ontology_migrate.op_migrate(root, args)
 
 
 def op_show(root: str, args: list[str]) -> int:
@@ -383,21 +391,29 @@ def op_show(root: str, args: list[str]) -> int:
     return 0
 
 
-# Subcommand -> (the most arguments it takes, None for any number; its function of the root and them).
-COMMANDS: dict[str, tuple[int | None, Callable[[str, list[str]], int]]] = {
-    "check": (None, _check), "show": (1, op_show)}
+class Command(NamedTuple):
+    most: int | None  # arguments, None for any number
+    options: tuple[str, ...]
+    run: Callable[[str, list[str]], int]  # of the root and the arguments
+
+
+COMMANDS = MappingProxyType({
+    "check": Command(None, (), _check),
+    "show": Command(1, (), op_show),
+    "migrate": Command(None, ("--moves", "--apply"), _migrate)})
 
 
 def _main(argv: list[str]) -> int:
-    most, run = COMMANDS.get(argv[0] if argv else "", (0, None))
+    command = COMMANDS.get(argv[0] if argv else "")
     args = argv[1:]
-    if run is None or (most is not None and len(args) > most) or any(a.startswith("-") for a in args):
+    if (command is None or (command.most is not None and len(args) > command.most)
+            or any(a.startswith("-") and a not in command.options for a in args)):
         sourcelib.err(USAGE)
         return 2
     root = sourcelib.toplevel(os.getcwd())
     if not root:
         raise Die("not inside a git repo; run from a wiki.")
-    return run(root, args)
+    return command.run(root, args)
 
 
 def main(argv: list[str]) -> int:
