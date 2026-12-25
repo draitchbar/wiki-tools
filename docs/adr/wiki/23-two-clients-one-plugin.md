@@ -1,5 +1,5 @@
 # 23. Two clients, one plugin
-**Decision.** The `wiki` plugin serves Claude Code and GitHub Copilot CLI with one set of files: one entry point, `wiki.py` (4), one `hooks.json`, one session context, one set of skills and agents. Each difference has one place: a hook has a bash line and a PowerShell line (Copilot on Windows) for the same command; the context comes under both clients' keys; skills write `{plugin}` and `{wiki}`, which the context fills in; the guard's parser reads both clients' tool names and inputs. The guard has no client switch: the same checks apply whichever client calls.
+**Decision.** The `wiki` plugin serves Claude Code and GitHub Copilot CLI with one set of files: one entry point, `wiki.py` (4), one `hooks.json`, one session context, one set of skills and agents. Each difference has one place: a hook has a bash line and a PowerShell line (Copilot on Windows) for the same command; the session context goes under each client's key; skills write `{plugin}` and `{wiki}`, which the context fills in; the guard's parser reads both clients' tool names and inputs. The guard has no client switch: the same checks apply whichever client calls.
 
 **Why.** The wikis are used from both, and per-client copies drift. A client switch would be a second guard to test, and a way to pick the weaker one.
 

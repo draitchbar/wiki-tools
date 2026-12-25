@@ -179,7 +179,7 @@ Also seen: a claude.ai login applies its organization's synced plugins and setti
 
 The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new plugin file is written for both:
 
-- **Hooks:** each has a `command` line (bash: Claude everywhere, Copilot on Linux) and a `powershell` line (Copilot on Windows) with the same `wiki.py` arguments; `tests/test_hooks_json.py` checks it.
+- **Hooks:** each has a `command` line (bash: Claude everywhere, Copilot on Linux) and a `powershell` line (Copilot on Windows) with the same arguments ("Tests", "The hooks' own boundary").
 - **Session context:** each part is one JSON object with the same text under both clients' keys; the first opens with the guard's marker, the plugin's folder and the `{wiki}` line. `tests/test_session_start.py` checks it.
 - **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path.
 - **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/guard.md`, "Source denies" and "Settings denies").

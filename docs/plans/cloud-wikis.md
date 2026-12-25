@@ -1,6 +1,6 @@
 # Plan: the remaining live checks for wikis in a cloud session
 
-Status: 2026-11-27; pruned 2026-12-16 to the checks still worth running. Wikis run in Claude Code cloud sessions and routines: the plugin comes from the environment (`docs/adr.md`, 20) and updates itself (19), connector rules carry both names (17) in each wiki that turns cloud sessions on (25), and saving pushes through `save.sh` (18). The guided setup and its user-facing "Still to test" are in `plugins/wiki/cloud/SETUP.md`. This page is only what is left to check live, with how each is run and when it passes. Indexed in [the roadmap](../roadmap.md).
+Status: 2026-11-27; pruned 2026-12-16 to the checks still worth running. Wikis run in Claude Code cloud sessions and routines: the plugin comes from the environment (`docs/adr.md`, 20) and updates itself (19), connector rules carry both names (17) in each wiki that turns cloud sessions on (25), and saving pushes through `{wiki} save` (18). The guided setup and its user-facing "Still to test" are in `plugins/wiki/cloud/SETUP.md`. This page is only what is left to check live, with how each is run and when it passes. Indexed in [the roadmap](../roadmap.md).
 
 Record each run in `tests/live/results.md`, "Cloud sessions", with the Claude Code version, and tick it off here; a check that fails gets an issue, and a decision it changes is amended under `docs/adr/`. When every check is done or moved to an issue, this page is deleted.
 
@@ -21,4 +21,4 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 
 ## Not checks
 
-Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard; `platforms` and `sources.sh` in the cloud (a source with a local reader is reported available); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote with a personal account (parked in the roadmap).
+Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard (they pass to Claude Code's own policy now); the contracts' `platforms` don't know the cloud (`{wiki} sources` does); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote with a personal account (parked in the roadmap).
