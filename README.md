@@ -35,10 +35,10 @@ The plugin is never active outside a wiki. Each wiki turns it on for itself.
 
 ### 1. Install (once per machine)
 
-Prerequisites:
+Prerequisites ([downloads](docs/setup.md#prerequisites)):
 
 - Claude Code, git, Python 3.11 or later.
-- **Windows, also:** Git for Windows (the hooks run in Git Bash); Python from python.org with its `py` launcher, and the `python3` App execution alias turned off in Settings.
+- **Windows, also:** Git for Windows (the hooks run in Git Bash); Python from python.org with its `py` launcher.
 
 Add the marketplace:
 
@@ -51,8 +51,8 @@ Install no plugin yet. Never install it at user scope.
 ### 2. Create a wiki
 
 ```bash
-mkdir -p ~/wikis/<name> &&
-cd ~/wikis/<name> &&
+mkdir -p <wiki-folder> &&
+cd <wiki-folder> &&
 claude plugin install wiki@wiki-tools --scope project &&
 claude
 ```
@@ -65,7 +65,7 @@ The install enables the plugin for this folder only, in `.claude/settings.json`.
 
 ```bash
 claude plugin marketplace update wiki-tools
-cd ~/wikis/<name>
+cd <wiki-folder>
 claude plugin update wiki@wiki-tools --scope project
 ```
 
@@ -75,7 +75,7 @@ Then restart `claude` in the wiki, or run `/reload-plugins`. Automatic updates a
 
 ### 1. Install (once per machine)
 
-Prerequisites:
+Prerequisites ([downloads](docs/setup.md#prerequisites)):
 
 - Copilot CLI, git, Python 3.11 or later.
 - **Windows, also:** PowerShell 7.x (Windows PowerShell 5.1 is not supported). Copilot CLI runs its shell and the plugin's hooks in PowerShell on Windows. Python from python.org or the Python install manager (either provides `py`).
@@ -94,8 +94,8 @@ copilot plugin disable wiki@wiki-tools
 ### 2. Create a wiki
 
 ```bash
-mkdir -p ~/wikis/<name> &&
-cd ~/wikis/<name> &&
+mkdir -p <wiki-folder> &&
+cd <wiki-folder> &&
 git init &&
 mkdir .claude &&
 curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json &&
@@ -115,7 +115,7 @@ copilot plugin marketplace update wiki-tools
 copilot plugin update wiki@wiki-tools
 ```
 
-Then restart `copilot` in the wiki. On a machine with both agents, Copilot may run Claude Code's copy; then the Claude Code update updates both. The session context's first line, `Wiki guard: active (<commit>)`, names the copy that runs.
+Then restart `copilot` in the wiki. On a machine with both agents, Copilot may run Claude Code's copy; then the Claude Code update updates both. The session context's first line, `Wiki guard: active (<commit>)`, and the plugin root below it tell which copy runs.
 
 ## After `/wiki:init`
 

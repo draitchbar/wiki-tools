@@ -101,7 +101,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 
 - **Linux and Windows** need the same.
 - **The readers are examples.** Another one with the same operations works too. The full list for a type is under **Caveats** in its contract, `plugins/wiki/sources/<type>/SOURCE.md`.
-- **The tables of tested readers** say what was seen in a real wiki. The runs are in [`tests/live/results.md`](../tests/live/results.md), the contracts and, for `raw` and `local-folder`, [What was checked](setup.md#what-was-checked).
+- **The tables of tested readers:** **tested** means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded; **no**, that it can't run there. The runs, with dates and versions: [`tests/live/results.md`](../tests/live/results.md).
 - **A cloud session** also needs the wiki's [cloud setting](setup.md#cloud-sessions). Which sources run there: [cloud/SETUP.md](../plugins/wiki/cloud/SETUP.md).
 
 ### Connect a claude.ai connector
@@ -144,10 +144,10 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** the files you put in its own `raw/` folder: PDFs, notes, exports.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| none needed | Claude Code 2.1.334, Copilot CLI 1.0.118 | Windows | checked live 2026-12-02 | |
-| none needed | either | Linux | | no run recorded |
+| none needed | Claude Code | tested | not tested | not tested |
+| none needed | Copilot CLI | tested | not tested | no |
 
 **Set up:** nothing. `raw` is built in and its name is reserved, so don't run `/wiki:add-source` for it. Put files in `raw/` and type `/wiki:ingest raw`.
 
@@ -160,10 +160,10 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** the files below one or more folders outside the wiki, listed as `roots`.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| none: the type's own script | Claude Code 2.1.334, Copilot CLI 1.0.118 | Windows | checked live 2026-12-02 | |
-| none: the type's own script | either | Linux | | no run recorded |
+| the type's own script | Claude Code | tested | not tested | no |
+| the type's own script | Copilot CLI | tested | not tested | no |
 
 **Set up:** the steps in [Adding a source](#adding-a-source). Give the absolute path of the folder on each machine that uses the wiki.
 
@@ -177,11 +177,12 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** a git clone of a repository, and its pull requests and issues if you want. It is researched per question, not ingested: `/wiki:research <key> "<question>"`.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| none: the type's own scripts | Claude Code | Windows | researched, with critique, 2026-12-20 | |
-| none: the type's own scripts | Copilot CLI | Windows | researched, with critique, 2026-12-20; fetch in the background, 2026-12-22 | a long fetch to its end: that one failed early in git |
-| none: the type's own scripts | either | Linux | | no run recorded |
+| the type's own scripts | Claude Code | tested | not tested | no |
+| the type's own scripts | Copilot CLI | partly | not tested | no |
+
+**Partly:** a long fetch has not been seen to its end.
 
 **Set up**
 
@@ -206,15 +207,13 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** the mail threads under the instance's `labels`, `senders` and `recipients`. It starts 7 days before the last ingest and skips a thread its sync log names, unless a message came on or after that run's date.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| Gmail (claude.ai connector) | Claude Code | Linux | its tools seen, 2026-11-22 | since the 2026-11 contract: an attachment, an HTML-only mail, a thread saved to a file |
-| Gmail (claude.ai connector) | Claude Code | Windows | its tools seen, 2026-11-22; read in an audit, 2026-12-24 | the same as on Linux |
-| Gmail (claude.ai connector) | Claude Code | cloud session | ingested 2026-11-27 | an ingest in a scheduled run |
-| `google_gmail` (Google's MCP server) | Claude Code | Linux | ingested 2026-12-20 | an HTML-only mail |
-| `google_gmail` (Google's MCP server) | Claude Code | Windows | | not run |
-| `google_gmail` (Google's MCP server) | Copilot CLI 1.0.129 | Windows | bound and ingested 2026-12-20; a mail fetched 2026-12-22 | an HTML-only mail, a thread saved to a file |
-| `google_gmail` (Google's MCP server) | Copilot CLI 1.0.129 | Linux | sign-in, search and paging, 2026-12-19 | an ingest |
+| Gmail (claude.ai connector) | Claude Code | partly | partly | partly |
+| `google_gmail` (Google's MCP server) | Claude Code | not tested | tested | no |
+| `google_gmail` (Google's MCP server) | Copilot CLI | tested | partly | no |
+
+**Partly:** the connector without an attachment, an HTML-only mail or a scheduled cloud run; Copilot CLI on Linux without an ingest.
 
 **Set up in Claude Code**
 
@@ -239,14 +238,13 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** the files below the instance's `folders`, subfolders included. Each folder is written `<folder path> (<folder id>)`. Every run walks every folder and compares it by file ID with the state in the repo, so a file moved in with an old date is found.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| `google_drive` (Google's MCP server) | Claude Code | Linux | bound and ingested, nothing new; a download, 2026-12-20 | a new file fetched in an ingest, **read file** |
-| `google_drive` (Google's MCP server) | Claude Code | Windows | bound, ingested, audited; downloads, 2026-12-24 | **read file** |
-| `google_drive` (Google's MCP server) | Copilot CLI 1.0.129 | Linux | paging and downloads, 2026-12-19; ingested 2026-12-20 | a new file fetched |
-| `google_drive` (Google's MCP server) | Copilot CLI 1.0.129 | Windows | ingested on Claude Code's binding, nothing new, 2026-12-24 | a bind, a new file fetched, a download |
-| Google Drive (claude.ai connector) | Claude Code | Linux | bound, ingested with nothing new, audited, 2026-11-22 | a new file fetched, subfolders |
-| Google Drive (claude.ai connector) | Claude Code | Windows, cloud session | | no run recorded; its cloud name isn't known |
+| `google_drive` (Google's MCP server) | Claude Code | tested | partly | no |
+| `google_drive` (Google's MCP server) | Copilot CLI | partly | partly | no |
+| Google Drive (claude.ai connector) | Claude Code | not tested | partly | not yet |
+
+**Partly:** ingests ran, but none of them fetched a new file.
 
 **Set up in Claude Code**
 
@@ -270,13 +268,12 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 **The wiki reads** the `channels`, `chats` and SharePoint `folders` you list, and nothing else in Teams.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| Microsoft 365 (claude.ai connector) | Claude Code | Windows | ingested, nothing new, 2026-12-09 | |
-| Microsoft 365 (claude.ai connector) | Claude Code | Linux | | no run recorded |
-| Microsoft 365 (claude.ai connector) | Claude Code | cloud session | list and read, 2026-11-27 | an ingest |
-| Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI 1.0.124 | Windows | bound; ingested, a file fetched, 2026-12-09 | a small file that comes back inline |
-| Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI | Linux | | not checked |
+| Microsoft 365 (claude.ai connector) | Claude Code | tested | not tested | partly |
+| Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI | tested | not tested | no |
+
+**Partly:** listing and reading in a cloud session, not an ingest.
 
 **Set up in Claude Code**
 
@@ -310,13 +307,10 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 **The wiki reads** the issues its `scopes` match, into project pages. Each scope is a named filter: its clauses are AND-ed, and the scopes are OR-ed. A new scope is backfilled.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| Atlassian MCP (claude.ai connector) | Claude Code | Windows | bound and ingested, 2026-11-19 and 2026-12-05 | |
-| Atlassian MCP (claude.ai connector) | Claude Code | Linux | | no run recorded |
-| Atlassian MCP (claude.ai connector) | Claude Code | cloud session | scheduled ingest, 15 issues, 2026-12-09 | |
-| Atlassian's MCP server, `/v2/mcp` | Copilot CLI 1.0.121, 1.0.129 | Windows | bound 2026-12-05; ingested 10 issues 2026-12-22 | a remote link with content |
-| Atlassian's MCP server, `/v2/mcp` | Copilot CLI | Linux | | not checked |
+| Atlassian MCP (claude.ai connector) | Claude Code | tested | not tested | tested |
+| Atlassian's MCP server, `/v2/mcp` | Copilot CLI | tested | not tested | no |
 
 **Set up in Claude Code**
 
@@ -348,13 +342,12 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 **The wiki reads** the pages of the sections (tabs) you name, as `Notebook > [Group > …] Section`. An edited page comes back at the next ingest.
 
-| Reader | Client | Platform | Account | Seen working | Not checked |
-|---|---|---|---|---|---|
-| `onenote` plugin (MCP server) | Claude Code | Windows | work | bound, ingested, audited, 2026-12-14 | |
-| `onenote` plugin (MCP server) | Claude Code | Linux | personal | bound, ingested, audited, 2026-12-14 | |
-| `onenote` plugin (MCP server) | Claude Code | cloud routine | work | ingested 2026-12-16 | revoking its token |
-| `onenote` plugin (MCP server) | Copilot CLI | Windows | work | bound, ingested with nothing new, audited, 2026-12-14 | a page fetched by an ingest |
-| `onenote` plugin (MCP server) | Copilot CLI | Linux | | | not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
+|---|---|---|---|---|
+| `onenote` plugin (MCP server) | Claude Code | tested, work account | tested, personal account | tested, work account |
+| `onenote` plugin (MCP server) | Copilot CLI | partly, work account | not tested | no |
+
+**Partly:** an ingest ran, but had no page to fetch.
 
 **Set up**, on each machine. The reader's own page has the details: [Setting up the onenote reader](https://github.com/draitchbar/aitchbar-ai-tools/blob/main/plugins/onenote/docs/setup.md).
 
@@ -377,12 +370,12 @@ More on the binding: [OneNote reader](#onenote-reader).
 
 **The wiki reads** the files below the instance's `roots`, remote paths that start `/my-files/`.
 
-| Reader | Client | Platform | Seen working | Not checked |
+| Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| `proton` plugin (MCP server) | Claude Code 2.1.353 | Linux | bound, ingested with nothing new, audited, 2026-12-19 | a file downloaded in an ingest |
-| `proton` plugin (MCP server) | Claude Code 2.1.353 | Windows | ingested a new file, audited, 2026-12-19 | making the binding there |
-| `proton` plugin (MCP server) | Copilot CLI 1.0.129 | Windows | bound, ingested, audited, 2026-12-19 | |
-| `proton` plugin (MCP server) | Copilot CLI | Linux | | not checked; the plugin doesn't claim it yet |
+| `proton` plugin (MCP server) | Claude Code | tested | partly | no |
+| `proton` plugin (MCP server) | Copilot CLI | tested | not tested; the plugin doesn't claim it yet | no |
+
+**Partly:** an ingest ran, but had no file to download.
 
 **Set up**, on each machine. The reader's own page has the details: [the `proton` plugin](https://github.com/draitchbar/aitchbar-ai-tools/blob/main/plugins/proton/README.md).
 

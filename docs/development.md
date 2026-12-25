@@ -208,6 +208,25 @@ With Copilot CLI:
 - Trust the folder when asked; in this repo don't use `--allow-all`/`--yolo` (the wikis' Copilot setup is in the plan), and never `--enable-all-github-mcp-tools` here: the built-in GitHub MCP server is read-only by default, and its write tools would commit on GitHub, past the push hook. The same goes for `/delegate`.
 - `/instructions` shows the instruction files it loaded, `/skills list` the skills.
 
+## Cloud sessions
+
+How they are set up: `docs/setup.md`, "Cloud sessions". The other ways, not taken:
+
+**For the cloud setting** ([decision 25](adr.md)):
+
+- **On by default:** cloud use by accident, and cloud-name rules in every wiki.
+- **Read from the working tree:** a session could change it more easily, and local output would differ from what the cloud enforces.
+- **The guard refusing:** it would have to know the surface, and can't tell wiki work from the setup's checks.
+- **A hook in each wiki:** it can't name the plugin's folder, which differs per machine, and Copilot wouldn't run it.
+- **A key in `.claude/settings.json` or its `env`:** Claude Code's own file, the wrong shape for a feature flag.
+- **A list of allowed wikis in the environment:** it is outside the wiki's history and review, and matched against an `origin` a session can change. It is also no help for what `sources settings` prints locally.
+
+**For bringing the plugin to the cloud** ([decision 20](adr.md)):
+
+- **Server-managed settings:** a personal wiki has no organisation.
+- **`claude plugin marketplace add` in the setup script:** it worked in a trial and was not taken further, since the guard refuses commands naming `.claude/plugins`. The call form passes there now, but the self-update follows only a git clone.
+- **GitHub Copilot's cloud agent:** its docs speak against plugin hooks running in its sandbox, and a hook that times out lets the call through. It has no manual-only skills and no Gmail or Drive connectors.
+
 ## Tests
 
 Each case is tested at the lowest layer that can show it (`docs/adr.md`, 6); fakes and mocks push it down, real code first, then fakes, then mocks.

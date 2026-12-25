@@ -6,4 +6,4 @@
 **Consequences.**
 - The guard ignores the switch: it refuses a source's denied tools under every cloud name, on or off. Except for a tool bound only with a limit (11): the guard has no deny for it there, so its cloud-name deny is always a settings rule.
 - Not a privacy boundary: the repository is in the VM before any hook runs. The session start only instructs; the scripts refuse.
-- Details and rejected routes: `docs/setup.md`, "Cloud sessions".
+- Details: `docs/setup.md`; rejected routes: `docs/development.md`, both "Cloud sessions".
