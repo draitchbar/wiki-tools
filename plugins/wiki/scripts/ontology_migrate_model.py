@@ -341,7 +341,7 @@ def _untracked(git: Git, path: str, on_disk: Iterable[str]) -> str:
     if twin:
         return (f"git has it as `{twin}`, which differs only in upper and lower case: rename the file or folder on disk "
                 "to that, through another name, then run this again")
-    return "not in git (new, or ignored): commit it first"
+    return "not in git (new, or ignored): commit it first, or change it by hand"
 
 
 def _blocked(facts: Facts, page: Page, live: str | None) -> str:
