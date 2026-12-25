@@ -30,7 +30,7 @@ A decision is one file, `NN-slug.md` with the heading `# N. Title`, in `docs/adr
 
 ### Writing a docs page
 
-`tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` line after the title and at most one paragraph, with its text or list right below it, at most 120 words in all. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
+`tests/test_docs.py` checks `README.md`, `docs/*.md` and `docs/plans/*.md` (`docs/adr.md`, 28). A page over 1,500 words has a `**TL;DR**` or a `**Contents**` line after the title and at most one paragraph. Below a TL;DR line comes its text or list, at most 120 words in all. Below a Contents line comes a list, each item with a `[text](#slug)` link to a heading of the page, every `##` heading among them. A named complex part (`PARTS` in the test) has a Mermaid diagram on its page, marked by a line `%% part: <name>` in it, and every `name.py` in a diagram is a tracked file. Update the diagram in the pull request that changes the part.
 
 ## Principles
 
