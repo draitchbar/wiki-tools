@@ -1,8 +1,10 @@
 """The code's structure (docs/adr.md, 16, 29 and 30), read from the syntax tree
 of every tracked .py under plugins/ and scripts/:
 
-1. a module imports only its own layer of LAYERS or a lower one; a wrapper
-   only wrapperlib and its own folder; scripts/ none of the plugin;
+1. a module imports only its own layer of LAYERS or a lower one (imports for
+   types alone don't count, but the guard and what it imports take none from
+   above the guard); a wrapper only wrapperlib and its own folder; scripts/
+   none of the plugin;
 2. a pure module (the lowest layer, every *_model.py and *_view.py) does no
    I/O, and its own test file uses no files, processes or patches;
 3. no function changes a list, dict or set bound at module level;
@@ -14,10 +16,13 @@ of every tracked .py under plugins/ and scripts/:
 
 Not seen: an alias of a parameter or of module state, a parameter after the
 function rebinds it, `p += [...]`, a change made by a called function or to a
-lambda's own parameter, I/O through an object passed in (allowed: the caller
-chose it), an import by string, output through a helper imported from
-elsewhere than sourcelib or wrapperlib. Cycles between commands aren't
-checked."""
+lambda's own parameter; state bound inside a module-level `if` or `try`, on a
+class or in another module, or changed by a module-level lambda; I/O through
+an object passed in (allowed: the caller chose it) or a builtin fetched with
+getattr, an import by string; output by os.write, logging, a child process or
+a helper imported from elsewhere than sourcelib or wrapperlib; files a pure
+module's test reaches through other names than IMPURE_TEST_NAMES. Cycles
+between commands aren't checked."""
 
 import ast
 import re
@@ -48,14 +53,15 @@ LAYERS = {
     "entry": {"wiki"},
 }
 PURE = LAYERS["pure"]
+GUARD_SIDE = {"hookjson", "contract", "guard_copilot", "guard"}
 # The standard library a pure module may use: no I/O, no clock, no environment.
 PURE_STDLIB = {"__future__", "collections", "dataclasses", "difflib", "enum", "functools", "heapq", "itertools",
                "json", "re", "types", "typing", "unicodedata"}
-IMPURE_CALLS = {"print", "open", "input", "exec", "eval", "__import__"}
-IMPURE_TEST_NAMES = {"tmp_path", "monkeypatch", "subprocess", "call_main"}
+IMPURE_NAMES = {"breakpoint", "print", "open", "input", "exec", "eval", "__import__"}
+IMPURE_TEST_NAMES = {"tmp_path", "tmp_path_factory", "tmpdir", "monkeypatch", "mock", "subprocess", "call_main"}
 MUTATORS = {"add", "append", "appendleft", "clear", "difference_update", "discard", "extend", "extendleft",
-            "insert", "intersection_update", "pop", "popitem", "popleft", "remove", "reverse", "setdefault", "sort",
-            "symmetric_difference_update", "update"}
+            "insert", "intersection_update", "move_to_end", "pop", "popitem", "popleft", "remove", "reverse",
+            "rotate", "setdefault", "sort", "subtract", "symmetric_difference_update", "update"}
 OUTPUT = {"out", "err", "note"}
 
 # The exceptions to checks 3 to 5, "module.name": why. For check 3 the name
@@ -85,10 +91,13 @@ ALLOWED = {
     "sourcelib.needed_rules": _FILLS,
 }
 
-# The modules on ruff.toml's UP031 lists for good, and how many others are
-# (older ones: the number only goes down).
+# The modules on ruff.toml's UP031 lists for good, and the older ones: names
+# only leave.
 UP031_KEPT = {"contract", "guard", "guard_copilot", "hookjson", "pii_check", "wiki"}
-UP031_OLDER = 26
+UP031_OLDER = {"cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot", "gh", "git",
+               "gitcite", "gitgrep", "gitrepo", "install_source", "lint", "merge_rules", "ocr",
+               "read", "reader_checks", "readers", "save", "save_merge", "session_start",
+               "sourcelib", "sources", "sync_status", "wiki_check", "wiki_settings", "wrapperlib"}
 
 
 def stem(path):
@@ -115,14 +124,14 @@ def runtime_nodes(tree):
             todo.extend(ast.iter_child_nodes(node))
 
 
-def imports(tree):
-    """The top names of the modules imported at run time, in functions too."""
+def imports(nodes):
+    """The top names of the modules these nodes import."""
     found = set()
-    for n in runtime_nodes(tree):
+    for n in nodes:
         if isinstance(n, ast.Import):
             found |= {a.name.split(".")[0] for a in n.names}
         elif isinstance(n, ast.ImportFrom):
-            found.add((n.module or "").split(".")[0])
+            found |= {n.module.split(".")[0]} if n.module else {a.name for a in n.names}
     return found
 
 
@@ -142,8 +151,12 @@ def layer_problems(path, text, paths):
     may = importable(path, paths)
     if may is None:
         return ["%s: in no layer of LAYERS" % path]
-    return ["%s: imports %s, from a higher layer or another folder" % (path, name)
-            for name in sorted(imports(ast.parse(text)) & {stem(p) for p in paths} - may)]
+    tree = ast.parse(text)
+    known = {stem(p) for p in paths}
+    up = imports(runtime_nodes(tree)) & known - may
+    if path.startswith(SCRIPTS) and stem(path) in GUARD_SIDE:
+        up |= imports(ast.walk(tree)) & known - GUARD_SIDE
+    return ["%s: imports %s, from a higher layer or another folder" % (path, name) for name in sorted(up)]
 
 
 def purity_problems(path, text):
@@ -151,10 +164,10 @@ def purity_problems(path, text):
     tree = ast.parse(text)
     bad = [] if stem(path) in PURE or not path.startswith(SCRIPTS) else [
         "%s: a *_model.py or *_view.py belongs in the pure layer" % path]
-    bad += ["%s: imports %s, not pure" % (path, n) for n in sorted(imports(tree) - PURE_STDLIB)
+    bad += ["%s: imports %s, not pure" % (path, n) for n in sorted(imports(runtime_nodes(tree)) - PURE_STDLIB)
             if not is_pure(n)]
-    return bad + ["%s:%d: calls %s()" % (path, n.lineno, n.func.id) for n in ast.walk(tree)
-                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in IMPURE_CALLS]
+    return bad + ["%s:%d: uses %s" % (path, n.lineno, n.id) for n in ast.walk(tree)
+                  if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in IMPURE_NAMES]
 
 
 def unit_test_problems(path, text):
@@ -292,14 +305,14 @@ def up031_files(config):
 
 def list_problems(layers, up031, paths):
     names = [n for layer in layers.values() for n in layer]
-    older = [f for f in up031 if stem(f) not in UP031_KEPT]
+    exempt = {stem(f) for f in up031}
     bad = ["LAYERS: %s is in two layers" % n for n in sorted(set(names)) if names.count(n) > 1]
     bad += ["LAYERS: no file for %s" % n for n in sorted(names) if SCRIPTS + n + ".py" not in paths]
     bad += ["ruff.toml, UP031: no file %s" % f for f in up031 if f not in paths]
-    if len(older) != UP031_OLDER:
-        bad.append("ruff.toml, UP031: %d older modules, not %d: a new module takes f-strings; "
-                   "when one leaves the list, lower UP031_OLDER" % (len(older), UP031_OLDER))
-    return bad
+    bad += ["ruff.toml, UP031: %s is no older module: a new one takes f-strings" % n
+            for n in sorted(exempt - UP031_KEPT - UP031_OLDER)]
+    return bad + ["UP031_OLDER: %s left ruff.toml's list, take it off here too" % n
+                  for n in sorted(UP031_OLDER - exempt)]
 
 
 def diagram_problems(layers, diagram):
@@ -384,6 +397,9 @@ PATHS = [READ, SOURCES + "a/near.py", FAR, CORE, LINT, PII, NEW, SCRIPTS + "cont
     pytest.param(CORE, "def f():\n    from lint import x", True, id="structure/import-in-function"),
     pytest.param(CORE, "if TYPE_CHECKING:\n    import lint", False, id="structure/import-types-only"),
     pytest.param(CORE, "if TYPE_CHECKING:\n    pass\nelse:\n    import lint", True, id="structure/import-types-else"),
+    pytest.param(SCRIPTS + "contract.py", "if TYPE_CHECKING:\n    import sourcelib", True,
+                 id="structure/import-types-guard-side"),
+    pytest.param(CORE, "from . import lint", True, id="structure/import-relative"),
     pytest.param(LINT, "import far", True, id="structure/import-wrapper"),
     pytest.param(NEW, "", True, id="structure/module-in-no-layer"),
     pytest.param(READ, "import wrapperlib, near", False, id="structure/wrapper-own-folder"),
@@ -403,11 +419,12 @@ def test_layer_problems(path, text, flagged):
     ("wikitext", "import contract", True),
     ("wikitext", "if TYPE_CHECKING:\n    import query", False),
     ("wikitext", "def f():\n    print(1)", True),
+    ("wikitext", "def f(p):\n    return map(print, p)", True),
     ("wikitext", "def f(p):\n    p.open()", False),
     ("new_model", "", True),
     ("new_view", "", True),
 ], ids=["structure/pure-imports", "structure/pure-io", "structure/pure-clock", "structure/pure-imports-impure",
-        "structure/pure-types-only", "structure/pure-print", "structure/pure-method-named-open",
+        "structure/pure-types-only", "structure/pure-print", "structure/pure-print-passed", "structure/pure-method-named-open",
         "structure/model-not-in-layer", "structure/view-not-in-layer"])
 def test_purity_problems(name, text, flagged):
     assert is_pure(SCRIPTS + name + ".py")
@@ -480,7 +497,7 @@ def test_exception_problems(found, allowed, flagged):
     assert bool(exception_problems(found, allowed)) == flagged
 
 
-OLDER = ["old%d.py" % i for i in range(UP031_OLDER)]
+OLDER = [n + ".py" for n in sorted(UP031_OLDER)]
 A, GUARD = SCRIPTS + "a.py", SCRIPTS + "guard.py"
 
 

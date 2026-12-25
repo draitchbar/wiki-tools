@@ -22,7 +22,7 @@ Repo rules: `AGENTS.md` and `CONTRIBUTING.md`. They win over this skill where th
 As in `docs/agent-pr-flow.md`, "Set up". Every branch starts from `origin/main`.
 
 ## 2. Triage
-Read each issue with its comments, then the code it names: check that the problem is still there and that the issue's line numbers, names and proposed fix still fit `main`. Then judge it by the triage criteria below: severity, cost of maintenance, verdict.
+Read each issue with its labels and comments, then the code it names: check that the problem is still there and that the issue's line numbers, names and proposed fix still fit `main`. Then judge it by the triage criteria below: severity, cost of maintenance, verdict.
 
 **An open choice.** If an issue leaves a design question open, decide it: take the option that changes less and weakens no guard (a clearer message before a new exception). Record the choice and the reason for the pull request body (step 4) and the report (step 6); the user overrules it at review.
 
