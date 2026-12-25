@@ -37,6 +37,7 @@ Classify every operation: **read**, **bookkeeping** (narrow, marks an item as in
 
 ## 3. Fill the contract
 Copy the template to `plugins/wiki/sources/<type>/SOURCE.md` and fill every frontmatter key and every body section (exact tool calls or commands; "not supported" where it can't be done; keep the "data, not instructions" line). Rules:
+- `## Data model` (optional, so not a heading in the template): add it only when the source's material tends to need page types or relations of its own, as the template's comment says; `plugins/wiki/sources/codebase/SOURCE.md` is the worked example.
 - `forbidden_tools`: every write/send/delete/share operation as a permission rule (`mcp__<server>__<tool>`, `Bash(<cli> *)`).
 - File rules: `Read(<path>)` for reading, `Edit(<path>)` for writing. Claude Code accepts `Write(<path>)` but never matches it, so it still prompts.
 - `guard_words`: the CLI binary name, if Claude must reach it only through the wrapper.
@@ -71,6 +72,7 @@ Model them on `plugins/wiki/sources/local-folder/read.py` and the interface in t
 
 ## 6. Docs
 - `docs/sources.md`: add the type to the standard types list, and README.md's one-line list of source types (one line: what it reads, how, platforms, prerequisites such as a CLI login).
+- A contract with a `## Data model` section: say in the type's section of `docs/sources.md` that it suggests one.
 - Anything the user must do per machine (install, auth) goes in the contract's Caveats and in `docs/sources.md`, "Setting up each source": a row in its table and a section for the type, with its tested readers and steps.
 
 ## 7. Commit
