@@ -13,6 +13,7 @@ AGENTS.md names no modules any more, so the five new ones need no change there (
 
 ## As built
 What P1 and P2 settled differently or more exactly, for P3 and P4:
+- **Query workflow:** step 1 now says to start with `query`, not Grep, Glob or `wiki/index.md`: agents grepped with the first wording (risk 1). Checked in headless Claude Code sessions on `tests/ontology-wiki/`; not in Copilot CLI.
 - **Modules:** `ontology_rules.py` (the format's rules) and `query_view.py` (output text) are split off, by responsibility. `AGENTS.md` no longer lists modules by name, so P3's needs no change there.
 - **No message names `migrate`, `/wiki:init review` or `data-model.md`** yet; "deprecated in use" names the replacement. P3 adds the pointers.
 - **A CQ's `query` may name deprecated terms and replaced enum values** (section 1's text, not the table's "only live terms"): deprecating a term must not make the file unloadable. `query --cq` follows the chain; P4 adds the signal.
