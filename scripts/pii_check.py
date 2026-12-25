@@ -126,11 +126,9 @@ class Denylist:
         found: list[int] = []
         for n, t in self.terms:
             whole = "".join(t)
-            if len(t) > 1 and (" " + " ".join(t) + " ") in (" " + joined + " "):
-                found.append(n)
-            elif len(whole) >= self.SHORT and any(whole in w for w in toks):
-                found.append(n)
-            elif len(whole) < self.SHORT and whole in toks:
+            if ((len(t) > 1 and (" " + " ".join(t) + " ") in (" " + joined + " "))
+                    or (len(whole) >= self.SHORT and any(whole in w for w in toks))
+                    or (len(whole) < self.SHORT and whole in toks)):
                 found.append(n)
         return found
 
@@ -156,7 +154,7 @@ def lines(text: str) -> list[str]:
     out = text.split("\n")
     if out and out[-1] == "":
         out.pop()
-    return [line[:-1] if line.endswith("\r") else line for line in out]
+    return [line.removesuffix("\r") for line in out]
 
 
 class Scan:
@@ -190,7 +188,7 @@ def git(*args: str, binary: Literal[True]) -> bytes: ...
 
 
 def git(*args: str, binary: bool = False) -> bytes | str:
-    r = subprocess.run(["git", "-c", "core.quotepath=off"] + list(args),
+    r = subprocess.run(["git", "-c", "core.quotepath=off", *args],
                        stdin=subprocess.DEVNULL, capture_output=True, check=False)
     if r.returncode != 0:
         raise GitError("git %s: %s" % (" ".join(args[:2]),
@@ -261,7 +259,7 @@ def scan_pre_push(scan: Scan, remote: str, refs: str) -> None:
         f = raw.split()
         if len(f) != 4:
             continue
-        lref, lsha, rref, rsha = f
+        _lref, lsha, rref, rsha = f
         if ZERO.match(lsha):
             continue  # deleting a ref
         name = re.sub(r"^refs/(heads|tags)/", "", rref)

@@ -283,7 +283,7 @@ def test_local_sh_lib_source(body, fails, mk, cli):
 def test_lib_source_spellings(body, tmp_path):
     """The other spellings, on the check's own expression."""
     f = write(tmp_path / "fetch.sh", body)
-    assert any(wiki_check._LIB_SOURCE.search(ln) for ln in contract._lines(posix(f)))
+    assert any(wiki_check._LIB_SOURCE.search(ln) for ln in contract.read_lines(posix(f)))
 
 
 def _fake_python(d, sh, cmd):

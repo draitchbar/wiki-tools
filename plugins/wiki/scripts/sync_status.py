@@ -56,7 +56,7 @@ import wiki_settings
 from sourcelib import git_out
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
-_SPACE = re.compile(r"[ \t\n\v\f\r]")
+SPACE = re.compile(r"[ \t\n\v\f\r]")
 
 
 def plugin_note(plugin: str) -> str | None:
@@ -156,7 +156,7 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         if " %s " % key in research:
             continue
         note = " (manual key: enters via raw/ or user statements)" if " %s " % key in manual else ""
-        val = _SPACE.sub("", rest)
+        val = SPACE.sub("", rest)
         d = day(val)
         if val == "never" and note:
             out.append("- %s: never checked%s" % (key, note))

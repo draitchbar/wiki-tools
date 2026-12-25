@@ -190,7 +190,7 @@ def test_mcp_parity_with_guard(w):
                                           "tool_input": {}, "session_id": "t", "tool_use_id": "x"}).encode())
         got.append(guard.Context(call).sources.copilot_open)
     call_main(opened, None, cwd=d, env=dict(env, CLAUDE_PROJECT_DIR=posix(d)))
-    items, _ = CA.mcp_items(posix(d), CA.C.PLUGIN)
+    items, _ = CA.mcp_items(posix(d), CA.contract.PLUGIN)
     assert {"%s-%s" % i for i in items} == got[0] - {"acme-write_issue"}
     assert items == MCPS
 
@@ -578,7 +578,7 @@ def test_copilot_home_realpath(w, tmp_path):
 
 def _report(d, env):
     got = []
-    call_main(lambda: got.append(CA.report(posix(d), CA.C.PLUGIN)), None, cwd=d, env=env)
+    call_main(lambda: got.append(CA.report(posix(d), CA.contract.PLUGIN)), None, cwd=d, env=env)
     return got[0]
 
 

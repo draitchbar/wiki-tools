@@ -49,6 +49,7 @@ that doesn't check is rebuilt (agents can write the cache).
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import hashlib
 import os
@@ -184,7 +185,7 @@ def op_grep(r: Repo, args: list[str], opts: list[Opt], op: str) -> int:
         raise Refused("-l takes no %s: it prints file names only; leave one of them out." % context[0])
     flags = ["-I", "--no-color", "-F" if "-F" in has else "-E"]
     flags += [f for f, on in (("-i", op == "igrep" or "-i" in has), ("-w", "-w" in has)) if on]
-    flags += ["-l"] if names else ["-n", "--heading"] + context
+    flags += ["-l"] if names else ["-n", "--heading", *context]
     argv = ["grep", *flags, *[w for p in pats for w in ("-e", p)], sha, "--", *specs,
             *[":(exclude)" + x for x in xs]]
     bulk, note = ([], "") if "--bulk" in has else _bulk(r, sha, specs, argv)
@@ -197,7 +198,7 @@ def op_grep(r: Repo, args: list[str], opts: list[Opt], op: str) -> int:
     found, more = r.head(GREP_CAP * (1 if names else 2), *argv, *bulk, ok=(0, 1))
     head, path, n = sha + ":", "", 0
     for row in found:
-        name = row[len(head):] if row.startswith(head) else row
+        name = row[len(head):] if row.startswith(head) else row  # noqa: FURB188  # `name is row` below: nothing cut
         if names:
             ln = "%s @%s" % (name, sha[:12])
         elif name is row and (m := _HIT.fullmatch(row)):
@@ -305,7 +306,7 @@ def _folder_ok(r: Repo, folder: str) -> bool:
 def _literal_ok(r: Repo, folder: str) -> bool:
     """A folder whose large files are named one by one: one a glob could
     name, or, where git takes a backslash as a character, one with it."""
-    return _BACKSLASH and "\\" in folder and not _odd(folder) or _folder_ok(r, folder)
+    return (_BACKSLASH and "\\" in folder and not _odd(folder)) or _folder_ok(r, folder)
 
 
 def _build(r: Repo, sha: str) -> list[Pair]:
@@ -394,10 +395,8 @@ def _write(r: Repo, sha: str, pairs: list[Pair]) -> None:
             fh.write(_first(r, sha, rest) + b"\n" + rest)
         os.replace(tmp, f)
     except (OSError, Refused):
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp)
-        except OSError:
-            pass
 
 
 def bulk_list(r: Repo, sha: str) -> list[Pair]:

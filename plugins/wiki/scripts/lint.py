@@ -105,7 +105,7 @@ def _word_key(s: str) -> tuple[str, str]:
     return (s.lower(), s.swapcase())
 
 
-def _lines(text: str) -> list[str]:
+def text_lines(text: str) -> list[str]:
     """awk's records: split on newline, no empty record after a final one."""
     ls = text.split("\n")
     if ls[-1] == "":
@@ -124,7 +124,7 @@ def status_types(root: str) -> set[str]:
     for n in names:
         if n.startswith(".") or not n.endswith(".md") or not os.path.isfile(d + "/" + n):
             continue
-        for i, ln in enumerate(_lines(read_text(d + "/" + n).replace("\r", ""))):
+        for i, ln in enumerate(text_lines(read_text(d + "/" + n).replace("\r", ""))):
             if (i == 0 and ln != "---") or (i > 0 and ln == "---"):
                 break
             if ln.startswith("status_as_of:"):
@@ -144,7 +144,7 @@ def facts(text: str) -> tuple[bool, dict[str, str], int]:
     """has_fm, the frontmatter values and the number of sources (-1: no
     sources key), as the bash lint's awk read them; one CR stripped per line."""
     f = {"title": "", "type": "", "created": "", "updated": "", "status_as_of": "", "as_of": ""}
-    ls = [ln[:-1] if ln.endswith("\r") else ln for ln in _lines(text)]
+    ls = [ln.removesuffix("\r") for ln in text_lines(text)]
     if not ls or not _FENCE.fullmatch(ls[0]):
         return False, f, -1
     nsrc, seen, cur = 0, False, ""  # cur: the current key ("": none yet)
@@ -174,7 +174,7 @@ def body_lines(text: str) -> list[str]:
     """awk 'BEGIN{n=0} /^---/{n++; next} n>=2'."""
     n = 0
     res: list[str] = []
-    for ln in _lines(text):
+    for ln in text_lines(text):
         if ln.startswith("---"):
             n += 1
         elif n >= 2:
@@ -200,7 +200,7 @@ def index_rows(text: str) -> list[tuple[str, str]]:
     and whose Updated cell is a YYYY-MM-DD date. Other rows are skipped."""
     res: list[tuple[str, str]] = []
     in_table = False
-    for ln in _lines(text):
+    for ln in text_lines(text):
         cells = _cells(ln)
         if cells is None:
             in_table = False
@@ -216,7 +216,7 @@ def index_rows(text: str) -> list[tuple[str, str]]:
 
 def log_removed(text: str) -> int:
     """Removed lines in a diff: ^- but not ^--- a/ or ^--- /dev/null."""
-    return sum(1 for ln in _lines(text) if ln.startswith("-") and not _LOG_OLD.match(ln))
+    return sum(1 for ln in text_lines(text) if ln.startswith("-") and not _LOG_OLD.match(ln))
 
 
 class LogEdit(NamedTuple):
@@ -352,7 +352,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                 if s.startswith(_SKIP_SRC):
                     continue
                 ls = lower(s)
-                if not any(ls.startswith(x + ":") or ls.startswith(x + " ") for x in prefixes):
+                if not any(ls.startswith((x + ":", x + " ")) for x in prefixes):
                     i_srcprefix.append("- `%s`: source `%s` matches no source of this wiki" % (p, s))
 
     # Broken links (grouped by target, with how many pages reference it).
@@ -428,7 +428,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
                          (i_status, "INFO: missing status_as_of"),
                          (i_srcprefix, "INFO: citations with no matching source")):
         if lines:
-            o += ["", "### %s (%d)" % (title, len(lines)), ""] + lines
+            o += ["", "### %s (%d)" % (title, len(lines)), "", *lines]
     o += onto.lines
 
     # Clusters for the judgement pass: one per top-level folder of wiki/.
@@ -450,7 +450,7 @@ def questions(root: str, all_: list[str], texts: dict[str, str], page_slugs: set
     mark: list[str] = []
     bad: list[str] = []
     r = sourcelib.read_questions(root)
-    qs, conflict = r if r else ([], False)
+    qs, conflict = r or ([], False)
     marks = sorted({(p, m.group(1)) for p in all_ if p != "log.md"
                     for m in sourcelib.MARKER.finditer(texts[p])}, key=lambda x: (_key(x[0]), x[1]))
     ids = [q.id for q in qs]

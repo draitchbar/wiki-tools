@@ -378,7 +378,7 @@ usage: {wiki} query [--type <type>] [--where <field>:<value>]... [--has <field>]
 An option's value is the next argument, quoted when it holds a space: --page 'Two words'."""
 
 
-class Usage(Exception):
+class Usage(Exception):  # noqa: N818  # a usage message, named for what it prints
     """Arguments the command doesn't take."""
 
 

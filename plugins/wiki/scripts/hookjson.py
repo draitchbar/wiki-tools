@@ -147,7 +147,7 @@ def kind(tool: str) -> str:
 class HookCall:
     # A plain class, not a dataclass: dataclasses would add import time to
     # every tool call.
-    __slots__ = ("kind", "shell", "command", "paths", "contents", "pattern", "subagent", "cwd", "tool",
+    __slots__ = ("kind", "shell", "command", "paths", "contents", "pattern", "subagent", "cwd", "tool",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
                  "inputs", "tab", "readings")
     # Declared for mypy only: no values, so __slots__ still works.
     tool: str
@@ -248,7 +248,7 @@ def _patch(text: str) -> tuple[tuple[str, ...], tuple[str, ...]] | None:  # noqa
     parse (the grammar is in the module docstring)."""
     if any(b in text for b in _ODD_BREAKS) or "\r" in text.replace("\r\n", ""):
         return None
-    lines = [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
+    lines = [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]  # noqa: FURB188  # no style-only change here (docs/adr.md, 16)
     i, j = 0, len(lines)
     while i < j and _blank(lines[i]):
         i += 1
@@ -386,10 +386,10 @@ def parse(raw: bytes) -> HookCall | None:  # noqa: C901, PLR0911, PLR0912, PLR09
     content = vals["content"] or vals["file_text"]
     if h.kind == "write":
         h.paths = tuple(v for v in (path, vals["notebook_path"]) if v)
-        h.contents = (content, vals["new_source"]) + tuple(new_strings)
+        h.contents = (content, vals["new_source"]) + tuple(new_strings)  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
     else:
         h.paths = tuple(v for v in [path, *paths] if v)
-        h.contents = (content,) + tuple(new_strings)
+        h.contents = (content,) + tuple(new_strings)  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
     h.pattern = vals["pattern"] + " " + vals["glob"]
     return h
 

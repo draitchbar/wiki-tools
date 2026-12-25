@@ -117,7 +117,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
     mcp: item opens), and of each mcp: or literal MCP tool of its
     `reader_deny` (the guard denies it under its Copilot name too)."""
     res: list[tuple[str, str, bool]] = []
-    for it in map(sourcelib._unquoted, contract.list_(f, "reader")):
+    for it in map(sourcelib.unquoted, contract.list_(f, "reader")):
         e = contract.reader_entry(it)
         if not isinstance(e, str) and e[1] == contract.MCP:
             res.append((e[2], it.partition(": ")[2].split()[0], True))
@@ -125,7 +125,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
             res.extend((t, t if t in e[2] else _item(t), False) for t in contract.mcp_names(e[2]))
         elif not isinstance(e, str) and e[2].startswith("mcp__"):
             res.append((e[2], e[2], False))
-    for it in map(sourcelib._unquoted, contract.list_(f, "reader_deny")):
+    for it in map(sourcelib.unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
         if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):
             res.append((d[1], it.split()[0], False))
@@ -134,7 +134,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
 
 def _bound(f: str) -> list[tuple[str, str]]:
     """(MCP rule, marker) of each MCP tool f's reader binds (literal or mcp:)."""
-    es = [contract.reader_entry(it) for it in map(sourcelib._unquoted, contract.list_(f, "reader"))]
+    es = [contract.reader_entry(it) for it in map(sourcelib.unquoted, contract.list_(f, "reader"))]
     return [(e[2], e[5]) for e in es if not isinstance(e, str) and e[2].startswith("mcp__")]
 
 
@@ -208,7 +208,7 @@ def marker_errors(f: str) -> list[str]:
     docs/adr.md, 11): each listed server must be one an mcp: item of its
     reader names, so a marker can't vouch for a server added later."""
     v = contract.field(f, "copilot_names")
-    es = [contract.reader_entry(it) for it in map(sourcelib._unquoted, contract.list_(f, "reader"))]
+    es = [contract.reader_entry(it) for it in map(sourcelib.unquoted, contract.list_(f, "reader"))]
     named = {e[2][len("mcp__"):].partition("__")[0] for e in es if not isinstance(e, str) and e[1] == contract.MCP}
     return ["copilot_names lists '%s', which no mcp: item of reader names; list only the servers whose plain "
             "mcp: items were bound or checked in Copilot, comma-separated" % s
@@ -242,5 +242,5 @@ def install_errors(new_f: str, cur_f: str | None) -> list[str]:
 def newer_items(f: str) -> list[str]:
     """f's `reader` items of a form this copy of the plugin doesn't know
     (an unknown `<word>:` form or `@<word>` marker): valid, never used."""
-    es = [(it, contract.reader_entry(sourcelib._unquoted(it))) for it in contract.list_(f, "reader")]
+    es = [(it, contract.reader_entry(sourcelib.unquoted(it))) for it in contract.list_(f, "reader")]
     return [it for it, e in es if not isinstance(e, str) and e[1] == contract.NEWER]

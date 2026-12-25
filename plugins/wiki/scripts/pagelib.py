@@ -49,7 +49,7 @@ _INLINE_ITEM = re.compile(r"""\s*("(?:\\.|[^"\\])*"|'(?:''|[^'])*'|(?:\[\[[^\]]*
 
 
 def _key(s: str) -> bytes:
-    return contract._bytes_key(s)
+    return contract.bytes_key(s)
 
 
 def pages_of(wiki: str) -> list[str]:
@@ -76,10 +76,7 @@ def pages_of(wiki: str) -> list[str]:
 
 
 def slug_of(p: str) -> str:
-    b = p.rsplit("/", 1)[-1]
-    if b.endswith(".md"):
-        b = b[:-3]
-    return lower(b)
+    return lower(p.rsplit("/", 1)[-1].removesuffix(".md"))
 
 
 def fold(name: str) -> str:

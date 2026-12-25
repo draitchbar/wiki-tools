@@ -199,7 +199,7 @@ def run_bash(cmd: str, script: str, args: list[str], env: dict[str, str] | None 
     if bash is None:
         return _fail(cmd, "no bash found (Windows: install Git for Windows, which brings Git Bash, "
                           "and put git on PATH)")
-    data = b"".join(a.encode("utf-8", "surrogateescape") + b"\0" for a in [script] + args)
+    data = b"".join(a.encode("utf-8", "surrogateescape") + b"\0" for a in [script, *args])
     return spawn([bash, HERE + "/run-wrapper.sh"], data, env)
 
 
@@ -210,18 +210,18 @@ def _run(args: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
     if bad or len(args) < 2:
         return _usage("usage: wiki.py run [--] <type> <wrapper> [<arg>...]", bad and "run: " + bad)
     t, wrapper, rest = args[0], args[1], args[2:]
-    import contract as C
+    import contract
     import sourcelib
     root = sourcelib.toplevel(None)
     if not root:
         return _fail("run", "not inside a git repo; run from a wiki.")
-    if not C.NAME_RE.fullmatch(t):
+    if not contract.NAME_RE.fullmatch(t):
         return _fail("run", "invalid source type name '%s'" % t)
     try:
-        c = C.contract(root, t)
-    except C.ContractError as e:
+        c = contract.contract(root, t)
+    except contract.ContractError as e:
         return _fail("run", str(e))
-    if not _WRAPPER.fullmatch(wrapper) or wrapper not in C.list_(c, "scripts"):
+    if not _WRAPPER.fullmatch(wrapper) or wrapper not in contract.list_(c, "scripts"):
         return _fail("run", "'%s' is not a script of type '%s' (its contract's scripts: list)"
                      % (wrapper, t))
     path = os.path.dirname(c) + "/" + wrapper
@@ -229,7 +229,7 @@ def _run(args: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
         return _fail("run", "no script %s" % path)
     env = {WRAPPER_ENV: HERE}
     if wrapper.endswith(".py"):
-        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path] + rest, env=env)
+        return spawn([sys.executable, "-I", "-S", "-X", "utf8", path, *rest], env=env)
     return run_bash("run", path, rest, env)
 
 
@@ -241,7 +241,7 @@ def _install(args: list[str]) -> int:
         return _usage("usage: wiki.py install-source-file [--] instances/<key>.md | "
                       "types/<type>/<file> [<file>]", bad and "install-source-file: " + bad)
     import install_source
-    rc: int = install_source.main(["terminal"] + args)
+    rc: int = install_source.main(["terminal", *args])
     return rc
 
 

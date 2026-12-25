@@ -58,7 +58,7 @@ from sourcelib import Die
 USAGE = "usage: {wiki} expand-saved <key> '<saved file>' (either may be '@<file>')"
 MAX_AGE = 24 * 3600
 # Line breaks to some viewers, kept inside JSON strings by json.dumps.
-_BREAKS = {" ": "\\u2028", " ": "\\u2029", "\u0085": "\\u0085"}
+_BREAKS = {" ": "\\u2028", " ": "\\u2029", "\u0085": "\\u0085"}  # noqa: RUF001  # the line breaks it escapes, as themselves
 
 
 def expand(v: object) -> object:

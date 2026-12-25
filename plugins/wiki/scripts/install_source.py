@@ -87,9 +87,7 @@ def _grep(rx: re.Pattern[str], s: str) -> bool:
 def parse_target(arg: str, plugin: str) -> tuple[str, str, str, str]:
     """(target, kind, key-or-type, file name) or Die; the file name is ""
     for an instance."""
-    t = arg[2:] if arg.startswith("./") else arg
-    if t.startswith(".claude/sources/"):
-        t = t[len(".claude/sources/"):]
+    t = arg.removeprefix("./").removeprefix(".claude/sources/")
     if t.startswith("instances/") and t.endswith(".md") and len(t) >= len("instances/.md"):
         key = t[len("instances/"):-3]
         if not _grep(contract.NAME_RE, key):

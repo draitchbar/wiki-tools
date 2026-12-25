@@ -914,7 +914,7 @@ def hook_python(tmp_path_factory):
 def home_env(home):
     """HOME for a Python started by Git Bash: Git Bash rewrites HOME=/home/u
     into its own install folder, so on Windows the home goes in as
-    USERPROFILE (contract._home's fallback), protected from conversion."""
+    USERPROFILE (contract.raw_home's fallback), protected from conversion."""
     if IS_WIN:
         return {"HOME": None, "USERPROFILE": home, "MSYS2_ENV_CONV_EXCL": "USERPROFILE"}
     return {"HOME": home}

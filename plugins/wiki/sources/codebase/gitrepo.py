@@ -105,8 +105,7 @@ def github_repo(url: str) -> str:
     m = _GITHUB.fullmatch(url)
     if not m:
         return ""
-    repo = m.group(2) + "/" + m.group(3)
-    return repo[:-4] if repo.endswith(".git") else repo
+    return (m.group(2) + "/" + m.group(3)).removesuffix(".git")
 
 
 _GH_DROP = ("GH_HOST", "GH_REPO", "GITHUB_TOKEN", "GH_TOKEN")
@@ -220,14 +219,14 @@ class Repo:
         self.exe, self.env = git, git_env()
         self._found: dict[str, str] = {}  # sha as given: its full SHA, when self.top has it
         self.root, self.top, prefix, self.skipped = pick_root(inst, git, self.env, sha, self._found)
-        self.pre = prefix[:-1] if prefix.endswith("/") else prefix  # "" or "sub/dir"
-        self.here = self.pre or "."                                 # the root as a path
+        self.pre = prefix.removesuffix("/")  # "" or "sub/dir"
+        self.here = self.pre or "."          # the root as a path
         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
         self.iref = inst.field("ref") or self._default_ref()
         self.op = ""  # set by git.py for an operation that takes <rev> first: no_rev's hint
 
     def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
-        return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
+        return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off", *args],
                    env or self.env, data)
 
     def head(self, n: int, *args: str, ok: tuple[int, ...] = (0,)) -> tuple[list[str], bool]:
@@ -238,7 +237,7 @@ class Repo:
         fatal: or error: line, else its first line. A git still running
         after HEAD_TIMEOUT seconds is killed and Refused: a call that
         outlives the client's tool limit would go on in the background."""
-        argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
+        argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off", *args]
         got: list[str] = []
         with tempfile.TemporaryFile() as errs:  # a file: a full pipe would block git
             try:
@@ -340,7 +339,7 @@ class Repo:
             raise Refused("'%s' must be relative to the repository's top folder." % p)
         if wrapperlib.has_dots(p):
             raise Refused("'.' and '..' are not allowed in paths.")
-        p = p[:-1] if p.endswith("/") else p
+        p = p.removesuffix("/")
         if not glob and re.search(r"[*?[]", p):
             raise Refused("'%s': wildcards are only allowed in a grep pathspec." % p)
         if self.pre and p != self.pre and not p.startswith(self.pre + "/"):
@@ -351,7 +350,7 @@ class Repo:
         return self.out1("cat-file", "-t", "%s:%s" % (sha, p)) == "blob"
 
     def date(self, sha: str) -> str:
-        rc, o, e = self.g("log", "-1", "--format=%cs", sha)
+        _rc, o, e = self.g("log", "-1", "--format=%cs", sha)
         err(e)
         return text(o).rstrip("\n")
 
@@ -365,7 +364,7 @@ class Repo:
         if not os.path.isfile(f):
             return 1, "", ""
         parts = firstline(f).split(None, 2)
-        pid, epoch, when = (parts + ["", "", ""])[:3]
+        pid, epoch, when = [*parts, "", "", ""][:3]
         if not (pid + epoch).isascii() or not (pid + epoch).isdigit():
             return 2, pid, when.strip()
         if int(time.time()) - int(epoch) < FETCH_MAX_AGE and alive(int(pid)):

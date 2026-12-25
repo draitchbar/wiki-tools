@@ -63,7 +63,7 @@ class ContractError(Exception):
 _cache: dict[str, list[str]] = {}
 
 
-def _lines(path: str) -> list[str]:
+def read_lines(path: str) -> list[str]:
     """The file's lines, one CR stripped from each; [] if unreadable."""
     got = _cache.get(path)
     if got is None:
@@ -75,7 +75,7 @@ def _lines(path: str) -> list[str]:
         got = text.split("\n")
         if got[-1] == "":
             got.pop()
-        got = [ln[:-1] if ln.endswith("\r") else ln for ln in got]
+        got = [ln[:-1] if ln.endswith("\r") else ln for ln in got]  # noqa: FURB188  # no style-only change here (docs/adr.md, 16)
         _cache[path] = got
     return got
 
@@ -83,7 +83,7 @@ def _lines(path: str) -> list[str]:
 def fm(path: str) -> list[str]:
     """The frontmatter lines (src_fm): [] without an opening `---`; to EOF
     without a closing one."""
-    lines = _lines(path)
+    lines = read_lines(path)
     if not lines or not _FENCE.fullmatch(lines[0]):
         return []
     out: list[str] = []
@@ -96,7 +96,7 @@ def fm(path: str) -> list[str]:
 
 def has_fm(path: str) -> bool:
     """True if the file opens and closes a frontmatter block (src_has_fm)."""
-    lines = _lines(path)
+    lines = read_lines(path)
     if not lines or not _FENCE.fullmatch(lines[0]):
         return False
     return any(_FENCE.fullmatch(ln) for ln in lines[1:])
@@ -107,7 +107,7 @@ def sections(path: str) -> list[tuple[str, list[str]]]:
     its fences and the body before the first section heading), then one per
     `## <name>` heading outside fenced code, from it to the next. Joined
     with newlines, the parts' lines are the file's lines again."""
-    lines = _lines(path)
+    lines = read_lines(path)
     start = len(fm(path)) + 2 if has_fm(path) else 0
     parts: list[tuple[str, list[str]]] = [("top", lines[:start])]
     fence = False
@@ -173,7 +173,7 @@ def instance_dir(root: str) -> str:
     return root + "/.claude/sources/instances"
 
 
-def _bytes_key(s: str) -> bytes:
+def bytes_key(s: str) -> bytes:
     return s.encode("utf-8", errors="surrogateescape")
 
 
@@ -186,7 +186,7 @@ def instances(root: str) -> list[str]:
         return []
     keys = [e[:-3] for e in entries
             if e.endswith(".md") and not e.startswith(".") and os.path.isfile(d + "/" + e)]
-    return sorted(keys, key=_bytes_key)
+    return sorted(keys, key=bytes_key)
 
 
 def contract(root: str, t: str, plugin: str | None = None) -> str:
@@ -213,7 +213,7 @@ def contract(root: str, t: str, plugin: str | None = None) -> str:
     raise ContractError("unknown source type '%s' (looked in %s and %s)" % (t, std, loc))
 
 
-def _home() -> str:
+def raw_home() -> str:
     h = os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
     return h.replace("\\", "/")
 
@@ -223,7 +223,7 @@ def expand(p: str) -> str:
     no trailing "/" (src_expand). HOME, else USERPROFILE, with slashes."""
     p = p.replace("\\", "/")
     if p.startswith("~/"):
-        p = _home() + "/" + p[2:]
+        p = raw_home() + "/" + p[2:]
     p = re.sub("/+", "/", p)
     if len(p) > 1 and p.endswith("/"):
         p = p[:-1]
@@ -232,7 +232,7 @@ def expand(p: str) -> str:
 
 def is_abs(p: str) -> bool:
     """"/x", "~/x" or "C:/x" (src_is_abs)."""
-    return p.startswith("/") or p.startswith("~/") or bool(_DRIVE.match(p))
+    return p.startswith("/") or p.startswith("~/") or bool(_DRIVE.match(p))  # noqa: PIE810  # no style-only change here (docs/adr.md, 16)
 
 
 def has_dots(p: str) -> bool:
@@ -258,7 +258,7 @@ _OPERATION = re.compile(r"([a-z][a-z0-9 ]*[a-z0-9]) \((required|recommended|opti
 _READER_OP = re.compile(r"[a-z][a-z0-9 ]*[a-z0-9]\Z", re.ASCII)
 _MCP_TOOL = re.compile(r"mcp__[A-Za-z0-9_-]+\Z", re.ASCII)
 _LIMIT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9_.:/-]+)\Z", re.ASCII)
-_SHELL_RULE = re.compile(r"(Bash|PowerShell)\(\S.*\)\Z", re.S)
+SHELL_RULE = re.compile(r"(Bash|PowerShell)\(\S.*\)\Z", re.S)  # noqa: FURB167  # no style-only change here (docs/adr.md, 16)
 MCP_NAME = re.compile(r"mcp__[A-Za-z0-9_-]+", re.ASCII)
 # A row of sources/copilot-reads.md (guard.copilot_reads, sourcelib.copilot_reads):
 # server, tools, an optional connector prefix before <hex>-.
@@ -275,7 +275,7 @@ def operation(item: str) -> tuple[str, str] | None:
 def rule_ok(r: str) -> bool:
     """A reader rule without a limit: an MCP tool name or a Bash(...) or
     PowerShell(...) rule."""
-    return bool(_MCP_TOOL.match(r) or _SHELL_RULE.match(r))
+    return bool(_MCP_TOOL.match(r) or SHELL_RULE.match(r))
 
 
 # A tool-neutral contract's `recommended_tools:` items, `<rule> (<operation>)`:
@@ -340,7 +340,7 @@ def reader_entry(item: str) -> tuple[str, str, str, str, str, str] | str:  # noq
     rest = rest.strip()
     if not sep or not _READER_OP.match(op):
         return _BAD_ITEM % item
-    if _SHELL_RULE.match(rest):
+    if SHELL_RULE.match(rest):
         return (op, RULE, rest, "", "", "")
     m = _MARK.search(rest)
     body, mark = (rest[:m.start()], m.group(1)) if m else (rest, "")

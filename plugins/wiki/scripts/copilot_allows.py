@@ -52,7 +52,7 @@ import tempfile
 from types import ModuleType
 from typing import Any, NoReturn
 
-import contract as C
+import contract
 import save
 import sourcelib
 import wiki_settings
@@ -78,7 +78,7 @@ RUNNERS = frozenset({"timeout", "env", "nohup", "nice", "time", "xargs", "sudo",
 # An interpreter by its stem, a version and Windows' "w" form allowed (python3.12, pythonw).
 _INTERPRETER = re.compile(r"(python|pypy|py|node|perl|ruby|php|lua|rscript|java|dotnet)[0-9.]*w?\Z")
 _SURROGATE = re.compile("[\ud800-\udfff]")
-_SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.S)
+_SHELL = re.compile(r"(Bash|PowerShell)\((.*)\)\Z", re.DOTALL)
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z", re.ASCII)
 _ASKS = "Copilot asks"
 # The guard's test for a folder it can't protect: the name may go on only
@@ -95,8 +95,7 @@ def command_ident(rule: str) -> tuple[str | None, str]:
         words = words[:-1] + ([tail[:-2]] if tail != "*" else [])
     if not words or not all(_WORD.match(w) for w in words):
         return None, _ASKS + ": a path, glob, quote, variable or option Copilot's identifier can't hold"
-    w1 = lower(words[0])
-    w1 = w1[:-4] if w1.endswith(".exe") else w1
+    w1 = lower(words[0]).removesuffix(".exe")
     if w1 in RUNNERS or _INTERPRETER.match(w1):
         return None, "runs another command: " + _ASKS
     if " ".join(words[:2]) in UNASKED:
@@ -127,7 +126,7 @@ def _unquoted(s: str) -> str:
 
 
 def _glob(pat: str) -> re.Pattern[str]:
-    return re.compile(".*".join(map(re.escape, pat.split("*"))) + r"\Z", re.S)
+    return re.compile(".*".join(map(re.escape, pat.split("*"))) + r"\Z", re.DOTALL)
 
 
 def covered_deny(ident: str, denies: list[str]) -> str | None:
@@ -146,7 +145,7 @@ def covered_deny(ident: str, denies: list[str]) -> str | None:
         if not m:
             continue
         dw = m.group(2).split()
-        dw = dw[:-1] + [dw[-1][:-2]] if dw and dw[-1].endswith(":*") else dw
+        dw = [*dw[:-1], dw[-1][:-2]] if dw and dw[-1].endswith(":*") else dw
         pre = re.sub(r"\s+", " ", lower(m.group(2)).partition("*")[0]).lstrip()
         n = min(len(pre), len(text))
         if pre[:n] == text[:n] or all(_glob(lower(p)).match(lower(w)) for p, w in zip(dw, iw, strict=False)):
@@ -164,12 +163,12 @@ def mcp_items(root: str, plugin: str, denies: list[str] | None = None) -> tuple[
     insts = sourcelib.tools_instances(root, plugin)
     # Every instance's reader_deny, as the guard reads them (type resolved or
     # not, one pair of quotes off).
-    every = ["%s/%s.md" % (C.instance_dir(root), k) for k in C.instances(root)]
-    denied = {e[1]: os.path.basename(f)[:-3] for f in every for e in map(C.deny_entry, map(_unquoted, C.list_(
+    every = ["%s/%s.md" % (contract.instance_dir(root), k) for k in contract.instances(root)]
+    denied = {e[1]: os.path.basename(f)[:-3] for f in every for e in map(contract.deny_entry, map(_unquoted, contract.list_(
         f, "reader_deny"))) if not isinstance(e, str)}
     for _, f in insts:
-        for e in map(C.reader_entry, C.list_(f, "reader")):
-            if isinstance(e, str) or e[1] != C.MCP:
+        for e in map(contract.reader_entry, contract.list_(f, "reader")):
+            if isinstance(e, str) or e[1] != contract.MCP:
                 continue
             server, _, tool = e[2][len("mcp__"):].partition("__")
             item = "mcp:%s/%s" % (server, tool)
@@ -213,7 +212,7 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
         raise Die(str(e)) from None
     # As sourcelib.user_rules reads it, but a file that isn't valid is refused:
     # its denies would be lost.
-    user = _settings(sourcelib.native(C._home() + "/.claude/settings.json"))
+    user = _settings(sourcelib.native(contract.raw_home() + "/.claude/settings.json"))
     denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")] + _of(user, "deny")
     # A binding's allow met only in the user's settings (check-settings counts it met).
     allows += [r for ln in need if ln in reader and ln.startswith("allow\t") for r in [ln.split("\t")[1]]
@@ -251,11 +250,11 @@ def _folder(root: str) -> str:
     v = os.environ.get("COPILOT_HOME", "")
     if not v:
         return home() + "/.copilot"
-    x = C.expand(v)
+    x = contract.expand(v)
     n = lower(x)
     # As the guard's safe_folder: home and the wiki, each also as its realpath.
-    above = [lower(C.expand(b)) for a in (home(), root) for b in (a, os.path.realpath(sourcelib.native(a)))]
-    if (not C.is_abs(x) or C.has_dots(x) or re.fullmatch(r"/|/[a-z]|[a-z]:", n)
+    above = [lower(contract.expand(b)) for a in (home(), root) for b in (a, os.path.realpath(sourcelib.native(a)))]
+    if (not contract.is_abs(x) or contract.has_dots(x) or re.fullmatch(r"/|/[a-z]|[a-z]:", n)
             or any(a.startswith(n) and not _NAME_GOES_ON.match(a[len(n):len(n) + 1]) for a in above)):
         raise Die("COPILOT_HOME '%s' isn't a folder the wiki guard protects (absolute, without '.' or '..', "
                   "not a drive or filesystem root, home, the wiki or a folder above either); fix it first." % v)
@@ -386,16 +385,16 @@ def run(root: str, plugin: str, do_write: bool) -> int:
     out += ["Skip: %s (%s)" % s for s in skips]
     n = len(ids) + len(ms)
     if not n:
-        sourcelib.out("\n".join(out + ["Up to date: nothing to add."]))
+        sourcelib.out("\n".join([*out, "Up to date: nothing to add."]))
         return 0
     if not do_write:
-        sourcelib.out("\n".join(out + ["%d approval(s) to add; run again with --write to add them." % n]))
+        sourcelib.out("\n".join([*out, "%d approval(s) to add; run again with --write to add them." % n]))
         return 1
     entry = data["locations"].setdefault(k, {})
     apps = entry.setdefault("tool_approvals", [])
     apps += ([{"kind": "commands", "commandIdentifiers": ids}] if ids else []) + ms
     write(path, old, data)
-    sourcelib.out("\n".join(out + ["Added %d approval(s)%s." % (n, "; the old file is %s.bak" % path if old else "")]))
+    sourcelib.out("\n".join([*out, "Added %d approval(s)%s." % (n, "; the old file is %s.bak" % path if old else "")]))
     return 0
 
 
@@ -447,7 +446,7 @@ def _main(argv: list[str]) -> int:
                       "Copilot's saved approvals.")
         return 2
     try:
-        return run(wiki_root(), C.PLUGIN, argv == ["--write"])
+        return run(wiki_root(), contract.PLUGIN, argv == ["--write"])
     except Die as e:
         sourcelib.err("copilot-allows: %s" % e)
         return 2

@@ -201,7 +201,7 @@ def test_roots_file_and_unconverted(wl):
     r, roots = call(lambda: wrapperlib.instance("file", "tl").roots(), cwd=w)
     assert [(x.path, x.is_file(), x.shown_self()) for x in roots] == [(posix(t) + "/one/a.txt", True, "a.txt")]
     assert wrapperlib.Root(1, "/tmp/wrapperlib-none").path == "/tmp/wrapperlib-none"
-    assert wrapperlib.Root(1, "~/x\\y").path == wrapperlib.native(wrapperlib.contract._home() + "/x/y")
+    assert wrapperlib.Root(1, "~/x\\y").path == wrapperlib.native(wrapperlib.contract.raw_home() + "/x/y")
 
 
 # --- segments, has_dots -----------------------------------------------------------

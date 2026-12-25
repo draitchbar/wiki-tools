@@ -113,7 +113,7 @@ def here(p: str) -> bool:
     """Root p exists here (lexists, as read.py), expanded as wrapperlib.Root
     but unrecorded (sourcelib.native's pairs change printed paths): not a Git
     Bash path on Windows but /c/x, a drive path elsewhere, `~/` without home."""
-    if p.replace("\\", "/").startswith("~/") and not contract._home():
+    if p.replace("\\", "/").startswith("~/") and not contract.raw_home():
         return False
     n = contract.expand(p)
     if os.name == "nt" and n.startswith("/"):
@@ -186,7 +186,7 @@ class Wiki:
             m = _MANUAL.match(ln)
             if m:
                 keys.add(m.group(1))
-        return [k for k in sorted(keys, key=contract._bytes_key)
+        return [k for k in sorted(keys, key=contract.bytes_key)
                 if k != "raw" and not os.path.isfile("%s/%s.md" % (self.idir, k))]
 
     def catalog(self) -> list[tuple[str, str, str]]:
@@ -198,7 +198,7 @@ class Wiki:
                 names = os.listdir(base)
             except OSError:
                 continue
-            for t in sorted((n for n in names if not n.startswith(".")), key=contract._bytes_key):
+            for t in sorted((n for n in names if not n.startswith(".")), key=contract.bytes_key):
                 f = "%s/%s/SOURCE.md" % (base, t)
                 if os.path.isfile(f):
                     res.append((t, kind, contract.field(f, "title")))
@@ -415,7 +415,7 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
     v = w.state_of(k)
     if v in ("no sync-log", "no last_checked_%s line" % k):
         return "never", None
-    v = sync_status._SPACE.sub("", v)
+    v = sync_status.SPACE.sub("", v)
     return v, sync_status.day(v)
 
 
@@ -451,7 +451,7 @@ def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
     skipped: list[tuple[str, str]] = []
     if w.cloud_off:
         out(off_line(w))
-    for k in ["raw"] + sourcelib.words(contract.instances(w.root)):
+    for k in ["raw", *sourcelib.words(contract.instances(w.root))]:
         f = "%s/%s.md" % (w.idir, k)
         why = OFF if w.cloud_off else None if k == "raw" else _due_skip(w, k)
         if why:
@@ -715,7 +715,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     for ln in have:
         counts[ln] = counts.get(ln, 0) + 1
     dup = ["  " + ln.replace("\t", ": ", 1)
-           for ln in sorted((ln for ln, n in counts.items() if n > 1), key=contract._bytes_key)]
+           for ln in sorted((ln for ln, n in counts.items() if n > 1), key=contract.bytes_key)]
     if dup:
         bad = 1
         out("duplicates:\n" + "\n".join(dup))
@@ -723,7 +723,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
         out("duplicates: none")
     allow = {_f(ln, 1) for ln in have if _f(ln, 0) == "allow"}
     deny = {_f(ln, 1) for ln in have if _f(ln, 0) == "deny"}
-    both = ["  " + r for r in sorted(allow & deny, key=lambda s: contract._bytes_key("  " + s))]
+    both = ["  " + r for r in sorted(allow & deny, key=lambda s: contract.bytes_key("  " + s))]
     if both:
         bad = 1
         out("in both allow and deny (deny wins):\n" + "\n".join(both))
@@ -736,7 +736,7 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     else:
         out("blocked by deny: none")
     # Report only: a leftover allow rule is hygiene, not a broken setup.
-    stale = ["  allow: " + r for r in sorted(sourcelib.stale_rules(used, have), key=contract._bytes_key)]
+    stale = ["  allow: " + r for r in sorted(sourcelib.stale_rules(used, have), key=contract.bytes_key)]
     if stale:
         out("stale (allow rules for source scripts, helper scripts and MCP tools that no source instance uses; "
             "remove any that nothing else needs):\n" + "\n".join(stale))

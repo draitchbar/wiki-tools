@@ -96,6 +96,7 @@ Errors: `codebase: <message>` on stderr, exit 1. Run it from inside a wiki
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 
@@ -118,8 +119,8 @@ import gitrepo  # noqa: E402
 from gitrepo import LOGIN, Repo, err, git_env, github_repo, lines, pick_account, tool  # noqa: E402
 from wrapperlib import Refused, out  # noqa: E402
 
-OPS = ("status resolve fetch grep igrep files show ls log blame branches contains drift verify "
-       "drift-all verify-all").split()
+OPS = ["status", "resolve", "fetch", "grep", "igrep", "files", "show", "ls", "log", "blame", "branches",
+       "contains", "drift", "verify", "drift-all", "verify-all"]
 NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 2),
          "show": (2, 4), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
@@ -235,10 +236,8 @@ def _marker(r: Repo) -> tuple[str, str]:
 
 
 def gone(f: str) -> None:
-    try:
+    with contextlib.suppress(OSError):
         os.remove(f)
-    except OSError:
-        pass
 
 
 def op_fetch(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls every op with (r, args)
@@ -289,7 +288,7 @@ def op_show(r: Repo, args: list[str]) -> int:
     x, y = gitrepo.rng(span[0]) if span else (1, SHOW_DEFAULT)
     if y - x + 1 > SHOW_MAX:
         raise Refused("at most %d lines per call." % SHOW_MAX)
-    rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
+    _rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
     err(e)
     body = lines(o)
     total = len(body)
@@ -312,7 +311,7 @@ def op_ls(r: Repo, args: list[str]) -> int:
     if t is None:
         raise Refused("'%s' does not exist at %s." % (p, sha[:12]))
     spec = ("" if p == "." else p + "/") if t == "tree" else p
-    rc, o, e = r.g("ls-tree", "-l", sha, "--", *([spec] if spec else []))
+    _rc, o, e = r.g("ls-tree", "-l", sha, "--", *([spec] if spec else []))
     err(e)
     entries = lines(o)
     for ln in entries[:LIST_CAP]:
@@ -352,7 +351,7 @@ def op_log(r: Repo, args: list[str], opts: list[gitgrep.Opt]) -> int:
     else:
         p = r.path_ok(args[1]) if len(args) == 2 else r.here
         out("@%s log of %s" % (sha[:12], p))
-        rc, o, e = r.g("log", "--no-color", "--abbrev=12", "-n", k, fmt, sha, "--", p)
+        _rc, o, e = r.g("log", "--no-color", "--abbrev=12", "-n", k, fmt, sha, "--", p)
         sys.stdout.buffer.write(o)
         err(e)
     if r.out1("rev-parse", "--is-shallow-repository") == "true":
@@ -369,7 +368,7 @@ def op_blame(r: Repo, args: list[str]) -> int:
     if not r.is_blob(sha, p):
         raise Refused("'%s' is not a file at %s." % (p, sha[:12]))
     out("@%s blame %s#L%d-L%d" % (sha[:12], p, x, y))
-    rc, o, e = r.g("blame", "--no-progress", "--date=short", "-L", "%d,%d" % (x, y), sha, "--", p)
+    _rc, o, e = r.g("blame", "--no-progress", "--date=short", "-L", "%d,%d" % (x, y), sha, "--", p)
     for ln in o.split(b"\n")[:-1] if o.endswith(b"\n") else o.split(b"\n") if o else []:
         sys.stdout.buffer.write(ln[:gitrepo.LINE_CAP] + b"\n")  # cut -c: bytes
     err(e)
@@ -378,9 +377,9 @@ def op_blame(r: Repo, args: list[str]) -> int:
 
 def _remote_branches(r: Repo, *args: str) -> list[str]:
     """Remote branches without refs/remotes/ (git branch -r --format)."""
-    rc, o, e = r.g("branch", "-r", "--no-color", *args)
+    _rc, o, e = r.g("branch", "-r", "--no-color", *args)
     err(e)
-    return [ln[len("refs/remotes/"):] if ln.startswith("refs/remotes/") else ln for ln in lines(o)]
+    return [ln.removeprefix("refs/remotes/") for ln in lines(o)]
 
 
 def _filter(args: list[str]) -> str:

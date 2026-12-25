@@ -77,7 +77,7 @@ _CLONE_TAIL = "/plugins/wiki"
 _DRIVE = re.compile(r"[A-Za-z]:/")
 # Quote marks PowerShell reads as quotes besides ' (the call form's own
 # list: U+2018-U+201F, U+00AB, U+00BB); a root holding one can't be quoted.
-TYPO_QUOTES = frozenset("‘’‚‛“”„‟«»")
+TYPO_QUOTES = frozenset("‘’‚‛“”„‟«»")  # noqa: RUF001  # the marks themselves
 
 
 def unquotable(root: str) -> bool:
