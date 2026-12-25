@@ -40,8 +40,10 @@ An issue is fixed when its severity outweighs the cost of maintaining the fix, a
 - silent wrong results (a source never ingested, a wrong answer) rank above loud refusals, and those above cosmetics;
 - an enhancement with no effect a user would see has none.
 
+For an issue labelled `refactor`, severity is the maintenance it saves everyone who changes the code later: a copy that must be kept in step, a module or function with several concerns, code that can't be tested with plain values (`docs/adr.md`, 16, 29 and 30). That no user would see it doesn't count against it.
+
 **Cost of maintenance** is the complexity the fix leaves in the code, which everyone who changes it later pays for. It is never the tokens or the time the fix takes to write. In order of weight:
-1. **Closer coupling between parts of the plugin.** Scripts that come to depend on a shared helper, or on each other's exit codes, messages or file formats; a skill that comes to depend on one source; the guard on a script's internals. This weighs most: coupled parts can no longer be read, tested or changed alone.
+1. **Closer coupling between parts of the plugin.** Scripts that come to depend on a shared helper, or on each other's exit codes, messages or file formats; a skill that comes to depend on one source; the guard on a script's internals. This weighs most: coupled parts can no longer be read, tested or changed alone. One home for copies that change for the same reason is worth it; joining code that only looks alike isn't.
 2. **New options and indirection.** A flag per caller that differs, a helper whose callers each need a special case, a second way to do what one way did.
 3. **A weaker guard.** A new exception, or a rule that needs parsing the guard didn't need before.
 4. **What could regress.** Exit codes callers read, messages tests pin, behaviour on Windows.
@@ -50,7 +52,7 @@ Lines and files touched count only as a sign of these. A fix that is long to wri
 
 **Verdict.**
 - Fix when the severity is real and the cost of maintenance is low, also when the fix is long.
-- Won't fix when the cost of maintenance outweighs the severity. The usual case is a refactor no user would see, which adds options or puts several scripts behind one function.
+- Won't fix when the cost of maintenance outweighs the severity. The usual cases are an enhancement no user would see (one labelled `refactor` aside), and a refactor that adds options or joins code that changes for different reasons.
 - Between the two, look for a cheaper fix that keeps the issue's intent (a clearer message before a new exception) and fix that.
 - When still unsure, fix.
 - **To the roadmap** when the issue is worth doing but needs a plan of its own before any code (`AGENTS.md`, "Plans": issues are for small fixes). Signs: it needs design decisions the issue doesn't settle, more than one open choice or one you can't decide by "changes less, weakens no guard"; a new mechanism, contract key, skill or dependency; work in stages, or a migration for existing wikis; a decision that would be recorded in `docs/adr.md`; or it can't be reviewed as one pull request. Size alone is not a sign: a long but mechanical fix is fixed. Judge worth first: an issue that isn't worth doing is won't fix, not roadmap.

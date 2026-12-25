@@ -333,7 +333,7 @@ def test_ocr_cwd_seam(run_ocr, ow, monkeypatch):
     assert side == {}
 
 
-# The core, with plain values (docs/adr.md, 22).
+# The core, with plain values (docs/adr.md, 6).
 
 @pytest.mark.checks("ocr/core-pdf-path", "ocr/refuse-dot", "ocr/refuse-empty", "ocr/refuse-key-home")
 def test_core_pdf_path(ow, monkeypatch):

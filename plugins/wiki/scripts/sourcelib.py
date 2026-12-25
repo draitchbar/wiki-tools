@@ -207,7 +207,7 @@ def toplevel(root: str | None) -> str:
     return git_out(root, "rev-parse", "--show-toplevel") or ""
 
 
-# One main for the scripts (docs/adr.md, 22): a command's core raises Die
+# One main for the scripts (docs/adr.md, 30): a command's core raises Die
 # or returns; main(argv) is run_main around its parse.
 
 class Die(Exception):  # noqa: N818  # named for what it does: the script ends

@@ -1,4 +1,4 @@
-"""The code's structure (docs/adr.md, 16), read from the syntax tree
+"""The code's structure (docs/adr.md, 16, 29 and 30), read from the syntax tree
 of every tracked .py under plugins/ and scripts/:
 
 1. a module imports only its own layer of LAYERS or a lower one; a wrapper
@@ -9,8 +9,8 @@ of every tracked .py under plugins/ and scripts/:
 4. no function changes one of its parameters;
 5. in a module that isn't on ruff.toml's UP031 lists, only `main`, `_main` and
    `op_*` write output;
-6. every name in LAYERS, ALLOWED and those lists exists, and an entry that is
-   no longer needed fails.
+6. every name in LAYERS, ALLOWED and those lists exists, an entry that is no
+   longer needed fails, and docs/layout.md's diagram draws LAYERS.
 
 Not seen: an alias of a parameter or of module state, a parameter after the
 function rebinds it, `p += [...]`, a change made by a called function or to a
@@ -20,12 +20,14 @@ elsewhere than sourcelib or wrapperlib. Cycles between commands aren't
 checked."""
 
 import ast
+import re
 import tomllib
 
 import pytest
 
 from conftest import TESTS
 from test_code_size import modules
+from test_docs import DIAGRAM, PART, PARTS
 
 REPO = TESTS.parent
 SCRIPTS = "plugins/wiki/scripts/"
@@ -300,6 +302,15 @@ def list_problems(layers, up031, paths):
     return bad
 
 
+def diagram_problems(layers, diagram):
+    """The layers diagram has one node per layer, `["name: module.py, ..."]`, highest first."""
+    nodes = re.findall(r'\["([^":]+): ([^"]+)"\]', diagram)
+    if [name for name, _ in nodes] != list(reversed(layers)):
+        return ["the layers diagram draws %s, not %s" % ([name for name, _ in nodes], list(reversed(layers)))]
+    return ["the layers diagram puts %s in %s" % (m, name) for name, text in nodes
+            for m in re.findall(r"(\w+)\.py", text) if m not in layers[name]]
+
+
 @pytest.fixture(scope="module")
 def code():
     """{path: text} of the modules checked."""
@@ -351,6 +362,13 @@ def test_only_the_allowed_exceptions(code, up031):
 def test_lists_are_true(code, up031):
     bad = list_problems(LAYERS, up031, code)
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("structure/layers-diagram")
+def test_layers_diagram():
+    page = (REPO / PARTS["layers"]).read_text(encoding="utf-8")
+    drawn = [d for d in DIAGRAM.findall(page) if "layers" in PART.findall(d)]
+    assert [diagram_problems(LAYERS, d) for d in drawn] == [[]]
 
 
 # Each check on made-up text: hits and near misses.
@@ -477,6 +495,17 @@ A, GUARD = SCRIPTS + "a.py", SCRIPTS + "guard.py"
         "structure/lists-file-gone", "structure/lists-one-more", "structure/lists-one-less"])
 def test_list_problems(layers, up031, flagged):
     assert bool(list_problems(layers, up031, [*OLDER, A, GUARD])) == flagged
+
+
+@pytest.mark.parametrize("diagram, flagged", [
+    ('b["high: b.py and the others"] --> a["low: a.py"]', False),
+    ('a["low: a.py"] --> b["high: b.py"]', True),
+    ('b["high: b.py"]', True),
+    ('b["high: a.py"] --> a["low: a.py"]', True),
+], ids=["structure/diagram-ok", "structure/diagram-order", "structure/diagram-layer-missing",
+        "structure/diagram-wrong-layer"])
+def test_diagram_problems(diagram, flagged):
+    assert bool(diagram_problems({"low": {"a"}, "high": {"b", "c"}}, diagram)) == flagged
 
 
 @pytest.mark.checks("structure/ruff-patterns")

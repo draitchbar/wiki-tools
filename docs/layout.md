@@ -4,9 +4,30 @@ What lives where in this repository. Everything the wikis need is under `plugins
 
 **TL;DR**
 - In `plugins/wiki/`, `skills/`, `agents/` and `schema/` are what the model reads, `sources/` the standard source types, `hooks/hooks.json` the hooks and `templates/` the starting files.
-- `plugins/wiki/scripts/` is the code. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
+- `plugins/wiki/scripts/` is the code, in layers that import only downwards. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
 - The rest is for developing this repo: `tests/`, `scripts/` (lint and the personal-data check), `.claude/skills/` (the repo's own skills), `.github/workflows/` (CI and the review).
 - Decisions are in `docs/adr/`, plans in `docs/plans/`.
+
+## Layers
+
+The modules in `plugins/wiki/scripts/`. Each imports only its own layer or lower ones; the lowest is pure: values in, values out, no I/O.
+
+```mermaid
+flowchart TD
+  %% part: layers
+  entry["entry: wiki.py"]
+  commands["commands: lint.py, save.py, sources.py, query.py, wrapperlib.py and the others"]
+  checks["reader checks: reader_checks.py"]
+  readers["readers: readers.py"]
+  shared["shared: sourcelib.py, pagelib.py, wiki_settings.py"]
+  guard["guard: guard.py"]
+  copilot["guard, Copilot: guard_copilot.py"]
+  contract["contract: contract.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, query_view.py"]
+  entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
+```
+
+A source's wrapper (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder; `scripts/pii_check.py` nothing of the plugin. `tests/test_structure.py` holds the list (`LAYERS`) and checks every import; what else it checks: `docs/development.md`, "Principles".
 
 ## Files
 
@@ -64,7 +85,8 @@ plugins/wiki/
     ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
     lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only)
-    pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, link targets, name folding, and `props`, the frontmatter as values
+    wikitext.py                   the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
+    pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, and `props`, the frontmatter as values
     ontology.py                   `wiki.py ontology check|show`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
     ontology_rules.py             the format of that JSON block, as rules; every problem names its JSON path
     ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections

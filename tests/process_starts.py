@@ -1,4 +1,4 @@
-"""How many processes each test module may start (docs/adr.md, 6): process
+"""How many processes each test module may start: process
 starts, mostly git's, are what the suite costs on Windows (#123), and unlike
 the time their number is the same from run to run and nearly so in CI's four
 test jobs. conftest.py counts them and fails the run for a module over its
