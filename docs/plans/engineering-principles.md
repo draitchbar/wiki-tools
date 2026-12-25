@@ -249,7 +249,7 @@ Each pull request ships alone, and none changes a format a later one needs.
 | 4 | Ruff R2, the two shared helpers. Built | 3 |
 | 5 | Ruff R3. Built | 4 |
 | 6 | Structure test, `wikitext.py`, the layers diagram; decisions 29 (without the refactoring review and the agent's part in it), 30, 16, 22, 6; `docs/development.md` and `AGENTS.md`, "Principles"; the label and the `/fix-issues-ai` change; the change log in `tests/test_code_size.py` cut. Built | 2, 5 |
-| 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP | 6 |
+| 7 | The refactoring review: the job, the code review's prompt, `docs/agent-pr-flow.md` with its diagram, the rest of 29, 13 and 14, `AGENTS.md` on issues through MCP. Built | 6 |
 | 8 on | The long decisions cut, 3 and 11 first | 1 |
 | 9 on | `lint.py`, then `wiki_check.py`: model, controller, view (phase 3's items 1 and 2 of `docs/plans/code-size.md`), each in two steps: formatting converted in place, then the split; output unchanged byte for byte | 6 |
 

@@ -52,15 +52,15 @@ What is checked, and what review looks at:
 
 | Principle | Blocks the pull request | Review |
 |---|---|---|
-| Single responsibility | ruff `C901`, `PLR09xx`; 600 lines a module (`tests/test_code_size.py`) | what changes for the same reason |
+| Single responsibility | ruff `C901`, `PLR09xx`; 600 lines a module (`tests/test_code_size.py`) | what changes for the same reason (refactoring review) |
 | Separation of concerns | `tests/test_structure.py`: layers; ruff `SLF001` | whether a module's layer is right |
-| DRY | `test_no_copies` (`tests/test_shared_helpers.py`) | a helper the change duplicates |
+| DRY | `test_no_copies` (`tests/test_shared_helpers.py`) | a helper the change duplicates (refactoring review) |
 | Model, controller, view | `tests/test_structure.py`: `*_model.py` and `*_view.py` are pure; in newer modules only `main`, `_main` and `op_*` write output | whether a result is a report; work left in `main` |
 | Functional by default | `tests/test_structure.py`: pure modules, module state, changed parameters; ruff `PLW0603`, `PLW2901`, `C4`, `PERF401`, `SIM`, `FURB` | which loops are stateful |
 | Exceptions | ruff `TRY201`, `TRY203`, `TRY301`, `BLE001`, `S110`, `S112` | whether an outcome was expected |
-| Names before comments | ruff `ERA001`, `N`, `FBT003` | a comment that restates code or tells history |
+| Names before comments | ruff `ERA001`, `N`, `FBT003` | a comment that restates code or tells history (code review) |
 | Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests | the layer of any other case |
-| Refactor what you touch | | what the change leaves behind |
+| Refactor what you touch | | what the change leaves behind (refactoring review, and the agent following the pull request) |
 | Short decisions, docs that scan | `tests/test_adr_refs.py`, `tests/test_docs.py` | whether a diagram is still right |
 
 **An exception** has a reason where it is listed: a ruff hit a `noqa` on its line; changed state, a changed parameter or output outside the controller an entry in `ALLOWED` (`tests/test_structure.py`), which fails once it is no longer needed. A new module goes in a layer of `LAYERS`, and on none of the lists for older code: the size ceilings and `ruff.toml`'s `UP031` lists only shrink. To split a module on those lists, first convert its `%` formatting in place and take it off the list, then move the code.
@@ -91,6 +91,8 @@ Claude Code then runs the plugin straight from `plugins/wiki/`, so **uncommitted
 `main` changes only through pull requests. CI (`.github/workflows/ci.yml`) runs lint and the tests, normally and with `--e2e`, on Linux and Windows (there with the tests' folder on the workspace's faster drive, TEMP left as it is); Claude reviews each pull request (`.github/workflows/claude-review.yml`).
 
 Once the review has no blocking finding open, its summary comment starts with a **reviewer guide** for the person who approves, in sections: the goal, a description of how the pull request reaches it, a table of the blast radius (`none`, `contributors`, `one source`, `all wikis`, `guard` or `irreversible`), the risk of a bug and the cost of maintenance, what to focus on, and a demo. A title or description that doesn't match the diff is a blocking finding, so the guide waits until it is fixed. It is written once and again only when a push changes it; until then the comment says the guide is unchanged or withheld. The guide is the review agent's reading of the diff, not a check: it says what it did not assess, and it never advises on merging. Why: `docs/adr.md`, 14.
+
+Once the guide is out, the **refactoring review** runs, a second job in the same workflow: it reads beyond the diff and posts one comment with at most three proposals where the change breaks a principle ("Principles", above). It runs once per pull request and never blocks. The agent following the pull request fixes the small ones and files the rest as `refactor` issues (`docs/agent-pr-flow.md`, "Following a pull request"). Why: `docs/adr.md`, 29.
 
 Lint must be clean before committing:
 
