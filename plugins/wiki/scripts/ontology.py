@@ -367,10 +367,10 @@ USAGE = "usage: {wiki} ontology check ['<page>'...] | show [<type>]"
 
 def _check(root: str, args: list[str]) -> int:
     import ontology_check  # it imports this module
-    return ontology_check.check(root, args)
+    return ontology_check.op_check(root, args)
 
 
-def _show(root: str, args: list[str]) -> int:
+def op_show(root: str, args: list[str]) -> int:
     model = load(root)
     if model is None:
         sourcelib.out(f"ontology: no {FILE}; nothing to show.")
@@ -385,7 +385,7 @@ def _show(root: str, args: list[str]) -> int:
 
 # Subcommand -> (the most arguments it takes, None for any number; its function of the root and them).
 COMMANDS: dict[str, tuple[int | None, Callable[[str, list[str]], int]]] = {
-    "check": (None, _check), "show": (1, _show)}
+    "check": (None, _check), "show": (1, op_show)}
 
 
 def _main(argv: list[str]) -> int:

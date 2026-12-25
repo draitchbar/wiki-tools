@@ -1,5 +1,5 @@
 """pagelib.py: the frontmatter reader (props, raw_props) as a table. The page
-list, slugs and links are lint's, tested through its report (test_lint)."""
+list and slugs are lint's, tested through its report (test_lint)."""
 
 import lint
 import pagelib
@@ -83,5 +83,4 @@ def test_raw_props():
 
 @pytest.mark.checks("pagelib/lint-shares-the-helpers")
 def test_lint_shares():
-    assert (lint.pages_of, lint.slug_of, lint.links_of, lint._key) == (
-        pagelib.pages_of, pagelib.slug_of, pagelib.links_of, pagelib._key)
+    assert (lint.pages_of, lint.slug_of, lint._key) == (pagelib.pages_of, pagelib.slug_of, pagelib._key)

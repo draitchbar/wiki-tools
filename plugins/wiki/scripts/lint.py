@@ -76,8 +76,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract
 import sourcelib
 from hookjson import lower
-from pagelib import _SP, _key, links_of, pages_of, slug_of
+from pagelib import _key, pages_of, slug_of
 from sourcelib import Die, git, read_text
+from wikitext import _SP, links_of
 
 STALE_DAYS = 90
 QUESTION_DAYS = 30

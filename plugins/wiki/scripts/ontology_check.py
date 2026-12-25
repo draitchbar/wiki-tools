@@ -33,6 +33,7 @@ import pagelib
 import sourcelib
 from ontology import FILE, STATUS_FIELD, Ontology, OntologyError
 from sourcelib import Die
+from wikitext import links_of
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -265,7 +266,7 @@ def _relations(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
             yield page.finding(RELATION, f"`{key}` is only the inverse name of `{inverses[key]}`: remove it here and "
                                          f"write `{inverses[key]}` on the other page")
         elif key in wiki.model.relations and (page.has(key) or raw.nested or raw.value.startswith("{")):
-            links = [pagelib.links_of(i) if _LINK_ITEM.fullmatch(i) else [] for i in raw.items]
+            links = [links_of(i) if _LINK_ITEM.fullmatch(i) else [] for i in raw.items]
             if raw.value or raw.nested or not all(links):
                 yield page.finding(RELATION, f'`{key}` must be a block list of quoted links: `{key}:`, then a line '
                                              f'`  - "[[<page>]]"` for each')
@@ -360,7 +361,7 @@ def _same_names(wiki: Wiki) -> Iterator[Finding]:
 def _superseded(wiki: Wiki, page: Page) -> tuple[str, ...]:
     """The other pages the page supersedes, by path."""
     slugs = [slug for key in page.values if _live(wiki.model, key, ("relation",)) == "supersedes"
-             for slug in pagelib.links_of("\n".join((page.raw[key].value, *page.raw[key].items)))]
+             for slug in links_of("\n".join((page.raw[key].value, *page.raw[key].items)))]
     targets = (wiki.by_slug.get(slug, ()) for slug in slugs)
     return tuple(dict.fromkeys(t[0].path for t in targets if len(t) == 1 and t[0].path != page.path))
 
@@ -538,7 +539,7 @@ def _named(root: str, args: Sequence[str], texts: Mapping[str, str]) -> set[str]
     return set(pages.values())
 
 
-def check(root: str, args: Sequence[str]) -> int:
+def op_check(root: str, args: Sequence[str]) -> int:
     """The findings for the pages in args, or without any for the whole wiki."""
     try:
         model = ontology.load(root)

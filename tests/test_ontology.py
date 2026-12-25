@@ -10,6 +10,7 @@ import ontology
 import pagelib
 import pytest
 import sourcelib
+import wikitext
 from ontology import OntologyError
 
 from conftest import TESTS, copytree, git, posix, recorded, write
@@ -454,5 +455,5 @@ def test_fixture_pages(model):
         assert all(props.get(n) for n in t.required) and set(props) <= model.allowed(t.name), path
         for name in (n for n in t.names if n in model.relations and n in props):
             assert raw[name].value == "" and all(i.startswith('"[[') and i.endswith(']]"') for i in raw[name].items), path
-            targets = pagelib.links_of("\n".join(props[name]))
+            targets = wikitext.links_of("\n".join(props[name]))
             assert {types[x] for x in targets} <= set(model.targets(name, t.name)), path
