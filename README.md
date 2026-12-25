@@ -149,7 +149,7 @@ Start `claude` or `copilot` in the wiki's folder. The commands are the same in b
 
 | Command | What it does |
 |---|---|
-| `/wiki:sync-status` | How stale each source is, and what to ingest next (also shown at session start) |
+| `/wiki:sync-status` | How stale each source is, and what to ingest next (also shown at session start, with a line when your clone is behind GitHub) |
 | `/wiki:add-source <type> [key]` | Add a source; you install the files it drafts with `wiki.py install-source-file`, in a separate terminal |
 | `/wiki:bind-reader <key>` | Bind a source to the reader (MCP server or connector) this agent uses |
 | `/wiki:ingest <source>` | Bring new material from a source into the pages; `all` does every due source in turn |
