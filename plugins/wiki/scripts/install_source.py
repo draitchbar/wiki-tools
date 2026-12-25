@@ -271,7 +271,7 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # d
     except sourcelib.BindingMixError as e:  # the wiki's bindings, not a bug
         sourcelib.err("install-source-file: %s" % e)
         miss, blocked, rc = None, [], 1
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  # the file is installed: a bug in the settings check is reported, the rest still runs
         sourcelib.err("sourcelib: internal error: %s: %s" % (type(e).__name__, e))
         miss, blocked = None, []
     lists: dict[str, list[str]] = {}
@@ -428,9 +428,8 @@ def terminal(target_arg: str, file: str | None, plugin: str) -> int:  # noqa: C9
 
 
 def _main(argv: list[str]) -> int:
-    plugin = contract.PLUGIN
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = sourcelib.native(argv[1]), argv[2:]
+    given, argv = contract.plugin_arg(argv)
+    plugin = contract.PLUGIN if given is None else sourcelib.native(given)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     if op == "target" and len(args) == 1:
         parse_target(args[0], plugin)

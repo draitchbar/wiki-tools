@@ -277,12 +277,13 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
     jobs = _ask(r, op, cites)
     bad, wide, kinds = 0, 0, Counter[str]()
     for c, asked, pc in jobs:
-        try:
-            if asked is None or isinstance(pc, str):
-                raise Refused(str(pc))
-            res, ok, over = asked.judge(pc)
-        except Refused as e:
-            res, ok, over = str(e), False, False
+        if asked is None or isinstance(pc, str):
+            res, ok, over = str(pc), False, False
+        else:
+            try:
+                res, ok, over = asked.judge(pc)
+            except Refused as e:
+                res, ok, over = str(e), False, False
         bad += not ok
         kind = re.split("[ :]", res, maxsplit=1)[0]
         kinds[kind] += 1

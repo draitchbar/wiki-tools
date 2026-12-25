@@ -767,10 +767,8 @@ OPS: dict[str, Callable[[Wiki, list[str]], int]] = {"list": op_list, "show": op_
 
 
 def _main(argv: list[str]) -> int:
-    plugin = contract.PLUGIN
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = argv[1], argv[2:]
-    plugin = sourcelib.native(plugin)
+    given, argv = contract.plugin_arg(argv)
+    plugin = sourcelib.native(contract.PLUGIN if given is None else given)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     w = Wiki(plugin)
     fn = OPS.get(op)

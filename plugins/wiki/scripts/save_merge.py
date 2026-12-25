@@ -128,7 +128,7 @@ def resolve_file(path: str, full: str, data: bytes,
     when the file is left as git left it (also when the rules fail)."""
     try:
         r = merge_rules.resolve(path, data, *sides)
-    except Exception as e:  # a bug in a rule never stops the merge's report
+    except Exception as e:  # noqa: BLE001  # a bug in a rule never stops the merge's report
         return None, ["warning: couldn't apply the merge rules to %s (%s); resolve it by hand"
                       % (path, type(e).__name__)]
     if r is None or not write(full, r.data):
@@ -162,7 +162,7 @@ def stage(g: save.Git, paths: list[str]) -> str | None:
     nul = "".join(p + "\0" for p in paths).encode("utf-8", "surrogateescape")
     try:
         r = g.run("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul", input=nul)
-    except Exception as e:  # git couldn't be started (a Refused, maybe of a second copy of save)
+    except Exception as e:  # noqa: BLE001  # only a warning: git couldn't be started (a Refused, maybe of a second copy of save)
         why = str(getattr(e, "reason", "") or "%s: %s" % (type(e).__name__, e))
     else:
         if r.returncode == 0:

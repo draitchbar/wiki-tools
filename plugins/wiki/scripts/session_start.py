@@ -191,7 +191,7 @@ def invalid() -> str:
         root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
         keys = sourcelib.words(contract.instances(root)) if root else []
         bad = [k for k in keys if not sourcelib.quietly(reader_checks.validate_instance, root, k, contract.PLUGIN)[0]]
-    except Exception as e:  # a hook: say it, but never fail the session start
+    except Exception as e:  # noqa: BLE001  # a hook: say it, but never fail the session start
         return "Source instance check: internal error: %s: %s\n" % (type(e).__name__, e)
     if not bad:
         return ""
@@ -215,7 +215,7 @@ def cloud_stop() -> str:
     try:
         root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
         top = sourcelib.toplevel(root) if root and os.path.isfile(root + "/raw/sync-log.md") else ""
-    except Exception:  # not a confirmed wiki
+    except Exception:  # noqa: BLE001  # a hook: not a confirmed wiki, so no stop line
         return ""
     if not top:
         return ""
@@ -224,7 +224,7 @@ def cloud_stop() -> str:
         if c.on:
             return ""
         why = c.why
-    except Exception as e:  # a hook: a soft stop, never a failure
+    except Exception as e:  # noqa: BLE001  # a hook: a soft stop, never a failure
         why = "the setting could not be read: %s" % type(e).__name__
     return ("Cloud sessions are off for this wiki (%s). Do no wiki work in this session: stop and tell the "
             "user. Cloud sessions are turned on in a local session (%s); a new cloud session then picks it up.\n"

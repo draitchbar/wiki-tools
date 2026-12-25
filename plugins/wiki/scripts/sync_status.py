@@ -141,12 +141,7 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
     if keys:
         manual = " " + "".join(k + " " for k in sourcelib.manual_keys(root))
     research = " "
-    idir = contract.instance_dir(root)
-    for k in keys:
-        try:
-            c = contract.contract(root, contract.field("%s/%s.md" % (idir, k), "type"), plugin)
-        except contract.ContractError:
-            continue
+    for k, _, c in sourcelib.contracts_of(root, plugin, keys):
         if contract.field(c, "mode") == "research":
             research += k + " "
 
@@ -307,7 +302,7 @@ def _unsaved(root: str) -> str | None:
     """unsaved_line, but never a failure: anything unexpected prints nothing."""
     try:
         return unsaved_line(root)
-    except Exception:
+    except Exception:  # noqa: BLE001  # part of a hook: no unsaved line, never a failed session start
         return None
 
 
@@ -320,9 +315,8 @@ def project_root(project_dir: str, cwd: str) -> str:
 
 
 def _main(argv: list[str]) -> int:
-    plugin = contract.PLUGIN
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin = sourcelib.native(argv[1])
+    given, _ = contract.plugin_arg(argv)
+    plugin = contract.PLUGIN if given is None else sourcelib.native(given)
     note = plugin_note(plugin)
     if note:
         sourcelib.out(note)
@@ -341,7 +335,7 @@ def _main(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     try:
         rc = _main(argv)
-    except Exception as e:  # a hook: say it, but never fail the session start
+    except Exception as e:  # noqa: BLE001  # a hook: say it, but never fail the session start
         sys.stdout.flush()
         sourcelib.out("sync-status: internal error: %s: %s" % (type(e).__name__, e))
         rc = 0

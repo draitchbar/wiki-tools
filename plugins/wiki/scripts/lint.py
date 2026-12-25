@@ -341,13 +341,7 @@ def report(root: str, plugin: str | None,  # noqa: C901, PLR0912, PLR0915  # doc
     keys = contract.instances(root)
     if keys:
         pre = set(sourcelib.manual_keys(root))
-        idir = contract.instance_dir(root)
-        for k in keys:
-            try:
-                c = contract.contract(root, contract.field("%s/%s.md" % (idir, k), "type"), plugin)
-            except contract.ContractError:
-                continue
-            pre.add(contract.field(c, "cite_prefix"))
+        pre.update(contract.field(c, "cite_prefix") for _, _, c in sourcelib.contracts_of(root, plugin, keys))
         prefixes = [lower(x) for x in sorted(pre, key=_key) if x]
         for p in pages:
             for item in contract.list_(wiki + "/" + p, "sources"):
@@ -507,9 +501,8 @@ def wiki_root() -> str:
 
 
 def _main(argv: list[str]) -> int:
-    plugin = contract.PLUGIN
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = sourcelib.native(argv[1]), argv[2:]
+    given, argv = contract.plugin_arg(argv)
+    plugin = contract.PLUGIN if given is None else sourcelib.native(given)
     root = wiki_root()
     if not os.path.isdir(root + "/wiki"):
         sourcelib.out("lint: no wiki/ folder in %s; this wiki does not use the raw/wiki layout." % root)

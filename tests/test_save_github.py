@@ -275,6 +275,20 @@ def test_non_utf8_path(wk, run):
     assert r.err.startswith(b"save: refused: these changes need your permission: bad\xff.md\n"), r
 
 
+@pytest.mark.parametrize("gh, reply, why", [
+    pytest.param(None, None, "gh isn't installed", id="save/unattended-pr-no-gh"),
+    pytest.param("gh", {"number": 7}, "no html_url in the reply", id="save/unattended-pr-no-url"),
+    pytest.param("gh", [], "no html_url in the reply", id="save/unattended-pr-not-an-object"),
+])
+def test_unattended_pr_not_opened(gh, reply, why, monkeypatch, capsys):
+    monkeypatch.setattr(shutil, "which", lambda _name: gh)
+    monkeypatch.setattr(save, "gh_json", lambda *_a, **_k: reply)
+    monkeypatch.setattr(save, "_later", [])
+    save.open_pr(stub_git(), GH_URL, "claude/x", "main", ["CLAUDE.md"])
+    assert save._later == ["warning: no draft pull request opened (%s); open one for claude/x into main" % why]
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.checks("save/unattended-pr-fails")
 def test_unattended_pr_error(monkeypatch, capsys):
     """A pull request that can't be opened is a warning, never a failure:

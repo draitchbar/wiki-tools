@@ -395,7 +395,15 @@ def is_form(rule: str) -> bool:
     return bool(_FORM.match(rule) or _MARK.search(rule))
 
 
-# Command line, for the tests.
+# Command line: --plugin for every command that takes it, the rest for the tests.
+
+def plugin_arg(argv: list[str]) -> tuple[str | None, list[str]]:
+    """A command's arguments without a leading `--plugin DIR`: DIR as given,
+    None without one (the caller's default is PLUGIN), and the rest."""
+    if argv[:1] == ["--plugin"] and len(argv) > 1:
+        return argv[1], argv[2:]
+    return None, argv
+
 
 def _out(lines: list[str]) -> None:
     for s in lines:
@@ -403,9 +411,7 @@ def _out(lines: list[str]) -> None:
 
 
 def _cli(argv: list[str]) -> int:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md, 22
-    plugin: str | None = None
-    if argv[:1] == ["--plugin"] and len(argv) > 1:
-        plugin, argv = argv[1], argv[2:]
+    plugin, argv = plugin_arg(argv)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     if op == "field" and len(args) == 2:
         if not _FIELD_KEY.fullmatch(args[1]):

@@ -442,10 +442,11 @@ def _main(argv: list[str]) -> int:
     if argv not in ([], ["--write"]):
         sourcelib.err("usage: wiki.py copilot-allows [--write]")
         return 2
+    if any(os.environ.get(v) for v in SESSION_VARS):
+        sourcelib.err("copilot-allows: run this in a terminal outside Claude Code and Copilot CLI; it writes "
+                      "Copilot's saved approvals.")
+        return 2
     try:
-        if any(os.environ.get(v) for v in SESSION_VARS):
-            raise Die("run this in a terminal outside Claude Code and Copilot CLI; it writes Copilot's "
-                      "saved approvals.")
         return run(wiki_root(), C.PLUGIN, argv == ["--write"])
     except Die as e:
         sourcelib.err("copilot-allows: %s" % e)
