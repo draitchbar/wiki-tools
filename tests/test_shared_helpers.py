@@ -1,5 +1,5 @@
 """The helpers the scripts share: lower() in hookjson.py (the
-guard's lean import), plugin_arg() in contract.py, read_text(), git(),
+guard's lean import), plugin_arg() in contract.py, read_text(), replace_file(), git(),
 git_out(), toplevel(), contracts_of() and the one main (run_main, Die,
 home, cache_dir) in sourcelib.py; and a check that no script defines its
 own copy again. And conftest.py's own shared
@@ -71,6 +71,51 @@ def test_read_text(tmp_path):
     assert t.encode("utf-8", "surrogateescape") == b"a\r\nb\xff\n"
     assert sourcelib.read_text(str(tmp_path / "missing")) == ""
     assert sourcelib.read_text(str(tmp_path)) == ""
+
+
+@pytest.mark.checks("shared/replace-file")
+def test_replace_file(tmp_path, monkeypatch):
+    p = write(tmp_path / "f", "old\n")
+    p.chmod(0o640)
+    sourcelib.replace_file(str(p), b"a\r\n\xff", ".t-")
+    assert p.read_bytes() == b"a\r\n\xff"
+    monkeypatch.chdir(tmp_path)
+    sourcelib.replace_file("new", b"n", ".t-")  # no folder part: the current folder
+    assert (tmp_path / "new").read_bytes() == b"n"
+    assert sorted(os.listdir(tmp_path)) == ["f", "new"]
+    if not IS_WIN:
+        assert [stat.S_IMODE((tmp_path / n).stat().st_mode) for n in ("f", "new")] == [0o640, 0o600]
+
+
+@pytest.mark.checks("shared/replace-file-fails")
+@pytest.mark.parametrize("step", ["fdopen", "stat", "chmod", "replace"])
+def test_replace_file_fails(tmp_path, monkeypatch, step):
+    """A failed step on a read-only file: the file as it was, no temporary
+    file left, also where a read-only file can't be deleted (Windows)."""
+    p = write(tmp_path / "f", "old\n")
+    p.chmod(stat.S_IREAD)
+    real_unlink, real_step, real_stat = os.unlink, getattr(os, step), os.stat
+
+    def unlink(f, *, dir_fd=None):
+        if not real_stat(f).st_mode & stat.S_IWRITE:
+            raise PermissionError(13, "Access is denied")
+        real_unlink(f, dir_fd=dir_fd)
+
+    def fail(f, *args, **kw):
+        if step == "fdopen":
+            os.close(f)
+        elif step == "stat" and f != str(p):
+            return real_step(f, *args, **kw)
+        raise PermissionError(13, "refused")
+    with monkeypatch.context() as m:
+        m.setattr(os, "unlink", unlink)
+        m.setattr(os.path, "exists", lambda f: True)
+        m.setattr(os, step, fail)
+        with pytest.raises(PermissionError, match="refused"):
+            sourcelib.replace_file(str(p), b"new\n", ".t-")
+    assert os.listdir(tmp_path) == ["f"]
+    assert p.read_bytes() == b"old\n" and not p.stat().st_mode & stat.S_IWRITE
+    p.chmod(0o600)
 
 
 @pytest.mark.checks("shared/git")
@@ -648,9 +693,9 @@ def test_no_copies():
     clean_env and CONFIG), nor written out inline. Who may import whom:
     test_structure.py."""
     own = {"hookjson.py": {"lower"}, "contract.py": {"plugin_arg"}, "wiki_settings.py": {"clean_env", "CONFIG"},
-           "sourcelib.py": {"read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
+           "sourcelib.py": {"read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
                             "contracts_of"}}
-    shared = {"lower", "_text", "read_text", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
+    shared = {"lower", "_text", "read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
               "clean_env", "CONFIG", "plugin_arg", "contracts_of"}
     # guard.py refuses --plugin; sources.py's one loop goes over types, not instances.
     inline = {"contract.py": ["plugin_arg"], "guard.py": ["plugin_arg"], "sourcelib.py": ["contracts_of"],

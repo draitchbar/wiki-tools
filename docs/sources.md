@@ -101,7 +101,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 
 - **Linux and Windows** need the same.
 - **The readers are examples.** Another one with the same operations works too. The full list for a type is under **Caveats** in its contract, `plugins/wiki/sources/<type>/SOURCE.md`.
-- **The tables of tested readers:** **tested** means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded; **no**, that it can't run there. The runs, with dates and versions: [`tests/live/results.md`](../tests/live/results.md).
+- **The tables of tested readers:** ✅ means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded; **no**, that it can't run there. The runs, with dates and versions: [`tests/live/results.md`](../tests/live/results.md).
 - **A cloud session** also needs the wiki's [cloud setting](setup.md#cloud-sessions). Which sources run there: [cloud/SETUP.md](../plugins/wiki/cloud/SETUP.md).
 
 ### Connect a claude.ai connector
@@ -146,14 +146,14 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| none needed | Claude Code | tested | not tested | not tested |
-| none needed | Copilot CLI | tested | not tested | no |
+| none needed | Claude Code | ✅ | not tested | not tested |
+| none needed | Copilot CLI | ✅ | not tested | no |
 
 **Set up:** nothing. `raw` is built in and its name is reserved, so don't run `/wiki:add-source` for it. Put files in `raw/` and type `/wiki:ingest raw`.
 
 **Limits**
 
-- **Scanned PDFs** need OCR, which runs on Linux only ([Known issues](setup.md#known-issues)).
+- **Scanned PDFs** need OCR, which runs on Linux only ([Prerequisites](setup.md#prerequisites)). On Windows, ingest a new scan on Linux first, or Claude reads its pages as images.
 - **In a cloud session** only what is committed is there: Markdown, text and `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay on your machine.
 
 ### local-folder
@@ -162,8 +162,8 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own script | Claude Code | tested | not tested | no |
-| the type's own script | Copilot CLI | tested | not tested | no |
+| the type's own script | Claude Code | ✅ | not tested | no |
+| the type's own script | Copilot CLI | ✅ | not tested | no |
 
 **Set up:** the steps in [Adding a source](#adding-a-source). Give the absolute path of the folder on each machine that uses the wiki.
 
@@ -179,7 +179,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own scripts | Claude Code | tested | not tested | no |
+| the type's own scripts | Claude Code | ✅ | not tested | no |
 | the type's own scripts | Copilot CLI | partly | not tested | no |
 
 **Partly:** a long fetch has not been seen to its end.
@@ -210,8 +210,8 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
 | Gmail (claude.ai connector) | Claude Code | partly | partly | partly |
-| `google_gmail` (Google's MCP server) | Claude Code | not tested | tested | no |
-| `google_gmail` (Google's MCP server) | Copilot CLI | tested | partly | no |
+| `google_gmail` (Google's MCP server) | Claude Code | not tested | ✅ | no |
+| `google_gmail` (Google's MCP server) | Copilot CLI | ✅ | partly | no |
 
 **Partly:** the connector without an attachment, an HTML-only mail or a scheduled cloud run; Copilot CLI on Linux without an ingest.
 
@@ -240,7 +240,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| `google_drive` (Google's MCP server) | Claude Code | tested | partly | no |
+| `google_drive` (Google's MCP server) | Claude Code | ✅ | partly | no |
 | `google_drive` (Google's MCP server) | Copilot CLI | partly | partly | no |
 | Google Drive (claude.ai connector) | Claude Code | not tested | partly | not yet |
 
@@ -270,8 +270,8 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| Microsoft 365 (claude.ai connector) | Claude Code | tested | not tested | partly |
-| Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI | tested | not tested | no |
+| Microsoft 365 (claude.ai connector) | Claude Code | ✅ | not tested | partly |
+| Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI | ✅ | not tested | no |
 
 **Partly:** listing and reading in a cloud session, not an ingest.
 
@@ -309,8 +309,8 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| Atlassian MCP (claude.ai connector) | Claude Code | tested | not tested | tested |
-| Atlassian's MCP server, `/v2/mcp` | Copilot CLI | tested | not tested | no |
+| Atlassian MCP (claude.ai connector) | Claude Code | ✅ | not tested | ✅ |
+| Atlassian's MCP server, `/v2/mcp` | Copilot CLI | ✅ | not tested | no |
 
 **Set up in Claude Code**
 
@@ -344,7 +344,7 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| `onenote` plugin (MCP server) | Claude Code | tested, work account | tested, personal account | tested, work account |
+| `onenote` plugin (MCP server) | Claude Code | ✅, work account | ✅, personal account | ✅, work account |
 | `onenote` plugin (MCP server) | Copilot CLI | partly, work account | not tested | no |
 
 **Partly:** an ingest ran, but had no page to fetch.
@@ -372,8 +372,8 @@ More on the binding: [OneNote reader](#onenote-reader).
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| `proton` plugin (MCP server) | Claude Code | tested | partly | no |
-| `proton` plugin (MCP server) | Copilot CLI | tested | not tested; the plugin doesn't claim it yet | no |
+| `proton` plugin (MCP server) | Claude Code | ✅ | partly | no |
+| `proton` plugin (MCP server) | Copilot CLI | ✅ | not tested; the plugin doesn't claim it yet | no |
 
 **Partly:** an ingest ran, but had no file to download.
 

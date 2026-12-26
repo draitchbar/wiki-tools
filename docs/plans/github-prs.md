@@ -242,7 +242,7 @@ No phase changes a format a later one needs: parameters, state lines, the Cite f
 
 | Rule | Change | Alternative that keeps it |
 |---|---|---|
-| ADR 4, wrapperlib's interface | Grows from path and instance checks to starting a program by path and picking a gh account (six names) | Design A: copy the ~60 lines into `sources/github-prs/` with a parity test against `gitrepo.py`; two copies to keep in step (the engineering-principles plan's duplication check would flag them) |
+| ADR 4, wrapperlib's interface | Grows from path and instance checks to starting a program by path and picking a gh account (six names) | Design A: copy the ~60 lines into `sources/github-prs/` with a parity test against `gitrepo.py`; two copies to keep in step (the refactoring review, `docs/adr.md`, 29, would flag them) |
 | ADR 2 ("hosts aren't sources") | `wrapperlib` names the `gh` CLI for account handling, a host helper beside `save.py`'s, not a reader | Same alternative |
 | ADR 2, read-only wrappers | A wrapper may send a POST only as a GraphQL request whose query text is a constant in the wrapper, checked by a test | None workable: REST has no resolved flag, so it fails the owner's evidence requirement (review r2 n7) |
 

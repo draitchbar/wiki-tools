@@ -23,7 +23,7 @@ flowchart TD
   guard["guard: guard.py"]
   copilot["guard, Copilot: guard_copilot.py"]
   contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
   entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
 ```
 
@@ -106,6 +106,7 @@ plugins/wiki/
     ontology_migrate.py           `ontology migrate`: rewrites and moves pages, and renames templates, after a change of the model (only with --apply, only what git can give back); ontology_migrate_model.py plans it, ontology_migrate_links.py finds the links a move breaks, ontology_migrate_view.py holds the output text
     query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); `--summary` counts types and keys, and names the keys it can't read; the view holds the output text
     wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
+    wiki_check_model.py, wiki_check_view.py  wiki-check's rules with their wording, from files' texts and other modules' answers to findings, and the report's form; pure
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch
     merge_rules.py                the pure rules that resolve conflict hunks in raw/sync-log.md, wiki/index.md and page frontmatter dates (docs/adr.md, 27)
     save_merge.py                 save.py's git glue for those rules (read, write, stage) and for the `commit:` lines of a permission refusal

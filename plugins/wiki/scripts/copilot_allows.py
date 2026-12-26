@@ -48,7 +48,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from types import ModuleType
 from typing import Any, NoReturn
 
@@ -346,28 +345,19 @@ def write(path: str, old: bytes | None, data: dict[str, Any]) -> None:
     """data to path atomically, the old bytes kept in <path>.bak, both with
     the old file's mode (a new file: mkstemp's, owner only); Die naming the
     file when the system refuses a step, the temp file removed."""
-    tmp = ""
     try:
-        mode: int | None = None
         if old is not None:
             mode = os.stat(path).st_mode & 0o7777
             with open(path + ".bak", "wb") as fh:
                 fh.write(old)
             os.chmod(path + ".bak", mode)
-        fd, tmp = tempfile.mkstemp(prefix=FILE + ".", suffix=".tmp", dir=os.path.dirname(path))
         # Copilot's own layout isn't recorded (values hidden): two-space
         # indent and a final newline, which json.loads reads the same.
-        with os.fdopen(fd, "wb") as fh:
-            fh.write((json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
-        if mode is not None:
-            os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        sourcelib.replace_file(path, text.encode("utf-8"), FILE + ".")
     except OSError as e:
         raise Die("can't write %s (%s); it is unchanged. Is Copilot holding it, or the folder read-only?"
                   % (path, e.strerror or e)) from None
-    finally:
-        if tmp and os.path.exists(tmp):
-            os.unlink(tmp)
 
 
 def run(root: str, plugin: str, do_write: bool) -> int:

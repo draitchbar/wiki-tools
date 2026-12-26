@@ -51,11 +51,13 @@ import sys
 # -I leaves this folder off sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import contextlib
 import datetime
 import difflib
 import json
 import re
 import subprocess
+import tempfile
 from typing import NamedTuple
 
 import contract
@@ -182,6 +184,23 @@ def read_text(path: str) -> str:
             return fh.read().decode("utf-8", errors="surrogateescape")
     except OSError:
         return ""
+
+
+def replace_file(path: str, data: bytes, prefix: str) -> None:
+    """data to path whole or not at all (OSError), through a temporary file
+    <prefix>*.tmp beside it, with the old file's mode (a new file: owner only)."""
+    fd, tmp = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):  # Windows doesn't delete a read-only file
+            os.chmod(tmp, 0o600)
+        with contextlib.suppress(OSError):  # gone, unless a step failed
+            os.unlink(tmp)
 
 
 def git(root: str | None, *args: str) -> tuple[int, str]:

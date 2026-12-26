@@ -35,5 +35,5 @@ max-complexity = 10
 "scripts/pii_check.py" = ["T20", "UP031"]  # stand-alone: prints its own report
 # From before UP031: % formatting stays. A new module goes on neither list;
 # names only leave them.
-"plugins/wiki/scripts/{cloud_update,copilot_allows,decode_download,expand_saved,file_snapshot,install_source,merge_rules,ocr,reader_checks,readers,save,save_merge,session_start,sourcelib,sources,sync_status,wiki_check,wiki_settings,wrapperlib}.py" = ["UP031"]
+"plugins/wiki/scripts/{cloud_update,copilot_allows,decode_download,expand_saved,file_snapshot,install_source,merge_rules,ocr,reader_checks,readers,save,save_merge,session_start,sourcelib,sources,sync_status,wiki_settings,wrapperlib}.py" = ["UP031"]
 "plugins/wiki/sources/{codebase/gh,codebase/git,codebase/gitcite,codebase/gitgrep,codebase/gitrepo,local-folder/read}.py" = ["UP031"]

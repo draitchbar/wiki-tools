@@ -19,12 +19,9 @@ written page has errors; 2 for bad usage.
 
 from __future__ import annotations
 
-import contextlib
 import os
-import shutil
 import stat
 import sys
-import tempfile
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -126,20 +123,6 @@ def _move(root: str, old: str, new: str) -> str:
     return "`git mv` failed: is the file open, or another git command running (`.git/index.lock`)?" if rc else ""
 
 
-def _replace(path: str, text: str) -> None:
-    """text to the file, whole or not at all, with its mode."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".ontology-migrate-")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(text.encode("utf-8", errors="surrogateescape"))
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    finally:
-        with contextlib.suppress(OSError):  # gone, unless the replace failed
-            os.chmod(tmp, stat.S_IREAD | stat.S_IWRITE)  # Windows doesn't delete a read-only file
-            os.unlink(tmp)
-
-
 def _why_unwritten(path: str, error: OSError) -> str:
     try:
         is_read_only = not os.stat(path).st_mode & stat.S_IWRITE
@@ -157,7 +140,8 @@ def _write(root: str, change: Change) -> str:
         return why
     if change.after != change.before:
         try:
-            _replace(f"{root}/{change.target}", change.after)
+            sourcelib.replace_file(f"{root}/{change.target}", change.after.encode("utf-8", errors="surrogateescape"),
+                                   ".ontology-migrate-")
         except OSError as e:
             moved = f"moved to `{change.target}`, but " if is_moved else ""
             return f"{moved}can't be written ({_why_unwritten(f'{root}/{change.target}', e)}): run this again"
