@@ -6,7 +6,7 @@ The limits and the shared `main` (phases 1 and 2) are built: `docs/adr.md`, 22 a
 
 Each split follows phase 2's boundary: the pieces are core functions that return findings, and the report wording stays in the command's output layer.
 
-Items 1 and 2 are built, as part of [the engineering principles](engineering-principles.md): `wiki_check.py` and `lint.py`, each with a `_model.py` and a `_view.py`. Item 3 is left.
+Items 1 and 2 are built: `wiki_check.py` and `lint.py`, each with a `_model.py` and a `_view.py`. Item 3 is left.
 
 In this order, one pull request each or a few together:
 1. `wiki_check.py` `Check.run`: one function per numbered step; `checks` calls them in order. Built.
