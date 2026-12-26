@@ -485,7 +485,7 @@ def test_usage(args, typed, cli):
 @pytest.mark.checks("query/value-from-file")
 def test_at_file(wiki, cli, ask):
     write(wiki / "work" / "q.txt", "Jane Doe (supplier) & co.\n")
-    assert ask(wiki, "--page", "@work/q.txt")  == "no page named 'Jane Doe (supplier) & co.'\n" + MAY_BE_JANE
+    assert ask(wiki, "--page", "@work/q.txt") == "no page named 'Jane Doe (supplier) & co.'\n" + MAY_BE_JANE
     write(wiki / "work" / "w.txt", "role:sales contact\n")
     assert ask(wiki, "--where", "@work/w.txt").startswith("- [[jane-doe]] (person)")
     write(wiki / "work" / "w.txt", "role\n")
