@@ -18,7 +18,6 @@ How to install wiki-tools on a machine, set up a wiki, and turn on its optional 
   - [Cloud sessions](#cloud-sessions)
     - [Setup script](#setup-script)
     - [Environment variables](#environment-variables)
-- [Known issues](#known-issues)
 - [What was tested](#what-was-tested)
 
 What each source needs (Gmail, Teams, Jira and so on) is on the sources page: [Setting up each source](sources.md#setting-up-each-source).
@@ -35,8 +34,8 @@ What each source needs (Gmail, Teams, Jira and so on) is on the sources page: [S
 | Git | every wiki | [git](https://git-scm.com/downloads) | [Git for Windows](https://git-scm.com/downloads/win) |
 | Python 3.11 or later | every wiki | `python3`, from your distribution or [python.org](https://www.python.org/downloads/) | [python.org](https://www.python.org/downloads/windows/), with its `py` launcher |
 | PowerShell 7.x | Copilot CLI on Windows | not needed | [PowerShell](https://github.com/PowerShell/PowerShell#get-powershell) |
-| GitHub CLI, `gh` (optional) | [the wiki on GitHub](#optional-the-wiki-on-github), [Saving](#saving) there, a codebase's pull requests and issues | [gh](https://github.com/cli/cli#installation) | the same |
-| OCR (optional) | scanned PDFs | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF#installation) and Tesseract | none, see [Known issues](#known-issues) |
+| GitHub CLI, `gh` (optional) | [the wiki on GitHub](#optional-the-wiki-on-github), [Saving](#saving) there; `/wiki:research` on a [`codebase`](sources.md#codebase) source, only to read its pull requests and issues | [gh](https://github.com/cli/cli#installation) | the same |
+| OCR (optional) | scanned PDFs | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF#installation) and Tesseract | none: OCR runs on Linux only |
 
 - **Python** needs only its standard library. On Windows the hooks start it as `py -3`, so the launcher must be there. For Copilot CLI alone, the Python install manager works too: it also provides `py`.
 - **Git Bash,** part of Git for Windows, runs Claude Code's hooks and a wiki's own local `.sh` source types. Copilot CLI doesn't need it.
@@ -83,21 +82,26 @@ copilot plugin update wiki@wiki-tools
 
 Then restart `copilot`. A marketplace added from a clone's folder is loaded live, so there is nothing to update.
 
-**Which copy does a session run?** The session context says, in two lines: `Wiki guard: active (<commit>)` and, below it, `Plugin root: '<folder>'`. The folder always tells; the commit is there only when the plugin can work it out.
+**Which copy does a session run?** The plugin gives Claude or Copilot two lines at the session start; they aren't shown to you. To see them, ask in the wiki's session:
+
+```
+Show the "Wiki guard: active" and "Plugin root" lines from your session context.
+```
+
+The answer looks like this:
+
+```
+Wiki guard: active (<commit>)
+Plugin root: '<folder>'
+```
+
+No such lines means the plugin didn't load, so the guard isn't running. Otherwise the folder tells which copy it is; the commit is there only when the plugin can work it out:
 
 | Plugin root | Commit shown | Which copy it is |
 |---|---|---|
 | under `~/.claude/plugins/cache/` | when the folder is named after one, else `unknown` | Claude Code's |
 | under `~/.copilot/installed-plugins/` | `unknown` | Copilot's own, installed from GitHub |
 | a clone's `plugins/wiki/` | the clone's | the clone |
-
-**On a machine with both clients:**
-
-- Copilot may run Claude Code's copy. This was seen in a wiki that enables the plugin and has it installed by Claude Code.
-- There, the Claude Code update updates both clients, and `copilot plugin update` changes nothing.
-- If the clients run different copies, keep them about as new. An older copy reads a binding's newer forms as broken. `/wiki:bind-reader` prints the update lines.
-
-**Automatic updates** are off by default for a marketplace like this one. In Claude Code, turn them on in `/plugin`, tab Marketplaces.
 
 ## Git and GitHub
 
@@ -125,7 +129,11 @@ Do this once `/wiki:init` has set up the wiki and made its first commit. You nee
    gh repo create <org>/<wiki> --private --source=. --remote=origin --push
    ```
    Keep it private. A wiki is meant for you alone or a chosen group of contributors, never for everyone.
-2. **Add the ruleset.** Save this as `ruleset.json`, outside the wiki, or delete it afterwards:
+2. **Add the ruleset,** in the repository's settings or from the terminal.
+
+   **In the settings:** Settings → Rules → Rulesets → New ruleset → New branch ruleset. Set the enforcement status to Active, leave the bypass list empty, add the default branch as target, and choose "Restrict deletions" and "Block force pushes".
+
+   **From the terminal:** save this as `ruleset.json`, outside the wiki, or delete it afterwards:
    ```json
    {
      "name": "protect-default-branch",
@@ -273,43 +281,7 @@ What was tested: [What was tested](#what-was-tested).
 
 #### The settings file
 
-`.claude/settings.json` in the wiki is the plugin's `templates/project-settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Bash(git status *)",
-      "Bash(git diff *)",
-      "Bash(git log *)",
-      "Bash(git add *)",
-      "Bash(git commit *)",
-      "Bash(pdftotext *)",
-      "Read(~/.cache/wiki-sources/**)"
-    ],
-    "deny": [
-      "Bash(git push *)"
-    ]
-  },
-  "enabledPlugins": {
-    "wiki@wiki-tools": true
-  },
-  "extraKnownMarketplaces": {
-    "wiki-tools": {
-      "source": {
-        "source": "github",
-        "repo": "draitchbar/wiki-tools"
-      }
-    }
-  }
-}
-```
-
-With a clone of wiki-tools, you can copy it instead of downloading it (`Copy-Item` in PowerShell):
-
-```bash
-cp <wiki-tools>/plugins/wiki/templates/project-settings.json .claude/settings.json
-```
+`.claude/settings.json` in the wiki starts as a copy of the plugin's [settings template](../plugins/wiki/templates/project-settings.json).
 
 - **`enabledPlugins`** turns on Copilot's disabled install, in this wiki only. A repository's value overrides the user's for the same plugin.
 - **`extraKnownMarketplaces`** lets Claude Code on a fresh machine load the plugin from the wiki's settings alone. Copilot ignored this key when checked.
@@ -435,135 +407,34 @@ Both together look like this. Keep only the sections you want:
 - **You write and commit it.** The guard keeps a session from writing the file; Claude shows you the content.
 - **Only the committed file counts.** A change in the working tree doesn't take effect until you commit it, and a save refuses while the two differ.
 - **Git must not ignore it.** If it does, add `!.claude/settings.wiki.json` to `.gitignore`. `/wiki:init` writes the line into new wikis.
-- **A later change** to any section needs your permission before a save pushes it ([What a save pushes](#what-a-save-pushes)).
+- **A later change** to any section needs your permission before a save pushes it ([Saving](#saving)).
 - **Other top-level keys** are left for later features.
 
 ### Saving
 
-With saving on, Claude saves the wiki's commits to its remote with `/wiki:save`. A scheduled `/wiki:ingest … --unattended` brings in the remote's changes at its start and saves at its end.
+With saving on, Claude saves the wiki's commits to its remote: when you type `/wiki:save`, and at the end of an `--unattended` ingest. A script does the push, never forced, and only to the URL and branch in the settings file. Claude itself never runs `git push`.
 
-Claude still never runs `git push`. The script `wiki.py save` (`{wiki} save`) pushes, never forced, and only to the default branch at the URL pinned in the committed settings file ([decision 18](adr.md)).
+Turn it on for a wiki that runs in a cloud session: commits that aren't pushed are lost with the session's machine.
 
-Turn it on for a wiki that runs in a cloud session. An idle cloud VM is thrown away, with every commit not pushed.
+**Turn it on.** `/wiki:init` walks you through these steps:
 
-To turn it on, follow these steps, or run `/wiki:init` in the wiki: its check mode walks you through them.
+1. **Push the default branch once yourself.** On GitHub: [Optional: the wiki on GitHub](#optional-the-wiki-on-github).
+2. **Protect that branch against force pushes and deletion.** On GitHub this is the ruleset, and every save checks it with `gh`. On another host, set its branch protection yourself; a save can't check it.
+3. **An older wiki only:** add `!.claude/settings.wiki.json` to `.gitignore` and `wiki/log.md merge=union` to `.gitattributes`.
+4. **Add the `save` section** to `.claude/settings.wiki.json`, as in the example under [Settings](#settings). `url` is the remote's URL (for a cloud session, in the `https://github.com/<owner>/<repo>` form), and `base` is the default branch.
+5. **Commit and push the file yourself.**
+6. **Check** with `/wiki:save --check`. It says what a save would push, and pushes nothing.
 
-1. **Create the remote and push the default branch once yourself.** A save refuses a remote that has no such branch yet. On GitHub: [Optional: the wiki on GitHub](#optional-the-wiki-on-github).
-2. **Make the host refuse force pushes and deletion of that branch** ([Host protection](#host-protection)).
-3. **Add two lines to the wiki.** `/wiki:init` writes both into new wikis; in an older wiki, Claude adds and commits them.
+**What a save pushes:**
 
-   | File | Line | Why |
-   |---|---|---|
-   | `.gitignore` | `!.claude/settings.wiki.json` | Without it the settings file can't be committed. |
-   | `.gitattributes` | `wiki/log.md merge=union` | Both sides of a merge add to the top of the log; git's built-in union driver keeps both, with no setup on any machine. |
+| Changed | `/wiki:save` | Unattended |
+|---|---|---|
+| `wiki/`, `raw/`, `outputs/`, `open-questions.md` | pushed | pushed |
+| Anything else, such as `CLAUDE.md`, `templates/` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | goes to a holding branch |
 
-4. **Write the `save` section** in `.claude/settings.wiki.json`, beside any other section ([The `save` keys](#the-save-keys)):
-   ```json
-   {
-     "save": {
-       "enabled": true,
-       "url": "https://github.com/<owner>/<wiki>",
-       "base": "main"
-     }
-   }
-   ```
-5. **Commit and push it yourself:**
-   ```bash
-   git add -- .claude/settings.wiki.json && git commit -m "Turn on saving" && git push
-   ```
-6. **Check.** `/wiki:init` (or `{wiki} wiki-check`, which Claude can run) reports `saving is on`. `/wiki:save --check` says what a save would push, and pushes nothing.
+**A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it. Then delete the branch: until you do, unattended runs stop.
 
-#### Host protection
-
-A save merges, so its pushes are fast-forwards. The host is what stops anything else.
-
-| Host | What to set |
-|---|---|
-| GitHub | The [ruleset](#optional-the-wiki-on-github). |
-| GitLab | Settings → Repository → Protected branches: protect the default branch, with "Allowed to force push" off. |
-| Gitea, Forgejo | Settings → Branches: a protection rule for the default branch, with force pushes off. |
-| A bare repository you host (a server or a shared folder) | The two `git config` lines below. |
-
-On GitLab, Gitea and Forgejo, a protected branch can't be deleted. For a bare repository:
-
-```bash
-git -C <repo.git> config receive.denyNonFastForwards true
-git -C <repo.git> config receive.denyDeletes true
-```
-
-**On GitHub, every save checks the ruleset first**, with `gh api repos/<owner>/<repo>/rules/branches/<base>`:
-
-- It wants the `non_fast_forward` and `deletion` rules.
-- You mustn't be able to bypass them: `current_user_can_bypass` is `never`, so no bypass actors.
-- Otherwise it refuses and points to this page.
-- `gh` must be installed and signed in wherever saving runs. A cloud session's proxy supplies the login.
-- For a private repository on GitHub Free the ruleset isn't enforced, so the check fails. Saving isn't available there until the plan or the visibility changes.
-
-**On the other hosts, a save can't check**, and prints a reminder each time. Confirm the setting once, when you turn saving on.
-
-#### The `save` keys
-
-| Key | Value |
-|---|---|
-| `enabled` | `true` turns saving on. `false`, no `save` section or no file: off. |
-| `url` | The remote's full URL: `https://…`, `ssh://…` or `git@github.com:<owner>/<repo>.git`. |
-| `base` | The repository's default branch: `main`, `master` or whatever it is. |
-| `content_paths` (optional) | The paths a save pushes freely. A trailing `/` is a folder. Default: `["wiki/", "raw/", "outputs/", "open-questions.md"]`. |
-
-- **`url` for a cloud session** must have the form `https://github.com/<owner>/<repo>`, because there it must equal the session's `origin`.
-- **`content_paths`** come from the remote branch's settings file when it has one. A local change to them takes effect only once you have pushed it.
-- **A pin the remote doesn't share** is refused.
-- **The first, flat format** (`enabled`, `url` and `base` at the top level) counts as no `save` section. `wiki-check` says to move them under `save`.
-
-#### What a save pushes
-
-| Path | What happens |
-|---|---|
-| Content (`content_paths`) | Pushed. |
-| Everything else: `CLAUDE.md`, `.gitignore`, `.gitattributes`, `templates/`, `.claude/…`, `.github/…`, `.githooks/…`, `.mcp.json` | Needs your permission. |
-| The settings file itself, `.claude/settings.wiki.json` | Needs your permission. |
-| Control files at any depth, even inside the content folders (listed below) | Needs your permission. |
-| Symlinks and submodules | Never saved. |
-
-The control files are `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `.gitignore`, `.github/` and `.githooks/`.
-
-**How you give permission:**
-
-1. `/wiki:save` shows you the diff and the commits that made the change.
-2. It runs `{wiki} save --allow <those paths>`, and the guard asks you with Claude Code's permission prompt.
-3. Answer a plain Yes if the diff is what you want saved. Never answer "don't ask again".
-
-**What `--allow` can't carry:**
-
-- A path with spaces, quotes, glob or other special characters, or a leading `-`.
-- The word `push` in a path, when the call also holds the word `git`, as in a plugin folder named `git`. The guard refuses it as a git push.
-- More than 50 paths or 2000 characters in one call, the guard's limits.
-
-Rename such a path, or let it go through a holding branch. A larger change goes through a holding branch.
-
-**Source state:** `onenote` and `google-drive` keep their state in the repo, in `raw/state/<key>.tsv`. It holds URIs, paths and hashes or modified times, no text.
-
-- Scripts write it (`{wiki} file-snapshot`), never you or Claude by hand.
-- It is committed, and a save pushes it like the rest of `raw/`.
-- Keep it out of `.gitignore` ([sources.md, "Moving to repo state"](sources.md#moving-to-repo-state)).
-
-#### Holding branches
-
-An unattended run can't ask you. It pushes a change that needs permission to a holding branch, `claude/wiki-<12 hex>`, on GitHub with a draft pull request.
-
-- **To accept the change:** merge the branch, then delete it. Merging it is your permission.
-- **To reject it:** close the pull request and delete the branch yourself.
-- **Until then, unattended runs neither start nor save.** A branch counts while it is on the remote and its last commit isn't in the default branch. After a squash merge its commits aren't there, so it counts until you delete it.
-- **Tip:** on GitHub, turn on Settings → General → "Automatically delete head branches". A merged holding branch is then deleted with its pull request.
-- Only names of the form `claude/wiki-<12 hex>` count.
-
-#### Conflicts and unsaved changes
-
-- **Conflicts are merged, never rebased.** The save resolves the parts fixed rules decide. Claude resolves the rest by the same rules, and logs each merge in `wiki/log.md` ([skills.md, "Saving"](skills.md#saving)).
-- **An `unsaved:` line** at session start, and in `/wiki:sync-status`, means local commits change paths that need your permission and aren't in the remote's branch as last fetched. Changes held on a holding branch show there too, until you merge the branch and update the wiki.
-- **A clone behind its upstream:** a local session's start (and `/clear`) first fetches the branch checked out, for at most 5 s. It says when your clone is behind, has commits not pushed, or both. It never pulls: run `git pull --ff-only` yourself when it says so.
-- **Personal data** in the pushed content is an accepted risk, since the wiki is private.
-- **Lint and wiki-check findings** never block a save.
+How a save works, and how it resolves conflicts: [skills.md, "Saving"](skills.md#saving).
 
 ### Cloud sessions
 
@@ -612,7 +483,21 @@ test -f "$SRC/plugins/wiki/hooks/hooks.json"
 echo "wiki plugin at $SRC/plugins/wiki from wiki-tools $(git -C "$SRC" rev-parse --short HEAD)"
 ```
 
-A wiki that uses the OneNote reader needs more lines after these (SETUP.md, "Reader plugins").
+**With the OneNote reader,** add these lines after the script above. Replace `<tenant>` and `<client-id>` with those of the reader's app registration ([`onenote`](sources.md#onenote)):
+
+```bash
+# reader: the onenote plugin from its main branch (not pinned; it handles the token)
+READER=/opt/aitchbar-ai-tools
+rm -rf "$READER"
+git clone -q --branch main https://github.com/draitchbar/aitchbar-ai-tools.git "$READER"
+test -f "$READER/plugins/onenote/.mcp.json"
+echo "onenote reader at $READER/plugins/onenote from aitchbar-ai-tools $(git -C "$READER" rev-parse --short HEAD)"
+# its config, for the user the session runs as (root, checked 2026-12-15)
+mkdir -p /root/.config/onenote-graph
+chmod 700 /root/.config/onenote-graph
+printf '{"tenant": "<tenant>", "client_id": "<client-id>"}\n' > /root/.config/onenote-graph/config.json
+chmod 600 /root/.config/onenote-graph/config.json
+```
 
 #### Environment variables
 
@@ -630,7 +515,7 @@ Without OneNote, set only the first row. The other rows depend on the [`onenote`
 - `MCP_TOOL_TIMEOUT` lets a long OneNote export finish. Without it, a cloud session stops waiting after 60 seconds.
 - `ONENOTE_ACCESS_TOKEN` would win over the refresh mode and pin one hour's token.
 
-**The OneNote reader needs an environment of its own**, one per wiki, for a work account only. It also needs the extra script lines, two allowed domains and a network secret. Follow SETUP.md, "Reader plugins".
+**The OneNote reader needs an environment of its own**, one per wiki, for a work account only. Besides the extra script lines and variables, it needs two allowed domains and a network secret. Follow SETUP.md, "Reader plugins".
 
 #### While they are off
 
@@ -659,33 +544,17 @@ Two scripts read the variable themselves:
 
 Why it works this way, and the routes that were rejected: [development.md, "Cloud sessions"](development.md#cloud-sessions).
 
-## Known issues
-
-**No OCR on Windows** (deliberately out of scope for now). `{wiki} ocr` needs `ocrmypdf` and Tesseract's language data, which are installed on Linux only.
-
-- **Normal case:** OCR scanned PDFs on Linux. The text is committed as `raw/ocr/<file>.txt`, so Windows reads it after `git pull`.
-- **A new scan ingested first on Windows:** `{wiki} ocr` exits with "ocrmypdf not installed". `/wiki:ingest` then falls back to a text layer the scan may have, then to Claude reading the PDF pages as images.
-  - Reading images uses more tokens and leaves no `raw/ocr/` text. In Claude Code it needs Poppler's `pdftoppm`.
-  - A file that can't be read is listed as unread. Nothing is installed to read it.
-  - To get the text, run the ingest of that file again on Linux.
-
-If Windows OCR is needed later, there are two ways:
-
-- **Native (untested):** install Tesseract (UB Mannheim installer, with the language data your documents need), Ghostscript and `pip install ocrmypdf`, all on PATH. `{wiki} ocr` should then work: it runs the `ocrmypdf` it finds on PATH, never one in the current folder.
-  - If `ocrmypdf` is a `.bat` or `.cmd` launcher, `ocr` refuses a file name with a character cmd.exe would interpret: `& | < > ^ % ! " ( )`. Rename or move the file.
-- **WSL:** `apt install ocrmypdf` and the language packs inside WSL. But `ocr` would need to call `wsl ocrmypdf …`.
-
 ## What was tested
 
-**Tested** means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded.
+✅ means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded.
 
 | Feature | Claude Code, Windows | Claude Code, Linux | Claude Code, cloud session | Copilot CLI, Windows | Copilot CLI, Linux |
 |---|---|---|---|---|---|
-| Plugin on in the wiki only | tested | tested | from the environment | tested | tested |
-| Guard refuses what it should | tested | tested | tested | tested | tested |
-| Ingest of `raw` and `local-folder` | tested | not tested | not tested | tested | not tested |
-| Saving, `/wiki:save` | tested | not tested | tested | partly: `--allow-all` and `assisted` mode | not tested |
-| Unattended ingest | not tested | not tested | tested | not supported | not supported |
+| Plugin on in the wiki only | ✅ | ✅ | from the environment | ✅ | ✅ |
+| Guard refuses what it should | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Ingest of `raw` and `local-folder` | ✅ | not tested | not tested | ✅ | not tested |
+| Saving, `/wiki:save` | ✅ | not tested | ✅ | partly: `--allow-all` and `assisted` mode | not tested |
+| Unattended ingest | not tested | not tested | ✅ | not supported | not supported |
 
 - **The other sources,** reader by reader: [Setting up each source](sources.md#setting-up-each-source).
 - **The runs themselves,** with dates and versions: `tests/live/results.md`.
