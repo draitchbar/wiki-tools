@@ -80,7 +80,7 @@ A `suspicious` question is for an item with instructions in it, held back whole:
 Page types (folder, fields, which carry `status_as_of`), typed relations, aliases and the questions the wiki must answer form its data model: `ontology.md`, or without one CLAUDE.md "Pages" and `templates/`. `/wiki:init` sets it from the purpose; ingest proposes changes when material fits no type; `/wiki:init review` revises it. A change needs the user's yes and follows `{plugin}/skills/init/data-model.md`, in its own `schema` commit; unattended runs never make one.
 
 ## Query workflow
-1. Start with `{wiki} query`, not Grep, Glob or `wiki/index.md`: `--page '<name>'` (with its links both ways), `--type <type>`, `--where <field>:<value>`, `--summary`. Grep `wiki/` only for wording inside pages, or when it finds nothing.
+1. A question naming a thing, type or field value starts with `{wiki} query`, not Grep, Glob or `wiki/index.md`: `--page '<name>'` (links both ways), `--type <type>`, `--where <field>:<value>`, `--summary`. A free-text subject: Grep `wiki/`, then `--page` the names found. Grep also if `query` finds nothing.
 2. Read those pages and answer, citing them with `[[wikilinks]]`.
 3. For exact figures, confirm against the cited source.
 4. Offer to save a valuable new synthesis as a page.

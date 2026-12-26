@@ -138,6 +138,18 @@ def test_questions_as_a_list():
     assert "The questions (**Drafting**, 1)" in _section(DATA_MODEL, "Derive")
 
 
+@pytest.mark.checks("data-model/lookups-first")
+def test_lookups_first():
+    """Research looks names up also for pages the agent knows, and the query
+    workflow says which questions start with `query` and which with a search."""
+    setup = " ".join(_section(PLUGIN / "skills" / "research" / "SKILL.md", "1. Setup").split())
+    assert "also when you already know the relevant pages" in setup
+    assert "note in `plan.md` what they returned" in setup
+    query = _section(PLUGIN / "schema" / "wiki-layout.md", "Query workflow")
+    assert "A question naming a thing, type or field value starts with `{wiki} query`, not Grep" in query
+    assert "A free-text subject: Grep `wiki/`, then `--page` the names found." in query
+
+
 @pytest.mark.checks("data-model/history-table")
 def test_history_table():
     """The sync-log table init writes is one a save can merge."""
