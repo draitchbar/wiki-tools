@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -47,9 +48,12 @@ def test_run_fails_over_the_ceiling(tmp_path):
     env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), str(TESTS)])
 
     def run(limit, *args):
+        # Not pytest's shared temp folder: another run's cleanup there can add a warning to the summary.
+        # pytest empties the folder it is given, and collects nothing under a dot name.
+        basetemp = tempfile.mkdtemp(prefix=".run-", dir=tmp_path)
         r = subprocess.run([sys.executable, "-X", "utf8", "-m", "pytest", "-p", "conftest", "-p", "low_limit", "-n", "1",
-                            *args, str(tmp_path)], cwd=tmp_path, env=dict(env, LOW_LIMIT=str(limit)),
-                           capture_output=True, text=True, encoding="utf-8")
+                            "--basetemp", basetemp, *args, str(tmp_path)], cwd=tmp_path,
+                           env=dict(env, LOW_LIMIT=str(limit)), capture_output=True, text=True, encoding="utf-8")
         m = re.search(r"FAILED test_few starts (\d+) processes, over its ceiling of %d " % limit, r.stdout)
         assert " passed in " in r.stdout and " failed" not in r.stdout, r.stdout + r.stderr
         assert (r.returncode == 1) == (m is not None), r.stdout
