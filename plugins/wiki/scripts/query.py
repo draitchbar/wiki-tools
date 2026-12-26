@@ -17,7 +17,8 @@ file. The conditions of the first form all hold for a page listed:
 --page takes a slug, title or alias, compared by pagelib.fold, or a page's
 path; it shows the page, its links both ways and its supersedes chain. When no
 page has the name, it lists those the name may mean (may_mean), as candidates.
---cq runs the query stored with a competency question; --summary counts what the
+--cq runs the query stored with a competency question, and shows of each page
+also the fields and relations its type lists; --summary counts what the
 pages hold, and the pages with a key that can't be read.
 
 Without a usable ontology.md, a key whose items are all links is a relation,
@@ -161,7 +162,7 @@ class Note(NamedTuple):
 
 class Match(NamedTuple):
     page: Page
-    shown: tuple[tuple[str, tuple[str, ...]], ...]  # the fields asked for, as on the page
+    shown: tuple[tuple[str, tuple[str, ...]], ...]  # the fields to show, as on the page
 
 
 class Found(NamedTuple):
@@ -217,27 +218,34 @@ def _value_notes(model: Ontology, wanted: Conditions, matches: Iterable[Match]) 
                                                         for k in _keys(model, m.page, field) for v in m.page.values(k))}]
 
 
-def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...]) -> tuple[Note, ...]:
+def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...],
+           keys: Iterable[str]) -> tuple[Note, ...]:
+    """keys are those of the matches that are a field asked for or to show."""
     if model is None:
         return ()
     types = [t for t in (wanted.type, *(v for f, v in wanted.where if f == "type")) if t is not None]
     asked = [*types, *wanted.fields]
-    found = [*(m.page.type for m in matches if types),
-             *(k for m in matches for f in wanted.fields for k in _keys(model, m.page, f))]
+    found = [*(m.page.type for m in matches if types), *keys]
     names = dict.fromkeys((*asked, *(n for n in found if n in model.deprecated)))
     notes = [n for n in (_name_note(model, name) for name in names) if n]
     return tuple(dict.fromkeys((*notes, *_value_notes(model, wanted, matches))))
 
 
-def find(wiki: Wiki, wanted: Conditions) -> Found:
-    """The pages every condition holds for."""
-    def match(page: Page) -> Match:
-        keys = dict.fromkeys(k for f in (*wanted.fields, ontology.STATUS_FIELD)
-                             for k in _keys(wiki.model, page, f) if k not in ("type", "title"))
-        return Match(page, tuple((k, page.values(k)) for k in keys))
+def find(wiki: Wiki, wanted: Conditions, also: Mapping[str, tuple[str, ...]] | None = None) -> Found:
+    """The pages every condition holds for; also: a type -> the fields its
+    pages show besides those asked for."""
+    def keys(page: Page) -> tuple[str, ...]:
+        listed = (also or {}).get(live_name(wiki.model, page.type), ())
+        fields = (*wanted.fields, *(f for f in listed if f != ontology.STATUS_FIELD))
+        return tuple(k for f in fields for k in _keys(wiki.model, page, f))
 
-    matches = tuple(match(p) for p in wiki.pages if _matches(wiki.model, wanted, p))
-    return Found(matches, _notes(wiki.model, wanted, matches))
+    def match(page: Page, keys: tuple[str, ...]) -> Match:
+        shown = dict.fromkeys((*keys, *_keys(wiki.model, page, ontology.STATUS_FIELD)))
+        return Match(page, tuple((k, page.values(k)) for k in shown if k not in ("type", "title")))
+
+    found = [(p, keys(p)) for p in wiki.pages if _matches(wiki.model, wanted, p)]
+    matches = tuple(match(p, ks) for p, ks in found)
+    return Found(matches, _notes(wiki.model, wanted, matches, (k for _, ks in found for k in ks)))
 
 
 # --- one page and its neighbours ---------------------------------------------------
@@ -482,9 +490,11 @@ def _page(wiki: Wiki, name: str) -> list[str]:
 
 
 def answer(wiki: Wiki, question: Question) -> list[str]:
-    """The question and the pages its stored query finds."""
+    """The question and the pages its stored query finds, each with what its
+    type lists."""
     q = question.query
-    found = find(wiki, Conditions(q.type, tuple(q.where.items()), q.has)) if q else None
+    listed = {t.name: t.names for t in wiki.model.types.values()} if wiki.model else {}
+    found = find(wiki, Conditions(q.type, tuple(q.where.items()), q.has), listed) if q else None
     return query_view.answer(question, found)
 
 
