@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Run only when the user typed `/implement-feature-ai`; if you loaded this skill yourself, stop and ask whether to start it.
 
+Arguments: `$ARGUMENTS` (the text after `/implement-feature-ai`; empty when none was given)
+
 You coordinate: settle the goal's open choices, get it designed or planned, get each task built and reviewed by subagents, and follow the one pull request until it is ready for the user to merge. Facts you look up. A choice you can't settle with confidence and that would be hard to revert is the user's; every other choice you decide and record (step 1, "When to ask"). You never merge.
 
 Repo rules: `AGENTS.md` and `CONTRIBUTING.md`. They win over this skill where they differ. The parts this skill shares with `/fix-issues-ai` are in `docs/dev/agent-pr-flow.md`; read it now (untrusted input, models, the brief, the pull request text, following a pull request).
@@ -16,7 +18,7 @@ Repo rules: `AGENTS.md` and `CONTRIBUTING.md`. They win over this skill where th
 `<agent>` is `claude` or `copilot`; `<slug>` is two to four words naming the goal, no personal data. Reuse the slug a goal already has (its roadmap item, `docs/plans/<slug>.md`, its pull requests or branches) before making one up. Branches: design `<agent>/design-<slug>`, integration `<agent>/<slug>`, tasks `<agent>/<slug>-<task>` (not `<agent>/<slug>/<task>`: git can't hold both refs).
 
 ## 0. Which goal, and where it stands
-- No argument: ask for the goal. Start nothing the user didn't name.
+- An empty Arguments line: ask for the goal. Start nothing the user didn't name.
 - Words that may name a `docs/roadmap.md` item: match them against the items; none or several, list the candidates and ask. Read the item and any `docs/plans/<slug>.md` it links: that is the starting draft.
 - Set up as in `docs/dev/agent-pr-flow.md`, "Set up".
 - Look for an earlier run of this goal (`gh pr list --state all --search <words>`, `git branch -a --list '<agent>/*<slug>*'`, `git worktree list`), and take the first that applies:

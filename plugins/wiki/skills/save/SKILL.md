@@ -14,6 +14,8 @@ allowed-tools:
 
 # Save: $ARGUMENTS
 
+Arguments: `$ARGUMENTS` (the text after `/wiki:save`; empty when none was given)
+
 Save this wiki's commits to its remote. **You never push yourself**: `git push` and GitHub's tools are refused by the guard, and only `{wiki} save` pushes, to the URL and branch the wiki's committed `.claude/settings.wiki.json` pins. Saving is opt-in per wiki; `/wiki:init` (check mode) says how to turn it on.
 
 **Hard rules**
@@ -24,7 +26,7 @@ Save this wiki's commits to its remote. **You never push yourself**: `git push` 
 - The guard matches command text: a commit message (or any command) that names `save.sh` or the `wiki.py` save call, holds `git` and the word `push`, or starts a line with `gh pr`, `gh api` and the like is refused. Leave those words out; a merge commit uses `--no-edit`.
 
 ## 1. Run it
-- `$ARGUMENTS` is `--check`: run `{wiki} save --check`. It does everything but the merge and the push and says what a save would do. Report that and stop: a `--check` run never goes on to the permission call (`--allow`), even when it is refused with `these changes need your permission`; report those paths, and that a plain `/wiki:save` asks for them.
+- The Arguments line holds `--check`: run `{wiki} save --check`. It does everything but the merge and the push and says what a save would do. Report that and stop: a `--check` run never goes on to the permission call (`--allow`), even when it is refused with `these changes need your permission`; report those paths, and that a plain `/wiki:save` asks for them.
 - Otherwise run `{wiki} save`. It fetches the remote's branch from the pinned URL, merges it when the remote has moved, checks the paths and the host's protection, and pushes.
 
 Then by its exit code:

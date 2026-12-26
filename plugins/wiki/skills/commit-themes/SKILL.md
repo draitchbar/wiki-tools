@@ -15,8 +15,10 @@ Run only when the user typed `/wiki:commit-themes`; if you loaded this skill you
 
 # Commit by theme
 
+Arguments: `$ARGUMENTS` (the text after `/wiki:commit-themes`; empty when none was given)
+
 1. Run `git status --porcelain` and `git diff --stat`, and read the diffs of modified files.
-2. Group the **modified tracked files and files you created in this session** into themes: one theme per coherent change, e.g. "Ingest Alice's 14.10 mail", "Record scope decision", "Fix supplier statuses". Use the user's hint if given ($ARGUMENTS). A file that belongs to two themes goes with the larger one.
+2. Group the **modified tracked files and files you created in this session** into themes: one theme per coherent change, e.g. "Ingest Alice's 14.10 mail", "Record scope decision", "Fix supplier statuses". Use the user's hint on the Arguments line, if any. A file that belongs to two themes goes with the larger one.
 3. Show the plan as a short list: theme, commit message, files. Then commit each theme in turn:
    - `git add -- <path> <path> ...` with the paths named explicitly. Never `git add -A`, `git add .` or `git add -u`.
    - `git commit -m "<message>"`: imperative, specific, like the repo's existing history (`git log --oneline -10`).

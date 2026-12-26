@@ -10,6 +10,8 @@ allowed-tools:
 
 # Research: $ARGUMENTS
 
+Arguments: `$ARGUMENTS` (the text after `/wiki:research`; empty when none was given)
+
 Sources of this wiki:
 
 Run `{wiki} sources list`.
@@ -24,7 +26,7 @@ You are the **reasoning agent** of a ReAct loop: you plan, dispatch **action age
 - **Ask the user whenever you are unsure**: an ambiguous term, a choice between readings of the question, a business rule the code can't settle. Questions open at the same point are asked together, each with your recommended answer.
 
 ## 1. Setup
-1. Parse the arguments: the key, the question (quoted), the flags `--critique` and `--worktree`. If the key or question is missing, ask.
+1. Parse the Arguments line: the key, the question (quoted), the flags `--critique` and `--worktree`. If the key or question is missing, ask.
 2. Run `{wiki} sources show <key>`. It prints the instance and ends with the contract's section names. Unless it refused, read the contract's frontmatter with `{wiki} sources contract <type> --section top`. If `show` refused, or the frontmatter doesn't say `mode: research`, stop and tell the user (`/wiki:ingest` is for other sources). Then read the whole contract with `{wiki} sources contract <type>` (a research contract is read in full, in one call). From here on, the contract's **Research**, **Cite** and **Caveats** sections say how this source is read and cited; the wrapper commands named there are the only route to it. For an `access: tools` contract, select its readers and make the probe call before any other call or change, as `{plugin}/skills/ingest/reader-selection.md` says (read it with the Read tool); if `select` exits 4 (`no reader in this session`), stop with nothing changed and show that line. An instance with no binding yet: stop and say to bind it first with `/wiki:bind-reader <key>`; never start a bind during research.
 3. If `last_checked_<key>` is `never`, do the contract's **Check** first and report it.
 4. Run the contract's status operation (a `main_ops` one) and pin the revision as **Research** says. A long operation the contract's **Research** names (e.g. a fetch before pinning), you start as it says, and go on with steps 5 and 6 meanwhile; pin the revision once it is done, before the orientation map. Write the SHA down (in `plan.md`); every agent reads at it. `--worktree` only when the question is about local, uncommitted work.
