@@ -248,9 +248,10 @@ def test_self_contained(drawn):
 
 
 @pytest.mark.checks("ontology-graph/text-inside-canvas")
-def test_texts_inside(drawn):
+@pytest.mark.parametrize("title", ["Ontology v1", "Ontology v" + "9" * 90], ids=["legend-widest", "title-widest"])
+def test_texts_inside(drawn, title):
     """The title and legend too, also over a drawing narrower than they are."""
-    svg = parsed(drawn[1], "Ontology v" + "9" * 90)
+    svg = parsed(drawn[1], title)
     assert all(int(t.get("x")) + int(t.get("textLength")) < int(svg.get("width")) for t in svg.iter(SVG + "text"))
 
 
