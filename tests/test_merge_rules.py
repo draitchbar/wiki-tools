@@ -545,6 +545,75 @@ def test_index_alias_both_sides():
     assert index_out(r) == [o, irow("[[b]]", "B", "2026-01-01")]
 
 
+def moved_file(ours, theirs, *extra):
+    """A conflict in section A over a hunk, then section B as git merged it."""
+    return b(text("## A", hunk(ours, theirs), "", "## B", irow("[[z]]", "zed", "2026-01-01"),
+                  *extra))
+
+
+def whole(a, *below):
+    """One whole side of that file: section A's rows, then section B's."""
+    return b(text("## A", *a, "", "## B", irow("[[z]]", "zed", "2026-01-01"), *below))
+
+
+MOVED_FROM = irow("[[x]]", "ex", "2026-02-01")
+
+
+MOVED_TO = irow("[[x]]", "ex", "2026-01-01")
+MOVED_ODD = "| [[ X |alias]] | other | 2026-1-1 |"
+
+
+@pytest.mark.parametrize("mover, moved_to", [
+    pytest.param("theirs", MOVED_TO, id="merge-rules/index-theirs-moved"),
+    pytest.param("ours", MOVED_TO, id="merge-rules/index-ours-moved"),
+    pytest.param("theirs", MOVED_ODD, id="merge-rules/index-theirs-moved-odd-row"),
+    pytest.param("ours", MOVED_ODD, id="merge-rules/index-ours-moved-odd-row"),
+])
+def test_index_moved_row_left(mover, moved_to):
+    # one side changed the row in A, the other moved it to B
+    hunk_sides = [[MOVED_FROM], []]
+    sides = [whole([MOVED_FROM]), whole([], moved_to)]
+    if mover == "ours":
+        hunk_sides.reverse()
+        sides.reverse()
+    assert res("wiki/index.md", moved_file(*hunk_sides, moved_to), *sides) is None
+
+
+@pytest.mark.checks("merge-rules/index-moved-between-hunks")
+def test_index_row_in_two_hunks_left():
+    data = b(text("## A", hunk([MOVED_FROM], []), "", "## B", hunk([], [MOVED_FROM])))
+    assert res("wiki/index.md", data) is None
+
+
+@pytest.mark.parametrize("elsewhere", [
+    pytest.param("See [[x]].", id="merge-rules/index-mention-prose"),
+    pytest.param(irow("[[y]]", "after [[x]]", "2026-01-01"), id="merge-rules/index-mention-summary"),
+])
+def test_index_mention_resolves(elsewhere):
+    data = moved_file([MOVED_FROM], [], elsewhere)
+    r = res("wiki/index.md", data, whole([MOVED_FROM], elsewhere), whole([], elsewhere))
+    assert r.left == 0
+    assert r.data == whole([MOVED_FROM], elsewhere)
+
+
+@pytest.mark.checks("merge-rules/index-deleted-row-back")
+def test_index_deleted_row_comes_back():
+    r = res("wiki/index.md", moved_file([MOVED_FROM], []), whole([MOVED_FROM]), whole([]))
+    assert r.left == 0
+    assert r.data == whole([MOVED_FROM])
+
+
+@pytest.mark.checks("merge-rules/index-moved-other-hunk")
+def test_index_moved_row_other_hunk_resolves():
+    moved_to, new = irow("[[x]]", "ex", "2026-01-01"), irow("[[n]]", "new", "2026-01-02")
+    moved_hunk = hunk([MOVED_FROM], [])
+    data = b(text("## A", moved_hunk, "", "## B", moved_to, hunk([new], [])))
+    r = res("wiki/index.md", data, b(text("## A", MOVED_FROM, "", "## B", new)),
+            b(text("## A", "", "## B", moved_to)))
+    assert r.left == 1
+    assert r.data == b(text("## A", moved_hunk, "", "## B", moved_to, new))
+
+
 # --- page frontmatter --------------------------------------------------------
 
 def page(*chunks):
