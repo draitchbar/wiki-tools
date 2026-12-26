@@ -39,7 +39,7 @@ Why: `docs/adr.md`, 16, 22 and 28-30. Each with a place that does it and one tha
 | Principle | Good | Not yet |
 |---|---|---|
 | **Single responsibility:** gather what changes for the same reason | `merge_rules.py` holds the rules, `save_merge.py` the git calls around them | `sourcelib.py` holds validation, connector names, permission rules and shared helpers (`docs/plans/code-size.md`) |
-| **Separation of concerns:** layers, imports going down (`docs/layout.md`, "Layers") | `readers.py` imports `sourcelib.py`, never the reverse | `wiki_check.py`'s `Check.run` checks, words and prints the report in one function |
+| **Separation of concerns:** layers, imports going down (`docs/layout.md`, "Layers") | `readers.py` imports `sourcelib.py`, never the reverse | `sources.py`'s `op_check_settings` checks, words and prints its report in one function |
 | **DRY:** one home per piece of knowledge | `contract.plugin_arg` parses `--plugin` for every command | `_code` is written out in both `ontology.py` and `ontology_check.py` |
 | **Model, controller, view** | `query.find` returns what it found, `query_view.found` makes it text, `main` writes it | `sourcelib.validate_contract` writes its findings instead of returning them |
 | **Functional by default:** new values, I/O at the edges | `merge_rules.resolve` takes the file and both sides as bytes and returns the result | `sourcelib.settings_check` reads the settings files itself, among its checks |
