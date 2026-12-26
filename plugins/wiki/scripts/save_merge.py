@@ -30,14 +30,12 @@ list is empty or a path holds a newline.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import re
-import shutil
-import tempfile
 
 import merge_rules
 import save
+import sourcelib
 
 MAX_COMMITS = 20
 SUBJECT_MAX = 200  # characters of a commit: line's subject (sync-status cuts paths alike)
@@ -141,17 +139,9 @@ def write(full: str, data: bytes) -> bool:
     """data to the file full, through a temporary file beside it with its
     mode; False (and the file as it was) on any error."""
     try:
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".save-merge-")
+        os.stat(full)  # a file removed meanwhile stays removed
+        sourcelib.replace_file(full, data, ".save-merge-")
     except OSError:
-        return False
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        shutil.copymode(full, tmp)
-        os.replace(tmp, full)
-    except OSError:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
         return False
     return True
 

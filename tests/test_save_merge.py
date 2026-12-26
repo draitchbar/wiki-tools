@@ -291,6 +291,12 @@ def test_write_fails(tmp_path, monkeypatch):
     assert os.listdir(str(tmp_path)) == ["p.md"]
 
 
+@pytest.mark.checks("save/resolve-file-gone")
+def test_file_gone(tmp_path):
+    assert save_merge.write(str(tmp_path / "p.md"), b"new\n") is False
+    assert os.listdir(str(tmp_path)) == []
+
+
 @pytest.mark.skipif(IS_WIN, reason="file modes need a POSIX file system")
 @pytest.mark.checks("save/resolve-keeps-mode")
 def test_keeps_mode(tmp_path):
