@@ -1,6 +1,6 @@
 # The data model: format, drafting, derive, change, review
 
-A wiki's data model is `ontology.md` at its root; without one, it is CLAUDE.md "Pages" and `templates/`. `/wiki:init` creates it (**Drafting**), derives it for an existing wiki (**Derive**) and reviews it (**Review**). Every later change, whichever skill it comes from, follows the **Change procedure**. `{wiki} ontology show` prints the model, `{wiki} ontology check` checks it and the pages.
+A wiki's data model is `ontology.md` at its root; without one, it is CLAUDE.md "Pages" and `templates/`. `/wiki:init` creates it for a new wiki that wants one (**Drafting**), derives it for an existing wiki (**Derive**) and reviews it (**Review**). Every later change, whichever skill it comes from, follows the **Change procedure**. `{wiki} ontology show` prints the model, `{wiki} ontology check` checks it and the pages.
 
 **Who may change it.** Only a session with a user who answers. An unattended run, or one with nobody to answer, never edits `ontology.md` and never runs `{wiki} ontology migrate --apply`: it files material under the closest type and leaves a `filing` question. Derive and review are never run on accepted defaults either: a non-interactive run reports the offer and changes nothing. (Setting up a new wiki is different: there `/wiki:init` may write version 1 in a non-interactive run.)
 
@@ -75,10 +75,10 @@ For a set-up wiki without `ontology.md`, on the user's yes to the offer. It chan
    - A relation only for a key that holds links to pages of one or two types; ask for its meaning and inverse. Other links stay in `related`.
    - An old spelling (`due-date`, `Meeting_Note`) goes in `deprecated`, with its new name and `since` 1. A type or key with any other character (a space, `é`) can't be listed there: its pages are changed by hand. The summary's "Keys not read" line, its second, names candidates: look at the page first, since a line of a longer value can look like a key.
    - The questions, one at a time. A user who wants none yet may have none at version 1; say that the first later change will need them (**Change procedure**, step 1).
-3. **Plan,** shown in full: `ontology.md`; what happens to the pages (retyped, renamed keys, links made into lists); the hand edits: pages without a type, pages of one type that share a name (merged, or given distinguishing names), keys not read; the templates without their frontmatter; and CLAUDE.md `## Pages` beside the old text, as the pointer `/wiki:init` writes plus any rule `ontology.md` has no place for. Run `git status` first: uncommitted changes under `wiki/` or `templates/`, or to `CLAUDE.md`, are the user's to commit before you go on.
+3. **Plan,** shown in full: `ontology.md`; what happens to the pages (retyped, renamed keys, links made into lists); the hand edits: pages without a type, pages of one type that share a name (merged, or given distinguishing names), keys not read; the templates without their frontmatter; and CLAUDE.md `## Pages` beside the old text, as the pointer `/wiki:init` writes plus any rule `ontology.md` has no place for (a "No `ontology.md`, by choice" line goes). Run `git status` first: uncommitted changes under `wiki/` or `templates/`, or to `CLAUDE.md`, are the user's to commit before you go on.
 4. On the yes, go on with the **Change procedure** from step 2. Its commit is `Schema: ontology v1: derived from CLAUDE.md Pages and templates`. An error the plan didn't foresee is shown and settled with the user; a value a page lacks makes the field `optional`.
 
-A "no" changes nothing: the wiki works as before.
+Without a yes the wiki works as before. A plain "no" is noted in CLAUDE.md, so it isn't offered again (`/wiki:init`, **Check mode**).
 
 ## Change procedure
 One change is one new version, one migration and one commit. Finish it before starting another: migrate refuses pages with uncommitted changes.

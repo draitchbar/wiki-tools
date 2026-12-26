@@ -35,6 +35,7 @@ What P3 settled differently, for P4; `skills/init/data-model.md` is now the text
 - **Lint skill:** one line came early (its cross-cluster pass takes the `status_as_of` types from `ontology show`); its `migrate` offer and the rest are P4.
 - **Unreadable keys:** `query --summary` names, on its second line, every key with a character outside `A-Z a-z 0-9 _ -` or a space before its colon, not only one with a space in it.
 - **Modules:** migrate is four: `ontology_migrate.py` (git and files) and the pure `ontology_migrate_model.py`, `_links.py` and `_view.py`.
+- **Optional for new wikis too** (added after P3): `/wiki:init` asks whether a new or adopted wiki gets an `ontology.md` and recommends going without for a small subject. The choice is a line in CLAUDE.md "Pages", which stops check mode's offer; a "no" to that offer writes the same line.
 - **Review without signals:** `data-model.md` and the skills name none; P4 adds them where section 9 says.
 
 ## Goal and requirements
@@ -42,7 +43,7 @@ Formalize each wiki's logical schema (today: prose in CLAUDE.md "Pages" plus `te
 
 The owner's decisions (2026-12-13):
 1. **Scope:** page types (definition, folder, template, required/optional fields, which carry `status_as_of`), a small set of **typed relations** (target types, an inverse, stored one way; always `supersedes`; untyped `related` stays), **aliases** (one canonical page per thing), **competency questions** (CQs: 5-15 questions the wiki must answer; drafted first, later checked). Tag vocabulary/taxonomy: later.
-2. **Existing wikis opt in.** Without an ontology a wiki behaves exactly as today. `/wiki:init` check mode offers to derive one.
+2. **Every wiki opts in.** Without an ontology a wiki behaves exactly as today. `/wiki:init` asks for a new wiki, and its check mode offers to derive one.
 3. **The ontology is the source of truth** once present: CLAUDE.md "Pages" becomes a pointer, templates keep page bodies, lint reads `status_as_of` types from it (templates as fallback without one).
 4. **Enforcement:** a deterministic `{wiki}` check; ingest runs it on its pages before committing; lint reports the rest. The guard plays no part in enforcement.
 5. **Review and update:** ingest's data-model review proposes (unattended: a `filing` question, never an edit); lint adds drift signals; review is a mode of `/wiki:init` (`/wiki:init review`); one shared change procedure (version, deprecation, scripted migration, `schema` commit) used by every path; sync-status nudges.
