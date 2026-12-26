@@ -245,3 +245,23 @@ def test_no_model_names():
            for n, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)
            for m in MODEL_NAME.finditer(line)]
     assert bad == []
+
+
+@pytest.mark.checks("agents/skill-arguments-line")
+def test_skills_say_where_the_arguments_are():
+    """Copilot CLI shows a typed argument to the model only where the skill
+    writes `$ARGUMENTS`, so a skill that takes one has a body line saying
+    that this is it; in a heading it reads as part of the title."""
+    plugin = sorted(REPO.glob("plugins/*/skills/*/SKILL.md"))
+    checked, bad = 0, []
+    for path in SKILLS + plugin:
+        fm, body = frontmatter(path)
+        if "argument-hint" not in fm:
+            continue
+        checked += 1
+        name = ("%s:%s" % (path.parts[-4], path.parent.name)) if path in plugin else path.parent.name
+        line = "Arguments: `$ARGUMENTS` (the text after `/%s`; empty when none was given)" % name
+        if line not in body.split("\n"):
+            bad.append(str(path.relative_to(REPO)))
+    assert checked > 0
+    assert bad == []

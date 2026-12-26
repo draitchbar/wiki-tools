@@ -22,7 +22,7 @@ The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new pl
 
 - **Hooks:** each has a `command` line (bash: Claude everywhere, Copilot on Linux) and a `powershell` line (Copilot on Windows) with the same arguments (`docs/dev/development.md`, "Tests", "The hooks' own boundary").
 - **Session context:** each part is one JSON object with the same text under both clients' keys; the first opens with the guard's marker, the plugin's folder and the `{wiki}` line. `tests/test_session_start.py` checks it.
-- **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path.
+- **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path. A skill with an `argument-hint` has the `Arguments:` line ("What agent files may use").
 - **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/dev/guard-internals.md`, "Source denies" and "Settings denies").
 
 ## What agent files may use
@@ -33,7 +33,7 @@ This repo's own agent files (`AGENTS.md`, `.claude/skills/`) use only what both 
 |---|---|---|
 | `@path` imports in `CLAUDE.md` and `AGENTS.md` | yes | yes |
 | Skills in `.claude/skills/<name>/SKILL.md`, `name` and `description` | yes | yes |
-| `$ARGUMENTS` in a skill | yes | yes |
+| `$ARGUMENTS` in a skill | yes | only where the skill writes it: the model isn't shown the typed command (1.0.129). A skill with an `argument-hint` has an `Arguments:` line (`tests/test_agent_files.py`) |
 | `argument-hint` | shown | not shown: say the arguments in `description` too |
 | `disable-model-invocation: true` | enforced | enforced at the `skill` tool in 1.0.112, for plugin and project skills, in every approval mode (retested 2026-11-18; the earlier test found it ignored). In autopilot with allow-all the model once read the skill file and followed it by hand; the guard line (`AGENTS.md`, "Agents") covers that case |
 | Hooks and permissions in `.claude/settings.json` | yes | hooks read in a trusted folder; a deny's reason reaches the model only with Claude's JSON reply (below); permissions not read |

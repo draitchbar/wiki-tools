@@ -6,6 +6,8 @@ argument-hint: "<key>, the instance key"
 
 # Bind reader: $ARGUMENTS
 
+Arguments: `$ARGUMENTS` (the text after `/wiki:bind-reader`; empty when none was given)
+
 A **tool-neutral** source type (`access: tools`) lists the operations it needs and names no tools. This skill binds one instance of such a type to the tools this session has, in the client it runs in (Claude Code or Copilot CLI). The binding is a `reader` list in the instance file's frontmatter, one or more items per operation (alternatives, tried in binding order), which every later ingest selects from (`{wiki} sources select`), settings checks and the guard enforce; and a `## Reader` section in its body, with the fixed arguments in words. One instance serves both clients: the bind is **merged**, it keeps the other client's items and adds this session's. You **write nothing yourself**: you hand over drafts, and the user installs them. The order is the same in both clients: **draft, install, then test**, so the denies are in force before the first test call.
 
 **Hard rules**

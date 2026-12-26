@@ -9,11 +9,14 @@ disable-model-invocation: true
 
 Run only when the user typed `/new-source-type`; if you loaded this skill yourself, stop and ask whether to start it.
 
+Arguments: `$ARGUMENTS` (the text after `/new-source-type`; empty when none was given)
+
 A source type is a contract, `plugins/wiki/sources/<type>/SOURCE.md`, that tells the source-neutral wiki skills how to reach one kind of source **read-only**. The template is `plugins/wiki/templates/source-type/SOURCE.md`; the modules that parse and validate contracts are `plugins/wiki/scripts/contract.py` and `sourcelib.py`; the guard (`plugins/wiki/scripts/guard.py`, which reads contracts through `contract.py`) reads every contract at hook time. Read all three before writing anything, and read `plugins/wiki/sources/local-folder/` as the worked example of a script type.
 
 Repo rules: `AGENTS.md`. In short: POSIX bash for Linux and Git Bash, no jq, Python only where `AGENTS.md` allows it; LF endings; every script change has tests or fixtures and a green `bash tests/run-tests.sh`; never weaken the guard without saying so in the commit message.
 
 ## 0. Mode
+Take it from the Arguments line:
 - `promote <wiki path> <type>`: copy `<wiki>/.claude/sources/types/<type>/` to `plugins/wiki/sources/<type>/`, then run steps 3 to 7 on the copy (the body's commands become `{wiki} run <type> <script> ...`; a `.py` wrapper needs no path rewrite, it finds `wrapperlib` through `WIKI_PLUGIN_SCRIPTS`; a bash wrapper is ported to Python on `wrapperlib` first, since a standard type's wrappers are Python, and its `read_tools` rule goes). At the end, tell the user to delete the local copy in the wiki (the guard blocks Claude there), and that the type name must stay the same so instances keep working.
 - Otherwise: a new type named `<type>` (kebab-case; refuse a name that exists). Also look for a wiki-local type of the same name in the user's wikis (ask where they are; `<wiki>/.claude/sources/types/<type>/`): once the standard type exists, that wiki's guard fails closed until the local type is deleted and its instances are rewritten. If there is one, say so before the interview, choose another name or plan the migration (step 8), and treat the local contract as research material.
 
