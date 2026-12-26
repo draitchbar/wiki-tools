@@ -15,8 +15,9 @@ file. The conditions of the first form all hold for a page listed:
   with no replacement matches only the pages that still use it.
 
 --page takes a slug, title or alias, compared by pagelib.fold, or a page's
-path; it shows the page, its links both ways and its supersedes chain. --cq
-runs the query stored with a competency question; --summary counts what the
+path; it shows the page, its links both ways and its supersedes chain. When no
+page has the name, it lists those the name may mean (may_mean), as candidates.
+--cq runs the query stored with a competency question; --summary counts what the
 pages hold, and the pages with a key that can't be read.
 
 Without a usable ontology.md, a key whose items are all links is a relation,
@@ -81,6 +82,10 @@ class Page:
     @property
     def folder(self) -> str:
         return self.path.rpartition("/")[0]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (self.slug, self.title, *self.values("aliases"))
 
     def values(self, key: str) -> tuple[str, ...]:
         """The key's items, a scalar as its only one; () without a value."""
@@ -274,7 +279,36 @@ def named(wiki: Wiki, name: str) -> tuple[Page, ...]:
         return at_path
     wanted = fold(name)
     return tuple(p for p in wiki.pages
-                 if wanted and wanted in map(fold, (p.slug, p.title, *p.values("aliases"))))
+                 if wanted and wanted in map(fold, p.names))
+
+
+def _is_initial(token: str) -> bool:
+    return len(token) == 1 and token.isalpha()
+
+
+def may_mean(asked: str, name: str) -> bool:
+    """The two names may be one thing's: in any order, each word of the shorter
+    pairs with its own word of the longer, the same or one the other's initial,
+    and a word of three characters or more is the same in both."""
+    shorter, longer = sorted((Counter(fold(n).split()) for n in (asked, name)), key=Counter.total)
+    if not any(len(word) >= 3 for word in shorter & longer):
+        return False
+
+    def unpaired(tokens: Counter[str], other: Counter[str]) -> tuple[Counter[str], Counter[str]]:
+        """By first character: the initials, and the words the other name lacks."""
+        initials = Counter(t for t in tokens.elements() if _is_initial(t))
+        words = Counter(t[0] for t in (tokens - other).elements() if not _is_initial(t))
+        return initials, words
+
+    initials, words = unpaired(shorter, longer)
+    long_initials, long_words = unpaired(longer, shorter)
+    # A word left over needs an initial; an initial takes a word or an initial.
+    return words <= long_initials and words + initials <= long_words + long_initials
+
+
+def candidates(wiki: Wiki, name: str) -> tuple[Page, ...]:
+    """The pages that name may mean, when none is named it."""
+    return tuple(p for p in wiki.pages if any(may_mean(name, n) for n in p.names))
 
 
 def _relation(model: Ontology | None, page: Page, key: str) -> str | None:
@@ -442,7 +476,9 @@ def _page(wiki: Wiki, name: str) -> list[str]:
     pages = named(wiki, name)
     if len(pages) > 1:
         raise Die(query_view.duplicates(name, pages))
-    return query_view.neighbourhood(neighbourhood(wiki, pages[0])) if pages else [f"no page named '{name}'"]
+    if not pages:
+        return query_view.no_page(name, candidates(wiki, name))
+    return query_view.neighbourhood(neighbourhood(wiki, pages[0]))
 
 
 def answer(wiki: Wiki, question: Question) -> list[str]:
