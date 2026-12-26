@@ -102,6 +102,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 - **Linux and Windows** need the same.
 - **The readers are examples.** Another one with the same operations works too. The full list for a type is under **Caveats** in its contract, `plugins/wiki/sources/<type>/SOURCE.md`.
 - **The tables of tested readers:** ✅ means seen working in a live run; **partly**, that some of it was; **not tested**, that no run is recorded; **no**, that it can't run there. The runs, with dates and versions: [`tests/live/results.md`](../tests/live/results.md).
+- **Filters** are parameters in the instance file, `.claude/sources/instances/<key>.md`. `/wiki:add-source` asks for them. To change one later, ask Claude for a new version of the file and install it ([Adding a source](#adding-a-source), step 2). For one run only, add words after the key: `/wiki:ingest gmail alice@example.com`.
 - **A cloud session** also needs the wiki's [cloud setting](setup.md#cloud-sessions). Which sources run there: [cloud/SETUP.md](../plugins/wiki/cloud/SETUP.md).
 
 ### Connect a claude.ai connector
@@ -165,6 +166,8 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 | the type's own script | Claude Code | ✅ | not tested | no |
 | the type's own script | Copilot CLI | ✅ | not tested | no |
 
+**Filters:** `roots`, one or more folders or single files. There is no filter on file type or name.
+
 **Set up:** the steps in [Adding a source](#adding-a-source). Give the absolute path of the folder on each machine that uses the wiki.
 
 **Limits**
@@ -183,6 +186,11 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 | the type's own scripts | Copilot CLI | partly | not tested | no |
 
 **Partly:** a long fetch has not been seen to its end.
+
+**Filters**
+
+- `roots`: the whole clone, or only a folder in it.
+- `ref`: the branch that counts as "the code", such as `origin/main`. Default: the remote's default branch.
 
 **Set up**
 
@@ -215,6 +223,15 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **Partly:** the connector without an attachment, an HTML-only mail or a scheduled cloud run; Copilot CLI on Linux without an ingest.
 
+**Filters.** A thread is read when it matches any of the first three:
+
+| Parameter | Matches | Example |
+|---|---|---|
+| `labels` | threads with the label | `Receipts` |
+| `senders` | mail from a name or address | `alice@example.com` |
+| `recipients` | mail to an address | `bob@example.com` |
+| `exclude` | leaves threads out, by Gmail search terms | `-category:promotions` |
+
 **Set up in Claude Code**
 
 1. Connect the Gmail connector: [Connect a claude.ai connector](#connect-a-claudeai-connector). It is the one to choose if you need attachments.
@@ -246,6 +263,8 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **Partly:** ingests ran, but none of them fetched a new file.
 
+**Filters:** `folders`, one or more, each with all its subfolders. There is no filter on file type or name.
+
 **Set up in Claude Code**
 
 1. Create the sign-in client: [step 1](google-setup.md#1-google-cloud-create-your-project-and-sign-in-client) of the Google setup.
@@ -274,6 +293,15 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 | Work IQ (`workiq@copilot-plugins`, an MCP server) | Copilot CLI | ✅ | not tested | no |
 
 **Partly:** listing and reading in a cloud session, not an ingest.
+
+**Filters.** List at least one channel, chat or folder:
+
+| Parameter | Picks |
+|---|---|
+| `channels` | channels, with all posts and replies |
+| `chats` | group or meeting chats; a 1:1 chat only when you name it |
+| `folders` | SharePoint folders, or a whole library |
+| `exclude_senders` | leaves out messages from these senders, such as bots |
 
 **Set up in Claude Code**
 
@@ -305,12 +333,36 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 ### jira
 
-**The wiki reads** the issues its `scopes` match, into project pages. Each scope is a named filter: its clauses are AND-ed, and the scopes are OR-ed. A new scope is backfilled.
+**The wiki reads** the issues its `scopes` match, into project pages.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
 | Atlassian MCP (claude.ai connector) | Claude Code | ✅ | not tested | ✅ |
 | Atlassian's MCP server, `/v2/mcp` | Copilot CLI | ✅ | not tested | no |
+
+**Filters.** Each scope is a name and one or more clauses. An issue must match every clause in a scope, and is read when it matches any scope:
+
+| Clause | Picks |
+|---|---|
+| `under: ABC-100` | an initiative or epic, and everything below it |
+| `project: ABC` | a project |
+| `team: <team id> (Team Blue)` | a team's issues |
+| `component: Search` | a component |
+| `type: Epic, Story` | issue types |
+| `jql: <clause>` | anything else, in Jira's own query language |
+| `except: <scope name>` | leaves out what another scope covers; that scope may use only `under`, `project` and `type` |
+
+For example, two epics, and one team's work on a component:
+
+```
+scopes:
+  - help-search | under: ABC-100, ABC-80
+  - team-blue | team: 11111111-2222-3333-4444-555555555555 (Team Blue) | component: Search
+```
+
+- `exclude_types` leaves out issue types, such as `Sub-task`.
+- `skip_comment_authors` skips comments from automation accounts.
+- **To change a scope later,** give it a new name. Older issues come in only for a new name.
 
 **Set up in Claude Code**
 
@@ -349,6 +401,11 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 **Partly:** an ingest ran, but had no page to fetch.
 
+**Filters**
+
+- `sections`: the sections to read, such as `Garden > Meetings`.
+- `skip`: pages to leave out, in plain words, such as "1:1 meeting pages". Claude asks when a page is borderline.
+
 **Set up**, on each machine. The reader's own page has the details: [Setting up the onenote reader](https://github.com/draitchbar/aitchbar-ai-tools/blob/main/plugins/onenote/docs/setup.md).
 
 1. Install the `onenote` plugin: [Install a reader plugin](#install-a-reader-plugin).
@@ -376,6 +433,8 @@ More on the binding: [OneNote reader](#onenote-reader).
 | `proton` plugin (MCP server) | Copilot CLI | ✅ | not tested; the plugin doesn't claim it yet | no |
 
 **Partly:** an ingest ran, but had no file to download.
+
+**Filters:** `roots`, one or more folders or single files, such as `/my-files/Receipts`. There is no filter on file type or name.
 
 **Set up**, on each machine. The reader's own page has the details: [the `proton` plugin](https://github.com/draitchbar/aitchbar-ai-tools/blob/main/plugins/proton/README.md).
 
