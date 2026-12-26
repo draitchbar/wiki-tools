@@ -676,3 +676,26 @@ A personal wiki's `google-drive` instance, bound in Claude Code on Windows 11 to
 - The wiki's `proton-files` instance doesn't validate (a `reader_allow` rule narrowed by hand, issue #260's case), so the audit couldn't check its citations.
 
 **Not seen:** **read file** on Google's server; in Copilot, a bind, a new file fetched and a download decoded; the 50,788-byte test `.drawio` (not in the folder at either ingest).
+
+## Ontology P3: Copilot CLI on Windows (2026-12-26, Copilot CLI 1.0.129)
+The P3 live runs of `docs/plans/wiki-ontology.md` in Copilot, the plugin at `a73138a` (before #399, #401, #402 and #403 were merged). Interactive sessions; the owner typed each manual-only skill, and another Copilot session acted as the reviewer and answered the interviews. Test wikis: copies of a work wiki (derive, then review, migrate, research and ingest in one copy) and three new wikis. Wiki and page names left out.
+
+| Run | Result |
+|---|---|
+| Derive (check mode) | **Passed.** The full proposal shown before the go; one name clash with an existing page settled first; `ontology check` clean after. |
+| Review (`/wiki:init review`) | **Passed after a workaround:** the `review` argument didn't reach the model (#405); the session ran review mode once told. No full ontology diff before the go (fixed since by #402). |
+| `migrate --apply` under the guard, PowerShell 7 | **Passed.** |
+| Query first | A field-value question went to `query` first; a subject question in plain chat went to grep first (#406). |
+| Research, update a page | The step 6 lookups (`query --page`, `ontology show`, `query --type`) skipped: the agent knew the page (#406). `ontology check` ran before the commit. |
+| Research, new page | **Passed after a reminder:** the lookups first, candidate names looked up, the page started from `ontology show <type>`, check clean. |
+| Ingest (made-up notes) | **Passed.** Names looked up before creating pages; one name that might be an existing person asked about, then added as an alias; new pages from `ontology show`, an optional field left out; no needless questions; check clean. The sync-log row went on top (fixed since by #403). |
+| Session start with an open filing question | **Passed** (#394's case): the question mentioned, `/wiki:clarify` suggested before the ingest. |
+| New wiki with `ontology.md` (workshops) | **Passed.** Competency questions one at a time; 5 types, 9 relations; the full plan, ontology and templates shown before the go; `ontology check`, lint and `wiki-check` clean. |
+| New wiki with a codebase source (wiki-tools) | **Passed.** The contract's `## Data model` suggestions offered against the questions and only the needed ones kept, each dropped one with a reason; 11 competency questions shown as one list; 6 types, 8 relations; checks clean. |
+| New wiki without `ontology.md` (houseplants) | **Passed** once declined: the agent recommended an ontology for a small purpose (#407). 3 types, no relations, the "No `ontology.md`, by choice" line, lint clean. |
+
+**Found:**
+- A test wiki whose `.claude/settings.json` is the template's, with `extraKnownMarketplaces` naming the GitHub repo, loaded the install copied from GitHub, not the user's directory marketplace of the same name: its older guard refused Copilot's session tools (`send_session_message`, `list_sessions`). Copilot reads the key (`docs/setup.md` said it ignored it). For a live run against a local clone, drop the block, and check the plugin root in `wiki-check` or the `wiki.py` path in the session's tool calls.
+- Copilot's file-creation tool wrote CRLF; git stores LF through `.gitattributes`, so nothing to do.
+
+**Not seen:** the P4 runs (review with a rename end to end, an unattended ingest with a misfit item).
