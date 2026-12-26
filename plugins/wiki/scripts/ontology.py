@@ -2,6 +2,7 @@
 
   {wiki} ontology check ['<page>'...]
   {wiki} ontology show [<type>]
+  {wiki} ontology graph [--draft]
   {wiki} ontology migrate [--moves ['<page>'...]] [--apply]
 
 `ontology.md` holds prose for the reader and exactly one ```json block: the
@@ -9,19 +10,22 @@ page types, their fields and typed relations, the deprecated terms and the
 competency questions the wiki must answer. A wiki without the file works as
 it did before there were ontologies.
 
-`load` reads a wiki's file and `parse` any text of one, both into an
-`Ontology`; a malformed file is an `OntologyError` with every problem, each
-naming its place (`types.offer.folder`, or a line and column of the file).
+`load` reads a wiki's file, `read` any file and `parse` any text of one, all
+into an `Ontology`; a malformed file is an `OntologyError` with every problem,
+each naming its place (`types.offer.folder`, or a line and column of the file).
 
 Every name (types, fields, relations, inverses, deprecated terms and the
 BUILTIN fields) is in one namespace. A relation is written on the page in
 its own direction only; its inverse is the name of the same link seen from
 the target.
 
+`graph` (ontology_graph.py) draws the model, or with `--draft` a draft outside
+the wiki, as an SVG file.
+
 Exit 0, also without an ontology.md; 1 for a malformed one, an unknown type
-or page, an error `check` (ontology_check.py) finds, or a page `migrate
---apply` (ontology_migrate.py) refused; 2 for bad usage; 3 for an internal
-error.
+or page, an error `check` (ontology_check.py) finds, no draft or a picture
+`graph` can't write, or a page `migrate --apply` (ontology_migrate.py)
+refused; 2 for bad usage; 3 for an internal error.
 """
 
 from __future__ import annotations
@@ -64,9 +68,13 @@ class OntologyError(Exception):
         super().__init__(self.problems)
 
     def __str__(self) -> str:
+        return self.listed(FILE)
+
+    def listed(self, file: str) -> str:
+        """The problems, as those of the file."""
         if len(self.problems) == 1:
-            return f"{FILE}: {self.problems[0]}"
-        return "\n".join([f"{FILE} has {len(self.problems)} problems:", *(f"- {p}" for p in self.problems)])
+            return f"{file}: {self.problems[0]}"
+        return "\n".join([f"{file} has {len(self.problems)} problems:", *(f"- {p}" for p in self.problems)])
 
 
 # --- the model ---------------------------------------------------------------
@@ -251,8 +259,13 @@ def parse(text: str) -> Ontology:
 
 def load(root: str) -> Ontology | None:
     """The ontology of the wiki at root, None without an ontology.md."""
+    return read(f"{root}/{FILE}")
+
+
+def read(path: str) -> Ontology | None:
+    """The ontology in the file, None without the file."""
     try:
-        with open(f"{root}/{FILE}", "rb") as fh:
+        with open(path, "rb") as fh:
             raw = fh.read()
     except FileNotFoundError:
         return None
@@ -365,12 +378,18 @@ def show_type(model: Ontology, page_type: str) -> str:
 
 # --- the command ---------------------------------------------------------------
 
-USAGE = "usage: {wiki} ontology check ['<page>'...] | show [<type>] | migrate [--moves ['<page>'...]] [--apply]"
+USAGE = ("usage: {wiki} ontology check ['<page>'...] | show [<type>] | graph [--draft] | migrate "
+         "[--moves ['<page>'...]] [--apply]")
 
 
 def _check(root: str, args: list[str]) -> int:
     import ontology_check  # it imports this module
     return ontology_check.op_check(root, args)
+
+
+def _graph(root: str, args: list[str]) -> int:
+    import ontology_graph  # it imports this module
+    return ontology_graph.op_graph(root, args)
 
 
 def _migrate(root: str, args: list[str]) -> int:
@@ -400,6 +419,7 @@ class Command(NamedTuple):
 COMMANDS = MappingProxyType({
     "check": Command(None, _check),
     "show": Command(1, op_show),
+    "graph": Command(None, _graph, takes_options=True),
     "migrate": Command(None, _migrate, takes_options=True)})
 
 

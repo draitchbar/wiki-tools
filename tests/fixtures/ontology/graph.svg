@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="839" height="480" viewBox="0 0 839 480">
+<style>text{font-family:ui-monospace,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre}.line{fill:none;stroke-width:1.5}.arrow:hover .line{stroke-width:3.5}</style>
+<rect width="839" height="480" fill="#fff"/>
+<text x="24" y="34" font-size="18" font-weight="normal" fill="#1c1e21" textLength="123" lengthAdjust="spacingAndGlyphs">Ontology v3</text>
+<text x="24" y="56" font-size="12" font-weight="normal" fill="#50545c" textLength="581" lengthAdjust="spacingAndGlyphs">● required field  ○ optional field  ── required relation  ╌╌ optional relation</text>
+<g class="arrow"><title>person works_for: organisation</title><path class="line" d="M157 224L258 224L258 124L382 124L382 164" stroke="#1f5fa8" stroke-dasharray="6 3"/><path d="M382 164l-4.5 -9h9z" fill="#1f5fa8"/><text x="167" y="219" font-size="13" font-weight="normal" fill="#1f5fa8" textLength="73" lengthAdjust="spacingAndGlyphs">works_for</text></g>
+<g class="arrow"><title>offer offered_by: organisation</title><path class="line" d="M684 224L785 224L785 114L396 114L396 164" stroke="#b3261e"/><path d="M396 164l-4.5 -9h9z" fill="#b3261e"/><text x="694" y="219" font-size="13" font-weight="normal" fill="#b3261e" textLength="81" lengthAdjust="spacingAndGlyphs">offered_by</text></g>
+<g class="arrow"><title>offer supersedes: offer</title><path class="line" d="M684 244L795 244L795 144L631 144L631 164" stroke="#1b7a3d" stroke-dasharray="6 3"/><path d="M631 164l-4.5 -9h9z" fill="#1b7a3d"/><text x="694" y="239" font-size="13" font-weight="normal" fill="#1b7a3d" textLength="81" lengthAdjust="spacingAndGlyphs">supersedes</text></g>
+<g class="arrow"><title>decision decided_by: person</title><path class="line" d="M157 400L278 400L278 134L90 134L90 164" stroke="#8a4b08" stroke-dasharray="6 3"/><path d="M90 164l-4.5 -9h9z" fill="#8a4b08"/><text x="167" y="395" font-size="13" font-weight="normal" fill="#8a4b08" textLength="81" lengthAdjust="spacingAndGlyphs">decided_by</text></g>
+<g class="arrow"><title>decision about: offer, topic</title><path class="line" d="M157 420L288 420L288 94L603 94L603 164M157 420L288 420L288 300L610 300L610 340" stroke="#6b3fa0" stroke-dasharray="6 3"/><path d="M603 164l-4.5 -9h9zM610 340l-4.5 -9h9z" fill="#6b3fa0"/><circle cx="288" cy="300" r="3" fill="#6b3fa0"/><text x="167" y="415" font-size="13" font-weight="normal" fill="#6b3fa0" textLength="41" lengthAdjust="spacingAndGlyphs">about</text></g>
+<g class="arrow"><title>decision supersedes: decision</title><path class="line" d="M157 440L268 440L268 320L90 320L90 340" stroke="#1b7a3d" stroke-dasharray="6 3"/><path d="M90 340l-4.5 -9h9z" fill="#1b7a3d"/><text x="167" y="435" font-size="13" font-weight="normal" fill="#1b7a3d" textLength="81" lengthAdjust="spacingAndGlyphs">supersedes</text></g>
+<g class="arrow"><title>meeting about: offer, topic</title><path class="line" d="M470 400L531 400L531 104L617 104L617 164M470 400L531 400L531 310L624 310L624 340" stroke="#6b3fa0" stroke-dasharray="6 3"/><path d="M617 164l-4.5 -9h9zM624 340l-4.5 -9h9z" fill="#6b3fa0"/><circle cx="531" cy="310" r="3" fill="#6b3fa0"/><text x="480" y="395" font-size="13" font-weight="normal" fill="#6b3fa0" textLength="41" lengthAdjust="spacingAndGlyphs">about</text></g>
+<rect x="24" y="164" width="133" height="76" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="34" y="183" font-size="15" font-weight="bold" fill="#1c1e21" textLength="56" lengthAdjust="spacingAndGlyphs">person</text>
+<text x="34" y="200" font-size="12" font-weight="normal" fill="#50545c" textLength="90" lengthAdjust="spacingAndGlyphs">wiki/people/</text>
+<path d="M24 210h133" stroke="#b9bdc5"/>
+<text x="34" y="226" font-size="13" font-weight="normal" fill="#1c1e21" textLength="49" lengthAdjust="spacingAndGlyphs">● role</text>
+<rect x="308" y="164" width="162" height="56" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="318" y="183" font-size="15" font-weight="bold" fill="#1c1e21" textLength="112" lengthAdjust="spacingAndGlyphs">organisation</text>
+<text x="318" y="200" font-size="12" font-weight="normal" fill="#50545c" textLength="142" lengthAdjust="spacingAndGlyphs">wiki/organisations/</text>
+<path d="M308 210h162" stroke="#b9bdc5"/>
+<rect x="551" y="164" width="133" height="116" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="561" y="183" font-size="15" font-weight="bold" fill="#1c1e21" textLength="47" lengthAdjust="spacingAndGlyphs">offer</text>
+<text x="561" y="200" font-size="12" font-weight="normal" fill="#50545c" textLength="90" lengthAdjust="spacingAndGlyphs">wiki/offers/</text>
+<path d="M551 210h133" stroke="#b9bdc5"/>
+<text x="561" y="226" font-size="13" font-weight="normal" fill="#1c1e21" textLength="65" lengthAdjust="spacingAndGlyphs">● status</text>
+<text x="561" y="246" font-size="13" font-weight="normal" fill="#1c1e21" textLength="113" lengthAdjust="spacingAndGlyphs">● status_as_of</text>
+<text x="561" y="266" font-size="13" font-weight="normal" fill="#1c1e21" textLength="105" lengthAdjust="spacingAndGlyphs">○ valid_until</text>
+<rect x="24" y="340" width="133" height="116" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="34" y="359" font-size="15" font-weight="bold" fill="#1c1e21" textLength="75" lengthAdjust="spacingAndGlyphs">decision</text>
+<text x="34" y="376" font-size="12" font-weight="normal" fill="#50545c" textLength="112" lengthAdjust="spacingAndGlyphs">wiki/decisions/</text>
+<path d="M24 386h133" stroke="#b9bdc5"/>
+<text x="34" y="402" font-size="13" font-weight="normal" fill="#1c1e21" textLength="65" lengthAdjust="spacingAndGlyphs">● status</text>
+<text x="34" y="422" font-size="13" font-weight="normal" fill="#1c1e21" textLength="113" lengthAdjust="spacingAndGlyphs">● status_as_of</text>
+<text x="34" y="442" font-size="13" font-weight="normal" fill="#1c1e21" textLength="97" lengthAdjust="spacingAndGlyphs">○ decided_on</text>
+<rect x="308" y="340" width="162" height="76" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="318" y="359" font-size="15" font-weight="bold" fill="#1c1e21" textLength="66" lengthAdjust="spacingAndGlyphs">meeting</text>
+<text x="318" y="376" font-size="12" font-weight="normal" fill="#50545c" textLength="105" lengthAdjust="spacingAndGlyphs">wiki/meetings/</text>
+<path d="M308 386h162" stroke="#b9bdc5"/>
+<text x="318" y="402" font-size="13" font-weight="normal" fill="#1c1e21" textLength="73" lengthAdjust="spacingAndGlyphs">● held_on</text>
+<rect x="551" y="340" width="133" height="56" rx="4" fill="#f6f7f9" stroke="#3b3f46"/>
+<text x="561" y="359" font-size="15" font-weight="bold" fill="#1c1e21" textLength="47" lengthAdjust="spacingAndGlyphs">topic</text>
+<text x="561" y="376" font-size="12" font-weight="normal" fill="#50545c" textLength="90" lengthAdjust="spacingAndGlyphs">wiki/topics/</text>
+<path d="M551 386h133" stroke="#b9bdc5"/>
+</svg>

@@ -287,6 +287,7 @@ def test_accepted(data):
 def test_error_text():
     assert str(OntologyError(["a: b"])) == "ontology.md: a: b"
     assert str(OntologyError(["a", "b"])) == "ontology.md has 2 problems:\n- a\n- b"
+    assert OntologyError(["a", "b"]).listed("/x/draft.md") == "/x/draft.md has 2 problems:\n- a\n- b"
 
 
 # --- load ----------------------------------------------------------------------
@@ -403,7 +404,7 @@ def test_skeleton():
 def test_usage(args, wiki, cli):
     r = cli("ontology", *args, cwd=wiki)
     assert (r.rc, r.out, r.err) == (2, b"", (b"usage: {wiki} ontology check ['<page>'...] | show [<type>] | "
-                                            b"migrate [--moves ['<page>'...]] [--apply]\n"))
+                                            b"graph [--draft] | migrate [--moves ['<page>'...]] [--apply]\n"))
 
 
 @pytest.mark.checks("ontology/show-no-ontology")
