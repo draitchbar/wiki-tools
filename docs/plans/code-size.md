@@ -25,7 +25,7 @@ First `sourcelib.py`'s `%` formatting is converted in place, output unchanged, a
 
 | Module | Holds | About |
 |---|---|---|
-| `sourcelib.py` | The helpers: `native`, `show`, `_shown`, `out`, `err`, `_sink`, `_b`, `quietly`, `words`, `names`, `_IFS`, `_NAME_CUT`, `_grep_file`, `read_text`, `git`, `git_out`, `toplevel`, `GitBashPath`; `run_main`, `Die`, `home`, `cache_dir` (2) | 160 lines |
+| `sourcelib.py` | The helpers: `native`, `show`, `_shown`, `out`, `err`, `_sink`, `_b`, `quietly`, `words`, `names`, `_IFS`, `_NAME_CUT`, `_grep_file`, `read_text`, `replace_file`, `git`, `git_out`, `toplevel`, `GitBashPath`; `run_main`, `Die`, `home`, `cache_dir` (2) | 160 lines |
 | `questions.py` | Deferred questions: `Question`, `QID`, `QUESTIONS`, `KINDS`, `MARKER`, `MARKER_ANY`, the `_Q_*` patterns, `_q_date`, `open_questions`, `read_questions` | 90 |
 | `settings_json.py` | The settings.json parser: `_ParseState`, `settings_rules`, `settings_key_typos`, `SETTINGS_KEYS`, `PERMISSION_KEYS` | 170 |
 | `connectors.py` | The pair table (17): `CONNECTORS`, `_PAIR`, `Pairs`, `_SERVER`, `_SERVERS_KEY`, `_pairs`, `TABLE_ERR`, `ConnectorsError`, `BindingMixError`, `connector_pairs`, `server_of`, `cloud_names`, `is_cloud`, `_quoted`, `unquoted`, `binding_rules`, `_has_mcp`, `_both_forms`, `tools_instances`, `wiki_pairs` (the cloud-name wording, `CLOUD_NOTE` and `SETTINGS_CLOUD`, now lives in `wiki_settings.py`) | 150 |
