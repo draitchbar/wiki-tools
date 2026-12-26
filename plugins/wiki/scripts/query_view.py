@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from query import Found, Neighbourhood, Note, Page, Related, Target, TypeSummary, Version
 
 MAX_LINES = 200
+MAX_CANDIDATES = 10
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 NOTES = MappingProxyType({
     "old": "`{name}` is deprecated, now `{other}`.",
@@ -28,11 +29,11 @@ def one_line(text: str) -> str:
     return _CONTROL.sub(lambda m: m.group().encode("unicode_escape").decode("ascii"), text)
 
 
-def capped(lines: list[str]) -> list[str]:
+def capped(lines: list[str], most: int = MAX_LINES) -> list[str]:
     """What is printed of the lines, each kept to one line."""
-    more = len(lines) - MAX_LINES
+    more = len(lines) - most
     lines = [one_line(ln) for ln in lines]
-    return [*lines[:MAX_LINES], f"… {more} more"] if more > 0 else lines
+    return [*lines[:most], f"… {more} more"] if more > 0 else lines
 
 
 def untyped_notice() -> list[str]:
@@ -85,6 +86,12 @@ def answer(question: Question, result: Found | None) -> list[str]:
 def duplicates(name: str, pages: tuple[Page, ...]) -> str:
     return "\n".join([f"{len(pages)} pages answer to '{one_line(name)}', likely duplicates (one alone: --page with its path):",
                       *capped([f"- {page_line(p)}" for p in pages])])
+
+
+def no_page(name: str, candidates: tuple[Page, ...]) -> list[str]:
+    may_mean = ["pages it may mean, by a part or an initial of a name (not a match; open one to see):",
+                *capped([f"- {page_line(p)}" for p in candidates], MAX_CANDIDATES)]
+    return [f"no page named '{name}'", *(may_mean if candidates else [])]
 
 
 def _section(title: str, lines: list[str]) -> list[str]:

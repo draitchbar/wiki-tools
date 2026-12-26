@@ -14,6 +14,7 @@ import sys
 import contract
 import pagelib
 import pytest
+import sourcelib
 import sync_status
 
 from conftest import SCRIPTS, TESTS, git, posix, reset_modules, write
@@ -239,15 +240,14 @@ def test_raw_never(ss_raw):
 
 # --- open questions (open-questions.md) ------------------------------------
 
-def _questions(tmp_path, questions):
-    write(tmp_path / "open-questions.md", questions)
-    return sync_status.questions_line(posix(tmp_path), datetime.date.today())
+def _questions(text):
+    return sync_status.questions_line(sourcelib.open_questions(text)[0], datetime.date.today())
 
 
 @pytest.mark.checks("sync-status/questions-none")
-def test_questions_none(tmp_path):
-    assert sync_status.questions_line(posix(tmp_path), datetime.date.today()) is None
-    assert _questions(tmp_path, "# Open questions\n\nNone yet.\n") is None
+def test_questions_none():
+    assert _questions("") is None
+    assert _questions("# Open questions\n\nNone yet.\n") is None
 
 
 @pytest.mark.checks("sync-status/questions-oldest")
@@ -269,21 +269,21 @@ def test_questions_oldest(tmp_path, cli):
 
 
 @pytest.mark.checks("sync-status/questions-undated")
-def test_questions_undated(tmp_path):
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: someday\n") == \
+def test_questions_undated():
+    assert _questions("### q-2026-01-01-x\n- raised: someday\n") == \
         "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 
 @pytest.mark.checks("sync-status/questions-no-sync-log")
 def test_questions_no_sync_log(tmp_path):
     """No raw/sync-log.md: no report, so no questions either."""
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n")
+    write(tmp_path / "open-questions.md", "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n")
     assert report(tmp_path) == ""
 
 
 @pytest.mark.checks("sync-status/questions-future")
-def test_questions_future(tmp_path):
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2999-01-01, raw\n") == \
+def test_questions_future():
+    assert _questions("### q-2026-01-01-x\n- raised: 2999-01-01, raw\n") == \
         "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 
@@ -314,17 +314,23 @@ def _filing(n):
                    for i in range(1, n + 2))
 
 
-@pytest.mark.parametrize("filing,suffix", [
-    pytest.param(0, "", id="sync-status/ontology-no-filing"),
-    pytest.param(2, "", id="sync-status/ontology-two-filing"),
-    pytest.param(3, " 3 filing questions: consider /wiki:init review.", id="sync-status/ontology-review"),
+CLARIFY = "Answer them with /wiki:clarify."
+REVIEW_FIRST = "Run /wiki:init review first, then /wiki:clarify."
+SUGGESTION = (" 3 filing questions: unless this run is unattended, tell the user in your first reply to run "
+              "/wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
+
+
+@pytest.mark.parametrize("filing,advice,suffix", [
+    pytest.param(0, CLARIFY, "", id="sync-status/ontology-no-filing"),
+    pytest.param(2, CLARIFY, "", id="sync-status/ontology-two-filing"),
+    pytest.param(3, REVIEW_FIRST, SUGGESTION, id="sync-status/ontology-review"),
 ])
-def test_ontology_line(filing, suffix, tmp_path):
+def test_ontology_line(filing, advice, suffix, tmp_path):
     write(tmp_path / "ontology.md", ONTOLOGY)
     write(tmp_path / "raw/sync-log.md", "last_checked_gmail: never\n")
     write(tmp_path / "open-questions.md", _filing(filing))
-    assert report(tmp_path).endswith("\nOpen questions (open-questions.md): %d. Answer them with /wiki:clarify.\n%s%s"
-                                     % (filing + 1, VOCABULARY, suffix))
+    assert report(tmp_path).endswith("\nOpen questions (open-questions.md): %d. %s\n%s%s"
+                                     % (filing + 1, advice, VOCABULARY, suffix))
 
 
 @pytest.mark.checks("sync-status/ontology-alone")
