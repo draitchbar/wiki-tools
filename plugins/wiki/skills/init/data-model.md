@@ -1,0 +1,112 @@
+# The data model: format, drafting, derive, change, review
+
+A wiki's data model is `ontology.md` at its root; without one, it is CLAUDE.md "Pages" and `templates/`. `/wiki:init` creates it (**Drafting**), derives it for an existing wiki (**Derive**) and reviews it (**Review**). Every later change, whichever skill it comes from, follows the **Change procedure**. `{wiki} ontology show` prints the model, `{wiki} ontology check` checks it and the pages.
+
+**Who may change it.** Only a session with a user who answers. An unattended run, or one with nobody to answer, never edits `ontology.md` and never runs `{wiki} ontology migrate --apply`: it files material under the closest type and leaves a `filing` question. Derive and review are never run on accepted defaults either: a non-interactive run reports the offer and changes nothing. (Setting up a new wiki is different: there `/wiki:init` may write version 1 in a non-interactive run.)
+
+## Format
+A `# Ontology` title, one line of prose, and exactly one fenced `json` block that holds the whole model. Facts outside the block are not read.
+
+```json
+{
+  "format": 1,
+  "version": 2,
+  "fields": {
+    "role": {"kind": "text"},
+    "status": {"kind": "enum", "values": ["open", "decided"], "replaced_values": {"pending": "open"}},
+    "status_as_of": {"kind": "date"},
+    "held_on": {"kind": "date", "def": "The day it took place."}
+  },
+  "relations": {
+    "supersedes": {"def": "This page replaces the target as current.", "to": "same", "inverse": "superseded_by"},
+    "decided_by": {"def": "Who took the decision.", "to": ["person"], "inverse": "decided"}
+  },
+  "types": {
+    "person": {"def": "A named individual the project deals with.", "folder": "people", "required": ["role"], "optional": []},
+    "decision": {"def": "A choice made or pending, by whom and when.", "folder": "decisions", "required": ["status", "status_as_of"], "optional": ["decided_by", "supersedes"]},
+    "meeting": {"def": "A dated meeting or call and what it settled.", "folder": "meetings", "required": ["held_on"], "optional": []}
+  },
+  "deprecated": {
+    "meeting_note": {"kind": "type", "replaced_by": "meeting", "since": 2, "reason": "one type for meetings and calls"}
+  },
+  "cqs": [
+    {"id": "open-decisions", "q": "Which decisions are open, and since when?", "query": {"type": "decision", "where": {"status": "open"}}},
+    {"id": "who-decided", "q": "Who decided what?", "query": {"type": "decision", "has": ["decided_by"]}},
+    {"id": "meetings", "q": "Which meetings were held, and when?", "query": {"type": "meeting", "has": ["held_on"]}},
+    {"id": "people", "q": "Who is involved, and in what role?", "query": {"type": "person"}},
+    {"id": "why", "q": "Why was each decision made?"}
+  ]
+}
+```
+
+| Key | Rules (every key above is there, no other) |
+|---|---|
+| `format` | `1` |
+| `version` | 1 for a new model, +1 per commit that changes it |
+| `fields` | name → `kind` (`text`, `date`, `list` or `enum`), an enum's `values`, optional `def`. One kind per name in the whole wiki. `replaced_values`: an enum's old value → a value that is in `values` |
+| `relations` | name → `def`, `to` (a list of live types, or `"same"` for the page's own type), `inverse`. `supersedes` is always there, exactly as above but for its `def` |
+| `types` | 1 to 15; name → one-line `def`, `folder` (relative to `wiki/`, without a leading `wiki/`), `required` and `optional` (live fields and relations, none in both lists). None named `misc`, `other` or `same` |
+| `deprecated` | old name → `kind` (`type`, `field` or `relation`), `replaced_by` (a term of the same kind, or `null` when dropped), `since` (a version), `reason`. Kept for good |
+| `cqs` | 5 to 15 competency questions: kebab-case `id`, `q`, and a `query` with `type`, `where` or `has` where one fits. None at all only at version 1. A query may name deprecated terms |
+
+- **Names:** a type matches `[a-z][a-z0-9_-]*`; a field, relation or inverse `[a-z][a-z_]*`; a deprecated name `[A-Za-z0-9_-]+`. All of them share one namespace, with the built-in fields every page has: `title type sources related created updated as_of aliases` (never declared or listed).
+- **`status_as_of`:** a type whose pages hold decisions or statuses lists it, and it is declared under `fields`.
+- **Templates:** `templates/<type>.md` holds the page body only. The frontmatter comes from `{wiki} ontology show <type>`.
+
+**On the pages**
+- A relation is a block list of quoted links, also for one target (`decided_by:`, then `  - "[[jane-doe]]"`). It is written only in its own direction, never under its inverse name, and only where a source states it; any other link goes in `related`.
+- One page per thing: its other names go in `aliases:`. Two things of one type with the same name get distinguishing titles, aliases and file names (`Jane Doe (supplier)`).
+- A required value nobody can source is left out, never invented. The check then fails, unless the page carries the `^[open: <id>]` marker of an open `unclear` or `filing` question.
+
+## Drafting
+1. **Questions first.** The competency questions are what the wiki must answer: 5 to 15, from the purpose and the research, settled one at a time. Give each a `query` where a type, a field value or a filled key answers it; a why or how has none.
+2. **Then the terms, each because a question or a page body needs it.** 5 to 12 types; a new one only where it needs another template or other relations; no catch-all type. A handful of relations. Start from things every reader knows: person, organisation, event.
+3. **A one-line `def` for every type and relation**, sharp enough to choose between two types.
+4. **`required` is a promise** every page of the type keeps, or the check fails. Require only what the material always states; the rest is `optional`. When pages exist already, require only what each of them has, or gets in the same change.
+5. **A contract's suggestions.** The contract of a source type may have a `## Data model` section. It is a suggestion: offer its questions beside the user's own, and keep a type or relation only when an adopted question needs it. Record what the user declines, so it isn't offered again.
+6. **Names go into commit messages,** so avoid the words the guard refuses there (wiki-conventions, **Git**).
+
+## Derive
+For a set-up wiki without `ontology.md`, on the user's yes to the offer. It changes how pages are described, not what they say.
+1. **Read:** `{wiki} query --summary` (cut at 200 lines, `… N more`: then `{wiki} query --type <type>` for the types not shown), CLAUDE.md, `templates/`, `wiki/index.md` and the recent `wiki/log.md`; `{wiki} sources list`, then `{wiki} sources contract <type> --section 'Data model'` once per type (exit 1: it has none).
+2. **Draft** version 1 by **Drafting**, from what is there:
+   - A type per `type:` value in use or named in "Pages"; its folder is the one most of its pages are in; its `def` comes from "Pages" (ask when it is missing).
+   - A field for every key in use, its kind from the values; `required` only where every page of the type has it; `status_as_of` on the types whose template has it.
+   - A relation only for a key that holds links to pages of one or two types; ask for its meaning and inverse. Other links stay in `related`.
+   - An old spelling (`due-date`, `Meeting_Note`) goes in `deprecated`, with its new name and `since` 1. A type or key with any other character (a space, `é`) can't be listed there: its pages are changed by hand. The summary's "Keys not read" line, its second, names candidates: look at the page first, since a line of a longer value can look like a key.
+   - The questions, one at a time. A user who wants none yet may have none at version 1; say that the first later change will need them (**Change procedure**, step 1).
+3. **Plan,** shown in full: `ontology.md`; what happens to the pages (retyped, renamed keys, links made into lists); the hand edits: pages without a type, pages of one type that share a name (merged, or given distinguishing names), keys not read; the templates without their frontmatter; and CLAUDE.md `## Pages` beside the old text, as the pointer `/wiki:init` writes plus any rule `ontology.md` has no place for. Run `git status` first: uncommitted changes under `wiki/` or `templates/`, or to `CLAUDE.md`, are the user's to commit before you go on.
+4. On the yes, go on with the **Change procedure** from step 2. Its commit is `Schema: ontology v1: derived from CLAUDE.md Pages and templates`. An error the plan didn't foresee is shown and settled with the user; a value a page lacks makes the field `optional`.
+
+A "no" changes nothing: the wiki works as before.
+
+## Change procedure
+One change is one new version, one migration and one commit. Finish it before starting another: migrate refuses pages with uncommitted changes.
+1. **Show it and get the yes.** The `ontology.md` diff with `version` + 1; the pages it touches, found with `{wiki} query` (`--type <old>`, `--has <old key>`, `--where <field>:<old value>`); the template, `wiki/index.md` and CLAUDE.md edits. Run `git status`: uncommitted changes to these files that this run didn't make are the user's to commit first. A model without questions is valid only at version 1, so it gets its 5 or more in this same change (**Drafting**, 1). If the user doesn't want to settle them now, the change waits for `/wiki:init review`: file the material under the closest type, and leave a `filing` question or keep the one there is. A "no": note it in the log entry or report of the run that proposed it.
+2. **Edit `ontology.md`, and nothing else yet.** A term is never redefined; only the wording of a `def` may improve.
+   - Renamed, or a changed meaning: add the new term, and move the old one out of its table into `deprecated`, `since` the new version. Update every list and `to` that names it.
+   - Dropped or split: the same, with `replaced_by: null`.
+   - Enum value renamed: the new value replaces the old in `values`, and the old goes in `replaced_values`. Older entries that point to the old value get the new one.
+3. **Migrate, before any page is edited by hand.** Run `{wiki} ontology migrate`: it prints what it would do and writes nothing. Show it. If it moves pages, or does anything step 1 didn't show, get a second yes; on a "no", put `ontology.md` back as HEAD has it with the Edit tool (a derived one is new: delete it with `rm ontology.md`) and stop. Pages listed as outside their type's folder move only with `--moves '<page>' ...`: the user picks them, since the type may be what is wrong. Then run the same call with `--apply`, and keep its output for step 4: a later run no longer lists what is left by hand for pages already moved. It also exits 1 when it refused a page or failed on one (do what the reason says and run it again; not for the pages a run under way has written, see **In the middle of an ingest or a research run** below) or when the pages it touched have errors that step 4 fixes.
+4. **Then the edits by hand:** what the `--apply` run listed under "By hand"; pages that get another type (`git mv` first, then the frontmatter); rows in `wiki/index.md` (a new folder gets its own section); template bodies; CLAUDE.md. A merge of two pages keeps one, with the other's facts, sources, and names in `aliases:`, and rewrites the links to the other.
+5. **Check:** `{wiki} ontology check` has no error this change caused (after a derive: none at all) and none of its old terms in use. Its warning about a missing log entry goes with step 6. Never loosen the model to make a page pass; that is a new proposal.
+6. **Log:** prepend `## YYYY-MM-DD | schema | ontology v<N>: <summary>` to `wiki/log.md`. The heading must name `ontology v<N>`. Below it: terms added, deprecated and migrated, pages moved.
+7. **Commit.** First see in `git status` that nothing unrelated is staged; if something is, ask the user. Then `git add` each path you changed, by name (`ontology.md`, pages, templates, `CLAUDE.md`, `wiki/index.md`, `wiki/log.md`); a moved page or renamed template by its **new** path only, since `git mv` has staged the old one. Then `git commit -m "Schema: ontology v<N>: <summary>"` **without paths**: with paths, a moved page's old file would stay in HEAD.
+
+**In the middle of an ingest or a research run** (or a clarify question whose page is already edited), this commit comes before the run's own, and holds nothing of the run's facts, index rows or log entry. Migrate refuses the pages the run has already written; that is expected. Change those by hand and commit them with the run. Step 5 doesn't count what the check says about them: the run's own page check does, once they are moved. A page the run created is untracked: it moves with plain `mv`, at any time. A tracked page the run edited moves with `git mv`, only after the `Schema:` commit, since `git mv` stages it; the run's own commit is then also made without paths, because it carries the staged old path.
+
+**Nothing in the model changes** (pages still using deprecated terms after an earlier change, or only moves): show the dry run and get the yes, then steps 3 to 7 with the current version; no version bump.
+
+**A merge conflict in `ontology.md`** is the user's to decide; an unattended run aborts the merge. Keep both sides' terms, set `version` to the higher one + 1, and prepend a `schema` entry for it, all in the merge commit. A name one side deprecated stays deprecated. Migrate only after the merge commit, by "Nothing in the model changes" above. When two changes with the same version number merged without a conflict, the next change takes care of it with its + 1.
+
+## Review
+For a wiki with `ontology.md`, only with a user who answers. Nothing is written before the go in step 5.
+1. **Read:** `{wiki} ontology check`, `{wiki} query --summary`, `ontology.md`, the open `filing` questions in `open-questions.md`, the `schema` entries of `wiki/log.md`, the newest `outputs/init-research-*.md` and `outputs/ontology-review-*.md`, and the source types' suggestions (**Derive**, step 1). If `ontology.md` is malformed, propose the fix first.
+2. **Question pass:** run `{wiki} query --cq <id>` for each question with a query. Then one subagent judges every question, given the purpose, the results, `{wiki} query` (resolved in its brief) and `wiki/index.md`: answered, partly (what is missing) or not. On a young wiki an empty result may only mean no material yet. Ask the user whether the purpose has brought new questions or retired any.
+3. **Proposals,** one at a time, each with a recommendation "yes" accepts. Each rests on a finding of the check, a question the wiki can't answer, a `filing` question, a type no page uses, or a suggestion one of the wiki's questions needs that no earlier review declined. It may add, rename, split, merge or drop a type, field or relation; change what is required or carries `status_as_of`; change the questions; retype or move pages. If the purpose itself has changed, offer the skill's research step (its **Structure** agent) on the new scope first.
+4. **Reviewer:** one subagent gets the proposed changes, the findings, the question pass and this file's path, and reports overlapping terms, terms no question needs, a redefinition where a deprecation belongs, and relations no source states.
+5. **Plan:** the change as the **Change procedure** step 1 shows it, the `filing` questions it settles, and the record. Ask: "Go?"
+6. **Apply:**
+   - The change, by the **Change procedure** from step 2; the record is written before its step 7 and is among the paths of that commit. When the model and the pages stay as they are, the record gets a commit of its own (`Ontology review YYYY-MM-DD`).
+   - The record is `outputs/ontology-review-YYYY-MM-DD.md` (frontmatter `type: report`): what was found, decided and declined, with reasons. Derive writes one too, the same way, when the user declined a suggestion.
+   - Each settled `filing` question, afterwards, closed as `{plugin}/skills/clarify/SKILL.md` says for one the user answered (**Each question**, steps 3 and 5; read it with the Read tool), with its own commit.

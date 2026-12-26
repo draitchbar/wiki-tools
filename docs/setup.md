@@ -221,22 +221,24 @@ Setting up the git remote and pushing are also yours: [Optional: the wiki on Git
 
 ### What `/wiki:init` does
 
-It picks one of three modes:
+It picks one of four modes:
 
 | Mode | When | What happens |
 |---|---|---|
 | **New** | an empty folder | Asks you closely about scope, researches the domain and shows the full plan. Creates the raw/wiki layout after your go. |
 | **Adopt** | a folder with content | The same, plus a move table: notes go into `wiki/` (with `git mv` and frontmatter), source files into `raw/`. |
-| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. |
+| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. Without `ontology.md`, offers to derive one from the wiki; with it, checks the pages against it. |
+| **Review** | `/wiki:init review` | Goes over `ontology.md` with you: the questions it must answer, its types and relations. |
 
 **What it does:**
 
-- **The plan** covers `CLAUDE.md`, the page types and their templates, and the sources.
-- **Git identity:** new and adopt mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode skips this.
+- **The plan** covers `CLAUDE.md`, the data model (`ontology.md`, drafted from the questions the wiki must answer), the templates and the sources.
+- **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model or finishes a migration.
+- **Derive and review need you.** A non-interactive run only reports the offer.
 - **Check mode** also lists Markdown files outside the layout, as INFO and not as a failure. In a folder that enables the plugin but isn't a git repo, it says the wiki isn't initialised yet and points to `/wiki:init`.
 - **Sources:** `raw/` is the only built-in one. You choose every other source during init, with the same flow as `/wiki:add-source`.
-- **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (folders, page types, templates) against the wiki's purpose.
-- **Page templates:** people and organisations share the starting template `plugins/wiki/templates/pages/entity.md`. `/wiki:init` designs every other page type for the wiki.
+- **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (`ontology.md`, or in older wikis CLAUDE.md "Pages" and `templates/`) against the wiki's purpose.
+- **Page templates:** with `ontology.md`, `templates/<type>.md` holds only a page's body and `{wiki} ontology show <type>` prints its frontmatter; without it, the template holds both. People and organisations start from the body of `plugins/wiki/templates/pages/entity.md`; `/wiki:init` designs the others for the wiki.
 
 **Who starts it:**
 
@@ -357,7 +359,7 @@ Copilot CLI is supported interactively only ([decision 21](adr.md)). Nothing enf
 | `--autopilot`, in an interactive session | not checked | Leave it off for a save that needs your permission. |
 | Unattended: `-p`, `--autopilot`, `--allow-all` | no | The model may work without the skill's rules, or without the guard (below). |
 
-A save needs your permission when it changes `CLAUDE.md`, `.gitignore`, `templates/` or another path outside the content folders. It asks before it pushes.
+A save needs your permission when it changes `CLAUDE.md`, `ontology.md`, `.gitignore`, `templates/` or another path outside the content folders. It asks before it pushes.
 
 **`assisted` mode** (`defaultPermissionMode: "assisted"` in Copilot's settings):
 
@@ -430,11 +432,11 @@ Turn it on for a wiki that runs in a cloud session: commits that aren't pushed a
 | Changed | `/wiki:save` | Unattended |
 |---|---|---|
 | `wiki/`, `raw/`, `outputs/`, `open-questions.md` | pushed | pushed |
-| Anything else, such as `CLAUDE.md`, `templates/` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | goes to a holding branch |
+| Anything else, such as `CLAUDE.md`, `ontology.md`, `templates/` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | goes to a holding branch |
 
 **A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it. Then delete the branch: until you do, unattended runs stop.
 
-How a save works, and how it resolves conflicts: [skills.md, "Saving"](skills.md#saving).
+How a save works, and how it resolves conflicts (one in `ontology.md` is yours to decide): [skills.md, "Saving"](skills.md#saving).
 
 ### Cloud sessions
 

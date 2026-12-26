@@ -147,7 +147,7 @@ Bot and human comments are treated alike. A thread rejected under 1, or by a rep
 - PRs without threads or review text are still read for tickets and a decision in the description, in the light form.
 - `cursor_<key>` is written when the backfill is complete; afterwards it moves to the largest `mergedAt` processed, oldest first, never past a listed PR not yet handled.
 - Comments added after the merge are missed once a PR is ingested: accepted, in Caveats.
-- An optional `## Data model` section suggests `component` (with `paths`), `decision`, `explains` and the four competency questions, in the form `docs/plans/wiki-ontology.md:221-223` defines (prose, no ontology code).
+- An optional `## Data model` section suggests `component` (with `paths`), `decision`, `explains` and the four competency questions, in the form `docs/plans/wiki-ontology.md` defines (section 3, "Data-model suggestions from a source type"; prose, no ontology code).
 
 ## 6. Code (`plugins/wiki/sources/github-prs/` and `wrapperlib.py`)
 

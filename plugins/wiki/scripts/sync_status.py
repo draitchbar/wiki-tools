@@ -12,7 +12,10 @@ aren't ingested, so they are left out. A dated raw line says
 "nothing new in raw/" when git shows nothing new there (raw_unchanged;
 raw/sync-log.md and raw/state/ don't count).
 Open questions in open-questions.md (deferred by an unattended ingest) are
-counted in a last line, with the oldest.
+counted in a line, with the oldest.
+With an ontology.md, a last line names its version and page types, and from
+FILING_REVIEW open filing questions suggests /wiki:init review; a malformed
+file gives no line. Both lines read no page.
 
 With saving on (HEAD's .claude/settings.wiki.json, save.py's own reading
 of it), one more line, `unsaved: ...`, when commits in HEAD but not in
@@ -57,6 +60,7 @@ from sourcelib import git_out
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 SPACE = re.compile(r"[ \t\n\v\f\r]")
+FILING_REVIEW = 3
 
 
 def plugin_note(plugin: str) -> str | None:
@@ -175,10 +179,10 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         pre = "last_checked_%s:" % k
         if not any(ln.startswith(pre) for ln in lines):
             out.append("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k))
-    q = questions_line(root, today)
-    if not out and not q:
+    tail = [ln for ln in (questions_line(root, today), ontology_line(root)) if ln]
+    if not out and not tail:
         return None
-    return "Wiki sync status (raw/sync-log.md):\n" + "\n".join(out + ([q] if q else []))
+    return "Wiki sync status (raw/sync-log.md):\n" + "\n".join(out + tail)
 
 
 def questions_line(root: str, today: datetime.date) -> str | None:
@@ -196,6 +200,25 @@ def questions_line(root: str, today: datetime.date) -> str | None:
         d, old = min(dated, key=lambda x: x[0])
         line += ", oldest %s (raised %s, %d days ago)" % (old.id, d.isoformat(), (today - d).days)
     return line + ". Answer them with /wiki:clarify."
+
+
+def ontology_line(root: str) -> str | None:
+    """The version and page types of ontology.md, and the review to consider
+    once FILING_REVIEW filing questions are open. None without a usable file."""
+    if not os.path.isfile(root + "/ontology.md"):
+        return None
+    import ontology  # only with the file: most wikis have none
+
+    try:
+        model = ontology.load(root)
+    except ontology.OntologyError:
+        return None
+    if model is None:
+        return None
+    line = f"Ontology v{model.version}: {', '.join(model.types)} ({{wiki}} ontology show <type>)."
+    r = sourcelib.read_questions(root)
+    filing = sum(q.kind == "filing" for q in r[0]) if r else 0
+    return f"{line} {filing} filing questions: consider /wiki:init review." if filing >= FILING_REVIEW else line
 
 
 def save_pin(root: str) -> tuple[str, str, list[str]] | None:

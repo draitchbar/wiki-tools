@@ -223,7 +223,8 @@ def test_sections_no_frontmatter(tmp_path):
 # The standard sections, named here only (the core knows none): the reads
 # the skills prescribe each stay under READ_MAX bytes on every standard
 # contract, so none spills to a file (issue #165).
-STANDARD = {"Bind", "Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats", "Research"}
+STANDARD = {"Bind", "Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats", "Research",
+            "Data model"}
 READ_MAX = 25_000
 CONTRACTS = sorted(p.parent.name for p in PLUGIN.glob("sources/*/SOURCE.md"))
 

@@ -65,7 +65,7 @@ TARGET = Kind("ERROR", "relations to no page")
 CYCLE = Kind("ERROR", "supersedes cycles")
 SAME_NAME = Kind("ERROR", "pages of one type with the same name")
 WAITS = Kind("WARN", "missing required fields that wait for an open question")
-DEPRECATED = Kind("WARN", "deprecated terms in use")
+DEPRECATED = Kind("WARN", "deprecated terms in use (`{wiki} ontology migrate`)")
 UNDECLARED = Kind("WARN", "fields not declared for the page type")
 VALUE = Kind("WARN", "values of the wrong kind")
 TEMPLATE = Kind("WARN", "templates that don't fit the data model")
@@ -419,7 +419,7 @@ def _templates(root: str, model: Ontology) -> Iterator[Finding]:
             yield Finding(TEMPLATE, f"- `templates/{n}`: has frontmatter; with an {FILE} a template holds the body only")
 
 
-def _model_at(root: str, commit: str) -> Ontology | None:
+def model_at(root: str, commit: str) -> Ontology | None:
     """The commit's model, None without a readable one (no such commit
     here, no file in it, a malformed one)."""
     rc, text = sourcelib.git(root, "show", f"{commit}:{FILE}")
@@ -447,7 +447,7 @@ def changes(before: Ontology, after: Ontology) -> list[str]:
 def _last_commit(root: str, committed: Ontology) -> list[Finding]:
     """The last commit that touched the file, against its parents."""
     commit, _, rest = sourcelib.git(root, "log", "-1", "--format=%H%x00%P", "--", FILE)[1].strip().partition("\0")
-    parents = [m for p in rest.split() if (m := _model_at(root, p)) is not None]
+    parents = [m for p in rest.split() if (m := model_at(root, p)) is not None]
     if not parents or len(parents) < len(rest.split()):
         return []
     if len(parents) == 1:
@@ -466,7 +466,7 @@ def _logged(log: str, version: int) -> bool:
 
 def history(root: str, model: Ontology, log: str) -> list[Finding]:
     """How the model came to be what it is; log: wiki/log.md's text."""
-    committed = _model_at(root, "HEAD")
+    committed = model_at(root, "HEAD")
     found = [] if committed is None else _last_commit(root, committed)
     if committed is not None and committed != model and model.version <= committed.version:
         found.insert(0, Finding(HISTORY, f"- uncommitted changes without a version bump (v{committed.version} is "
@@ -529,14 +529,39 @@ def lint_sections(root: str, texts: Mapping[str, str]) -> LintPart:
 
 # --- the command -------------------------------------------------------------
 
-def _named(root: str, args: Sequence[str], texts: Mapping[str, str]) -> set[str]:
+def resolve(root: str, args: Sequence[str], texts: Mapping[str, str]) -> dict[str, str]:
+    """Each argument's path as given -> the page below wiki/, "" for one that is no page."""
+    given = [sourcelib.at_file(root, "", arg).replace("\\", "/").removeprefix("./") for arg in args]
+    return {path: next((p for p in (path.removeprefix("wiki/"), path) if p in texts and p not in NOT_PAGES), "")
+            for path in given}
+
+
+def no_such_page(unknown: Iterable[str]) -> Die:
+    return Die(f"no such page: {', '.join(repr(u) for u in unknown)} (a page is a path such as 'wiki/offers/x.md').")
+
+
+def _named(root: str, args: Sequence[str], texts: Mapping[str, str]) -> frozenset[str]:
     """The arguments as paths below wiki/; Die for one that is no page."""
-    given = {arg: sourcelib.at_file(root, "", arg).replace("\\", "/").removeprefix("./") for arg in args}
-    pages = {arg: next((p for p in (path.removeprefix("wiki/"), path) if p in texts and p not in NOT_PAGES), "")
-             for arg, path in given.items()}
-    if unknown := [given[arg] for arg, page in pages.items() if not page]:
-        raise Die(f"no such page: {', '.join(repr(u) for u in unknown)} (a page is a path such as 'wiki/offers/x.md').")
-    return set(pages.values())
+    pages = resolve(root, args, texts)
+    if unknown := [path for path, page in pages.items() if not page]:
+        raise no_such_page(unknown)
+    return frozenset(pages.values())
+
+
+def _report(findings: Sequence[Finding]) -> tuple[str, int]:
+    """(the findings as text, how many are errors)."""
+    errors = _count(findings, "ERROR")
+    lines = [*_sections(findings), "", f"Errors: {errors}. Warnings: {_count(findings, 'WARN')}."]
+    return "\n".join(lines[1:]), errors
+
+
+def _findings_for(root: str, model: Ontology, texts: Mapping[str, str], pages: frozenset[str]) -> list[Finding]:
+    return [f for f in page_findings(root, model, texts) if pages.intersection(f.pages) and f.echoes not in pages]
+
+
+def pages_report(root: str, model: Ontology, pages: frozenset[str]) -> tuple[str, int]:
+    """What `check` says of these pages (below wiki/): its text and the number of errors."""
+    return _report(_findings_for(root, model, read_texts(root), pages))
 
 
 def op_check(root: str, args: Sequence[str]) -> int:
@@ -550,12 +575,8 @@ def op_check(root: str, args: Sequence[str]) -> int:
             sourcelib.out(f"ontology: no {FILE}; nothing to check.")
             return 0
         texts = read_texts(root)
-        if named := _named(root, args, texts):
-            findings = [f for f in page_findings(root, model, texts)
-                        if named.intersection(f.pages) and f.echoes not in named]
-        else:
-            findings = all_findings(root, model, texts)
-    errors = _count(findings, "ERROR")
-    lines = [*_sections(findings), "", f"Errors: {errors}. Warnings: {_count(findings, 'WARN')}."]
-    sourcelib.out("\n".join(lines[1:]))
+        named = _named(root, args, texts)
+        findings = _findings_for(root, model, texts, named) if named else all_findings(root, model, texts)
+    text, errors = _report(findings)
+    sourcelib.out(text)
     return 1 if errors else 0

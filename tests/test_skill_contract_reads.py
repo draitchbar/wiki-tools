@@ -52,7 +52,7 @@ OLD_IDS = ["research", "ingest", "clarify", "new-source-type", "show-prints", "g
 # The type's own sections, as the skills that read by section define them.
 OWN = ("plus `--section <name>` for each of the type's own sections (any `show` lists other than `top` and "
        "the standard **Bind**, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, "
-       "**Resolve citation**, **Caveats** and **Research**)")
+       "**Resolve citation**, **Caveats**, **Research** and the optional **Data model**)")
 NEEDS = {
     "ingest": [BY_SECTION, OWN, "--section 'List new' --section Fetch --section 'Mark ingested' --section Cite`",
                "--section Bind`", "if `show` lists **Bind**", "**Pointers.**"],

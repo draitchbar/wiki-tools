@@ -23,7 +23,7 @@ flowchart TD
   guard["guard: guard.py"]
   copilot["guard, Copilot: guard_copilot.py"]
   contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, wiki_check_model.py, wiki_check_view.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
   entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
 ```
 
@@ -59,6 +59,7 @@ plugins/wiki/
   cloud/SETUP.md                  guided setup for a wiki in a Claude Code cloud session (turning cloud sessions on for the wiki, environment setup script, CLAUDE_CODE_PLUGIN_DIRS, the plugin's self-update); what was checked, what is untested
   skills/ingest/reading-files.md  core rules for reading fetched files (pdftotext, LibreOffice, OCR)
   skills/ingest/reader-selection.md  select-then-probe steps for a tool-neutral source (ingest, audit, clarify, research, bind-reader)
+  skills/init/data-model.md       a wiki's ontology.md: the format, drafting, derive, the change procedure and review (init, ingest, research, clarify, save)
   hooks/hooks.json                PreToolUse guard + SessionStart cloud update (first; startup and resume), schema and status; every hook has a bash `command` and a `powershell` line, both starting wiki.py
   git-hooks-off/                  an empty hooks folder (a README only): save.py, cloud_update.py and clone_state.py run git with core.hooksPath set to it
   sources/                        standard source types
@@ -92,17 +93,18 @@ plugins/wiki/
     session_start.py              the SessionStart context hooks (wiki.py hook session-start): one schema file or the status, with a first line when the clone is behind its upstream (clone_state.py) and one naming instances that don't validate (every start, resume, /clear, compaction), each as one JSON object with the same text under Copilot's key and Claude's; the first part opens with the context header: the guard marker, the plugin root and the `{wiki}` call line (`{wiki}` and `{plugin}` in skills and the schema)
     clone_state.py                the session start's line in a local session when the wiki's clone is behind its upstream, ahead of it or both: a fetch of that one branch, stopped after 5 s, then the counts (docs/adr.md, 31)
     cloud_update.py               SessionStart (startup, resume): in a cloud session, fast-forwards the setup script's wiki-tools clone the plugin runs from, when it is on a branch (wiki.py hook cloud-update; cloud/SETUP.md, "Keeping the plugin current")
-    sync_status.py                `wiki.py sync-status`: staleness report from raw/sync-log.md, the open questions' count, and with saving on the `unsaved:` line for local commits to paths needing permission (also the SessionStart status hook)
+    sync_status.py                `wiki.py sync-status`: staleness report from raw/sync-log.md, the open questions' count, with an ontology.md its types and a hint to review it, and with saving on the `unsaved:` line for local commits to paths needing permission (also the SessionStart status hook)
     ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
     lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only); reads the wiki, git and the clock
     lint_model.py, lint_view.py   lint's rules, from the pages' texts to findings, and the report's wording and section order; pure
     wikitext.py                   the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
-    pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, and `props`, the frontmatter as values
-    ontology.py                   `wiki.py ontology check|show`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
+    pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands
+    ontology.py                   `wiki.py ontology check|show|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
     ontology_rules.py             the format of that JSON block, as rules; every problem names its JSON path
     ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections
-    query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); the view holds the output text
+    ontology_migrate.py           `ontology migrate`: rewrites and moves pages, and renames templates, after a change of the model (only with --apply, only what git can give back); ontology_migrate_model.py plans it, ontology_migrate_links.py finds the links a move breaks, ontology_migrate_view.py holds the output text
+    query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); `--summary` counts types and keys, and names the keys it can't read; the view holds the output text
     wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
     wiki_check_model.py, wiki_check_view.py  wiki-check's rules with their wording, from files' texts and other modules' answers to findings, and the report's form; pure
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch

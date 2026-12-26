@@ -111,8 +111,8 @@ def neighbourhood(n: Neighbourhood) -> list[str]:
             *_section("Supersedes chain, oldest first", [_version_line(v, n.page) for v in n.chain])]
 
 
-def _counts(counts: Mapping[str, int]) -> str:
-    return ", ".join(f"{name} {n}" for name, n in sorted(counts.items(), key=lambda c: (-c[1], c[0])))
+def _counts(counts: Mapping[str, int], quote: str = "") -> str:
+    return ", ".join(f"{quote}{name}{quote} {n}" for name, n in sorted(counts.items(), key=lambda c: (-c[1], c[0])))
 
 
 def _type_lines(t: TypeSummary) -> list[str]:
@@ -121,7 +121,17 @@ def _type_lines(t: TypeSummary) -> list[str]:
             *(f"- `{key}` links to: {_counts(targets)}" for key, targets in sorted(t.links.items())), ""]
 
 
-def summary(types: tuple[TypeSummary, ...], status_templates: tuple[str, ...]) -> list[str]:
-    return [f"Pages: {sum(t.pages for t in types)}. Types: {sum(bool(t.type) for t in types)}.", "",
+def _unread_line(unread: Mapping[str, int]) -> list[str]:
+    if not unread:
+        return []
+    return [("Keys not read (a key may hold only A-Z, a-z, 0-9, _ and -, with the colon right after it): "
+             f"{_counts(unread, '`')}.")]
+
+
+def summary(types: tuple[TypeSummary, ...], status_templates: tuple[str, ...],
+            unread: Mapping[str, int]) -> list[str]:
+    # The unread keys come first: capped() cuts the end of a long summary.
+    return [f"Pages: {sum(t.pages for t in types)}. Types: {sum(bool(t.type) for t in types)}.",
+            *_unread_line(unread), "",
             *(line for t in types for line in _type_lines(t)),
             f"Templates with `status_as_of`: {', '.join(status_templates) or 'none'}."]
