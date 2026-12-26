@@ -1,6 +1,6 @@
 # Claude reviews each PR when it is opened or marked ready, and on new pushes.
 # Once no blocking finding is open, a second job proposes refactorings, once
-# per PR; to run it again, delete its comment and push (docs/agent-pr-flow.md).
+# per PR; to run it again, delete its comment and push (docs/dev/agent-pr-flow.md).
 # Needs the Claude GitHub App on the repo and the CLAUDE_CODE_OAUTH_TOKEN secret
 # (`claude setup-token`), or swap in anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}.
 name: claude-review
@@ -67,7 +67,7 @@ jobs:
                tests/process_starts.py), a new ALLOWED entry
                (tests/test_structure.py). And a diagram in docs/ that the change
                makes wrong.
-            8. Personal data (advisory, never blocking; docs/development.md,
+            8. Personal data (advisory, never blocking; docs/dev/development.md,
                "Personal data"): the repo is public, and a pushed commit can't be
                taken back. Read the diff, the commits' messages and authors, the
                PR title, description and branch name (`gh pr view --json
