@@ -14,6 +14,7 @@ import sys
 import contract
 import pagelib
 import pytest
+import sourcelib
 import sync_status
 
 from conftest import SCRIPTS, TESTS, git, posix, reset_modules, write
@@ -239,15 +240,14 @@ def test_raw_never(ss_raw):
 
 # --- open questions (open-questions.md) ------------------------------------
 
-def _questions(tmp_path, questions):
-    write(tmp_path / "open-questions.md", questions)
-    return sync_status.questions_line(posix(tmp_path), datetime.date.today())
+def _questions(text):
+    return sync_status.questions_line(sourcelib.open_questions(text)[0], datetime.date.today())
 
 
 @pytest.mark.checks("sync-status/questions-none")
-def test_questions_none(tmp_path):
-    assert sync_status.questions_line(posix(tmp_path), datetime.date.today()) is None
-    assert _questions(tmp_path, "# Open questions\n\nNone yet.\n") is None
+def test_questions_none():
+    assert _questions("") is None
+    assert _questions("# Open questions\n\nNone yet.\n") is None
 
 
 @pytest.mark.checks("sync-status/questions-oldest")
@@ -269,21 +269,21 @@ def test_questions_oldest(tmp_path, cli):
 
 
 @pytest.mark.checks("sync-status/questions-undated")
-def test_questions_undated(tmp_path):
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: someday\n") == \
+def test_questions_undated():
+    assert _questions("### q-2026-01-01-x\n- raised: someday\n") == \
         "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 
 @pytest.mark.checks("sync-status/questions-no-sync-log")
 def test_questions_no_sync_log(tmp_path):
     """No raw/sync-log.md: no report, so no questions either."""
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n")
+    write(tmp_path / "open-questions.md", "### q-2026-01-01-x\n- raised: 2026-01-01, raw\n")
     assert report(tmp_path) == ""
 
 
 @pytest.mark.checks("sync-status/questions-future")
-def test_questions_future(tmp_path):
-    assert _questions(tmp_path, "### q-2026-01-01-x\n- raised: 2999-01-01, raw\n") == \
+def test_questions_future():
+    assert _questions("### q-2026-01-01-x\n- raised: 2999-01-01, raw\n") == \
         "Open questions (open-questions.md): 1. Answer them with /wiki:clarify."
 
 

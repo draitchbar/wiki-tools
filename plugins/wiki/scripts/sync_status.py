@@ -59,6 +59,11 @@ import sourcelib
 import wiki_settings
 from sourcelib import git_out
 
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from ontology import Ontology
+    from sourcelib import Question
+
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 SPACE = re.compile(r"[ \t\n\v\f\r]")
 FILING_REVIEW = 3
@@ -180,24 +185,32 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         pre = "last_checked_%s:" % k
         if not any(ln.startswith(pre) for ln in lines):
             out.append("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k))
-    ontology, review_first = ontology_line(root)
-    tail = [ln for ln in (questions_line(root, today, review_first), ontology) if ln]
+    read = sourcelib.read_questions(root)
+    questions = read[0] if read else []
+    model = usable_model(root)
+    review = filing_to_review(questions) if model else 0
+    tail = [ln for ln in (questions_line(questions, today, review > 0), model and ontology_line(model, review)) if ln]
     if not out and not tail:
         return None
     return "Wiki sync status (raw/sync-log.md):\n" + "\n".join(out + tail)
 
 
-def questions_line(root: str, today: datetime.date, review_first: bool = False) -> str | None:
+def filing_to_review(questions: list[Question]) -> int:
+    """How many filing questions /wiki:init review should settle together: 0
+    below FILING_REVIEW."""
+    filing = sum(q.kind == "filing" for q in questions)
+    return filing if filing >= FILING_REVIEW else 0
+
+
+def questions_line(questions: list[Question], today: datetime.date, review_first: bool = False) -> str | None:
     """The open questions of open-questions.md (/wiki:ingest --unattended
     defers them there): how many, and the oldest by its raised date (a date
     in the future doesn't count; lint reports it). With review_first the
     review comes before /wiki:clarify. None when there are none."""
-    r = sourcelib.read_questions(root)
-    if not r or not r[0]:
+    if not questions:
         return None
-    qs = r[0]
-    dated = [(d, q) for q in qs if (d := q.raised_date) is not None and d <= today]
-    line = "Open questions (%s): %d" % (sourcelib.QUESTIONS, len(qs))
+    dated = [(d, q) for q in questions if (d := q.raised_date) is not None and d <= today]
+    line = "Open questions (%s): %d" % (sourcelib.QUESTIONS, len(questions))
     if dated:
         d, old = min(dated, key=lambda x: x[0])
         line += ", oldest %s (raised %s, %d days ago)" % (old.id, d.isoformat(), (today - d).days)
@@ -206,27 +219,26 @@ def questions_line(root: str, today: datetime.date, review_first: bool = False) 
     return line + ". Answer them with /wiki:clarify."
 
 
-def ontology_line(root: str) -> tuple[str | None, bool]:
-    """(the version and page types of ontology.md, whether the line asks for
-    the review: FILING_REVIEW filing questions are open). (None, False)
-    without a usable file."""
+def usable_model(root: str) -> Ontology | None:
+    """The wiki's ontology.md, None without one or when it is malformed."""
     if not os.path.isfile(root + "/ontology.md"):
-        return None, False
+        return None
     import ontology  # only with the file: most wikis have none
 
     try:
-        model = ontology.load(root)
+        return ontology.load(root)
     except ontology.OntologyError:
-        return None, False
-    if model is None:
-        return None, False
+        return None
+
+
+def ontology_line(model: Ontology, review: int) -> str:
+    """The model's version and page types, and the request to tell the user of
+    the review when it should settle that many filing questions."""
     line = f"Ontology v{model.version}: {', '.join(model.types)} ({{wiki}} ontology show <type>)."
-    r = sourcelib.read_questions(root)
-    filing = sum(q.kind == "filing" for q in r[0]) if r else 0
-    if filing < FILING_REVIEW:
-        return line, False
-    return (f"{line} {filing} filing questions: unless this run is unattended, tell the user in your first reply "
-            "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest."), True
+    if not review:
+        return line
+    return (f"{line} {review} filing questions: unless this run is unattended, tell the user in your first reply "
+            "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
 
 
 def save_pin(root: str) -> tuple[str, str, list[str]] | None:
