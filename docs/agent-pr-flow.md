@@ -66,7 +66,7 @@ The repo squash-merges, with the pull request's title and description as the com
 
 ## Opening and following without asking
 By typing the skill's command, the user asks for its pull requests to be opened and followed. This covers the whole session, so ask about neither:
-- **Open** the pull request as soon as the skill's checks are green, ready for review, not as a draft.
+- **Open** the pull request as soon as the skill's checks are green, ready for review, not as a draft. An approval the skill itself asks for comes first: `/design-feature-ai` opens its pull request only once the user has approved the design.
 - **Follow** it from then on ("Following a pull request"), in the same turn.
 - **Changes the user asks for later** go on the open pull request. Once it is merged, they get a new branch from `origin/main` and a new pull request, opened and followed the same way.
 
