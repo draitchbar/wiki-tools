@@ -118,7 +118,8 @@ def section(out, title):
       KITCHEN + " | status: open | status_as_of: 2026-10-12"]),
     ("cq", ["--cq", "current-offers"],
      ["current-offers: Which offers are current, and which version did each replace?",
-      "- [[kitchen-offer]] (offer) wiki/offers/kitchen-offer.md: Kitchen offer | status: open | status_as_of: 2026-09-10"]),
+      ("- [[kitchen-offer]] (offer) wiki/offers/kitchen-offer.md: Kitchen offer | status: open"
+       " | offered_by: [[example-kitchens]] | status_as_of: 2026-09-10")]),
     ("cq-without-query", ["--cq", "why-chosen"],
      ["why-chosen: Why did we pick one supplier over another?", "no query is stored for it: read the pages"]),
 ]])
@@ -182,6 +183,31 @@ def test_cq_deprecated():
         "- [[old]] (meeting_note) wiki/old.md: Old | status: pending | date: d | gone: g"]
 
 
+@pytest.mark.checks("query/cq-declared-keys")
+def test_cq_declared():
+    """A stored question shows what the page's type lists, after the keys it
+    names and before status_as_of, and finds the same pages."""
+    model = _model(ontology.Query("offer", {"status": "open"}, ()))
+    full = {"title": "Full", "type": "offer", "status_as_of": "s", "supersedes": ["[[sparse]]"], "valid_until": "v",
+            "status": "open", "offered_by": ["[[a]]"], "related": ["[[b]]"], "created": "c", "role": "undeclared"}
+    w = _wiki(model, ("full", full), ("sparse", {"type": "offer", "status": "open", "valid_until": ""}))
+    assert query.answer(w, model.cqs[0]) == [
+        "q: Which?",
+        ("- [[full]] (offer) wiki/full.md: Full | status: open | offered_by: [[a]] | valid_until: v"
+         " | supersedes: [[sparse]] | status_as_of: s"),
+        "- [[sparse]] (offer) wiki/sparse.md: sparse | status: open"]
+
+
+@pytest.mark.checks("query/cq-declared-deprecated")
+def test_cq_declared_old():
+    """An old type and an old key count as the live ones, each with its note."""
+    model = _model(ontology.Query(None, {}, ("title",)))
+    w = _wiki(model, ("old", {"title": "Old", "type": "meeting_note", "date": "d"}))
+    assert query.answer(w, model.cqs[0]) == [
+        "q: Which?", "note: `date` is deprecated, now `held_on`.",
+        "- [[old]] (meeting_note) wiki/old.md: Old | date: d"]
+
+
 @pytest.mark.checks("query/cq-deprecated-loaded")
 def test_cq_loaded(wiki, ask):
     """The same from an ontology.md on disk."""
@@ -193,10 +219,11 @@ def test_cq_loaded(wiki, ask):
     write(wiki / "ontology.md", before + "```json\n" + json.dumps(data) + "\n```\n")
     assert ask(wiki, "--cq", "open-decisions").split("\n")[1:] == [
         "note: `meeting_note` is deprecated, now `meeting`.", "note: `date` is deprecated, now `held_on`.",
-        CALL + " | held_on: 2026-10-11", VISIT + " | held_on: 2026-09-20", ""]
+        CALL + " | held_on: 2026-10-11 | about: [[heat-pump-offer-v2]], [[heat-pump-offer-v3]]",
+        VISIT + " | held_on: 2026-09-20 | about: [[heating]]", ""]
     assert ask(wiki, "--cq", "current-offers").split("\n")[1:] == [
         "note: `status: pending` is deprecated, now `status: open`.",
-        KITCHEN + " | status: open | status_as_of: 2026-10-12", ""]
+        KITCHEN + " | status: open | about: [[kitchen-offer]] | status_as_of: 2026-10-12", ""]
 
 
 @pytest.mark.checks("query/value-composed-and-live-field")

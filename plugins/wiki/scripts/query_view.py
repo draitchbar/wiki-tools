@@ -72,7 +72,7 @@ def _notes(notes: Iterable[Note]) -> list[str]:
 
 
 def found(result: Found) -> list[str]:
-    """The notes, then a line per page with the fields asked for."""
+    """The notes, then a line per page with the fields to show."""
     lines = [" | ".join([f"- {page_line(m.page)}", *_values(m.shown)]) for m in result.matches]
     return [*_notes(result.notes), *(lines or ["no pages"])]
 

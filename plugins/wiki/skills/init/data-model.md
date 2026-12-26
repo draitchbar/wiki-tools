@@ -47,7 +47,7 @@ A `# Ontology` title, one line of prose, and exactly one fenced `json` block tha
 | `relations` | name → `def`, `to` (a list of live types, or `"same"` for the page's own type), `inverse`. `supersedes` is always there, exactly as above but for its `def` |
 | `types` | 1 to 15; name → one-line `def`, `folder` (relative to `wiki/`, without a leading `wiki/`), `required` and `optional` (live fields and relations, none in both lists). None named `misc`, `other` or `same` |
 | `deprecated` | old name → `kind` (`type`, `field` or `relation`), `replaced_by` (a term of the same kind, or `null` when dropped), `since` (a version), `reason`. Kept for good |
-| `cqs` | 5 to 15 competency questions: kebab-case `id`, `q`, and a `query` with `type`, `where` or `has` where one fits. None at all only at version 1. A query may name deprecated terms |
+| `cqs` | 5 to 15 competency questions: kebab-case `id`, `q`, and a `query` with `type`, `where` or `has` where one fits. None at all only at version 1. A query may name deprecated terms. `{wiki} query --cq <id>` shows of each page found its value of every field and relation the page's type lists; `has` narrows which pages are found, so it isn't the way to show a key |
 
 - **Names:** a type matches `[a-z][a-z0-9_-]*`; a field, relation or inverse `[a-z][a-z_]*`; a deprecated name `[A-Za-z0-9_-]+`. All of them share one namespace, with the built-in fields every page has: `title type sources related created updated as_of aliases` (never declared or listed).
 - **`status_as_of`:** a type whose pages hold decisions or statuses lists it, and it is declared under `fields`.
