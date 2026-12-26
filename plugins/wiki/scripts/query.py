@@ -229,18 +229,18 @@ def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...
 def find(wiki: Wiki, wanted: Conditions, also: Mapping[str, tuple[str, ...]] | None = None) -> Found:
     """The pages every condition holds for; also: a type -> the fields its
     pages show besides those asked for."""
-    def fields(page: Page) -> tuple[str, ...]:
+    def keys(page: Page) -> tuple[str, ...]:
         listed = (also or {}).get(live_name(wiki.model, page.type), ())
-        return (*wanted.fields, *(f for f in listed if f != ontology.STATUS_FIELD))
+        fields = (*wanted.fields, *(f for f in listed if f != ontology.STATUS_FIELD))
+        return tuple(k for f in fields for k in _keys(wiki.model, page, f))
 
-    def match(page: Page) -> Match:
-        keys = dict.fromkeys(k for f in (*fields(page), ontology.STATUS_FIELD)
-                             for k in _keys(wiki.model, page, f) if k not in ("type", "title"))
-        return Match(page, tuple((k, page.values(k)) for k in keys))
+    def match(page: Page, keys: tuple[str, ...]) -> Match:
+        shown = dict.fromkeys((*keys, *_keys(wiki.model, page, ontology.STATUS_FIELD)))
+        return Match(page, tuple((k, page.values(k)) for k in shown if k not in ("type", "title")))
 
-    matches = tuple(match(p) for p in wiki.pages if _matches(wiki.model, wanted, p))
-    keys = (k for m in matches for f in fields(m.page) for k in _keys(wiki.model, m.page, f))
-    return Found(matches, _notes(wiki.model, wanted, matches, keys))
+    found = [(p, keys(p)) for p in wiki.pages if _matches(wiki.model, wanted, p)]
+    matches = tuple(match(p, ks) for p, ks in found)
+    return Found(matches, _notes(wiki.model, wanted, matches, (k for _, ks in found for k in ks)))
 
 
 # --- one page and its neighbours ---------------------------------------------------
