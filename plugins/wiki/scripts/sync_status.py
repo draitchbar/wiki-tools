@@ -14,8 +14,9 @@ raw/sync-log.md and raw/state/ don't count).
 Open questions in open-questions.md (deferred by an unattended ingest) are
 counted in a line, with the oldest.
 With an ontology.md, a last line names its version and page types, and from
-FILING_REVIEW open filing questions suggests /wiki:init review; a malformed
-file gives no line. Both lines read no page.
+FILING_REVIEW open filing questions asks the agent to tell the user to run
+/wiki:init review, then /wiki:clarify (the Open questions line names the same
+order); a malformed file gives no line. Both lines read no page.
 
 With saving on (HEAD's .claude/settings.wiki.json, save.py's own reading
 of it), one more line, `unsaved: ...`, when commits in HEAD but not in
@@ -179,17 +180,18 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         pre = "last_checked_%s:" % k
         if not any(ln.startswith(pre) for ln in lines):
             out.append("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k))
-    tail = [ln for ln in (questions_line(root, today), ontology_line(root)) if ln]
+    ontology, review_first = ontology_line(root)
+    tail = [ln for ln in (questions_line(root, today, review_first), ontology) if ln]
     if not out and not tail:
         return None
     return "Wiki sync status (raw/sync-log.md):\n" + "\n".join(out + tail)
 
 
-def questions_line(root: str, today: datetime.date) -> str | None:
+def questions_line(root: str, today: datetime.date, review_first: bool = False) -> str | None:
     """The open questions of open-questions.md (/wiki:ingest --unattended
     defers them there): how many, and the oldest by its raised date (a date
-    in the future doesn't count; lint reports it). None when there are
-    none."""
+    in the future doesn't count; lint reports it). With review_first the
+    review comes before /wiki:clarify. None when there are none."""
     r = sourcelib.read_questions(root)
     if not r or not r[0]:
         return None
@@ -199,26 +201,32 @@ def questions_line(root: str, today: datetime.date) -> str | None:
     if dated:
         d, old = min(dated, key=lambda x: x[0])
         line += ", oldest %s (raised %s, %d days ago)" % (old.id, d.isoformat(), (today - d).days)
+    if review_first:
+        return line + ". Run /wiki:init review first, then /wiki:clarify."
     return line + ". Answer them with /wiki:clarify."
 
 
-def ontology_line(root: str) -> str | None:
-    """The version and page types of ontology.md, and the review to consider
-    once FILING_REVIEW filing questions are open. None without a usable file."""
+def ontology_line(root: str) -> tuple[str | None, bool]:
+    """(the version and page types of ontology.md, whether the line asks for
+    the review: FILING_REVIEW filing questions are open). (None, False)
+    without a usable file."""
     if not os.path.isfile(root + "/ontology.md"):
-        return None
+        return None, False
     import ontology  # only with the file: most wikis have none
 
     try:
         model = ontology.load(root)
     except ontology.OntologyError:
-        return None
+        return None, False
     if model is None:
-        return None
+        return None, False
     line = f"Ontology v{model.version}: {', '.join(model.types)} ({{wiki}} ontology show <type>)."
     r = sourcelib.read_questions(root)
     filing = sum(q.kind == "filing" for q in r[0]) if r else 0
-    return f"{line} {filing} filing questions: consider /wiki:init review." if filing >= FILING_REVIEW else line
+    if filing < FILING_REVIEW:
+        return line, False
+    return (f"{line} {filing} filing questions: unless this run is unattended, tell the user in your first reply "
+            "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest."), True
 
 
 def save_pin(root: str) -> tuple[str, str, list[str]] | None:

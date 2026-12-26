@@ -48,7 +48,7 @@ An unattended run never asks. It leaves each question in `open-questions.md`:
 - **Who writes it:** `/wiki:init` asks whether a new or adopted wiki should have one, and recommends going without for a small subject. Check mode offers to derive it for a wiki without, until you say no, and `/wiki:init review` goes over it with you. Ingest, research and clarify propose changes when material or an answer doesn't fit. A change takes your yes, one procedure (`data-model.md`, **Change procedure**) and its own `Schema:` commit; an unattended run never changes the file.
 - **With an `ontology.md`, ingest and research** look a name up before they create a page, and check the pages they wrote before they edit `wiki/index.md` and `wiki/log.md`.
 - **`{wiki} ontology migrate [--moves ['<page>'...]] [--apply]`** brings pages in line with a changed model: deprecated types, fields and enum values renamed, links on a relation's line made a block list, pages moved to their type's folder, templates renamed. Without `--apply` it only prints what it would do. It refuses a page that is new, ignored or not as committed, and lists what is left to do by hand.
-- **At session start,** the sync-status block names the model's version and types, and suggests `/wiki:init review` at 3 or more open `filing` questions.
+- **At session start,** the sync-status block names the model's version and types, and at 3 or more open `filing` questions asks the agent to tell you, in its first reply, to run `/wiki:init review` first (it settles them together), then `/wiki:clarify` for the rest.
 
 ## Saving
 

@@ -314,17 +314,23 @@ def _filing(n):
                    for i in range(1, n + 2))
 
 
-@pytest.mark.parametrize("filing,suffix", [
-    pytest.param(0, "", id="sync-status/ontology-no-filing"),
-    pytest.param(2, "", id="sync-status/ontology-two-filing"),
-    pytest.param(3, " 3 filing questions: consider /wiki:init review.", id="sync-status/ontology-review"),
+CLARIFY = "Answer them with /wiki:clarify."
+REVIEW_FIRST = "Run /wiki:init review first, then /wiki:clarify."
+SUGGESTION = (" 3 filing questions: unless this run is unattended, tell the user in your first reply to run "
+              "/wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
+
+
+@pytest.mark.parametrize("filing,advice,suffix", [
+    pytest.param(0, CLARIFY, "", id="sync-status/ontology-no-filing"),
+    pytest.param(2, CLARIFY, "", id="sync-status/ontology-two-filing"),
+    pytest.param(3, REVIEW_FIRST, SUGGESTION, id="sync-status/ontology-review"),
 ])
-def test_ontology_line(filing, suffix, tmp_path):
+def test_ontology_line(filing, advice, suffix, tmp_path):
     write(tmp_path / "ontology.md", ONTOLOGY)
     write(tmp_path / "raw/sync-log.md", "last_checked_gmail: never\n")
     write(tmp_path / "open-questions.md", _filing(filing))
-    assert report(tmp_path).endswith("\nOpen questions (open-questions.md): %d. Answer them with /wiki:clarify.\n%s%s"
-                                     % (filing + 1, VOCABULARY, suffix))
+    assert report(tmp_path).endswith("\nOpen questions (open-questions.md): %d. %s\n%s%s"
+                                     % (filing + 1, advice, VOCABULARY, suffix))
 
 
 @pytest.mark.checks("sync-status/ontology-alone")
