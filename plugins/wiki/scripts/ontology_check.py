@@ -337,10 +337,10 @@ def _values(model: Ontology, page: Page) -> Iterator[Finding]:
 # --- pages together ----------------------------------------------------------
 
 def _names(page: Page) -> set[str]:
-    """The page's title, aliases and slug, folded."""
-    title, aliases = page.values.get("title", ""), page.values.get("aliases", [])
-    names = [pagelib.slug_of(page.path), *(v for value in (title, aliases)
-                                           for v in ([value] if isinstance(value, str) else value))]
+    """The names the page answers to, folded."""
+    title, aliases = ([v] if isinstance(v, str) else v
+                      for v in (page.values.get("title", ""), page.values.get("aliases", [])))
+    names = pagelib.page_names(pagelib.slug_of(page.path), title, aliases)
     return {folded for n in names if (folded := pagelib.fold(n))}
 
 

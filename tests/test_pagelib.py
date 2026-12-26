@@ -136,3 +136,9 @@ def test_lint_shares():
     assert (lint.pages_of, lint.slug_of) == (pagelib.pages_of, pagelib.slug_of)
     names = ["b", "B", "Æ", "\ue000", "\udcff", "a/b", "a b"]  # \udcff: a byte that isn't UTF-8, after \ue000
     assert sorted(names, key=lint_model.byte_order) == sorted(names, key=pagelib._key) != sorted(names)
+
+
+@pytest.mark.checks("pagelib/page-names")
+def test_page_names():
+    assert pagelib.page_names("ada", ["Ada Byron"], ["A. Byron", "Ada"]) == ("ada", "Ada Byron", "A. Byron", "Ada")
+    assert pagelib.page_names("ada", [], []) == ("ada",)

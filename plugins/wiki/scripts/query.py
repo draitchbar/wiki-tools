@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ontology
 import query_view
 import sourcelib
-from pagelib import fold, pages_of, props, slug_of, unread_keys
+from pagelib import fold, page_names, pages_of, props, slug_of, unread_keys
 from sourcelib import Die
 from wikitext import links_of
 
@@ -86,7 +86,7 @@ class Page:
 
     @property
     def names(self) -> tuple[str, ...]:
-        return (self.slug, self.title, *self.values("aliases"))
+        return page_names(self.slug, (self.title,), self.values("aliases"))
 
     def values(self, key: str) -> tuple[str, ...]:
         """The key's items, a scalar as its only one; () without a value."""

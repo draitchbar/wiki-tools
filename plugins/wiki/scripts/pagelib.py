@@ -79,6 +79,11 @@ def slug_of(p: str) -> str:
     return lower(p.rsplit("/", 1)[-1].removesuffix(".md"))
 
 
+def page_names(slug: str, titles: Iterable[str], aliases: Iterable[str]) -> tuple[str, ...]:
+    """The names a page answers to, as written; two are compared by fold."""
+    return (slug, *titles, *aliases)
+
+
 def fold(name: str) -> str:
     """A name as two names are compared: NFKC, casefolded, every run of
     characters that are not letters, digits or marks one space. A run of `+`
