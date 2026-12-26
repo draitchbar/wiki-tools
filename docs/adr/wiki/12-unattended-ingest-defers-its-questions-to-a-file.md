@@ -8,4 +8,4 @@
 - Material with instructions in it is held back whole. Its question has no marker, and only `/wiki:clarify` closes it.
 - A later ingest closes an unclear fact or a conflict its material settles. None applies an answer typed into the file.
 - Every run that reads a tool-neutral source (10), attended or not, first selects a reader the session has (11) and tests it with one call, before anything changes. With no reader the source is skipped and reported.
-- Details: `docs/skills.md`, "Unattended ingest".
+- Details: `docs/dev/skills-design.md`, "Unattended ingest".

@@ -17,7 +17,7 @@ still send their chosen cases through the call form only with `--e2e`
 shell present, the call form's sweeps, a real fetch timeout) run in full
 only with `--e2e`: a test or parameter marked `e2e_only(reason)` is
 deselected without it, and the plain run keeps one chosen case of each
-(docs/development.md, "Tests").
+(docs/dev/development.md, "Tests").
 
 Paths: every test works in pytest's tmp_path, written with forward slashes,
 on both platforms; `norm` maps the spellings a path can come back in
@@ -227,7 +227,7 @@ def real_git(monkeypatch):
 
 def pytest_addoption(parser):
     parser.addoption("--e2e", action="store_true",
-                     help="also cross the process boundary: save's and sources' chosen cases through the call form, and the e2e_only process matrix (docs/development.md, \"Tests\")")
+                     help="also cross the process boundary: save's and sources' chosen cases through the call form, and the e2e_only process matrix (docs/dev/development.md, \"Tests\")")
     parser.addoption("--record", action="store_true",
                      help="rewrite recorded outputs (tests/fixtures/*/*.out) instead of comparing")
     parser.addoption("--check-names", action="store_true",
@@ -322,7 +322,7 @@ def check_names(item):
 
 # Each module's time, setup to teardown, summed over its tests: with xdist's
 # --dist loadfile a module runs on one worker, so the slowest module bounds
-# the run (docs/development.md, "Tests"). Shown with --durations, which CI sets (#115).
+# the run (docs/dev/development.md, "Tests"). Shown with --durations, which CI sets (#115).
 _MODULE_TIME: dict = {}
 
 # Each module's process starts, the same way: what the suite costs on Windows

@@ -71,7 +71,7 @@ Model them on `plugins/wiki/sources/local-folder/read.py` and the interface in t
 **Editing:** use your agent's file-edit tool for multi-line or quote-heavy changes to scripts, tests and Markdown. perl/sed one-liners mangle quotes, `$` and indentation in ways that are easy to miss.
 
 ## 6. Docs
-- `docs/sources.md`: add the type to the standard types list, and README.md's one-line list of source types (one line: what it reads, how, platforms, prerequisites such as a CLI login).
+- `docs/dev/source-reference.md`, "Types and instances": add the type to the standard types list, and README.md's one-line list of source types (one line: what it reads, how, platforms, prerequisites such as a CLI login).
 - A contract with a `## Data model` section: say in the type's section of `docs/sources.md` that it suggests one.
 - Anything the user must do per machine (install, auth) goes in the contract's Caveats and in `docs/sources.md`, "Setting up each source": a row in its table and a section for the type, with its tested readers and steps.
 

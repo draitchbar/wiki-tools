@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pii-check.sh: find personal data in commits, a tree or a text before it
 # reaches the public repo. Usage and rules: pii_check.py beside this file;
-# docs/development.md, "Personal data".
+# docs/dev/development.md, "Personal data".
 #
 # Repo tooling, not part of the plugin: the wikis never run it, and it finds
 # Python itself. The first of python, python3 and `py -3` that is 3.11 or

@@ -449,7 +449,7 @@ def test_denied_list(gw_read):
 
 
 # Copilot's native names and case variants of the tools the guard checks
-# (docs/development.md, "Agents"): refused, never passed unchecked.
+# (docs/dev/clients.md): refused, never passed unchecked.
 OTHER_SPELLINGS = ("bash", "powershell", "edit", "grep", "glob", "BASH", "write", "read", "monitor",
                    "multiedit", "notebookedit", "Powershell", "MultiEDIT", "notebookEdit")
 
@@ -614,7 +614,7 @@ CLONE = [
     ("clone-sibling-tilde", True, "Bash", {"command": "cat ~/clone/plugins/teams-reader/READER.md"}, "deny"),
     ("clone-sibling-powershell", True, "PowerShell",
      {"command": "Remove-Item '@TOP_WIN@\\plugins\\teams-reader\\README.md'"}, "deny"),
-    # No .git: the clone isn't protected, so its sibling plugins are open (docs/guard.md, Known gaps).
+    # No .git: the clone isn't protected, so its sibling plugins are open (docs/dev/guard-internals.md, Known gaps).
     ("clone-sibling-no-git", False, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "allow"),
 ]
 
@@ -1970,7 +1970,7 @@ def test_realpath_copilot_input(setup, want, part, tmp_path, gw):
 
 # Windows device and local-share spellings of a path: \\?\C:\..., \\?\UNC\...
 # and \\localhost\c$\... are the plain path, resolved as it is; other UNC
-# shares aren't resolved (no network lookups, docs/guard.md, Known gaps).
+# shares aren't resolved (no network lookups, docs/dev/guard-internals.md, Known gaps).
 @pytest.mark.skipif(not IS_WIN, reason="Windows path spellings")
 @pytest.mark.parametrize("spelling", [
     pytest.param(s, id="guard/realpath-windows-" + s) for s in ("device", "device-unc", "localhost-share")])

@@ -103,7 +103,7 @@ DENIED = {
     "write_bash": "it types into a running shell, a command the guard never sees whole",
     "write_powershell": "it types into a running shell, a command the guard never sees whole",
     # Copilot's own names for the tools it sends to hooks under Claude's
-    # (docs/development.md, "Agents"); its bash, powershell, edit, grep and
+    # (docs/dev/clients.md); its bash, powershell, edit, grep and
     # glob are spellings of Claude's names (other_spelling).
     **dict.fromkeys(("view", "create", "apply_patch", "str_replace_editor"),
                     "Copilot's own name for a tool the guard checks under Claude's name (it sends "

@@ -812,7 +812,7 @@ def call_arg_ok(p: str) -> bool:  # noqa: PLR0911  # docs/adr.md, 22
 
 # The look: line's folders: the guard refuses a command naming a path
 # under .claude/settings, sources, skills, agents or plugins, a .mcp.json or
-# .github/hooks and the like (docs/guard.md), not the bare folder. A
+# .github/hooks and the like (docs/dev/guard-internals.md), not the bare folder. A
 # simpler rule than the guard's, not imported from it; a test runs the guard.
 _LOOK_GITHUB = {"hooks", "copilot", "skills", "agents", "mcp.json"}
 

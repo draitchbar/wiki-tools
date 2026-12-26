@@ -53,8 +53,8 @@ The owner's decisions (2026-12-13):
 Grading: the gate (meets the above and the repo rules), then maintenance 50%, requirements 30%, ease of setup 20%.
 
 **Two decisions bent, with reason** (the owner sees both at hand-back):
-- Decision 5 put the change procedure "in the schema". Every file in `schema/` is loaded into each session (`tests/test_session_start.py:250-253`) and wiki-layout is at 8,991 of its 9,000 bytes, so the procedure is a plugin file the skills read (`skills/init/data-model.md`); the schema keeps the rule and a pointer, as for `reader-selection.md` (`docs/skills.md`, "Reader selection and the probe").
-- Decision 7 said "no guard change". A session may run only the commands in the guard's `MODEL_CALLABLE` (`guard.py:465-466`, refused at `:1411`), so the set gains `ontology` and `query`: an allowlist addition, no protection changed. `ontology migrate --apply` is the second model-callable command (after `save`) that rewrites tracked wiki pages; it only does what the model may already do with Edit and `git mv`. The commit and `docs/guard.md` say so.
+- Decision 5 put the change procedure "in the schema". Every file in `schema/` is loaded into each session (`tests/test_session_start.py:250-253`) and wiki-layout is at 8,991 of its 9,000 bytes, so the procedure is a plugin file the skills read (`skills/init/data-model.md`); the schema keeps the rule and a pointer, as for `reader-selection.md` (`docs/dev/skills-design.md`, "Reader selection and the probe").
+- Decision 7 said "no guard change". A session may run only the commands in the guard's `MODEL_CALLABLE` (`guard.py:465-466`, refused at `:1411`), so the set gains `ontology` and `query`: an allowlist addition, no protection changed. `ontology migrate --apply` is the second model-callable command (after `save`) that rewrites tracked wiki pages; it only does what the model may already do with Edit and `git mv`. The commit and `docs/dev/guard-internals.md` say so.
 
 ## The design in brief
 - One file per wiki, **`ontology.md` at the root**: a title, one line of prose, and exactly one fenced ```json block holding the whole model. `json.loads` is the parser (no YAML in the standard library, ADR 4); the file renders in Obsidian.
@@ -218,7 +218,7 @@ Works on any wiki: without an ontology, frontmatter keys whose items are all wik
 - **Data model** (`:78-79`) replaced: "Page types (folder, fields, which carry `status_as_of`), typed relations, aliases and the questions the wiki must answer form its data model: `ontology.md`, or in older wikis CLAUDE.md "Pages" and `templates/`. `/wiki:init` sets it from the purpose; ingest proposes changes when material fits no type; `/wiki:init review` revises it. A change needs the user's yes and follows `{plugin}/skills/init/data-model.md`, in its own `schema` commit; unattended runs never make one."
 - **Query workflow** step 1: "Find pages with `{wiki} query` (`--type`, `--where`, `--page` for a name and its neighbours), and `wiki/index.md`."
 - Paid for by two sentences that restate lint's own report (`:10` "Lint warns when a row's Updated… are not checked."; `:11` "Lint flags removed or changed lines (…)").
-- wiki-conventions "Naming" (8,579 → ≈ 8,736 measured with both lines): "One page per thing: its other names go in `aliases:`." And under Git: type, field and relation names and `Schema:` summaries avoid source guard words, like commit messages (ADR 3; question IDs too: `docs/skills.md`, "Unattended ingest").
+- wiki-conventions "Naming" (8,579 → ≈ 8,736 measured with both lines): "One page per thing: its other names go in `aliases:`." And under Git: type, field and relation names and `Schema:` summaries avoid source guard words, like commit messages (ADR 3; question IDs too: `docs/dev/skills-design.md`, "Unattended ingest").
 
 **New `plugins/wiki/skills/init/data-model.md`** (~100 lines, read with the Read tool like `skills/ingest/reader-selection.md`): **Format** (the table, a short example, the page conventions); **Drafting** (5-12 types; a new type only when it needs another template or other relations; no misc/other; a handful of relations, each needed by a CQ; a one-line `def` for every term; names models know where they fit: person, organisation, event); **Derive** (§7); **Change procedure** (§4); **Review** (§4).
 
@@ -268,7 +268,7 @@ Works on any wiki: without an ontology, frontmatter keys whose items are all wik
 - **The contract template and the authoring skills:** `templates/source-type/SOURCE.md` says "keep every section heading below", and `add-source/SKILL.md:84` and `.claude/skills/new-source-type/SKILL.md` fill "every body section", so the optional section goes in the template's how-to comment, not as a heading (else every new type gets one); `new-source-type` steps 3 and 6 (Docs) get one line each.
 - **Other types** may add a section the same way later (a Jira contract might suggest `epic` and `issue`); none is part of this plan.
 
-**Docs:** `docs/guard.md:57` (the model-callable set, and that `migrate --apply` rewrites tracked pages), `docs/layout.md` (the script list), `wiki.py`'s usage records.
+**Docs:** `docs/dev/guard-internals.md` (the model-callable set, and that `migrate --apply` rewrites tracked pages), `docs/dev/layout.md` (the script list), `wiki.py`'s usage records.
 
 ## 4. Review and update loop
 **Drift signals** (`ontology_check.signals`, deterministic, one line each with its evidence; thresholds are constants, tuned after a live run; each condition counted once):

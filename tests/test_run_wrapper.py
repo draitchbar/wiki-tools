@@ -10,7 +10,7 @@ test_ocr.py and test_decode_download.py.
 
 These are process cases only (their in-process twins are test_wiki.py's),
 so not `boundary` markers: each is named in BOUNDARY with the boundary risk
-it covers (docs/development.md, "Tests"), and `bnd` gives its check name."""
+it covers (docs/dev/development.md, "Tests"), and `bnd` gives its check name."""
 
 import shutil
 import sys

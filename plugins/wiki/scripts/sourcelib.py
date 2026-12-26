@@ -442,7 +442,7 @@ def connector_pairs(plugin: str | None) -> Pairs:
     return res
 
 
-# Copilot's ad hoc read tools (docs/guard.md): sources/copilot-reads.md,
+# Copilot's ad hoc read tools (docs/dev/guard-internals.md): sources/copilot-reads.md,
 # one row per server, read by the guard (guard.copilot_reads) the same way.
 
 COPILOT_READS = "the plugin's sources/copilot-reads.md"

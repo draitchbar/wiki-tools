@@ -9,4 +9,4 @@
 - The only `.sh` left to run is a wiki's own wrapper. `py-launch.sh` is a tombstone that refuses calls from old cloud snapshots (19).
 - Wikis depend on `wrapperlib.py`'s functions: they are kept and only added to.
 - Any other Python needs a decision.
-- Details: `docs/layout.md`, "The entry point"; `docs/guard.md`.
+- Details: `docs/dev/architecture.md`; `docs/dev/guard-internals.md`.

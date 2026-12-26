@@ -14,16 +14,17 @@ import pytest
 from conftest import TESTS
 
 REPO = TESTS.parent
-PAGES = ("README.md", "docs/*.md", "docs/plans/*.md")
+PAGES = ("README.md", "docs/*.md", "docs/dev/*.md", "docs/plans/*.md")
 LONG = 1500
 TLDR = "**TL;DR**"
 TLDR_LIMIT = 120
 CONTENTS = "**Contents**"
 # A named complex part and the page that holds its diagram.
 PARTS = {
+    "architecture": "docs/dev/architecture.md",
     "guard": "docs/guard.md",
-    "layers": "docs/layout.md",
-    "review": "docs/agent-pr-flow.md",
+    "layers": "docs/dev/architecture.md",
+    "review": "docs/dev/agent-pr-flow.md",
     "save": "docs/skills.md",
     "source": "docs/sources.md",
 }

@@ -7,4 +7,4 @@
 - Accepted: every session runs the latest `main`, so a bad commit reaches the next session at once.
 - A session starts with the snapshot's `hooks.json`, so the scripts must keep working with the previous launch lines for a week.
 - An older snapshot calls removed scripts. Its guard line reaches `py-launch.sh`, a tombstone that refuses every call. Its session-start lines fail open: no update, schema or sync status until a rebuild.
-- Details: `plugins/wiki/cloud/SETUP.md`, "Keeping the plugin current"; routes refused: `docs/development.md`, "Cloud sessions".
+- Details: `plugins/wiki/cloud/SETUP.md`, "Keeping the plugin current"; routes refused: `docs/dev/clients.md`.

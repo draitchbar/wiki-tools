@@ -6,4 +6,4 @@
 **Consequences.**
 - A fresh agent reviews each design, plan and built feature.
 - GitHub is changed only through `git push` and `gh`. Without `gh` (a cloud session), GitHub MCP tools may open pull requests and the refactoring review's issues (29), comment and close issues: that commits nothing. Tools that write files, commits or branches, or merge, stay unused: they bypass the push hook (9).
-- The skills are prose, checked by use; tests check only their form. Shared steps, refactoring proposals included: `docs/agent-pr-flow.md`.
+- The skills are prose, checked by use; tests check only their form. Shared steps, refactoring proposals included: `docs/dev/agent-pr-flow.md`.

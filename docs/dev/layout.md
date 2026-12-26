@@ -1,43 +1,12 @@
 # Repository layout
 
-What lives where in this repository. Everything the wikis need is under `plugins/wiki/`.
+What lives where in this repository. Everything the wikis need is under `plugins/wiki/`. How the parts work together: [architecture.md](architecture.md).
 
 **TL;DR**
 - In `plugins/wiki/`, `skills/`, `agents/` and `schema/` are what the model reads, `sources/` the standard source types, `hooks/hooks.json` the hooks and `templates/` the starting files.
-- `plugins/wiki/scripts/` is the code, in layers that import only downwards. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
+- `plugins/wiki/scripts/` is the code. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
 - The rest is for developing this repo: `tests/`, `scripts/` (lint and the personal-data check), `.claude/skills/` (the repo's own skills), `.github/workflows/` (CI and the review).
 - Decisions are in `docs/adr/`, plans in `docs/plans/`.
-
-## Layers
-
-The modules in `plugins/wiki/scripts/`. Each imports only its own layer or lower ones; the lowest is pure: values in, values out, no I/O.
-
-```mermaid
-flowchart TD
-  %% part: layers
-  entry["entry: wiki.py"]
-  commands["commands: lint.py, save.py, sources.py, query.py, wrapperlib.py and the others"]
-  checks["reader checks: reader_checks.py"]
-  readers["readers: readers.py"]
-  shared["shared: sourcelib.py, pagelib.py, wiki_settings.py"]
-  guard["guard: guard.py"]
-  copilot["guard, Copilot: guard_copilot.py"]
-  contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
-  entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
-```
-
-A source's wrapper (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder; `scripts/pii_check.py` nothing of the plugin. `tests/test_structure.py` holds the list (`LAYERS`) and checks every import; what else it checks: `docs/development.md`, "Principles".
-
-## The entry point
-
-Hooks, skills, contracts and the user start the plugin's code one way: `<py> -I -S -X utf8 <plugin>/scripts/wiki.py <command>`, `<py>` being `py -3` on Windows and `python3` elsewhere. Why: `docs/adr.md`, 4. What the guard lets through, and how its own start fails closed: `docs/guard.md`, "How the guard works".
-
-- **The plugin's modules** run in `wiki.py`'s own process. It checks the Python version first; on an older Python the guard hook refuses the call and names the version needed.
-- **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python, under the plugin's rules: 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
-- **`wrapperlib.py`'s public functions** are used by the wikis' own wrappers too, so they are kept and only added to.
-- **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh`.
-- **Paths on Windows:** the scripts refuse Git Bash's mount paths (`/tmp/x`), which Python can't open; pass the path as `pwd -W` prints it. A drive path (`/c/x`) is converted. Paths below the home folder are printed as `C:/...`.
 
 ## Files
 
@@ -110,14 +79,15 @@ plugins/wiki/
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch
     merge_rules.py                the pure rules that resolve conflict hunks in raw/sync-log.md, wiki/index.md and page frontmatter dates (docs/adr.md, 27)
     save_merge.py                 save.py's git glue for those rules (read, write, stage) and for the `commit:` lines of a permission refusal
-scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/development.md, "Personal data")
+scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/dev/development.md, "Personal data")
 scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock, and for WIKI_TOOLS_DEV_VENV=off finds Python 3.11 or later on PATH (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv
-pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/development.md, "Dev environment"); never the plugin's
+pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/dev/development.md, "Dev environment"); never the plugin's
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)
 .github/workflows/                ci.yml (lint, tests), pii.yml (personal-data check), claude-review.yml (the review with its reviewer guide, then the refactoring review)
 tests/                            run-tests.sh (runs pytest from .venv), conftest.py and test_*.py, codebase_story.py (the codebase modules' shared setup), fixtures and fixture wikis, fakes
-docs/                             these pages, adr.md (the index of the decisions), the roadmap, a security review; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share
+docs/                             the pages for people using a wiki; adr.md, the index of the decisions; the roadmap
+docs/dev/                         the pages for people changing wiki-tools: architecture.md (start here), development.md (set up, test, send a change), layout.md, clients.md (Claude Code, Copilot CLI and cloud sessions), source-reference.md, guard-internals.md, skills-design.md; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share
 docs/adr/{general,wiki}/          one file per decision: how the repo is built and changed; the plugin and the wikis
 docs/plans/                       one file per detailed plan, indexed in the roadmap
 ```

@@ -1,6 +1,6 @@
 # Architecture decisions: the wiki plugin
 
-The decisions behind how wiki-tools is built, and why. Plans and parked work are in `docs/roadmap.md`; how to use the plugin is in README.md and the pages it links. Other files cite a decision as `docs/adr.md, N`; when a change earns a new decision rather than an amendment: `docs/development.md`, "Recording a decision".
+The decisions behind how wiki-tools is built, and why. Plans and parked work are in `docs/roadmap.md`; how to use the plugin is in README.md and the pages it links. Other files cite a decision as `docs/adr.md, N`; when a change earns a new decision rather than an amendment: `docs/dev/development.md`, "Recording a decision".
 
 One file per decision: `docs/adr/general/` for how the repo is built and changed, `docs/adr/wiki/` for the plugin and the wikis. Numbers run across both.
 

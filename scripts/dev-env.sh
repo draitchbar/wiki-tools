@@ -1,5 +1,5 @@
 # dev-env.sh: the repo's dev environment (.venv, made by `uv sync --locked`
-# from uv.lock; docs/development.md, "Dev environment"), for run-tests.sh
+# from uv.lock; docs/dev/development.md, "Dev environment"), for run-tests.sh
 # and dev-lint.sh. Sourced, never run: it only defines things, never exits,
 # and is safe under set -u.
 #

@@ -8,4 +8,4 @@
 - Read-only rests on the connection's scope and those denies. Where no tool shows the scope, a source's Check reports read-only as not verified.
 - Such a contract can't declare a write to its source. So Gmail is read-only: the wiki records what was ingested, instead of a label in Gmail.
 - One exception names a tool: the `proton-files` contract denies and guards the `proton-drive` CLI.
-- Details: `docs/sources.md`, "Types and instances" and "Reader binding".
+- Details: `docs/dev/source-reference.md`, "Types and instances" and "Reader binding".

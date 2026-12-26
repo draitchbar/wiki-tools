@@ -1,5 +1,5 @@
 """Parity: the guard decides a call the same way in Claude Code's spelling
-and in Copilot CLI's (docs/guard.md, "How the guard works"). Each scenario
+and in Copilot CLI's (docs/dev/guard-internals.md, "How the guard works"). Each scenario
 is written once, in neutral terms, and rendered by two renderers into hook
 payloads: Claude's (file_path, content, new_string, Grep's and Glob's path,
 a child with agent_id; the envelope of tests/fixtures/clients/claude-pre-

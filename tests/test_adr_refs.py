@@ -4,7 +4,7 @@ is equal to the files; every `docs/adr.md, N` (also `docs/adr.md` N,
 `docs/adr.md`, N and M, ADR N, ADR N-M and K, a quoted title) in a tracked
 file, and every cross-reference between decisions, names a decision that
 exists. A decision is at most LIMIT words, without its heading and mermaid
-diagrams (docs/development.md, "Recording a decision")."""
+diagrams (docs/dev/development.md, "Recording a decision")."""
 
 import re
 import subprocess

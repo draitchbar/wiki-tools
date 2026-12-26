@@ -194,7 +194,7 @@ PASS = [
     pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/devicecode", id="gap-devicecode"),
 ]
 # Claude's Bash and PowerShell tools; Copilot's shell tool arrives as Bash
-# (docs/guard.md), with PowerShell text on Windows.
+# (docs/dev/guard-internals.md), with PowerShell text on Windows.
 SHELLS = [("claude-bash", claude, "Bash"), ("claude-powershell", claude, "PowerShell"),
           ("copilot-shell", copilot, "Bash")]
 

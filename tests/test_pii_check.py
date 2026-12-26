@@ -1,4 +1,4 @@
-"""scripts/pii-check.sh: the personal-data check (docs/development.md,
+"""scripts/pii-check.sh: the personal-data check (docs/dev/development.md,
 "Personal data"). Every term and address here is made up. Every case runs
 in-process in both modes; the tests marked boundary also run through
 pii-check.sh, in both modes (docs/adr.md, 6). It is the pre-push hook, on
