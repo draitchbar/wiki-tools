@@ -28,6 +28,9 @@ VISIT = "- [[site-visit]] (meeting) wiki/meetings/site-visit.md: Site visit"
 V1, V2, V3 = ("[[heat-pump-offer-v%d]] (offer) wiki/offers/heat-pump-offer-v%d.md: Heat pump offer v%d" % (n, n, n)
               for n in (1, 2, 3))
 
+MAY_BE_JANE = ("pages it may mean, by a part or an initial of a name (not a match; open one to see):\n"
+               "- [[jane-doe]] (person) wiki/people/jane-doe.md: Jane Doe (supplier)\n")
+
 
 @pytest.fixture(scope="module")
 def typed(tmp_path_factory):
@@ -246,11 +249,50 @@ def test_page(typed, ask):
     ("alias", "s example", "soren-example"), ("punctuation", "Jane Doe supplier", "jane-doe"),
     ("slug-spaced", "Heat pump offer V3", "heat-pump-offer-v3"),
     ("path", "wiki/people/jane-doe.md", "jane-doe"), ("path-backslash", ".\\wiki\\people\\jane-doe.md", "jane-doe"),
-    ("path-dot", "./wiki/people/jane-doe.md", "jane-doe"), ("no-letters", "?!", None), ("part", "Jane", None),
+    ("path-dot", "./wiki/people/jane-doe.md", "jane-doe"), ("no-letters", "?!", None),
     ("index", "index", None)]])
 def test_page_name(name, slug, typed, ask):
     out = ask(typed, "--page", name)
     assert out.startswith("[[%s]] (" % slug) if slug else out == "no page named '%s'\n" % name
+
+
+@pytest.mark.parametrize("asked,name,want", [pytest.param(a, n, w, id="query/may-mean-" + i) for i, a, n, w in [
+    ("initial", "J. Doe", "Jane Doe", True), ("page-has-initial", "Jane Doe", "J. Doe", True),
+    ("part", "Doe", "Jane Doe", True), ("page-is-part", "Jane Doe", "Doe", True),
+    ("order", "Doe, Jane", "Jane Doe", True), ("order-and-initial", "DOE J", "Jane Doe", True),
+    ("middle-name", "Jane Doe", "Jane Q. Doe", True), ("non-ascii", "Ø. Example", "Øjvind Example", True),
+    ("other-surname", "J. Smith", "Jane Doe", False), ("other-initial", "K. Doe", "Jane Doe", False),
+    ("other-first-name", "John Doe", "Jane Doe", False), ("misspelt", "Jane Do", "Jane Doe", False),
+    ("initials-only", "J. D.", "Jane Doe", False), ("short-word-only", "Bo", "Bo Doe", False),
+    ("one-initial-two-names", "J. J. Doe", "Jane Doe Smith", False),
+    ("one-name-twice", "Doe Doe", "Jane Doe", False), ("initials-crossed", "J. John Doe", "J. Jane Doe", True),
+    ("digit-no-initial", "Offer 2", "Offer 2026", False), ("nothing", "?!", "Jane Doe", False),
+    ("page-nothing", "Jane Doe", "?!", False)]])
+def test_may_mean(asked, name, want):
+    assert query.may_mean(asked, name) is want
+
+
+@pytest.mark.checks("query/candidates-by-every-name")
+def test_candidates():
+    w = _wiki(MODEL, ("jane-doe", {"title": "Supplier contact"}), ("b", {"title": "Jane Doe"}),
+              ("c", {"title": "C", "aliases": ["Other", "Doe, Jane"]}), ("d", {"title": "John Smith"}))
+    assert query.candidates(w, "J. Doe") == w.pages[:3]
+
+
+@pytest.mark.checks("query/page-candidates")
+def test_page_candidates(typed, ask):
+    """No page has the name: those it may mean are listed, and not shown as found."""
+    for name in ("J. Doe", "Jane"):
+        assert ask(typed, "--page", name) == "no page named '%s'\n" % name + MAY_BE_JANE
+    assert ask(typed, "--page", "J. Smith") == "no page named 'J. Smith'\n"
+
+
+@pytest.mark.checks("query/page-candidates-capped")
+def test_candidates_capped():
+    pages = _wiki(MODEL, *(("doe-%02d" % i, {}) for i in range(12))).pages
+    lines = query_view.no_page("Doe", pages)
+    assert len(lines) == 13 and lines[-2:] == ["- [[doe-09]] (no type) wiki/doe-09.md: doe-09", "… 2 more"]
+    assert query_view.no_page("Doe", pages[:10])[-1].startswith("- [[doe-09]]")
 
 
 @pytest.mark.parametrize("name,want", [pytest.param(n, w, id="pagelib/fold-" + i) for i, n, w in [
@@ -443,7 +485,7 @@ def test_usage(args, typed, cli):
 @pytest.mark.checks("query/value-from-file")
 def test_at_file(wiki, cli, ask):
     write(wiki / "work" / "q.txt", "Jane Doe (supplier) & co.\n")
-    assert ask(wiki, "--page", "@work/q.txt") == "no page named 'Jane Doe (supplier) & co.'\n"
+    assert ask(wiki, "--page", "@work/q.txt")  == "no page named 'Jane Doe (supplier) & co.'\n" + MAY_BE_JANE
     write(wiki / "work" / "w.txt", "role:sales contact\n")
     assert ask(wiki, "--where", "@work/w.txt").startswith("- [[jane-doe]] (person)")
     write(wiki / "work" / "w.txt", "role\n")
