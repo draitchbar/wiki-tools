@@ -227,17 +227,18 @@ It picks one of four modes:
 |---|---|---|
 | **New** | an empty folder | Asks you closely about scope, researches the domain and shows the full plan. Creates the raw/wiki layout after your go. |
 | **Adopt** | a folder with content | The same, plus a move table: notes go into `wiki/` (with `git mv` and frontmatter), source files into `raw/`. |
-| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. Without `ontology.md`, offers to derive one from the wiki; with it, checks the pages against it. |
+| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. Without `ontology.md`, offers to derive one from the wiki, unless you chose to go without; with it, checks the pages against it. |
 | **Review** | `/wiki:init review` | Goes over `ontology.md` with you: the questions it must answer, its types and relations. |
 
 **What it does:**
 
-- **The plan** covers `CLAUDE.md`, the data model (`ontology.md`, drafted from the questions the wiki must answer), the templates and the sources.
-- **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model or finishes a migration.
+- **The plan** covers `CLAUDE.md`, the data model, the templates and the sources.
+- **`ontology.md` is your choice.** `/wiki:init` asks early, with a recommendation: worth it when several page types link to each other or unattended ingest writes many pages, more than a small subject with one or two page types needs. With it, the data model is drafted from the questions the wiki must answer. Without it, the page types are in `CLAUDE.md` "Pages" and `templates/`, the interview is shorter, and `CLAUDE.md` notes the choice so it isn't offered again. `/wiki:init review` can still derive one later.
+- **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model, notes that you want none or finishes a migration.
 - **Derive and review need you.** A non-interactive run only reports the offer.
 - **Check mode** also lists Markdown files outside the layout, as INFO and not as a failure. In a folder that enables the plugin but isn't a git repo, it says the wiki isn't initialised yet and points to `/wiki:init`.
 - **Sources:** `raw/` is the only built-in one. You choose every other source during init, with the same flow as `/wiki:add-source`.
-- **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (`ontology.md`, or in older wikis CLAUDE.md "Pages" and `templates/`) against the wiki's purpose.
+- **First ingest:** each source starts at `last_checked_<key>: never`. The first `/wiki:ingest <key>` checks the source and asks for a starting point. It also reviews the data model (`ontology.md`, or without one CLAUDE.md "Pages" and `templates/`) against the wiki's purpose.
 - **Page templates:** with `ontology.md`, `templates/<type>.md` holds only a page's body and `{wiki} ontology show <type>` prints its frontmatter; without it, the template holds both. People and organisations start from the body of `plugins/wiki/templates/pages/entity.md`; `/wiki:init` designs the others for the wiki.
 
 **Who starts it:**

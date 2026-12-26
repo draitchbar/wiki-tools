@@ -84,6 +84,22 @@ def test_init_modes():
         assert "git identity" in text, mode
 
 
+@pytest.mark.checks("data-model/optional")
+def test_optional():
+    """A new wiki may go without `ontology.md`. The line init writes then, and
+    after a "no" in check mode, is the one check mode looks for."""
+    grill, check = _section(INIT, "2. Grill"), _section(INIT, "Check mode")
+    assert "First settle whether the wiki gets an `ontology.md`" in grill
+    without = grill.split("### Without an `ontology.md`\n")[1]
+    note = "No `ontology.md`, by choice"
+    written = f"{note} (YYYY-MM-DD): `/wiki:init` doesn't offer one again; `/wiki:init review` does."
+    assert written in without
+    assert written in check
+    assert f'says "{note}"**: don\'t offer one' in check
+    assert 'On "not now", change nothing.' in check
+    assert note in _section(DATA_MODEL, "Derive")
+
+
 @pytest.mark.checks("data-model/procedure-order")
 def test_procedure_order():
     """Migrate refuses changed pages, so it runs before the edits by hand;
