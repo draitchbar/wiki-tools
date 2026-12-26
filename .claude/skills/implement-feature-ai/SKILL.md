@@ -71,7 +71,7 @@ Show a TL;DR table (task, depends on, files owned, tier) and carry on without wa
 - One fresh-context review of the whole integration diff against the spec file, one tier above the highest of its tasks', at most strongest (`docs/agent-pr-flow.md`, "Models", the review row; Copilot CLI: rubber duck), for clashes between tasks. Findings to a task's implementer, or a new task.
 
 ## 6. The pull request
-Push `<agent>/<slug>` and open the pull request, base `main`. The description, TL;DR, in this order, as in `docs/agent-pr-flow.md`, "The pull request text" (it becomes the commit on `main`):
+Push `<agent>/<slug>` and open the pull request, base `main`, without asking (`docs/agent-pr-flow.md`, "Opening and following without asking"; it also covers changes the user asks for after the merge). The description, TL;DR, in this order, as in `docs/agent-pr-flow.md`, "The pull request text" (it becomes the commit on `main`):
 1. The goal; the roadmap item or design pull request it comes from.
 2. Tasks: a table of task and what changed. No model names (the brief's commit rule holds for the description too); you give the models in the hand-over.
 3. Demo.
@@ -82,7 +82,7 @@ Push `<agent>/<slug>` and open the pull request, base `main`. The description, T
 8. The owner-review flag, if `.github/workflows/` or `scripts/pii*` changed.
 Plus the evidence: the test commands and their results.
 
-Follow it (`docs/agent-pr-flow.md`, "Following a pull request"), fixing through the task's implementer or yourself on the integration branch, and update the description after every fix.
+Follow it at once, without asking (`docs/agent-pr-flow.md`, "Following a pull request"), fixing through the task's implementer or yourself on the integration branch, and update the description after every fix.
 
 **Live tests:** if the user has opened wiki sessions, send the steps to them; don't ask for any. In Claude Code you may send them to an open local session yourself (SendMessage); in Copilot CLI give the user the steps to paste. A skill the model can't start (`disable-model-invocation`: init, add-source, ingest, clarify, lint, audit, commit-themes) is the user's step. Failures the user reports are fixed on the same branch.
 
