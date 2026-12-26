@@ -1,4 +1,4 @@
-# The personal-data check (scripts/pii-check.sh; docs/development.md,
+# The personal-data check (scripts/pii-check.sh; docs/dev/development.md,
 # "Personal data"). Required check for main's ruleset: "pii".
 # On a PR: its commits, title, description and branch name. On main: the
 # commit GitHub created at the merge (detection only: it is already pushed).
