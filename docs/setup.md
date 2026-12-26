@@ -232,7 +232,7 @@ It picks one of four modes:
 
 **What it does:**
 
-- **The plan** covers `CLAUDE.md`, the data model, the templates and the sources.
+- **The plan** covers `CLAUDE.md`, the data model, the templates and the sources. With an `ontology.md` you also get a picture of the data model to open in your browser before you say go. In a folder that isn't a git repo yet, it asks to run `git init` first.
 - **`ontology.md` is your choice.** `/wiki:init` asks early, with a recommendation: worth it when several page types link to each other or unattended ingest writes many pages, more than a small subject with one or two page types needs. With it, the data model is drafted from the questions the wiki must answer. Without it, the page types are in `CLAUDE.md` "Pages" and `templates/`, the interview is shorter, and `CLAUDE.md` notes the choice so it isn't offered again. `/wiki:init review` can still derive one later.
 - **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model, notes that you want none or finishes a migration.
 - **Derive and review need you.** A non-interactive run only reports the offer.
