@@ -287,7 +287,7 @@ What was tested: [What was tested](#what-was-tested).
 `.claude/settings.json` in the wiki starts as a copy of the plugin's [settings template](../plugins/wiki/templates/project-settings.json).
 
 - **`enabledPlugins`** turns on Copilot's disabled install, in this wiki only. A repository's value overrides the user's for the same plugin.
-- **`extraKnownMarketplaces`** lets Claude Code on a fresh machine load the plugin from the wiki's settings alone. Copilot ignored this key when checked.
+- **`extraKnownMarketplaces`** lets Claude Code on a fresh machine load the plugin from the wiki's settings alone. Copilot reads it too: with it, a wiki loaded the install from GitHub over a directory marketplace of the same name (2026-12-26, `tests/live/results.md`).
 - **The install in step 2 is still needed.** Without it, a fresh Copilot home doesn't load the plugin from the wiki's settings.
 
 #### Installing source files
