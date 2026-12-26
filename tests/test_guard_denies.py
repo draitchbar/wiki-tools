@@ -1240,7 +1240,7 @@ def test_settings_broken_call_form_diagnostic(dw, guard_run):
 
 def test_settings_star_refuses_every_shell_call(dw, guard_run):
     """Bash(*) in the settings refuses every shell call, the call form's
-    diagnostics included (docs/guard.md)."""
+    diagnostics included (docs/dev/guard-internals.md)."""
     _settings(dw, ["Bash(*)"])
     git(dw, "init", "-q")
     c = "python3 -I -S -X utf8 '%s/scripts/wiki.py' sources list" % guard.C.PLUGIN

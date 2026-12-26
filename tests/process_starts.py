@@ -6,7 +6,7 @@ ceiling.
 
 A module may start LIMIT; one that needs more has its ceiling in CEILINGS:
 what it starts in the job where that is most, and about 5 % for what varies.
-Before you raise one, look for the cheaper test (docs/development.md,
+Before you raise one, look for the cheaper test (docs/dev/development.md,
 "Tests"): the function that decides, a repository shared or copied, several
 cases in one call. A pull request raises a ceiling only when it says why;
 lower one when its tests get cheaper (CI's Windows e2e summary names those far under)."""

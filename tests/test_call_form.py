@@ -1,5 +1,5 @@
 """The wiki.py call form (guard.parse_call_form, guard.Context.wiki_check;
-docs/guard.md).
+docs/dev/guard-internals.md).
 
 In-process: the grammar's units, accepted and refused; whose wiki.py a
 root names (as given, its realpath, an 8.3 name; never Git Bash's /c/...

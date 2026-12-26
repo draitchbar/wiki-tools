@@ -1,5 +1,5 @@
 """The cores judge a path written with a backslash (R1, copilot-readers
-step K; docs/guard.md, "The call form").
+step K; docs/dev/guard-internals.md, "The call form").
 
 Since R1 the call form's '<text>' may hold `\\`, and the grammar no longer
 judges a path written with it: its '..' segment, leading '/' and ':/'

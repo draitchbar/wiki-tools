@@ -6,7 +6,7 @@
 # Four steps, each run even after one fails: ruff (ruff.toml), mypy
 # (mypy.ini), shellcheck -S warning on every tracked *.sh (.shellcheckrc),
 # and LF line endings only. The tools come from .venv, which uv makes from
-# uv.lock (docs/development.md, "Dev environment"):
+# uv.lock (docs/dev/development.md, "Dev environment"):
 #   uv sync --locked
 # WIKI_TOOLS_DEV_VENV=off takes them from PATH instead, outside uv.lock.
 # Repo tooling, not part of the plugin (the plugin's own `wiki.py lint` lints

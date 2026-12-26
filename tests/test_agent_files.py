@@ -224,7 +224,7 @@ def test_review_steps_look_for_what_the_prompts_write():
 
 
 # A model family or a model's id, as a word: the skills pick a tier, not a
-# model (docs/agent-pr-flow.md, "Models"). `GEMINI.md`, the file, isn't one.
+# model (docs/dev/agent-pr-flow.md, "Models"). `GEMINI.md`, the file, isn't one.
 MODEL_NAME = re.compile(r"\b(fable|opus|sonnet|haiku|gpt-?\d[\w.-]*|o\d-\w+|gemini(?!\.md)[\w.-]*)\b", re.IGNORECASE)
 
 
@@ -236,7 +236,7 @@ def test_no_model_names():
     coordinator maps it to a model the session offers. Records of what ran
     (live results, plans) are out of scope."""
     paths = SKILLS + sorted((REPO / ".claude" / "skills").glob("*/**/*.md")) + \
-        [REPO / "docs" / "agent-pr-flow.md", REPO / "docs" / "adr.md"] + \
+        [REPO / "docs" / "dev" / "agent-pr-flow.md", REPO / "docs" / "adr.md"] + \
         sorted((REPO / "docs" / "adr").glob("**/*.md")) + \
         sorted((REPO / "plugins" / "wiki").glob("**/*.md"))
     assert {p.parent.name for p in paths} >= {"general", "wiki"}

@@ -8,4 +8,4 @@
 - Types are read-only by contract. Where permission rules can't ensure it, a wrapper allows only listed operations.
 - Exceptions: two data files with server names, `connectors.md` (17) and `copilot-reads.md`; the guard's refusal of GitHub's tools (3); `save.py`'s calls to GitHub (18), since hosts aren't sources.
 - A reader with code is a plugin beside `wiki`, bound through its own MCP server. A plugin with only a reader's notes was built and not merged: much core code for little prose.
-- Details: `docs/sources.md`, "What the core may know".
+- Details: `docs/dev/source-reference.md`, "What the core may know".

@@ -8,4 +8,4 @@
 - A tool bound only with a limit (11) is always denied under its cloud names, by a settings rule: the guard checks limits under the bound name only.
 - An unreadable table makes bound instances invalid. In the cloud, a source without its cloud-name rules stops.
 - Accepted: while a source file is broken, the guard stops a bound read tool only under its bound name.
-- More: `sources/connectors.md`; `docs/sources.md`, "Cloud names".
+- More: `sources/connectors.md`; `docs/dev/source-reference.md`, "Cloud names".

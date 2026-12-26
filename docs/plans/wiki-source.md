@@ -82,7 +82,7 @@ main_ops:
   - drift
 ```
 
-`access: filesystem` with `roots` makes A's guard refuse shell commands naming B's folder and any write into it. `agent_only` refuses A's main session Read, Grep and Glob there. **A subagent's Read still passes** (`docs/guard.md`), so A also gets machine-local deny rules for B's path in its `.claude/settings.local.json`, which keeps an absolute path out of the committed settings.
+`access: filesystem` with `roots` makes A's guard refuse shell commands naming B's folder and any write into it. `agent_only` refuses A's main session Read, Grep and Glob there. **A subagent's Read still passes** (`docs/dev/guard-internals.md`), so A also gets machine-local deny rules for B's path in its `.claude/settings.local.json`, which keeps an absolute path out of the committed settings.
 
 Operations:
 

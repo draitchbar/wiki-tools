@@ -95,7 +95,7 @@ are matched the same way in non-Markdown write content
 pattern as text, e.g. in a commit message or an echo. Known gaps: a
 denied command built at run time (a variable, iex ('a' + 'b'),
 Start-Process -ArgumentList, an alias); other spellings of a pattern's
-command (docs/guard.md, Known gaps).
+command (docs/dev/guard-internals.md, Known gaps).
 
 Shell tools (Bash, PowerShell, Monitor's command):
 - git push, checked first so no exception below can let one through. The
@@ -690,7 +690,7 @@ def first_line(path: str) -> str:
     return 'its first line is "%s"' % line.decode("utf-8", errors="surrogateescape")
 
 
-# The wiki.py call form (docs/guard.md, the call form's grammar),
+# The wiki.py call form (docs/dev/guard-internals.md, the call form's grammar),
 # an allow-list under which bash, Git Bash and PowerShell 7 give wiki.py
 # the same argv:
 #   <py> -I -S -X utf8 <root>/scripts/wiki.py <command> [<arg>...]

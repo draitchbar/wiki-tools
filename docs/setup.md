@@ -59,7 +59,7 @@ sudo apt install ocrmypdf tesseract-ocr-dan
 - **Claude Code:** stop here. You install the plugin in each wiki ([Setting up a wiki](#setting-up-a-wiki)).
 - **Copilot CLI:** install the plugin, then disable it for your user ([Copilot only](#copilot-only-no-claude-code), step 2).
 
-To change the plugin itself, run it from a clone instead ([Running the plugin from a clone](development.md#running-the-plugin-from-a-clone)).
+To change the plugin itself, run it from a clone instead ([Running the plugin from a clone](dev/development.md#running-the-plugin-from-a-clone)).
 
 ### Update the plugin
 
@@ -212,7 +212,7 @@ Setting up the git remote and pushing are also yours: [Optional: the wiki on Git
 
 **On another machine,** clone the wiki, start `claude` in it once and accept the trust dialog. Until then Claude Code ignores the wiki's allow rules.
 
-**`{wiki}` and `{plugin}`** appear in skills, messages and the session context. The session context's header gives both, filled in ([skills.md](skills.md)), so a wiki needs no fixed clone path.
+**`{wiki}` and `{plugin}`** appear in skills, messages and the session context. The session context's header gives both, filled in, so a wiki needs no fixed clone path.
 
 | Written | Stands for |
 |---|---|
@@ -346,7 +346,7 @@ Good to know:
 - **Denies stay in the guard:** Copilot reads none from that file.
 - **The check says when it is due.** `/wiki:init`'s check (`{wiki} wiki-check`) reports missing approvals as INFO, with this command. On a machine without a Copilot folder it says nothing.
 
-Why it works this way: [development.md, "Agents"](development.md#agents).
+Why it works this way: [dev/clients.md](dev/clients.md#why-copilot-allows-works-as-it-does).
 
 #### Permission modes
 
@@ -528,24 +528,9 @@ Cloud sessions are off for a wiki until you turn them on ([decision 25](adr.md))
 - `{wiki} save` refuses every form, `--update` too, before anything is fetched or merged.
 - A new session in a wiki (a folder with `raw/sync-log.md`) starts with a line telling Claude to stop, in place of the sync status. That line is only an instruction; the two refusals are enforced.
 
-On your own machine, `{wiki} sources` prints and asks for no cloud-name rules but one kind ([sources.md](sources.md#reader-binding), "Cloud names").
+On your own machine, `{wiki} sources` prints and asks for no cloud-name rules but one kind ([dev/source-reference.md](dev/source-reference.md#cloud-names)).
 
-#### How the setting is read
-
-- One module, `wiki_settings.py`, reads it for every script, from HEAD.
-- It is also off when the file isn't a UTF-8 JSON object of at most 64 KiB, or when `enabled` isn't `true`.
-- `{wiki} wiki-check` reports on, or off with the reason. It also reports a malformed section or too large a file (FAIL), and a working-tree copy that says something else than HEAD's.
-
-#### What counts as a cloud session
-
-A session is a cloud session when `CLAUDE_CODE_REMOTE` is `true`, in upper or lower case (`wiki_settings.in_cloud()`). Remote Control doesn't set the variable, so such a session is a local one and isn't gated.
-
-Two scripts read the variable themselves:
-
-- `readers.session()` looks for Copilot first ([sources.md](sources.md#reader-binding), "Session surface").
-- The plugin's self-update acts only on exactly `true`, whatever the setting, since it touches only the plugin's clone.
-
-Why it works this way, and the routes that were rejected: [development.md, "Cloud sessions"](development.md#cloud-sessions).
+How the setting is read, and why it works this way: [dev/clients.md](dev/clients.md#cloud-sessions).
 
 ## What was tested
 

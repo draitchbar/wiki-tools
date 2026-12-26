@@ -5,6 +5,6 @@
 
 **Consequences.**
 - Copilot is supported interactively, with its default prompts or in assisted mode. There, `--allow-all` and `--autopilot` are allowed.
-- Accepted: nothing enforces the scope, and no start is checked, Claude Code's with `--dangerously-skip-permissions` included. The session's context, the wiki's rules and the skills tell the model to stop when the guard doesn't answer (`docs/guard.md`, "How the guard works"): instructions, not enforcement.
+- Accepted: nothing enforces the scope, and no start is checked, Claude Code's with `--dangerously-skip-permissions` included. The session's context, the wiki's rules and the skills tell the model to stop when the guard doesn't answer (`docs/dev/guard-internals.md`, "How the guard works"): instructions, not enforcement.
 - An unattended Copilot design would come back as its own plan.
-- Details: `docs/setup.md`, "Copilot only"; what was removed: `docs/development.md`, "Agents".
+- Details: `docs/setup.md`, "Copilot only"; what was removed: `docs/dev/clients.md`.

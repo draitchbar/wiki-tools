@@ -1,6 +1,6 @@
 """pii-check: find personal data before it reaches the public repo.
 
-Run through scripts/pii-check.sh (docs/development.md, "Personal data").
+Run through scripts/pii-check.sh (docs/dev/development.md, "Personal data").
 
     pii-check.sh [--require-denylist] range REV-LIST-ARGS...
         every commit `git rev-list REV-LIST-ARGS` gives: author, committer,

@@ -1,6 +1,6 @@
 """The guard's input from both clients (hookjson.parse): Claude Code's and
 Copilot CLI's spellings of a field, Copilot's patch, and the tool classes
-(docs/guard.md, "How the guard works"). In-process; the payloads the spike
+(docs/dev/guard-internals.md, "How the guard works"). In-process; the payloads the spike
 recorded (tests/fixtures/clients/) run as guard fixtures, each a byte-for-byte
 copy in tests/fixtures/guard/ (test_guard.py's test_fixture runs them).
 """

@@ -168,14 +168,23 @@ Good to know:
 
 ## Documentation
 
+**Using a wiki**
+
 | Read | For |
 |---|---|
 | [`docs/setup.md`](docs/setup.md) | Prerequisites in full (with OCR), setting up a wiki in detail, Copilot specifics, settings (saving, cloud sessions) |
 | [`docs/google-setup.md`](docs/google-setup.md) | Gmail, Drive, Calendar and Tasks, step by step, for both agents |
 | [`docs/skills.md`](docs/skills.md) | Every skill in detail |
-| [`docs/sources.md`](docs/sources.md) | Source types and instances, setting up each source, adding a source or a source type |
-| [`docs/guard.md`](docs/guard.md) | The security model, what the guard blocks, known false positives |
-| [`docs/development.md`](docs/development.md) | Changing wiki-tools: tests, lint, pull requests |
-| [`docs/layout.md`](docs/layout.md) | What lives where in this repository |
-| [`docs/adr.md`](docs/adr.md), [`docs/roadmap.md`](docs/roadmap.md) | Index of the design decisions (one file each in `docs/adr/`); plans and parked work |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md), [`LICENSE`](LICENSE) | Contributing (by invitation); MIT license |
+| [`docs/sources.md`](docs/sources.md) | Adding a source and setting up each kind |
+| [`docs/guard.md`](docs/guard.md) | What keeps a wiki safe, what gets refused and what to do then |
+
+**Changing wiki-tools**
+
+| Read | For |
+|---|---|
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Who can contribute, and the ground rules |
+| [`docs/dev/architecture.md`](docs/dev/architecture.md) | How it is built; the other developer pages |
+| [`docs/dev/development.md`](docs/dev/development.md) | Setting up, testing and sending a change |
+| [`docs/adr.md`](docs/adr.md), [`docs/roadmap.md`](docs/roadmap.md) | The design decisions; plans and parked work |
+
+License: MIT ([`LICENSE`](LICENSE)).

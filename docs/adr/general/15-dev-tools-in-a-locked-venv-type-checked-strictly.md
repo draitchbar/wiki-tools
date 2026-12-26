@@ -10,4 +10,4 @@
 **Consequences.**
 - Developing the repo needs uv, the wikis don't. `WIKI_TOOLS_DEV_VENV=off` takes the tools from PATH, reported as outside the lock.
 - mypy and ruff check against Python 3.11 (4); CI's tests run on 3.13 only.
-- No Dependabot update pull requests. Why, and how versions move: `docs/development.md`, "Dev environment".
+- No Dependabot update pull requests. Why, and how versions move: `docs/dev/development.md`, "Dev environment".

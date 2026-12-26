@@ -8,4 +8,4 @@
 - In a cloud session, save refuses while cloud sessions are off for the wiki (25).
 - Lint findings never block a save.
 - Accepted: personal data stays in the history; an obfuscated command can push anywhere; a diff may be allowed unread.
-- Reasons, open risks: `docs/skills.md`, "Saving"; setup: `docs/setup.md`.
+- Reasons, open risks: `docs/dev/skills-design.md`, "Saving"; setup: `docs/setup.md`.

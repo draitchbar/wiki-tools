@@ -2,11 +2,11 @@
 # Run the test suite (pytest: tests/test_*.py, tests/conftest.py).
 #
 #   bash tests/run-tests.sh            every test
-#   bash tests/run-tests.sh --e2e      also save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/development.md, "Tests")
+#   bash tests/run-tests.sh --e2e      also save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/dev/development.md, "Tests")
 #   bash tests/run-tests.sh ARGS...    pytest's options, e.g. -k guard -x
 #
 # pytest, pytest-xdist and the lint tools come from .venv, which uv makes
-# from uv.lock (docs/development.md, "Dev environment"). Once per clone
+# from uv.lock (docs/dev/development.md, "Dev environment"). Once per clone
 # and per worktree, and whenever this says .venv is out of date:
 #   uv sync --locked
 # The modules run in parallel, one module per worker (-n auto --dist
@@ -38,7 +38,7 @@ else
   exit 1
 fi
 
-# The personal-data hook (docs/development.md, "Personal data"): say so
+# The personal-data hook (docs/dev/development.md, "Personal data"): say so
 # when this clone hasn't switched it on. Not in CI, which checks PRs itself.
 if [ -z "${CI:-}" ] && [ "$(git -C "$here/.." config core.hooksPath 2>/dev/null)" != .githooks ]; then
   printf 'run-tests: the pre-push personal-data check is off in this clone. Switch it on:\n  git config core.hooksPath .githooks\n' >&2

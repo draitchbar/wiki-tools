@@ -8,4 +8,4 @@
 - Accepted: any process in the session can redeem the token through the proxy and get a new one; the token-endpoint deny is only a guardrail (3).
 - Accepted: the reader isn't pinned. What is merged to its `main` handles the token from the environment's next rebuild.
 - Untested: revoking the token.
-- Details: `plugins/wiki/cloud/SETUP.md`, "Reader plugins"; state: `docs/sources.md`, "OneNote reader"; other routes: `docs/development.md`, "Cloud sessions".
+- Details: `plugins/wiki/cloud/SETUP.md`, "Reader plugins"; state: `docs/dev/source-reference.md`; other routes: `docs/dev/clients.md`.

@@ -49,7 +49,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 - The instance file is protected: Claude drafts it, the user installs it with `wiki.py install-source-file` (`docs/adr.md`, 2).
 - Team changes apply to new listings only; a new member's PRs are listed from the cursor on, earlier ones are not backfilled. Ingest pending items before removing a login.
 - Not included: GitHub Enterprise or `ghe.com` (host fixed, `GH_HOST` dropped; an optional `host` parameter later changes no format), monorepo path filters, a skip list of authors.
-- State in `raw/sync-log.md` (`docs/sources.md`): `last_checked_<key>`; `cursor_<key>`, the `mergedAt` of the newest PR handled (ingested or deliberately skipped), as GitHub returns it, empty until the backfill is complete; the numbers handled in each batch's history row, as `jira` does (`plugins/wiki/sources/jira/SOURCE.md`, "Mark ingested").
+- State in `raw/sync-log.md` (`docs/dev/source-reference.md`): `last_checked_<key>`; `cursor_<key>`, the `mergedAt` of the newest PR handled (ingested or deliberately skipped), as GitHub returns it, empty until the backfill is complete; the numbers handled in each batch's history row, as `jira` does (`plugins/wiki/sources/jira/SOURCE.md`, "Mark ingested").
 
 ## 2. Operations
 
@@ -61,7 +61,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 {wiki} run github-prs prs.py <key> resolve <number>
 ```
 
-All arguments fit the call form's word grammar (`docs/guard.md:62`); verified in review r1 on a scratch copy: `list '<ISO cursor>'`, `fetch <n>`, `--max-pages=60` allowed for the main session, `fetch` for a subagent; an unlisted script, a typed `gh api graphql` and `mcp__github__*` denied. A call-form wrapper needs no permission rule; the guard lets `run` through only for a script the contract lists (`guard.py:1489-1503`).
+All arguments fit the call form's word grammar (`docs/dev/guard-internals.md`, "How the guard works"); verified in review r1 on a scratch copy: `list '<ISO cursor>'`, `fetch <n>`, `--max-pages=60` allowed for the main session, `fetch` for a subagent; an unlisted script, a typed `gh api graphql` and `mcp__github__*` denied. A call-form wrapper needs no permission rule; the guard lets `run` through only for a script the contract lists (`guard.py:1489-1503`).
 
 - **check**: gh found and its help still shows `--input` and `--hostname` (as `gh.py:88-96`); the account picked; the repository visible (private or public, default branch; a warning when the token can push, since read-only then rests on the wrapper); the cut-off; whether GraphQL answers (in a cloud session: "not available in this session"). One `REPO` query. A misspelt team login shows only as no PRs from it (review M3: a per-login check would need a fourth query).
 - **list backfill**: the newest `backfill` team PRs merged into `base` before `merged_before`. **list '<cursor>'**: every team PR with `mergedAt` at or after the cursor and before the cut-off, oldest first; inclusive, the session drops numbers its history rows name.
@@ -184,7 +184,7 @@ Bot and human comments are treated alike. A thread rejected under 1, or by a rep
 
 ## 8. Platforms and clients
 
-Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), the same call-form line in bash, Git Bash and PowerShell 7 (`docs/guard.md:59`); no bash, no jq, no hook. Windows with a batch-file `gh`: constant arguments, body on stdin; the test fake is itself `gh.cmd` on Windows (`tests/sources/codebase/gh.cmd`). Not for cloud sessions (GraphQL refused there; owner: local only for now).
+Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), the same call-form line in bash, Git Bash and PowerShell 7 (`docs/dev/guard-internals.md`); no bash, no jq, no hook. Windows with a batch-file `gh`: constant arguments, body on stdin; the test fake is itself `gh.cmd` on Windows (`tests/sources/codebase/gh.cmd`). Not for cloud sessions (GraphQL refused there; owner: local only for now).
 
 ## 9. Existing wikis and migration
 

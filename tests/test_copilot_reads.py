@@ -1,5 +1,5 @@
 """Copilot's ad hoc read tools (plugins/wiki/sources/copilot-reads.md;
-docs/guard.md): the data file's rows, read by the guard (copilot_reads,
+docs/dev/guard-internals.md): the data file's rows, read by the guard (copilot_reads,
 copilot_read) and by sourcelib for wiki-check, fail closed per row; a
 listed tool passes unbound in Copilot, checked as Claude's
 mcp__<server>__<tool> (source denies, reader inputs, the GitHub

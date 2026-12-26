@@ -6,4 +6,4 @@
 **Consequences.**
 - Findings merge into existing pages, cited by path, lines and commit. `drift` shows whether cited code has changed since.
 - A machine without a clone of the repository can't research it: the plugin makes none. Reopen if a user has no clone, or cloud sessions need codebase research.
-- What a cheaper setup or an index must show first, and what an index may be: `docs/skills.md`, "Research". Limits per run: `docs/sources.md`, "Types and instances".
+- What a cheaper setup or an index must show first, and what an index may be: `docs/dev/skills-design.md`, "Research". Limits per run: `docs/dev/source-reference.md`, "Research types".

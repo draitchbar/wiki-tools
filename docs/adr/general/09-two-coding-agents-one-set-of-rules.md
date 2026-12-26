@@ -7,4 +7,4 @@
 - `tests/test_agent_files.py` checks the layout. Accepted: Copilot loads the rules twice.
 - Copilot's coding agent, `/delegate` and GitHub MCP write tools are not used, since they commit on GitHub past the push hook. Sessions without `gh` have a narrow exception (13).
 - A model can read a manual-only skill that Copilot refused to start and follow it, so such a skill opens with a line telling the agent to stop unless the user typed the command; it holds only if the agent obeys.
-- What both support: `docs/development.md`, "Agents". The plugin is written once too (23).
+- What both support: `docs/dev/clients.md`. The plugin is written once too (23).

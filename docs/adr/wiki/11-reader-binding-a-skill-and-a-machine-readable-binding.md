@@ -9,4 +9,4 @@
 - An unknown item form is never ignored: in `reader` its tools are refused, in `reader_deny` the wiki is broken.
 - A machine with other tool names needs a new bind.
 - A wrong first mapping costs a second install.
-- Item forms, `copilot_names`, `reader_allow`: `docs/sources.md`, "Reader binding".
+- Item forms, `copilot_names`, `reader_allow`: `docs/dev/source-reference.md`, "Reader binding".

@@ -12,7 +12,7 @@ of every tracked .py under plugins/ and scripts/:
 5. in a module that isn't on ruff.toml's UP031 lists, only `main`, `_main` and
    `op_*` write output;
 6. every name in LAYERS, ALLOWED and those lists exists, an entry that is no
-   longer needed fails, and docs/layout.md's diagram draws LAYERS.
+   longer needed fails, and docs/dev/architecture.md's diagram draws LAYERS.
 
 Not seen: an alias of a parameter or of module state, a parameter after the
 function rebinds it, `p += [...]`, a change made by a called function or to a
