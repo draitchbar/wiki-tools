@@ -268,9 +268,8 @@ def clear(walk: str) -> str:
 def save(snap: str, lines: list[str]) -> None:
     """Replace snap with lines; Die if it can't be written."""
     try:
-        with open(snap + ".new", "wb") as fh:
-            fh.write("".join(ln + "\n" for ln in lines).encode("utf-8", errors="surrogateescape"))
-        os.replace(snap + ".new", snap)
+        sourcelib.replace_file(snap, "".join(ln + "\n" for ln in lines).encode("utf-8", errors="surrogateescape"),
+                               os.path.basename(snap) + ".")
     except OSError:
         raise Die("cannot write %s" % snap) from None
 
