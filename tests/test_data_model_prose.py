@@ -59,8 +59,13 @@ def test_drawing():
                  "With nobody to answer, skip it", "a go counts without it",
                  "After a change to the types, fields or relations", "say so and go on with the text"):
         assert said in drawing, said
-    for heading in ("Derive", "Change procedure", "Review"):
-        assert "**Drawing**" in _section(DATA_MODEL, heading), heading
+    assert "its picture (**Drawing**)" in _section(DATA_MODEL, "Derive")
+    for heading in ("Change procedure", "Review"):
+        assert "when **Drawing** calls for it, the new model's picture" in _section(DATA_MODEL, heading), heading
+    assert "but **Drawing**'s draft and picture" in _section(DATA_MODEL, "Review")
+    assert "but **Drawing**'s draft and picture" in _section(INIT, "Review mode")
+    assert "the draft and picture of **Drawing**" in _section(INIT, "Check mode")
+    assert "no `ontology.md` and no picture" in _text(INIT)
     assert "**Drawing**" in _section(INIT, "5. The plan (show it all, then wait for go)")
     rules = _text(INIT).split("## 0.")[0]
     assert ("**Drawing**): its draft, in the cache outside the wiki; the picture, which the command puts in "
