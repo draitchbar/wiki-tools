@@ -48,7 +48,8 @@ Rules, by path (the rule names are what save prints in
   leaves it). Pages are compared as lint compares links. A page on one side
   is kept; on both, with the same link spelling and summary, the row with the
   later date (same date: theirs); a different spelling or summary, or a page
-  twice on a side, leaves the hunk. Order: theirs' rows, then ours-only rows;
+  twice on a side, leaves the hunk, as does a page on one side that the other
+  side's whole file lists in a table row (it was moved). Order: theirs' rows, then ours-only rows;
   sorted by page when both sides' rows were.
 - wiki/**/*.md but wiki/index.md and wiki/log.md (RULE_DATES). A hunk inside
   the frontmatter (the file's first line `---` to the next `---` line, with
@@ -155,7 +156,8 @@ def resolve(path: str, data: bytes, ours: bytes | None,
     if rule == RULE_SYNC_LOG:
         done = _sync_log(parts, o, t)
     elif rule == RULE_INDEX:
-        done = {i: index_hunk(p) for i, p in enumerate(parts) if isinstance(p, Hunk)}
+        ol, tl = listed_pages(o), listed_pages(t)
+        done = {i: index_hunk(p, ol, tl) for i, p in enumerate(parts) if isinstance(p, Hunk)}
     else:
         fm = frontmatter_hunks(parts)
         done = {i: (dates_hunk(p) if i in fm else None)
@@ -431,10 +433,21 @@ def _sorted(rows: list[_Row]) -> bool:
     return all(a.page <= b.page for a, b in pairwise(rows))
 
 
-def index_hunk(h: Hunk) -> list[str] | None:
-    """The lines an index hunk resolves to, or None to leave it."""
+def listed_pages(text: str) -> set[str]:
+    """The pages a whole side of the index lists: each table row's first link."""
+    return {page for line in text.split("\n") if line.startswith("|")
+            for page in links_of(line)[:1]}
+
+
+def index_hunk(h: Hunk, ours_listed: set[str], theirs_listed: set[str]) -> list[str] | None:
+    """The lines an index hunk resolves to, or None to leave it. A page only
+    one side has here, listed elsewhere by the other side, was moved or is in
+    two hunks: keeping the row would list it twice."""
     o, t = _index_rows(h.ours), _index_rows(h.theirs)
     if o is None or t is None:
+        return None
+    ours_here, theirs_here = {r.page for r in o}, {r.page for r in t}
+    if (ours_here - theirs_here) & theirs_listed or (theirs_here - ours_here) & ours_listed:
         return None
     mine = {r.page: r for r in o}
     out: list[_Row] = []
@@ -443,8 +456,7 @@ def index_hunk(h: Hunk) -> list[str] | None:
         if m is not None and (m.link != r.link or m.summary != r.summary):
             return None
         out.append(m if m is not None and m.date > r.date else r)
-    seen = {r.page for r in t}
-    out.extend(r for r in o if r.page not in seen)
+    out.extend(r for r in o if r.page not in theirs_here)
     if _sorted(o) and _sorted(t):
         out.sort(key=lambda r: r.page)
     return [r.line for r in out]

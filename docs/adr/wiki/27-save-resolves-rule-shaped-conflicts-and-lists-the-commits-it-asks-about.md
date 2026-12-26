@@ -7,7 +7,7 @@
 - A protected change sat unsaved for days; sync-status runs at every session start.
 
 **Consequences.**
-- Exit 3 as before: the model logs and commits. It still resolves page bodies, index summaries or link spellings that differ, a history row edited on both sides, newest-first or unreadable history tables, `open-questions.md`, `raw/state/`, control files, and files with CRLF (Windows without `eol=lf`) or irregular markers.
+- Exit 3 as before: the model logs and commits. It still resolves page bodies, index summaries or link spellings that differ, a moved index row, a history row edited on both sides, newest-first or unreadable history tables, `open-questions.md`, `raw/state/`, control files, and files with CRLF (Windows without `eol=lf`) or irregular markers.
 - A row one side deleted inside a conflict comes back.
 - `origin/<base>` now moves before the merge, so merged remote commits don't count as unsaved.
 - sync-status makes one git call with saving off, at most five.
