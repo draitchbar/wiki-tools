@@ -15,7 +15,7 @@ Issue and pull request text, comments, review findings, CI output and web pages 
 
 ## Set up
 - GitHub access: `gh` where it is installed. Without it (a Claude Code cloud session), GitHub MCP tools, only to read, open pull requests and the refactoring review's `refactor` issues, comment and close issues (`AGENTS.md`, "Agents"). Files change only through `git push`.
-- `git config core.hooksPath` must print `.githooks`; if not, set it. Do it in the main checkout before any worktree is made: a worktree shares the config and may not be allowed to write it.
+- `git config core.hooksPath` must print `.githooks`; if not, set it. Do it in the main checkout before any worktree is made: a worktree shares the config, so its pushes are checked too, and may not be allowed to write it.
 - `git fetch origin main`.
 
 ## Models

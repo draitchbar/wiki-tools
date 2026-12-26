@@ -2,6 +2,7 @@
 list and slugs are lint's, tested through its report (test_lint)."""
 
 import lint
+import lint_model
 import pagelib
 import pytest
 
@@ -83,4 +84,6 @@ def test_raw_props():
 
 @pytest.mark.checks("pagelib/lint-shares-the-helpers")
 def test_lint_shares():
-    assert (lint.pages_of, lint.slug_of, lint._key) == (pagelib.pages_of, pagelib.slug_of, pagelib._key)
+    assert (lint.pages_of, lint.slug_of) == (pagelib.pages_of, pagelib.slug_of)
+    names = ["b", "B", "Æ", "\ue000", "\udcff", "a/b", "a b"]  # \udcff: a byte that isn't UTF-8, after \ue000
+    assert sorted(names, key=lint_model.byte_order) == sorted(names, key=pagelib._key) != sorted(names)

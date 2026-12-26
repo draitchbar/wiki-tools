@@ -4,10 +4,7 @@ is equal to the files; every `docs/adr.md, N` (also `docs/adr.md` N,
 `docs/adr.md`, N and M, ADR N, ADR N-M and K, a quoted title) in a tracked
 file, and every cross-reference between decisions, names a decision that
 exists. A decision is at most LIMIT words, without its heading and mermaid
-diagrams. A longer one up to LAST_OLD has a ceiling in CEILINGS; it fails
-when over its ceiling, more than SLACK words under it (the ceiling follows the
-file down), or back at or under LIMIT while still listed. A later decision
-can't have one (docs/development.md, "Recording a decision")."""
+diagrams (docs/development.md, "Recording a decision")."""
 
 import re
 import subprocess
@@ -25,15 +22,6 @@ HEADING = re.compile(r"# (\d+)\. (.+)")
 INDEX_ROW = re.compile(r"\| (\d+) \| \[(.+?)\]\((.+?)\) \| .+ \|")
 DIAGRAM = re.compile(r"^```mermaid\n.*?^```$", re.M | re.S)
 LIMIT = 220
-SLACK = 20
-LAST_OLD = 27
-CEILINGS = {
-    8: 240,
-    9: 268,
-    13: 448,
-    14: 231,
-    15: 307,
-}
 # A list of numbers: "3", "3 and 11", "2, 5 and 9", "1-6 and 9".
 NUMS = r"\d+(?:-\d+)?(?:(?:, | and )\d+(?:-\d+)?)*"
 # docs/adr.md, N / `docs/adr.md`, N / docs/adr.md N / [ADR N](adr.md) / ADR N.
@@ -117,24 +105,10 @@ def words(text):
     return len(DIAGRAM.sub("", rest if first.startswith("# ") else text).split())
 
 
-def length_problems(sizes, ceilings):
-    """What breaks the limits, given {number: words} and {number: ceiling}."""
-    bad = []
-    for n, size in sorted(sizes.items()):
-        top = ceilings.get(n)
-        if top is None:
-            if size > LIMIT:
-                bad.append("decision %d: %d words, over %d (put the detail in its docs/ page)" % (n, size, LIMIT))
-        elif n > LAST_OLD:
-            bad.append("decision %d: only decisions up to %d can have a ceiling" % (n, LAST_OLD))
-        elif size <= LIMIT:
-            bad.append("decision %d: %d words, at or under %d: remove its ceiling" % (n, size, LIMIT))
-        elif size > top:
-            bad.append("decision %d: %d words, over its ceiling %d" % (n, size, top))
-        elif size < top - SLACK:
-            bad.append("decision %d: %d words, more than %d under its ceiling %d: lower it" % (n, size, SLACK, top))
-    bad.extend("decision %d: has a ceiling but no file" % n for n in sorted(set(ceilings) - set(sizes)))
-    return bad
+def length_problems(sizes):
+    """The decisions over LIMIT, given {number: words}."""
+    return ["decision %d: %d words, over %d (put the detail in its docs/ page)" % (n, size, LIMIT)
+            for n, size in sorted(sizes.items()) if size > LIMIT]
 
 
 def adr_files():
@@ -161,7 +135,7 @@ def tracked_text_files():
 @pytest.mark.checks("adr/files-found")
 def test_scan_finds_the_decisions():
     found = decisions()
-    assert len(found) >= LAST_OLD, found
+    assert len(found) >= 27, found
     assert {folder for _, _, folder, _, _ in found} == set(GROUPS)
 
 
@@ -208,7 +182,7 @@ def test_cross_references_between_decisions_resolve():
 
 @pytest.mark.checks("adr/words-within-limit")
 def test_decisions_are_short():
-    bad = length_problems({n: words(text) for n, *_, text in decisions()}, CEILINGS)
+    bad = length_problems({n: words(text) for n, *_, text in decisions()})
     assert not bad, "\n".join(bad)
 
 
@@ -281,21 +255,10 @@ def test_words(text, count):
     assert words(text) == count
 
 
-@pytest.mark.parametrize("sizes, ceilings, flagged", [
-    ({28: 220}, {}, False),
-    ({28: 221}, {}, True),
-    ({27: 300}, {27: 300}, False),
-    ({28: 300}, {28: 300}, True),
-    ({3: 280}, {3: 300}, False),
-    ({3: 301}, {3: 300}, True),
-    ({3: 279}, {3: 300}, True),
-    ({3: 220}, {3: 230}, True),
-    ({}, {3: 300}, True),
-], ids=["adr/length-at-limit", "adr/length-over-limit", "adr/length-at-ceiling", "adr/length-new-with-ceiling",
-        "adr/length-within-slack", "adr/length-over-ceiling", "adr/length-under-slack",
-        "adr/length-back-under-limit", "adr/length-ceiling-without-file"])
-def test_length_problems(sizes, ceilings, flagged):
-    assert bool(length_problems(sizes, ceilings)) == flagged
+@pytest.mark.parametrize("sizes, flagged", [({3: 220}, False), ({3: 221}, True)],
+                         ids=["adr/length-at-limit", "adr/length-over-limit"])
+def test_length_problems(sizes, flagged):
+    assert bool(length_problems(sizes)) == flagged
 
 
 @pytest.mark.parametrize("text, nums", [

@@ -23,7 +23,7 @@ flowchart TD
   guard["guard: guard.py"]
   copilot["guard, Copilot: guard_copilot.py"]
   contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, query_view.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, wiki_check_model.py, wiki_check_view.py"]
   entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
 ```
 
@@ -95,7 +95,8 @@ plugins/wiki/
     sync_status.py                `wiki.py sync-status`: staleness report from raw/sync-log.md, the open questions' count, and with saving on the `unsaved:` line for local commits to paths needing permission (also the SessionStart status hook)
     ocr.py                        `wiki.py ocr`: the ocrmypdf wrapper (Linux; a Windows ocrmypdf on PATH should work, untested): gives a scanned PDF a text layer in raw/ocr/
     wrapperlib.py                 the shared checks for Python source wrappers (instance, relative paths, link refusal, cache path); `wiki.py run` passes its folder in WIKI_PLUGIN_SCRIPTS; a public interface (docs/adr.md, 4)
-    lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only)
+    lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only); reads the wiki, git and the clock
+    lint_model.py, lint_view.py   lint's rules, from the pages' texts to findings, and the report's wording and section order; pure
     wikitext.py                   the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
     pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, and `props`, the frontmatter as values
     ontology.py                   `wiki.py ontology check|show`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
@@ -103,6 +104,7 @@ plugins/wiki/
     ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections
     query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); the view holds the output text
     wiki_check.py                 `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
+    wiki_check_model.py, wiki_check_view.py  wiki-check's rules with their wording, from files' texts and other modules' answers to findings, and the report's form; pure
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch
     merge_rules.py                the pure rules that resolve conflict hunks in raw/sync-log.md, wiki/index.md and page frontmatter dates (docs/adr.md, 27)
     save_merge.py                 save.py's git glue for those rules (read, write, stage) and for the `commit:` lines of a permission refusal
