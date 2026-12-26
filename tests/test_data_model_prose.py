@@ -5,9 +5,12 @@ model changes only with a user who answers."""
 
 from __future__ import annotations
 
+import json
 import re
 
+import merge_rules
 import ontology
+import ontology_rules
 import pytest
 
 from conftest import TESTS
@@ -109,3 +112,53 @@ def test_procedure_order():
                                      "**Then the edits by hand:**", "**Check:**", "**Log:**", "**Commit.**")]
     assert steps == sorted(steps)
     assert '`git commit -m "Schema: ontology v<N>: <summary>"` **without paths**' in text
+
+
+@pytest.mark.checks("data-model/go-after-the-plan")
+def test_go_after_the_plan():
+    """A go given before the whole plan was shown doesn't count, in init and
+    in the plans of the data-model file, which other skills read alone."""
+    init = _text(INIT).split("## 0.")[0]
+    assert "A go counts only once the whole plan has been shown to the user in this conversation" in init
+    assert "**Hard rules**" in _section(INIT, "5. The plan (show it all, then wait for go)").split('Ask: "Go?"')[1]
+    model = _text(DATA_MODEL).split("## Format")[0]
+    assert "**Derive**, the **Change procedure** and **Review**" in model
+    assert "only once everything the step lists has been shown to the user in this conversation" in model
+    for text in (init, model):
+        assert "in full, not as a summary or a file path" in text
+        assert "by showing the plan and asking again" in text
+        assert "show the changed part again" in text
+
+
+@pytest.mark.checks("data-model/questions-as-a-list")
+def test_questions_as_a_list():
+    """The competency questions are shown whole before any is settled."""
+    for text in (_section(INIT, "2. Grill"), _section(DATA_MODEL, "Drafting")):
+        assert "then settle it all together or one by one, as the user prefers" in text
+    assert "The questions (**Drafting**, 1)" in _section(DATA_MODEL, "Derive")
+
+
+@pytest.mark.checks("data-model/history-table")
+def test_history_table():
+    """The sync-log table init writes is one a save can merge."""
+    plan = _section(INIT, "5. The plan (show it all, then wait for go)")
+    m = re.search(r"`## History` table with the header `(.*?)` and the row `(.*?)`", plan)
+    assert m
+    row = m.group(2).replace("YYYY-MM-DD", "2026-01-02")
+    side = merge_rules.side_info(f"{m.group(1)}\n|---|---|---|\n{row}\n")
+    assert side.ok
+    assert side.newest == {"init": "2026-01-02"}
+
+
+@pytest.mark.checks("data-model/key-named-as-a-type")
+def test_key_named_as_a_type():
+    """What **Names** says of a key with a type's name: it can be neither a
+    field nor a deprecated name while the type has it."""
+    assert "can't be in `deprecated` while the type has it" in _section(DATA_MODEL, "Format")
+    block = re.search(r"^```json\n(.*?)^```", _text(DATA_MODEL), re.MULTILINE | re.DOTALL)
+    assert block
+    old = {"kind": "field", "replaced_by": "role", "since": 1, "reason": "a type has the name"}
+    for table, value in (("fields", {"kind": "text"}), ("deprecated", old)):
+        data = json.loads(block.group(1))
+        data[table]["person"] = value
+        assert [p for p in ontology_rules.problems(data) if "'person' is already used by types.person" in p], table
