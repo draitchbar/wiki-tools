@@ -93,6 +93,8 @@ def test_optional():
     after a "no" in check mode, is the one check mode looks for."""
     grill, check = _section(INIT, "2. Grill"), _section(INIT, "Check mode")
     assert "First settle whether the wiki gets an `ontology.md`" in grill
+    assert "not by page types you picture yourself" in grill
+    assert "recommend going without, unless a question the user has stated needs a relation" in grill
     without = grill.split("### Without an `ontology.md`\n")[1]
     note = "No `ontology.md`, by choice"
     written = f"{note} (YYYY-MM-DD): `/wiki:init` doesn't offer one again; `/wiki:init review` does."
