@@ -219,6 +219,20 @@ def test_core_save(tmp_path):
         file_snapshot.save(posix(tmp_path / "missing/files.tsv"), [])
 
 
+@pytest.mark.checks("file-snapshot/core-save-fails")
+def test_core_save_fails(tmp_path, monkeypatch):
+    snap = write(tmp_path / "files.tsv", "u1\tF/a\t1\n")
+
+    def fail(*args, **kw):
+        raise PermissionError(13, "refused")
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", fail)
+        with pytest.raises(file_snapshot.Die, match="^cannot write .*files.tsv$"):
+            file_snapshot.save(str(snap), ["u2\tF/b\t2"])
+    assert os.listdir(tmp_path) == ["files.tsv"]
+    assert snap.read_bytes() == b"u1\tF/a\t1\n"
+
+
 @pytest.mark.checks("file-snapshot/core-snapshot-dir", "file-snapshot/refuse-bad-key",
                     "file-snapshot/refuse-no-instance")
 def test_core_snapshot_dir(fs, monkeypatch):
