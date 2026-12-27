@@ -73,6 +73,8 @@ import sys
 import unicodedata
 from datetime import datetime
 
+from filelib import with_file
+
 # The plugin folder, forward slashes.
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
 SCHEMA = PLUGIN + "/schema"
@@ -145,8 +147,8 @@ def version(plugin: str) -> str:
         copy = _COPILOT_COPY.fullmatch(os.path.realpath(plugin).replace("\\", "/"))
         if not copy:
             return known
-        with open(copy[1] + "/config.json", encoding="utf-8-sig") as f:
-            day = installed_day(f.read(), copy[2], copy[3])
+        day = with_file(copy[1] + "/config.json",
+                        lambda data: installed_day(data.decode("utf-8-sig"), copy[2], copy[3]))
     except (OSError, ValueError):
         return known
     return "%s, installed %s by Copilot's record" % (known, day) if day else known
@@ -177,8 +179,7 @@ def header(plugin: str) -> str:
 def schema(part: str) -> str:
     """The text of part: schema/<part>.md after its heading, the header
     first for wiki-conventions."""
-    with open(SCHEMA + "/%s.md" % part, "rb") as f:
-        body = f.read().decode("utf-8", "replace")
+    body = with_file(SCHEMA + "/%s.md" % part, lambda data: data.decode("utf-8", "replace"))
     head = "# Shared wiki schema: %s (loaded by the wiki plugin)\n\n" % part
     return (header(PLUGIN) if part == "wiki-conventions" else "") + head + body
 
