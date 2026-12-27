@@ -115,7 +115,7 @@ Never edit the shared files in `{plugin}/schema/`; suggest changes to them for a
 
 **raw**: new or changed files in `raw/` that aren't listed in `raw/sync-log.md`'s history, leaving out `raw/state/` and `raw/sync-log.md` (scripts write them). Read them with the same core rules.
 
-**Nothing new** (a single key or `all`, attended or not): when the listing (for `raw`, the check for new files) leaves no item to ingest, write no pages and no `wiki/log.md` entry. Do the contract's **Mark ingested** step, if it has one, update the state as **State** says, add a history row `nothing new`, and commit as `Ingest <key>: nothing new` (so the source isn't due again tomorrow).
+**Nothing new** (a single key or `all`, attended or not): when the listing (for `raw`, the check for new files) leaves no item to ingest, write no pages and no `wiki/log.md` entry. Do the contract's **Mark ingested** step, if it has one, update the state as **State** says, add a history row `nothing new`, and commit as `Ingest <key>: nothing new` (so the source isn't due again tomorrow). After a filter, only report that it found nothing and change nothing (no **Mark ingested**, state, history row or commit): the rest of the source wasn't looked at.
 
 ## Writing pages
 - For a source (not `raw`), read **Resolve citation** before writing, unless already read: `{wiki} sources contract <type> --section 'Resolve citation'`.
