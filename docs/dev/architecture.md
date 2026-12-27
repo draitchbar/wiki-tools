@@ -68,7 +68,7 @@ flowchart TD
   guard["guard: guard.py"]
   copilot["guard, Copilot: guard_copilot.py"]
   contract["contract: contract.py"]
-  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, lint_model.py, lint_view.py, query_view.py, ontology_graph_model.py, ontology_graph_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
+  pure["pure: hookjson.py, wikitext.py, merge_rules.py, ontology_rules.py, ontology_filters.py, ontology_check_view.py, lint_model.py, lint_view.py, query_view.py, ontology_graph_model.py, ontology_graph_view.py, ontology_migrate_model.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
   entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> pure
 ```
 

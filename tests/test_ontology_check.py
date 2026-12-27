@@ -73,6 +73,10 @@ WAITS = ("WARN", "missing required fields that wait for an open question")
 DEPRECATED = ("WARN", "deprecated terms in use (`{wiki} ontology migrate`)")
 UNDECLARED = ("WARN", "fields not declared for the page type")
 VALUE = ("WARN", "values of the wrong kind")
+REPEATED = ("WARN", "links in `related` that a relation of the page has")
+# The clean wiki's one question that filters on an optional term, and means it.
+NOTE = ("### INFO: questions whose filter may miss pages (1)\n\n- `who-decided` leaves out each `decision` page without "
+        "`decided_by` (optional for the type); fine if the question means that\n\n")
 SHAPE = '`%s` must be a block list of quoted links: `%s:`, then a line `  - "[[<page>]]"` for each'
 
 
@@ -133,6 +137,10 @@ ONE_PAGE = [
     ("inverse-key", JANE, [("role:", 'offers:\n  - "[[kitchen-offer]]"\nrole:')],
      (*RELATION, ("`offers` is only the inverse name of `offered_by`: remove it here and write `offered_by` on the "
                  "other page"))),
+    ("related-repeats-relation", LOAN, [('related:\n', 'related:\n  - "[[topics/Financing#Loan|the loan]]"\n')],
+     (*REPEATED, "`[[financing]]` is in `about`: remove it from `related`")),
+    ("related-repeats-inline", KITCHEN, [("related: []", 'related: ["[[example-kitchens]]", "[[heating]]"]')],
+     (*REPEATED, "`[[example-kitchens]]` is in `offered_by`: remove it from `related`")),
     ("undeclared", JANE, [("role:", "tags: [a]\nheld_on: 2026-01-01\nrole:")],
      (*UNDECLARED, "`tags`, `held_on` not declared for type `person`")),
     ("date-kind", LOAN, [("decided_on: 2026-08-25", "decided_on: 2026-02-30")],
@@ -218,7 +226,11 @@ def test_cycles(wiki):
     assert sorted(f[2] for f in got if f[:2] == CYCLE) == [
         "- `decisions/choose-kitchen.md` -> `%s` -> `decisions/choose-kitchen.md`" % LOAN,
         "- `%s` -> `%s` -> `%s` -> `%s`" % (V1, V3, V2, V1)]
-    assert len(got) == 3
+    # The two decisions had each other in `related`.
+    assert [f[2] for f in got if f[:2] == REPEATED] == [
+        "- `decisions/choose-kitchen.md`: `[[choose-loan]]` is in `supersedes`: remove it from `related`",
+        "- `%s`: `[[choose-kitchen]]` is in `supersedes`: remove it from `related`" % LOAN]
+    assert len(got) == 5
 
 
 @pytest.mark.checks("ontology-check/cycles-share-a-page", "ontology-check/cycles-share-an-edge")
@@ -301,12 +313,16 @@ def test_report(wiki, cli):
     assert check(cli, wiki) == (1, (
         "### ERROR: relations to no page (1)\n\n- `%s`: `about` links to `[[nowhere]]`, no such page\n\n"
         "### WARN: values of the wrong kind (1)\n\n- `%s`: `status` is `maybe`, not one of `open`, `decided`, "
-        "`dropped`\n\nErrors: 1. Warnings: 1.\n" % (LOAN, LOAN)), "")
+        "`dropped`\n\n%sErrors: 1. Warnings: 1.\n" % (LOAN, LOAN, NOTE)), "")
 
 
-@pytest.mark.checks("ontology-check/clean-exit", "ontology-check/warnings-exit")
+@pytest.mark.checks("ontology-check/clean-exit", "ontology-check/warnings-exit", "ontology-check/filter-note",
+                    "ontology-check/filter-note-named")
 def test_exit_without_errors(wiki, cli):
-    assert check(cli, wiki) == (0, "Errors: 0. Warnings: 0.\n", "")
+    """The note about a question's filter counts as nothing, and a check of
+    named pages leaves it out."""
+    assert check(cli, wiki) == (0, NOTE + "Errors: 0. Warnings: 0.\n", "")
+    assert check(cli, wiki, "wiki/" + LOAN) == (0, "Errors: 0. Warnings: 0.\n", "")
     edit(wiki, LOAN, ("status: decided", "status: maybe"))
     rc, out, _ = check(cli, wiki, "wiki/" + LOAN)
     assert rc == 0 and out.endswith("\n\nErrors: 0. Warnings: 1.\n")
@@ -379,8 +395,8 @@ def test_templates(wiki):
 @pytest.mark.checks("ontology-check/lint-leaves-out", "ontology-check/lint-status-types", "ontology-check/lint-none",
                     "ontology-check/lint-malformed")
 def test_lint_sections(wiki):
-    """Without what lint reports itself: a page without a type, a missing
-    target, a bad status_as_of date."""
+    """Without what lint reports itself (a page without a type, a missing
+    target, a bad status_as_of date) and the note about a question's filter."""
     edit(wiki, LOAN, ("type: decision\ns", "s"), ("created: 2026-08-25\n", ""))
     edit(wiki, KITCHEN, ("status_as_of: 2026-09-10", "status_as_of: soon"), ("example-kitchens", "nowhere"))
     root = posix(wiki)
