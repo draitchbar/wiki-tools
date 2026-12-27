@@ -13,7 +13,9 @@ from conftest import TESTS
 
 REPO = TESTS.parent
 PLUGIN = REPO / "plugins" / "wiki"
-TYPES = sorted(p.name for p in (PLUGIN / "sources").iterdir() if (p / "SOURCE.md").is_file())
+# The standard types, and a folder of code that is no type (yet): wiki-context's server.
+TYPES = sorted(p.name for p in (PLUGIN / "sources").iterdir()
+               if (p / "SOURCE.md").is_file() or p.is_dir() and any(p.glob("*.py")))
 SERVERS = ["claude_ai_", "Atlassian", "Microsoft_365", "workiq", "google_", "browser-use"]
 CORE = sorted([*(PLUGIN / "scripts").glob("*.py"), *(PLUGIN / "scripts").glob("*.sh"),
                *(PLUGIN / "hooks").iterdir(), PLUGIN / "templates" / "project-settings.json"])
@@ -32,13 +34,27 @@ ALLOWED = {
 }
 
 
+def spellings(name):
+    """A type's name, and as a Python name (wiki-context: wiki_context)."""
+    return {name, name.replace("-", "_")}
+
+
 def names_in(text):
-    found = {t for t in TYPES if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(t), text, re.I)}
+    found = {t for t in TYPES if any(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(s), text, re.I)
+                                     for s in spellings(t))}
     return found | {s for s in SERVERS if s.lower() in text.lower()}
 
 
 def test_core_list_is_not_empty():
     assert TYPES and len(CORE) > 10
+
+
+@pytest.mark.checks("source-neutral/folder-without-source-md")
+def test_code_folder_is_checked():
+    """A sources/ folder with code but no SOURCE.md is checked too."""
+    assert "wiki-context" in TYPES
+    assert names_in("import wiki_context") == names_in("the wiki-context server") == {"wiki-context"}
+    assert names_in("wiki_contexts, wiki-context-x") == set()
 
 
 @pytest.mark.parametrize("path", CORE, ids=lambda p: p.name)
