@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Literal
 
 import wc_render
 from wc_pages import (
+    DRIVE,
+    HEX,
     NOT_IN_CLONE,
     NOT_IN_HISTORY,
     ONTOLOGY,
@@ -33,6 +35,7 @@ from wc_pages import (
     normal_path,
     one_line,
     refusal_reason,
+    refused,
     resolver,
     value,
     values,
@@ -62,8 +65,6 @@ OUTSIDE_ROOTS = "outside the project roots"
 
 GONE_NOTES = {NOT_IN_CLONE: "commit not in this clone", NOT_IN_HISTORY: "commit not in the history of {ref}"}
 
-_HEX = re.compile(r"[0-9a-fA-F]{7,40}")
-_DRIVE = re.compile(r"[A-Za-z]:")
 _TICKET = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]+-[0-9]+(?![\w-])")
 _WORD = re.compile(r"\w+")
 
@@ -122,7 +123,7 @@ def _at(ctx: Ctx, ref: Commit, at: str | None) -> Commit | ToolError:
     the ref's history."""
     if at is None:
         return ref
-    if not _HEX.fullmatch(at):
+    if not HEX.fullmatch(at):
         return ToolError(E_AT.format(x=one_line(at)))
     commit = ctx.source.resolve(at)
     if isinstance(commit, ToolError) or ctx.source.is_ancestor(commit.sha, ref.sha):
@@ -187,29 +188,25 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
 
 # --- context_for_files ------------------------------------------------------------------
 
-def _refused(arg: str, why: str) -> ToolError:
-    return ToolError(f'path "{one_line(arg)}" refused: {why}')
-
-
 def _relative(roots: Sequence[str], arg: str) -> str | ToolError:
     """A file argument as a repository-relative path: an absolute one must
     be below one of the roots (compared at a `/` boundary, case folded for a
     root on a drive)."""
     path = arg.replace("\\", "/")
-    if not roots or not (path.startswith("/") or _DRIVE.match(path)):
+    if not roots or not (path.startswith("/") or DRIVE.match(path)):
         return normal_path(arg)
 
     def below(root: str) -> bool:
         head, rest = path[:len(root)], path[len(root):]
-        same = head.casefold() == root.casefold() if _DRIVE.match(root) else head == root
+        same = head.casefold() == root.casefold() if DRIVE.match(root) else head == root
         return same and rest[:1] in ("", "/")
 
     tops = [root.replace("\\", "/").rstrip("/") for root in roots]
     top = next((root for root in tops if below(root)), None)
     if top is None:
-        return _refused(arg, OUTSIDE_ROOTS)
+        return refused(arg, OUTSIDE_ROOTS)
     inside = normal_path(path[len(top) + 1:])
-    return _refused(arg, refusal_reason(path[len(top) + 1:])) if isinstance(inside, ToolError) else inside
+    return refused(arg, refusal_reason(path[len(top) + 1:])) if isinstance(inside, ToolError) else inside
 
 
 def _files(roots: Sequence[str], paths: Sequence[str]) -> tuple[str, ...] | ToolError:
@@ -383,7 +380,7 @@ def _gone(config: Config, error: ToolError) -> Drift | None:
     """drift's answer for an `at` this clone can't read: the citation's
     commit is not in the clone, or not in the served ref's history."""
     note = GONE_NOTES.get(error.kind)
-    return Drift("deleted", (note.format(ref=config.ref),)) if note else None
+    return Drift(wc_render.DELETED, (note.format(ref=config.ref),)) if note else None
 
 
 def _span(page: Page, section: Section) -> tuple[str, ...]:
@@ -392,13 +389,13 @@ def _span(page: Page, section: Section) -> tuple[str, ...]:
 
 def _drift_word(then: Page, section: Section | None, now: Page) -> str:
     if section is None:
-        return "unchanged" if now.lines == then.lines else "changed-overlap"
+        return wc_render.UNCHANGED if now.lines == then.lines else wc_render.CHANGED_OVERLAP
     there = next((s for s in now.sections if s.slug == section.slug), None)
     if there is None:
-        return "deleted"
+        return wc_render.DELETED
     if _span(now, there) != _span(then, section):
-        return "changed-overlap"
-    return "unchanged" if now.lines == then.lines else "changed-elsewhere"
+        return wc_render.CHANGED_OVERLAP
+    return wc_render.UNCHANGED if now.lines == then.lines else wc_render.CHANGED_ELSEWHERE
 
 
 def _status_notes(old: Wiki, then: Page, new: Wiki, now: Page) -> tuple[str, ...]:
@@ -419,8 +416,8 @@ def _drift(ctx: Ctx, ref: Commit, old: Wiki, cited: tuple[Page, Section | None])
     if isinstance(new, ToolError):
         return new
     now = new.pages.get(then.path)
-    word = "deleted" if now is None else _drift_word(then, section, now)
-    return Drift(word, _status_notes(old, then, new, now) if now is not None and word != "deleted" else ())
+    word = wc_render.DELETED if now is None else _drift_word(then, section, now)
+    return Drift(word, _status_notes(old, then, new, now) if now is not None and word != wc_render.DELETED else ())
 
 
 def _relations(wiki: Wiki, page: Page) -> wc_render.Relations:

@@ -43,6 +43,8 @@ LIST_CHARS = 2000  # and their characters
 # A decision's effective status, in the results' words.
 CURRENT, REJECTED, SUPERSEDED = "current", "rejected", "superseded"
 UNTYPED = "untyped"
+# How a cited page or section stands at the served ref (drift).
+UNCHANGED, CHANGED_ELSEWHERE, CHANGED_OVERLAP, DELETED = "unchanged", "changed-elsewhere", "changed-overlap", "deleted"
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,7 @@ class Hit:
 
 @dataclass(frozen=True)
 class Drift:
-    word: str  # unchanged, changed-elsewhere, changed-overlap or deleted
+    word: str  # UNCHANGED, CHANGED_ELSEWHERE, CHANGED_OVERLAP or DELETED
     notes: tuple[str, ...] = ()
 
 

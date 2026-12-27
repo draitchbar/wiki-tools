@@ -295,7 +295,7 @@ E_NO_WIKI = wc_git.E_NO_WIKI
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
 _REV_PARTS = re.compile(r"([^~^]+)((?:[~^][0-9]*)*)")
 _STEP = re.compile(r"([~^])([0-9]*)")
-_HEX = re.compile(r"[0-9a-fA-F]{7,40}")
+_HEX = wc_pages.HEX
 
 
 @dataclass(frozen=True)

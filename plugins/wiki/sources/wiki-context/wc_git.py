@@ -21,6 +21,7 @@ from typing import NamedTuple
 from wc_pages import (
     E_BAD_REF,
     E_NOT_IN_CLONE,
+    HEX,
     NOT_IN_CLONE,
     Change,
     Commit,
@@ -50,7 +51,6 @@ TIMED_OUT = -1  # Ran.code when git ran past GIT_TIMEOUT
 NOT_STARTED = 127  # Ran.code when git could not be started
 
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
-_HEX = re.compile(r"[0-9a-fA-F]{7,40}")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _FIELD = "%H%x00%cs"
 # A local copy of wiki_settings.clean_env's rule (this server never imports the core).
@@ -186,7 +186,7 @@ class Clone:
             return commit
         if ran.code in (TIMED_OUT, NOT_STARTED):
             return git_error("log", ran)
-        if _HEX.fullmatch(rev):
+        if HEX.fullmatch(rev):
             return ToolError(E_NOT_IN_CLONE.format(x=rev), NOT_IN_CLONE, _first_line(ran.err))
         return ToolError(E_BAD_REF.format(ref=rev), detail=_first_line(ran.err))
 

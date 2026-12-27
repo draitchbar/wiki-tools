@@ -28,6 +28,7 @@ E_NOT_IN_CLONE = "commit {x} not in this clone"
 NOT_IN_CLONE = "not-in-clone"
 NOT_IN_HISTORY = "not-in-history"
 
+DEFAULT_REF = "HEAD"
 SUMMARY_CHARS = 200
 SERVED_MODES = frozenset({"100644", "100755"})
 ONTOLOGY = "ontology.md"
@@ -45,7 +46,7 @@ class ToolError:
 @dataclass(frozen=True)
 class Config:
     folder: str  # the wiki clone's top, absolute, forward slashes
-    ref: str = "HEAD"
+    ref: str = DEFAULT_REF
     cite_key: str = "team"
 
     @property
@@ -121,6 +122,8 @@ def byte_order(paths: Iterable[str]) -> tuple[str, ...]:
 # --- the served set and confinement ----------------------------------------
 
 _SERVED_PATH = re.compile(r"wiki/(?:[^/]+/)*[^/]+\.md", re.DOTALL)
+HEX = re.compile(r"[0-9a-fA-F]{7,40}")  # a commit as given: `at`, or a rev git may know as a commit
+DRIVE = re.compile(r"[A-Za-z]:")
 
 
 def _has_control(path: str) -> bool:
@@ -136,16 +139,13 @@ def served(entries: Iterable[tuple[str, str, str]]) -> tuple[str, ...]:
                       and (path == ONTOLOGY or _SERVED_PATH.fullmatch(path)))
 
 
-_DRIVE = re.compile(r"[A-Za-z]:")
-
-
 def _refusal(path: str) -> str:
     segments = path.split("/")
     checks = (
         (path == "", "empty"),
-        (any(unicodedata.category(c) == "Cc" for c in path), "has a control character"),
+        (_has_control(path), "has a control character"),
         (path.startswith("/"), "absolute"),
-        (bool(_DRIVE.match(path)), "a drive"),
+        (bool(DRIVE.match(path)), "a drive"),
         (":" in path, "has ':'"),
         ("." in segments or ".." in segments, "has a '.' or '..' segment"),
     )
@@ -176,13 +176,16 @@ def refusal_reason(arg: str) -> str:
     return _refusal(_slashed(arg))
 
 
+def refused(arg: str, why: str) -> ToolError:
+    """The refusal of a path argument, naming it and why."""
+    return ToolError(f'path "{one_line(arg)}" refused: {why}')
+
+
 def normal_path(arg: str) -> str | ToolError:
     """A path argument as a repository-relative path with forward slashes,
     or the refusal naming it."""
     why = refusal_reason(arg)
-    if why:
-        return ToolError(f'path "{one_line(arg)}" refused: {why}')
-    return _slashed(arg).removesuffix("/")
+    return refused(arg, why) if why else _slashed(arg).removesuffix("/")
 
 
 # --- frontmatter: pagelib.props's grammar ------------------------------------
@@ -428,7 +431,8 @@ def _summary(body: Sequence[tuple[int, str]]) -> str:
     return " ".join(" ".join(paragraph).split())[:SUMMARY_CHARS].rstrip()
 
 
-def _stem(path: str) -> str:
+def stem(path: str) -> str:
+    """A path's file name without `.md`, as a link by name gives it."""
     return path.rsplit("/", 1)[-1].removesuffix(".md")
 
 
@@ -443,7 +447,7 @@ def parse_page(path: str, text: str) -> Page:
     return Page(
         path=path, lines=tuple(lines), body_start=fm.lines + 1, props=found,
         frontmatter_problem=_problem(fm, lines),
-        title=title.strip(_SP) if isinstance(title, str) and title.strip(_SP) else h1 or _stem(path),
+        title=title.strip(_SP) if isinstance(title, str) and title.strip(_SP) else h1 or stem(path),
         type=next(iter(_items(found.get("type"))), ""),
         aliases=_items(found.get("aliases")), sources=_items(found.get("sources")),
         updated=next(iter(_items(found.get("updated"))), ""),
@@ -468,7 +472,7 @@ def resolver(snapshot: Snapshot) -> Callable[[str], str | None]:
     """resolve_link for many targets in one snapshot: its indexes built once."""
     pages = [snapshot.pages[p] for p in sorted(byte_order(snapshot.pages), key=lambda p: p == ONTOLOGY)]
     by_path = _first_by(pages, lambda p: (p.path.removeprefix("wiki/").removesuffix(".md"),))
-    tiers = (_first_by(pages, lambda p: (_stem(p.path),)), _first_by(pages, lambda p: (p.title,)),
+    tiers = (_first_by(pages, lambda p: (stem(p.path),)), _first_by(pages, lambda p: (p.title,)),
              _first_by(pages, lambda p: p.aliases))
 
     def by_name(name: str) -> str | None:

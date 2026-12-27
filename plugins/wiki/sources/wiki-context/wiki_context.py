@@ -60,7 +60,7 @@ def error_text(error: "wc_pages.ToolError") -> str:
 
 def op_check(found: "dict[str, str]") -> int:
     folder = os.path.abspath(found["--wiki"]).replace("\\", "/")
-    config = wc_pages.Config(folder=folder, ref=found.get("--ref", "HEAD"))
+    config = wc_pages.Config(folder=folder, ref=found.get("--ref", wc_pages.DEFAULT_REF))
     clone = wc_git.open_clone(config)
     report = clone if isinstance(clone, wc_pages.ToolError) else wc_check.check(clone, config)
     if isinstance(report, wc_pages.ToolError):

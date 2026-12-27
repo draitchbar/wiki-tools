@@ -20,6 +20,7 @@ from wc_pages import (
     link_target,
     one_line,
     refusal_reason,
+    stem,
     values,
 )
 from wc_render import CheckReport
@@ -57,18 +58,14 @@ def _page_problems(page: Page, resolve: Callable[[str], str | None]) -> list[str
             *(f"{page.path}: {what}" for what in (*dangling, *unread))]
 
 
-def _stem(path: str) -> str:
-    return path.rsplit("/", 1)[-1].removesuffix(".md").casefold()
-
-
 def _duplicates(paths: tuple[str, ...]) -> list[str]:
     """Pages a link by name can't tell apart: one file stem, case folded
     (ontology.md is no page, so it shares a stem with none)."""
     by_stem: dict[str, list[str]] = {}
     for path in (p for p in paths if p != ONTOLOGY):
-        by_stem.setdefault(_stem(path), []).append(path)
-    return [f"duplicate page slug {stem}: {', '.join(by_stem[stem])}" for stem in sorted(by_stem)
-            if len(by_stem[stem]) > 1]
+        by_stem.setdefault(stem(path).casefold(), []).append(path)
+    return [f"duplicate page slug {name}: {', '.join(by_stem[name])}" for name in sorted(by_stem)
+            if len(by_stem[name]) > 1]
 
 
 def problems(snapshot: Snapshot) -> tuple[str, ...]:
