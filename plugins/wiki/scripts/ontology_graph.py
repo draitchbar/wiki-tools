@@ -8,7 +8,8 @@ before agreeing to it. The picture, `graph.svg` or `draft.svg`, goes to
 `wiki-ontology` in the wiki's git folder: git never lists or commits it, and
 a browser installed as a snap can open it, unlike one in `~/.cache`.
 ontology_graph_model.py places the boxes and arrows, ontology_graph_view.py
-writes them.
+writes them. With `--draft` it also notes the questions whose filter may miss
+pages (ontology_filters.py), which stops nothing.
 
 Exit 0, also without an ontology.md; 1 without a draft, for a malformed file,
 a picture that can't be written or a git that fails; 2 for bad usage.
@@ -24,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ontology
+import ontology_filters
 import ontology_graph_model
 import ontology_graph_view
 import sourcelib
@@ -80,4 +82,6 @@ def op_graph(root: str, args: Sequence[str]) -> int:
     sourcelib.out(f"{ontology_graph_view.summary(model, source)}\n{picture}\n{Path(picture).as_uri()}")
     if unlisted := ontology_graph_view.not_drawn(model):
         sourcelib.out(unlisted)
+    if args and (notes := ontology_filters.notes(model)):
+        sourcelib.out("\n".join(f"Note: question {n}." for n in notes))
     return 0

@@ -36,6 +36,7 @@ What P3 settled differently, for P4; `skills/init/data-model.md` is now the text
 - **Unreadable keys:** `query --summary` names, on its second line, every key with a character outside `A-Z a-z 0-9 _ -` or a space before its colon, not only one with a space in it.
 - **Modules:** migrate is four: `ontology_migrate.py` (git and files) and the pure `ontology_migrate_model.py`, `_links.py` and `_view.py`.
 - **Optional for new wikis too** (added after P3): `/wiki:init` asks whether a new or adopted wiki gets an `ontology.md` and recommends going without for a small subject. The choice is a line in CLAUDE.md "Pages", which stops check mode's offer; a "no" to that offer writes the same line.
+- **Two findings more** (added after P3): a WARN for a link that is in both a relation and `related` of one page, and an INFO for a stored question that filters on a term optional for its type. The INFO shows only in a whole-wiki `check` and in `graph --draft`, not in `lint`, since good questions keep it.
 - **Review without signals:** `data-model.md` and the skills name none; P4 adds them where section 9 says.
 
 ## Goal and requirements
