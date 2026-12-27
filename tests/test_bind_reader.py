@@ -205,6 +205,10 @@ def test_skill_merged_bind():
     text = SKILL.read_text(encoding="utf-8")
     assert "**The other client's items stay.**" in text
     assert "recommending `@copilot`" in text and "drop `@copilot`" in text
+    form = next(ln for ln in text.splitlines() if ln.startswith("- an MCP server configured in the client"))
+    unasked, asked = form.split("Ask whether Claude Code has the same server", 1)
+    assert "without asking when all" in unasked and "`mcp__claude_ai_…`" in unasked and "`mcp__plugin_…`" in unasked
+    assert "no MCP item for Claude Code" in asked and "a plain `mcp:` item" in asked
     assert "Wiki guard: active (<commit>)" in text
     assert "claude plugin marketplace update wiki-tools" in text
     assert "claude plugin update wiki@wiki-tools --scope project" in text
@@ -216,6 +220,48 @@ def test_skill_merged_bind():
     deny_call = text[text.index("## 7. Copilot CLI: the deny call, last"):text.index("## 8. Hand over")]
     assert "--allow-all" in deny_call and "**no** arguments" in deny_call
     assert not _SOURCE_WORDS.search(text), _SOURCE_WORDS.search(text)
+
+
+def test_skill_safe_item_search():
+    """The one call before the user has named an item (issue #417): the
+    contract's own search for a safe item, with the user's yes, after the
+    install is verified and the advice on prompts, and before any read."""
+    text = SKILL.read_text(encoding="utf-8")
+    rule = next(ln for ln in text.splitlines() if ln.startswith("- **Read-only.**"))
+    assert "One call comes before the user has named an item" in rule and "with the user's yes" in rule
+    assert "the section's own query, fields and limit, nothing else" in rule
+    assert "no item is read until the user confirms it" in rule
+    step = text[text.index("## 6. Test each operation"):text.index("## 7. ")]
+    pick = next(ln for ln in step.splitlines() if ln.startswith("- **The section gives a search for a safe item:**"))
+    assert "your recommended answer" in pick and "read none of them before that" in pick
+    assert "follow the section's fallback" in pick and "ask the user to name one" in pick
+    order = ["sources select $ARGUMENTS", "choose a plain Yes", pick, "Run the `## Bind` tests in its order"]
+    assert [step.index(s) for s in order] == sorted(step.index(s) for s in order)
+
+
+def test_jira_safe_item_search():
+    """Jira's search for a safe issue: in scope (exclude_types too),
+    resolved, not in the user's issue history; the fallback asks again."""
+    bind = _section((SOURCES / "jira" / "SOURCE.md").read_text(encoding="utf-8"), "Bind")
+    assert ("(<SCOPE_JQL>) AND resolution is not EMPTY AND component is not EMPTY AND NOT issue in issueHistory() "
+            "ORDER BY updated DESC") in bind
+    assert "at most 3 results, fields `summary` and `updated`" in bind and "`exclude_types`" in bind
+    assert "without `AND component is not EMPTY`, with the user's OK for that second search" in bind
+    assert "`issue in issueHistory() AND key = <safe key>`" in bind
+
+
+@pytest.mark.parametrize("t", _tool_neutral())
+def test_section_reads_hold_what_the_bind_needs(t, tmp_path, cli):
+    """The skill's sectioned read prints the frontmatter facts it uses, and
+    every section a Bind step sends it to exists in the contract."""
+    git(tmp_path, "init", "-q")
+    r = cli("sources", "contract", t, "--section", "top", "--section", "Bind", "--section", "Caveats", cwd=tmp_path)
+    assert r.rc == 0, r
+    printed = r.out.decode("utf-8")
+    text = (SOURCES / t / "SOURCE.md").read_text(encoding="utf-8")
+    assert text.split("\n---\n", 1)[0] in printed
+    named = set(re.findall(r"[Aa]s \*\*([^*]+)\*\* says|the \*\*(Fetch)\*\* field", _section(text, "Bind")))
+    assert all(_section(text, a or b) for a, b in named), named
 
 
 @pytest.mark.checks("bind-reader/state-field")
