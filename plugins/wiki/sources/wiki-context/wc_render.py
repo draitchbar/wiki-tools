@@ -299,7 +299,7 @@ def _fitting(blocks: Sequence[_Block], room: int) -> list[_Block]:
 def context(config: Config, commit: Commit, view: ContextView) -> ToolResult:
     """The text is at most CONTEXT_CHARS characters, but for a first block
     whose first line alone is longer."""
-    head = [first_line(config, commit), one_line("files: " + ", ".join(view.files))]
+    head = [first_line(config, commit), f"files: {listed([*map(field, view.files)])}"]
     blocks = [*map(_component_block, view.components), *map(_mention_block, view.mentions)]
     shown = _fitting(blocks, CONTEXT_CHARS - _size(head))
     left = _left_out(blocks[len(shown):])

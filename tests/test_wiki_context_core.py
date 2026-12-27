@@ -1468,6 +1468,15 @@ def test_left_out_names_five():
     assert components.text.splitlines()[-1] == "left out: wiki/c1.md, wiki/c0.md; read them with read_page"
 
 
+@pytest.mark.checks("wiki-context/cap-files-line")
+def test_files_line_cut():
+    """The files line cuts each path as any wiki field, so a long path
+    can't take the result past CONTEXT_CHARS."""
+    result = ok(context(["src/" + "a" * 20000, "src/b.py"]))
+    assert result.text.splitlines()[1] == "files: src/" + "a" * 196 + "\u2026, src/b.py"
+    assert len(result.text) <= wc_render.CONTEXT_CHARS
+
+
 @pytest.mark.checks("wiki-context/cap-header-lists")
 def test_header_lists():
     """20 sources, sections and relation items, then how many more; the
