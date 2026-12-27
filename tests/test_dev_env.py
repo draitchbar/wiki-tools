@@ -217,12 +217,13 @@ def test_override_no_python(probe, run, dev, tmp_path):
 @pytest.mark.checks("dev-env/same-floor")
 def test_same_floor():
     """dev-env.sh's floor is the one the tests, wiki.py, wiki-check's
-    hooks check and the guard assume."""
+    hooks check, the guard and wiki-context's entry point assume."""
     de = (REPO / "scripts" / "dev-env.sh").read_text()
     assert re.findall(r"^_de_floor=(.*)$", de, re.M) == [FLOOR]
     tup = "(%s)" % FLOOR.replace(".", ", ")
     assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki.py").read_text()
     assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki_check_model.py").read_text()
+    assert "\nFLOOR = %s\n" % tup in (SCRIPTS.parent / "sources" / "wiki-context" / "wiki_context.py").read_text()
     assert "sys.version_info < %s" % tup in (SCRIPTS / "guard.py").read_text()
 
 
