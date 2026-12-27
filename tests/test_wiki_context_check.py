@@ -117,6 +117,11 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-joined-option", ["check", "--wiki=a"]),
     p("usage-operand", ["check", "--wiki", "a", "extra"]),
     p("usage-option-first", ["--wiki", "a", "check"]),
+    p("usage-option-as-value", ["check", "--wiki", "--ref"]),
+    p("usage-option-as-wiki", ["check", "--wiki", "--ref", "main"]),
+    p("usage-dash-value", ["check", "--wiki", "a", "--ref", "-x"]),
+    p("usage-empty-wiki", ["check", "--wiki", ""]),
+    p("usage-empty-ref", ["check", "--wiki", "a", "--ref", ""]),
 ])
 def test_usage(argv):
     r = call_main(wiki_context.main, argv)
@@ -130,11 +135,13 @@ def test_help(argv):
     assert (r.rc, r.out, r.err) == (0, USAGE.encode(), b""), r
 
 
-@pytest.mark.checks("wiki-context/old-python")
-def test_old_python(monkeypatch):
-    """The version check comes before the arguments: exit 2, the reason."""
+@pytest.mark.parametrize("argv", [p("old-python-no-argument", []), p("old-python-help", ["-h"]),
+                                  p("old-python-check", ["check", "--wiki", "w"])])
+def test_old_python(argv, monkeypatch):
+    """The version check comes before the arguments, help and usage too:
+    exit 2, the reason."""
     monkeypatch.setattr(sys, "version_info", (3, 10, 4, "final", 0))
-    r = call_main(wiki_context.main, ["check", "--wiki", "w"])
+    r = call_main(wiki_context.main, argv)
     monkeypatch.undo()
     want = "wiki-context: Python 3.11 or later is needed, %s is 3.10\n" % sys.executable
     assert (r.rc, r.out, r.err.decode()) == (2, b"", want), r

@@ -41,12 +41,14 @@ OPTIONS = ("--wiki", "--ref")
 
 def options(argv: "list[str]") -> "dict[str, str] | None":
     """check's options by name, or None for bad usage: options only as
-    separate words, each once, each with a value, --wiki required."""
+    separate words, each once, each with a value that is neither empty nor
+    an option's (a leading -), --wiki required."""
     words = argv[1:]
     pairs = list(zip(words[::2], words[1::2], strict=False))
     names = [name for name, _ in pairs]
     usable = (argv[:1] == ["check"] and len(words) % 2 == 0 and set(names) <= set(OPTIONS)
-              and len(set(names)) == len(names) and "--wiki" in names)
+              and len(set(names)) == len(names) and "--wiki" in names
+              and all(value and not value.startswith("-") for _, value in pairs))
     return dict(pairs) if usable else None
 
 

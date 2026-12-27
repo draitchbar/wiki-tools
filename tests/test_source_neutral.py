@@ -34,8 +34,14 @@ ALLOWED = {
 }
 
 
+def spellings(name):
+    """A type's name, and as a Python name (wiki-context: wiki_context)."""
+    return {name, name.replace("-", "_")}
+
+
 def names_in(text):
-    found = {t for t in TYPES if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(t), text, re.I)}
+    found = {t for t in TYPES if any(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(s), text, re.I)
+                                     for s in spellings(t))}
     return found | {s for s in SERVERS if s.lower() in text.lower()}
 
 
@@ -47,6 +53,8 @@ def test_core_list_is_not_empty():
 def test_code_folder_is_checked():
     """A sources/ folder with code but no SOURCE.md is checked too."""
     assert "wiki-context" in TYPES
+    assert names_in("import wiki_context") == names_in("the wiki-context server") == {"wiki-context"}
+    assert names_in("wiki_contexts, wiki-context-x") == set()
 
 
 @pytest.mark.parametrize("path", CORE, ids=lambda p: p.name)
