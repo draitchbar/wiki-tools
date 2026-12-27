@@ -331,6 +331,11 @@ def test_normal_path(arg, want):
     p("served-open-questions", "100644", "blob", "open-questions.md", False),
     p("served-txt", "100644", "blob", "wiki/notes.txt", False),
     p("served-bare-md", "100644", "blob", "wiki/.md", False),
+    p("served-newline", "100644", "blob", "wiki/new\nline.md", False),
+    p("served-tab", "100644", "blob", "wiki/a\tb.md", False),
+    p("served-escape", "100644", "blob", "wiki/a\x1b.md", False),
+    p("served-del", "100644", "blob", "wiki/a\x7f.md", False),
+    p("served-c1-control", "100644", "blob", "wiki/a\x85.md", False),
 ])
 def test_served(mode, kind, path, is_served):
     assert wc_pages.served([(mode, kind, path)]) == ((path,) if is_served else ())
@@ -380,7 +385,7 @@ def test_fake_snapshot():
     assert list(c2.pages) == sorted(PAGES_C2, key=str.encode)
     assert not set(NOT_SERVED) & set(c2.pages)
     assert (c2.commit.sha, c2.commit.date) == (C2, "2026-02-20")
-    assert f.snapshot(f.resolve("no-wiki")) == wc_pages.ToolError("no wiki/ folder at HEAD (d4d4d4d4d4d4) in team-wiki")
+    assert f.snapshot(f.resolve("no-wiki")) == wc_pages.ToolError("no wiki/ folder at d4d4d4d4d4d4 in team-wiki")
     assert f.snapshot(wc_pages.Commit("e5" * 20, "2026-01-01")).kind == wc_pages.NOT_IN_CLONE
     assert FOLDER not in f.snapshot(f.resolve("no-wiki")).message
 
