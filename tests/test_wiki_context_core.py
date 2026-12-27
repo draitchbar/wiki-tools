@@ -154,7 +154,7 @@ INFO_GOLDEN = HEAD2 + """\
 wiki: team-wiki
 ref: HEAD at c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 (2026-02-20)
 pushed: no
-pages: 25 (component 6, decision 11, topic 4, untyped 4)
+pages: 24 (component 6, decision 11, topic 4, untyped 3)
 server: 0.1; format: 1
 """
 
@@ -167,7 +167,7 @@ note: commit not in this clone
 CHECK_GOLDEN = """\
 wiki: /srv/wikis/team-wiki
 ref: HEAD at c3c3c3c3c3c3 (2026-02-20)
-pages: 25 (component 6, decision 11, topic 4, untyped 4)
+pages: 24 (component 6, decision 11, topic 4, untyped 3)
 shape problems: 8
   wiki/components/bad-paths.md: paths item "../up" refused: has a '.' or '..' segment
   wiki/components/no-shape.md: component without paths
@@ -205,7 +205,7 @@ def test_golden_check():
     source = fake_wiki()
     report = wc_check.check(source, source.config)
     assert wc_render.render_check(report) == CHECK_GOLDEN
-    assert report.counts == (("component", 6), ("decision", 11), ("topic", 4), ("", 4))
+    assert report.counts == (("component", 6), ("decision", 11), ("topic", 4), ("", 3))
     assert len(report.problems) == 8
 
 
@@ -954,7 +954,7 @@ def test_wiki_info():
     pushed = ok(wc_queries.wiki_info(ctx(), "origin/main"))
     assert pushed.text == HEAD1 + (
         "wiki: team-wiki\nrev: origin/main at a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (2026-01-10)\npushed: yes\n"
-        "pages: 25 (component 6, decision 10, topic 5, untyped 4)\nserver: 0.1; format: 1\n")
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 1\n")
     assert (pushed.pages, pushed.tiers, pushed.cut, pushed.commit) == ((), (), False, C1)
     assert "pushed: no\n" in ok(wc_queries.wiki_info(ctx())).text
     assert "rev: side at %s (2026-01-15)\npushed: no\n" % SIDE in ok(wc_queries.wiki_info(ctx(), "side")).text
@@ -1259,7 +1259,7 @@ def test_check_order():
     )
     assert wc_render.render_check(report).splitlines()[:4] == [
         "wiki: /srv/wikis/team-wiki", "ref: HEAD at e5e5e5e5e5e5 (2026-03-01)",
-        "pages: 5 (component 1, decision 2, untyped 2)", "shape problems: 12"]
+        "pages: 4 (component 1, decision 2, untyped 1)", "shape problems: 12"]
 
 
 @pytest.mark.checks("wiki-context/check-clean-wiki")
@@ -1273,7 +1273,19 @@ def test_check_clean():
     at_c1 = fake_wiki(wc_pages.Config(folder="C:/wikis/team-wiki", ref="origin/main"))
     assert wc_render.render_check(wc_check.check(at_c1, at_c1.config)).splitlines()[:4] == [
         "wiki: C:/wikis/team-wiki", "ref: origin/main at a1a1a1a1a1a1 (2026-01-10)",
-        "pages: 25 (component 6, decision 10, topic 5, untyped 4)", "shape problems: 8"]
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)", "shape problems: 8"]
+
+
+@pytest.mark.checks("wiki-context/check-ontology-not-a-page")
+def test_check_ontology_not_a_page():
+    """ontology.md is served and readable, but no page: not counted, and no
+    duplicate of a wiki page named ontology."""
+    source = local_wiki({"ontology.md": "# Ontology\n", "wiki/topics/ontology.md": "# About the ontology\n"})
+    assert wc_render.render_check(wc_check.check(source, source.config)) == (
+        "wiki: /srv/wikis/team-wiki\nref: HEAD at e5e5e5e5e5e5 (2026-03-01)\n"
+        "pages: 1 (untyped 1)\nshape problems: none\n")
+    assert lines(wc_queries.wiki_info(ctx(source)))[4] == "pages: 1 (untyped 1)"
+    assert lines(wc_queries.read_page(ctx(source), "ontology.md"))[1] == "page: ontology.md"
 
 
 # --- the result's shape ----------------------------------------------------------------------------------

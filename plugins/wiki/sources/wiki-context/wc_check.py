@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import wc_queries
 from wc_pages import (
+    ONTOLOGY,
     Config,
     Page,
     Source,
@@ -61,9 +62,10 @@ def _stem(path: str) -> str:
 
 
 def _duplicates(paths: tuple[str, ...]) -> list[str]:
-    """Pages a link by name can't tell apart: one file stem, case folded."""
+    """Pages a link by name can't tell apart: one file stem, case folded
+    (ontology.md is no page, so it shares a stem with none)."""
     by_stem: dict[str, list[str]] = {}
-    for path in paths:
+    for path in (p for p in paths if p != ONTOLOGY):
         by_stem.setdefault(_stem(path), []).append(path)
     return [f"duplicate page slug {stem}: {', '.join(by_stem[stem])}" for stem in sorted(by_stem)
             if len(by_stem[stem]) > 1]

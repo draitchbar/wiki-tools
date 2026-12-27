@@ -20,6 +20,7 @@ import wc_render
 from wc_pages import (
     NOT_IN_CLONE,
     NOT_IN_HISTORY,
+    ONTOLOGY,
     Commit,
     Config,
     Page,
@@ -103,8 +104,9 @@ def kind(page: Page) -> str:
 
 
 def counts(snapshot: Snapshot) -> tuple[tuple[str, int], ...]:
-    """(type, pages) by type name, the untyped ("") last."""
-    kinds = [kind(page) for page in snapshot.pages.values()]
+    """(type, pages) by type name, the untyped ("") last; ontology.md is
+    served but is no page to count."""
+    kinds = [kind(page) for path, page in snapshot.pages.items() if path != ONTOLOGY]
     return tuple((kind, kinds.count(kind)) for kind in sorted(set(kinds), key=lambda k: (not k, k)))
 
 

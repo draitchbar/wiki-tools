@@ -47,7 +47,7 @@ def test_check_head(built_wiki):  # noqa: F811
     assert text(built_wiki, r.out) == (
         "wiki: @WIKI@\n"
         "ref: HEAD at %s (2026-02-20)\n"
-        "pages: 25 (component 6, decision 11, topic 4, untyped 4)\n"
+        "pages: 24 (component 6, decision 11, topic 4, untyped 3)\n"
         "shape problems: 8\n"
         "  wiki/components/bad-paths.md: paths item \"../up\" refused: has a '.' or '..' segment\n"
         "  wiki/components/no-shape.md: component without paths\n"
@@ -69,7 +69,7 @@ def test_check_ref(built_wiki):  # noqa: F811
     assert (r.rc, r.err) == (0, b""), r
     assert text(built_wiki, r.out).splitlines()[:4] == [
         "wiki: @WIKI@", "ref: origin/main at %s (2026-01-10)" % built_wiki.shas["C1"][:12],
-        "pages: 25 (component 6, decision 10, topic 5, untyped 4)", "shape problems: 8"]
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)", "shape problems: 8"]
 
 
 @pytest.mark.parametrize("case", [
@@ -180,7 +180,7 @@ def result(got, built, name):
 def test_smoke_wiki_info(ctx, built_wiki):  # noqa: F811
     lines = result(wc_queries.wiki_info(ctx), built_wiki, "C2")
     assert {"wiki: " + WIKI_NAME, "ref: HEAD at %s (2026-02-20)" % built_wiki.shas["C2"], "pushed: no",
-            "pages: 25 (component 6, decision 11, topic 4, untyped 4)"} <= set(lines)
+            "pages: 24 (component 6, decision 11, topic 4, untyped 3)"} <= set(lines)
 
 
 @pytest.mark.checks("wiki-context/smoke-search")
