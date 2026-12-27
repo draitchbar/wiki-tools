@@ -73,7 +73,7 @@ flowchart TD
 ```
 
 - **A command** is a model that returns values, a thin controller (`main`) and, for a report, a view ([decision 30](../adr.md)).
-- **A source's wrapper** (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder. `scripts/pii_check.py` imports nothing of the plugin.
+- **A source's wrapper** (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder; `wiki_context.py` and its `wc_*.py` (the MCP server, below) import only each other. `scripts/pii_check.py` imports nothing of the plugin.
 - **The check:** `tests/test_structure.py` holds the list (`LAYERS`) and checks every import. What else it checks: [development.md, "Principles"](development.md#principles).
 
 ## One entry point
@@ -84,10 +84,13 @@ Hooks, skills, contracts and the user start the plugin's code one way ([decision
 <py> -I -S -X utf8 <plugin>/scripts/wiki.py <command>
 ```
 
-`<py>` is `py -3` on Windows and `python3` elsewhere. One form gives the same arguments in bash, Git Bash and PowerShell, and lets the guard recognise a call exactly ([guard-internals.md](guard-internals.md#how-the-guard-works), "The call form").
+`<py>` is `py -3` on Windows and `python3` elsewhere; the hooks look for no other Python. One form gives the same arguments in bash, Git Bash and PowerShell, and lets the guard recognise a call exactly ([guard-internals.md](guard-internals.md#how-the-guard-works), "The call form").
+
+Python 3.10 is past its end of life, hence 3.11. Rejected in [decision 4](../adr.md): PowerShell (a second implementation); `.sh` launchers beside `wiki.py` (two forms of every call to guard and test).
 
 - **The plugin's modules** run in `wiki.py`'s own process. It checks the Python version first; on an older Python the guard hook refuses the call and names the version needed.
 - **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
+- **One MCP server is the exception** ([decision 4](../adr.md)): `sources/wiki-context/wiki_context.py` is started outside `wiki.py`, by an MCP client, its own wrapper or the user in a terminal, as `<py> -I -S -X utf8 <plugin>/sources/wiki-context/wiki_context.py <command>`. It checks the Python version first, as `wiki.py` does, and compiles on Python 3.7 up to that check. Its modules, `wc_*.py`, import only each other and the standard library, never `wrapperlib.py` (which needs `WIKI_PLUGIN_SCRIPTS`, set only by `wiki.py run`). It is never in a contract's `scripts:`, and the core never imports it.
 - **`wrapperlib.py`'s public functions** are used by the wikis' own wrappers too, so they are kept and only added to.
 - **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh`.
 - **Paths on Windows:** the scripts refuse Git Bash's mount paths (`/tmp/x`), which Python can't open; pass the path as `pwd -W` prints it. A drive path (`/c/x`) is converted. Paths below the home folder are printed as `C:/...`.
@@ -158,8 +161,9 @@ Break one only with a new or changed decision.
 |---|---|
 | The core names no source type, server or tool, but in its two data files | `tests/test_source_neutral.py`; review for prose |
 | Imports go down the layers only; pure modules do no I/O | `tests/test_structure.py` |
+| `wiki_context.py` and `wc_*.py` import no module of the repo but each other | `tests/test_structure.py` |
 | The plugin uses the Python standard library only | review |
-| Modules run only through `wiki.py`; wrappers only through `wiki.py run` | the guard, for a session's calls |
+| Modules run only through `wiki.py`; wrappers only through `wiki.py run`; one MCP server, `wiki_context.py`, outside it ([decision 4](../adr.md)) | the guard, for a session's calls |
 | A guard failure blocks the call | `tests/test_hooks_e2e.py`, `tests/test_guard_input.py` |
 | `save.py` is the only push | the guard |
 | No standard source type writes to its source | the contracts, the guard |

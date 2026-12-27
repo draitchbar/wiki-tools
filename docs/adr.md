@@ -28,7 +28,7 @@ One file per decision: `docs/adr/general/` for how the repo is built and changed
 | 1 | [One plugin, enabled per wiki, runnable from any clone](adr/wiki/01-one-plugin-enabled-per-wiki-runnable-from-any-clone.md) | Everything under `plugins/wiki/`, enabled in each wiki, no fixed path. |
 | 2 | [Source-neutral skills and pluggable sources](adr/wiki/02-source-neutral-skills-and-pluggable-sources.md) | Types and instances; the core names no source, server or tool. |
 | 3 | [The guard: a guardrail that fails closed](adr/wiki/03-the-guard-a-guardrail-that-fails-closed.md) | One hook checks every tool call, only for what settings rules can't express or a client doesn't read. |
-| 4 | [Python behind one entry point](adr/wiki/04-python-behind-one-entry-point.md) | Python 3.11+ standard library, started only through `wiki.py`; no shims or launchers, only a tombstone. |
+| 4 | [Python behind one entry point](adr/wiki/04-python-behind-one-entry-point.md) | Python 3.11+ standard library, started through `wiki.py` (one MCP server entry point excepted); no shims or launchers, only a tombstone. |
 | 5 | [Codebase research](adr/wiki/05-codebase-research.md) | `/wiki:research` answers from code through capped research agents on a strong model, with no code index. |
 | 10 | [Tool-neutral source types](adr/wiki/10-tool-neutral-source-types.md) | A type lists operations; each instance binds the reader on its machine. |
 | 11 | [Reader binding: a skill and a machine-readable binding](adr/wiki/11-reader-binding-a-skill-and-a-machine-readable-binding.md) | `/wiki:bind-reader` tests the reader and drafts `reader` and `reader_deny`. |
