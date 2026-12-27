@@ -123,11 +123,16 @@ def byte_order(paths: Iterable[str]) -> tuple[str, ...]:
 _SERVED_PATH = re.compile(r"wiki/(?:[^/]+/)*[^/]+\.md", re.DOTALL)
 
 
+def _has_control(path: str) -> bool:
+    return any(unicodedata.category(c) == "Cc" for c in path)
+
+
 def served(entries: Iterable[tuple[str, str, str]]) -> tuple[str, ...]:
     """The served paths of a commit's tree entries (mode, type, path):
-    regular blobs at ontology.md or wiki/**/*.md, in byte order."""
+    regular blobs at ontology.md or wiki/**/*.md, no control character in
+    the path (results stay one line a path), in byte order."""
     return byte_order(path for mode, kind, path in entries
-                      if mode in SERVED_MODES and kind == "blob"
+                      if mode in SERVED_MODES and kind == "blob" and not _has_control(path)
                       and (path == ONTOLOGY or _SERVED_PATH.fullmatch(path)))
 
 

@@ -331,6 +331,11 @@ def test_normal_path(arg, want):
     p("served-open-questions", "100644", "blob", "open-questions.md", False),
     p("served-txt", "100644", "blob", "wiki/notes.txt", False),
     p("served-bare-md", "100644", "blob", "wiki/.md", False),
+    p("served-newline", "100644", "blob", "wiki/new\nline.md", False),
+    p("served-tab", "100644", "blob", "wiki/a\tb.md", False),
+    p("served-escape", "100644", "blob", "wiki/a\x1b.md", False),
+    p("served-del", "100644", "blob", "wiki/a\x7f.md", False),
+    p("served-c1-control", "100644", "blob", "wiki/a\x85.md", False),
 ])
 def test_served(mode, kind, path, is_served):
     assert wc_pages.served([(mode, kind, path)]) == ((path,) if is_served else ())
