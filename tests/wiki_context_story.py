@@ -32,6 +32,7 @@ from conftest import PLUGIN, git
 WC = PLUGIN / "sources" / "wiki-context"
 sys.path.insert(0, str(WC))
 
+import wc_git  # noqa: E402
 import wc_pages  # noqa: E402
 
 WIKI_NAME = "team-wiki"
@@ -281,8 +282,7 @@ def wiki_copy(built_wiki, tmp_path):
 
 # --- the fake ---------------------------------------------------------------------
 
-# wc_git's E_NO_WIKI text, until wc_git exists to import it from.
-E_NO_WIKI = "no wiki/ folder at {ref} ({sha12}) in {name}"
+E_NO_WIKI = wc_git.E_NO_WIKI
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
 _REV_PARTS = re.compile(r"([^~^]+)((?:[~^][0-9]*)*)")
 _STEP = re.compile(r"([~^])([0-9]*)")
@@ -305,11 +305,21 @@ class FakeSource:
     def __init__(self, commits, refs, remotes, config):
         self.commits, self.refs, self.remotes, self.config = commits, refs, tuple(remotes), config
 
+    # git's lookup of a ref name (gitrevisions, "<refname>"): these full names, in order.
+    _LOOKUP = ("{}", "refs/{}", "refs/tags/{}", "refs/heads/{}", "refs/remotes/{}", "refs/remotes/{}/HEAD")
+
+    @staticmethod
+    def _full(short):
+        """A ref's full name; the story names HEAD, branches, and remote
+        branches as <remote>/<branch>."""
+        return short if short == "HEAD" else ("refs/remotes/" if "/" in short else "refs/heads/") + short
+
     def _base(self, name):
         name = {"@": "HEAD"}.get(name, name)
-        for prefix in ("", "refs/heads/", "refs/remotes/"):
-            if name.startswith(prefix) and name[len(prefix):] in self.refs:
-                return self.refs[name[len(prefix):]]
+        full = {self._full(r): sha for r, sha in self.refs.items()}
+        hit = next((full[f.format(name)] for f in self._LOOKUP if f.format(name) in full), None)
+        if hit:
+            return hit
         hits = [s for s in self.commits if re.fullmatch("[0-9a-fA-F]{4,40}", name) and s.startswith(name.lower())]
         return hits[0] if len(hits) == 1 else None
 
@@ -341,14 +351,16 @@ class FakeSource:
         if c is None:
             return wc_pages.ToolError(wc_pages.E_NOT_IN_CLONE.format(x=commit.sha), wc_pages.NOT_IN_CLONE)
         if not any(e[2].startswith("wiki/") for e in c.entries):
-            return wc_pages.ToolError(E_NO_WIKI.format(ref=self.config.ref, sha12=commit.sha[:12],
-                                                       name=self.config.name))
+            ref = self.resolve(self.config.ref)
+            return wc_git.no_wiki(self.config, commit.sha, ref.sha if isinstance(ref, wc_pages.Commit) else None)
         texts = {e[2]: e[3] for e in c.entries}
         keep = wc_pages.served((mode, kind, path) for mode, kind, path, _ in c.entries)
         return wc_pages.Snapshot(commit, {p: wc_pages.parse_page(p, texts[p]) for p in keep})
 
     def _entry(self, sha, path):
-        return next((e for e in self.commits[sha].entries if e[2] == path), None) if sha else None
+        """The entries at path, or under it as a folder, as git's log -- <path> compares them."""
+        under = path.rstrip("/") + "/"
+        return tuple(e for e in self.commits[sha].entries if e[2] == path or e[2].startswith(under)) if sha else ()
 
     def last_changed(self, sha, path):
         while sha in self.commits:

@@ -380,7 +380,7 @@ def test_fake_snapshot():
     assert list(c2.pages) == sorted(PAGES_C2, key=str.encode)
     assert not set(NOT_SERVED) & set(c2.pages)
     assert (c2.commit.sha, c2.commit.date) == (C2, "2026-02-20")
-    assert f.snapshot(f.resolve("no-wiki")) == wc_pages.ToolError("no wiki/ folder at HEAD (d4d4d4d4d4d4) in team-wiki")
+    assert f.snapshot(f.resolve("no-wiki")) == wc_pages.ToolError("no wiki/ folder at d4d4d4d4d4d4 in team-wiki")
     assert f.snapshot(wc_pages.Commit("e5" * 20, "2026-01-01")).kind == wc_pages.NOT_IN_CLONE
     assert FOLDER not in f.snapshot(f.resolve("no-wiki")).message
 
