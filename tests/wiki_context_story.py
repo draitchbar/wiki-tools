@@ -175,6 +175,7 @@ NOT_SERVED = {
     "inbox/i.md": (REGULAR, "inbox\n"),
     "wiki/notes.txt": (REGULAR, "notes\n"),
     "wiki/link.md": (SYMLINK, "a.md"),
+    "wiki/new\nline.md": (REGULAR, "a control character in the path\n"),
 }
 EXECUTABLE_PAGES = {"wiki/topics/unresolved.md"}
 
@@ -219,6 +220,14 @@ def _data(text):
     return b"data %d\n" % len(b) + b + b"\n"
 
 
+def _fi_path(path):
+    """A path as fast-import reads it: C-quoted when it holds a control character."""
+    if not any(ord(c) < 32 or c == '"' for c in path):
+        return path
+    return '"%s"' % "".join({"\\": "\\\\", '"': '\\"', "\n": "\\n"}.get(c) or (
+        "\\%03o" % ord(c) if ord(c) < 32 else c) for c in path)
+
+
 def stream():
     """The fast-import stream of COMMITS (each tree in full) and the remote ref."""
     marks = {name: i for i, name in enumerate(COMMITS, 1)}
@@ -231,7 +240,7 @@ def stream():
         out.append(b"deleteall\n")
         for path in sorted(entries, key=lambda p: p.encode()):
             mode, text = entries[path]
-            out.append(("M %s inline %s\n" % (mode, path)).encode() + _data(text))
+            out.append(("M %s inline %s\n" % (mode, _fi_path(path))).encode() + _data(text))
         out.append(b"\n")
     out.append(b"".join(b"reset refs/remotes/origin/main\nfrom :%d\n\n" % marks[n] for n in PUSHED))
     return b"".join(out)
