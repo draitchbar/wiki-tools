@@ -57,7 +57,7 @@ Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest a
 1. reads the instance and its type's contract, and `raw/sync-log.md` for its state;
 2. lists and fetches what's new as the contract says;
 3. creates or updates pages (as the data model says; verbatim-figures rule);
-4. updates `wiki/index.md` and appends to `wiki/log.md`;
+4. if new, updates `wiki/index.md` and `wiki/log.md`;
 5. updates the instance's state lines and the history table in `raw/sync-log.md`;
 6. makes **one commit per ingested source**, staging named paths only.
 

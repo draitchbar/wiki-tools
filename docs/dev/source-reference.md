@@ -78,7 +78,7 @@ In a session in wiki-tools, `/new-source-type <type>` or `/new-source-type promo
 - **`show <key>`** prints the instance's state, reader lines and instance file, then the contract's path and section names (`top` first) with the command to read them, not the contract.
 - **`contract <type>`** prints the whole contract. With `--section <name>` (repeatable) it prints only those parts, in contract order: `top` (the frontmatter and the text before the first `##` heading) or a `## <name>` section (a heading inside fenced code isn't one). An unknown name exits 1 with the list.
 
-The ingest, audit and clarify skills read a contract by section as each step comes (`/wiki:ingest`), so none of their reads is long enough to spill to a file (issues #165, #228). `/wiki:bind-reader` and `/wiki:add-source` still read the whole contract.
+The ingest, audit and clarify skills read a contract by section as each step comes (`/wiki:ingest`), so none of their reads is long enough to spill to a file (issues #165, #228). `/wiki:bind-reader` reads by section too, all before its first question: the top, **Bind** and **Caveats**, then **List new** and the sections **Bind** points to. `/wiki:add-source` still reads the whole contract.
 
 ## What the core may know
 

@@ -1,8 +1,8 @@
 """How the skills read a source's contract (issues #165, #228): `sources show`
 ends with the contract's section names, not its body, so the ingest, audit
 and clarify skills read the sections a step needs with
-`sources contract <type> --section <name>`, research reads its contract in
-full, and no skill, contract or doc still says `show` prints the contract. Text checks
+`sources contract <type> --section <name>`, bind-reader does too (issue #417),
+research reads its contract in full, and no skill, contract or doc still says `show` prints the contract. Text checks
 only; the CLI's behaviour is tested in test_sources.py."""
 
 from __future__ import annotations
@@ -58,6 +58,9 @@ NEEDS = {
                "--section Bind`", "if `show` lists **Bind**", "**Pointers.**"],
     "audit": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
     "clarify": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
+    "bind-reader": ["`{wiki} sources contract <type> --section top --section Bind --section Caveats`",
+                    "read `Bind` in a call of its own", "`--section 'List new'`",
+                    "each other section that a `## Bind` step you will carry out points to"],
 }
 
 
@@ -83,10 +86,17 @@ def test_reads_by_section(skill):
     assert [n for n in NEEDS[skill] if n not in text] == []
 
 
-@pytest.mark.parametrize("skill", ["research", "bind-reader", "add-source"],
+@pytest.mark.parametrize("skill", ["research", "add-source"],
                          ids=lambda s: "skill-contract-reads/in-full-" + s)
 def test_reads_in_full(skill):
     assert IN_FULL in (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_bind_reader_never_reads_in_full():
+    text = (SKILLS / "bind-reader" / "SKILL.md").read_text(encoding="utf-8")
+    assert IN_FULL not in text
+    # Every contract read comes before the reader is picked (the first question).
+    assert "--section" not in text[text.index("## 2. Pick the reader"):].replace("as `--section top` prints it", "")
 
 
 @pytest.mark.checks("skill-contract-reads/no-show-prints-contract")

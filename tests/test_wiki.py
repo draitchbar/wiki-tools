@@ -499,35 +499,54 @@ def test_old_python_command(argv, monkeypatch):
     assert r.rc == 1 and r.out == b"" and r.err.startswith(b"wiki: Python 3.11 or later is needed"), r
 
 
-@pytest.mark.checks("wiki/parses-on-3.7")
-def test_parses_on_37():
-    """wiki.py compiles on Python 3.7, so an old Python gets its reply."""
-    src = (SCRIPTS / "wiki.py").read_text(encoding="utf-8")
-    tree = ast.parse(src, feature_version=(3, 7))
+def annotations(node):
+    """The annotations a def or an annotated name under node holds."""
+    for f in ast.walk(node):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            a = f.args
+            yield from (x.annotation for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+                        if x is not None)
+            yield getattr(f, "returns", None)
+        elif isinstance(f, ast.AnnAssign):
+            yield f.annotation
+
+
+def assert_parses_on_37(path, whole):
+    """path compiles on Python 3.7, so an old Python gets its reply: no
+    __future__ import, walrus or match. Before its version gate, or in the
+    whole file but the gate's own imports (whole: the gate is in main, the
+    `if sys.version_info >= FLOOR:` only imports), imports of sys and os
+    only, and every annotation a string or a plain name (evaluated at def
+    time on the old Python)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), feature_version=(3, 7))
     assert not any(isinstance(n, ast.ImportFrom) and n.module == "__future__" for n in tree.body)
     assert not any(isinstance(n, (ast.NamedExpr, ast.Match)) for n in ast.walk(tree))
-    # Before the gate: imports of sys and os only, and every annotation a
-    # string or a plain name (evaluated at def time on the old Python).
-    for n in tree.body:
-        if isinstance(n, ast.If) and "version_info" in ast.unparse(n.test):
-            break
+    gate = next((i for i, n in enumerate(tree.body)
+                 if isinstance(n, ast.If) and "version_info" in ast.unparse(n.test)), None)
+    assert gate is not None, "no version gate"
+    checked = tree.body[:gate] + (tree.body[gate + 1:] if whole else [])
+    if whole:
+        assert all(isinstance(n, (ast.Import, ast.ImportFrom, ast.Expr)) for n in tree.body[gate].body)
+    for n in checked:
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             assert isinstance(n, ast.Import) and {a.name for a in n.names} <= {"os", "sys"}
-        for f in ast.walk(n):
-            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                a = f.args
-                anns = [x.annotation for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
-                        if x is not None]
-                anns.append(getattr(f, "returns", None))
-            elif isinstance(f, ast.AnnAssign):
-                anns = [f.annotation]
-            else:
-                continue
-            for x in anns:
-                assert x is None or isinstance(x, ast.Name) or (
-                    isinstance(x, ast.Constant) and isinstance(x.value, str)), ast.unparse(x)
-    else:
-        pytest.fail("no version gate")
+        for x in annotations(n):
+            assert x is None or isinstance(x, ast.Name) or (
+                isinstance(x, ast.Constant) and isinstance(x.value, str)), ast.unparse(x)
+
+
+@pytest.mark.checks("wiki/parses-on-3.7")
+def test_parses_on_37():
+    """wiki.py compiles on Python 3.7: its gate is at module level."""
+    assert_parses_on_37(SCRIPTS / "wiki.py", whole=False)
+
+
+@pytest.mark.checks("wiki-context/parses-on-3.7")
+def test_wiki_context_parses_on_37():
+    """wiki_context.py, the wiki-context server's own entry point, too: its
+    version check is in main, so everything outside the gate's imports runs
+    on the old Python."""
+    assert_parses_on_37(PLUGIN / "sources" / "wiki-context" / "wiki_context.py", whole=True)
 
 
 @pytest.mark.skipif(not IS_WIN, reason="the py launcher: Windows")
