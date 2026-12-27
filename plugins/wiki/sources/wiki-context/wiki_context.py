@@ -52,6 +52,13 @@ def options(argv: "list[str]") -> "dict[str, str] | None":
     return dict(pairs) if usable else None
 
 
+def emit(stream: "object", text: str) -> "None":
+    """text to stdout or stderr as UTF-8 with LF line ends on every platform,
+    whatever the console's encoding (a Windows text stream writes CRLF)."""
+    stream.buffer.write(text.encode("utf-8"))  # type: ignore[attr-defined]
+    stream.flush()  # type: ignore[attr-defined]
+
+
 def error_text(error: "wc_pages.ToolError") -> str:
     """A ToolError as check's stderr: its message, then git's detail."""
     detail = f"{NAME}: git said: {error.detail}\n" if error.detail else ""
@@ -64,9 +71,9 @@ def op_check(found: "dict[str, str]") -> int:
     clone = wc_git.open_clone(config)
     report = clone if isinstance(clone, wc_pages.ToolError) else wc_check.check(clone, config)
     if isinstance(report, wc_pages.ToolError):
-        sys.stderr.write(error_text(report))
+        emit(sys.stderr, error_text(report))
         return 1
-    sys.stdout.write(wc_render.render_check(report))
+    emit(sys.stdout, wc_render.render_check(report))
     return 0
 
 
@@ -76,11 +83,11 @@ def main(argv: "list[str]") -> int:
                          f"{sys.executable or 'python'} is {sys.version_info[0]}.{sys.version_info[1]}\n")
         return 2
     if argv in (["-h"], ["--help"], ["check", "-h"], ["check", "--help"]):
-        sys.stdout.write(USAGE + "\n")
+        emit(sys.stdout, USAGE + "\n")
         return 0
     found = options(argv)
     if found is None:
-        sys.stderr.write(f"{NAME}: {USAGE}\n")
+        emit(sys.stderr, f"{NAME}: {USAGE}\n")
         return 2
     return op_check(found)
 

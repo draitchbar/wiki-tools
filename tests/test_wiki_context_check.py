@@ -147,6 +147,7 @@ def test_command_line(built_wiki, run):  # noqa: F811
     else:
         r = check("--wiki", folder)
     assert (r.rc, r.err) == (0, b""), r
+    assert b"\r" not in r.out, r  # LF on every platform, Windows' text stream too
     assert text(built_wiki, r.out).splitlines()[0] == "wiki: @WIKI@"
 
 
