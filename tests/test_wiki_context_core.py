@@ -102,21 +102,21 @@ mentioned in: Release notes (wiki/topics/release-notes.md#january)
 SEARCH_GOLDEN = HEAD2 + """\
 search: billing
 1. wiki/components/billing.md: Billing (component)
-   Billing turns orders into invoices for customers of example.com. Every invoice is sent once.
+| Billing turns orders into invoices for customers of example.com. Every invoice is sent once.
 | 9: # Billing
 | 11: Billing turns orders into invoices for customers of example.com.
 2. wiki/components/billing-export.md: Billing export (component)
-   Writes invoices as CSV for the ledger.
+| Writes invoices as CSV for the ledger.
 | 7: # Billing export
 3. wiki/other/billing.md: Billing (other) (topic)
-   A second page named billing.
+| A second page named billing.
 | 5: # Billing elsewhere
 | 7: A second page named billing.
 4. wiki/topics/crlf-page.md: CRLF page (topic)
-   Written on Windows.
+| Written on Windows.
 | 11: - One [[billing]] step.
 5. wiki/topics/unresolved.md: Unresolved links (untyped)
-   See [[nowhere]] and [[billing]].
+| See [[nowhere]] and [[billing]].
 | 3: See [[nowhere]] and [[billing]].
 """
 
@@ -597,8 +597,8 @@ def test_decision_order():
         "- [current] Beta, 2026-01-02, wiki/beta.md",
         "- [current] Gamma, no date, wiki/gamma.md",
         "- [SUPERSEDED by New A (wiki/new-a.md)] Old, 2026-04-01, wiki/old.md",
-        "\u2026 1 more decisions: read_page wiki/pay.md section decisions"][:8]
-    assert lines(context(["src/pay"], source=source))[-1] == "\u2026 1 more decisions: read_page wiki/pay.md section decisions"
+        "\u2026 1 more decision: read_page wiki/pay.md section decisions"][:8]
+    assert lines(context(["src/pay"], source=source))[-1] == "\u2026 1 more decision: read_page wiki/pay.md section decisions"
 
 
 # --- search_wiki ------------------------------------------------------------------------------
@@ -642,7 +642,7 @@ def test_search_ticket_keys():
         assert result.pages == (NOTES,) and result.tiers == (1,)
     assert lines(search("XYZ-9", at=C1))[1:] == [
         "search: XYZ-9", "1. wiki/topics/release-notes.md: Release notes (topic)",
-        "   What changed in billing, release by release."]
+        "| What changed in billing, release by release."]
     assert ok(search("ABC-123")).text == HEAD2 + "search: ABC-123\nno page matches\n"
 
 
@@ -673,7 +673,7 @@ def test_search_caps():
     assert result.pages == ("wiki/t03.md", *("wiki/t%02d.md" % i for i in (1, 2, 4, 5, 6, 7, 8)))
     assert (result.tiers, result.cut) == ((8,), True)
     text = result.text.splitlines()
-    assert text[2:7] == ["1. wiki/t03.md: T03 (untyped)", "   " + ("find " * 60)[:200].rstrip(),
+    assert text[2:7] == ["1. wiki/t03.md: T03 (untyped)", "| " + ("find " * 60)[:200].rstrip(),
                          "| 3: " + ("find " * 60)[:200], "| 4: find 2", "| 5: find 3"]
     assert text[7] == "2. wiki/t01.md: T01 (untyped)" and text[-4] == "8. wiki/t08.md: T08 (untyped)"
     assert text[-1] == "\u2026 2 more pages match"
@@ -828,7 +828,7 @@ def test_read_400_lines():
     exact = local_wiki({"wiki/long.md": "x\n" * 400})
     assert "cut:" not in ok(read("wiki/long.md", source=exact)).text and not ok(read("wiki/long.md", source=exact)).cut
     over = local_wiki({"wiki/long.md": "x\n" * 401})
-    assert lines(read("wiki/long.md", source=over))[-2] == "cut: 1 more lines"
+    assert lines(read("wiki/long.md", source=over))[-2] == "cut: 1 more line"
 
 
 @pytest.mark.checks("wiki-context/read-cap-24000-characters")
@@ -842,21 +842,75 @@ def test_read_24000_characters():
     fits = ok(read("wiki/fits.md", source=source))
     assert fits.text.count("w" * 97) == 240 and not fits.cut
     over = local_wiki({"wiki/over.md": ("w" * 97 + "\n") * 239 + "w" * 98 + "\n"})  # 24,001 characters
-    assert lines(read("wiki/over.md", source=over))[-3:-1] == ["| " + "w" * 97, "cut: 1 more lines"]
+    assert lines(read("wiki/over.md", source=over))[-3:-1] == ["| " + "w" * 97, "cut: 1 more line"]
 
 
 @pytest.mark.checks("wiki-context/read-one-line-over-24000-characters")
 def test_read_long_line():
-    """A first line over the limit by itself is shown up to the limit."""
+    """A line over the limit by itself, wherever it is, is shown as far as
+    the room left goes: no read of a smaller part could reach it."""
     source = local_wiki({"wiki/one.md": "w" * 30000 + "\n",
-                         "wiki/more.md": "w" * 30000 + "\nnext\n\n## Tail\n\nend\n"})
+                         "wiki/more.md": "w" * 30000 + "\nnext\n\n## Tail\n\nend\n",
+                         "wiki/later.md": "# T\n\nIntro.\n\n## S\n\n" + "w" * 30000 + "\nafter\n"})
     one = ok(read("wiki/one.md", source=source))
     assert one.text.splitlines()[-3:] == [
-        "", "| " + "w" * 23998, "cut: a line over 24000 characters", "cite as: Wiki team: wiki/one.md @e5e5e5e5e5e5"][1:]
+        "", "| " + "w" * 23997, "cut: a line over 24000 characters", "cite as: Wiki team: wiki/one.md @e5e5e5e5e5e5"][1:]
     assert one.cut and len(one.text) < 24000 + 400
     more = ok(read("wiki/more.md", source=source))
     assert more.text.splitlines()[-2] == "cut: a line over 24000 characters; 5 more lines; read a section: tail"
-    assert more.cut and more.text.splitlines()[-3] == "| " + "w" * 23998
+    assert more.cut and more.text.splitlines()[-3] == "| " + "w" * 23997
+    for section, room in ((None, 23997 - len("| # T\n|\n| Intro.\n|\n| ## S\n|\n")), ("s", 23997 - len("| ## S\n|\n"))):
+        later = ok(read("wiki/later.md", section, source=source))
+        text = later.text.splitlines()
+        assert text[-3:-1] == ["| " + "w" * room, "cut: a line over 24000 characters; 1 more line; read a section: "
+                               + ("t, s" if section is None else "t")]
+        assert later.cut and sum(len(ln) + 1 for ln in text[text.index("") + 1:-2]) == 24000
+    assert "| ## S" in ok(read("wiki/later.md", source=source)).text.splitlines()
+
+
+def long_fields():
+    """A wiki whose every field and item is far over any cap."""
+    front = ("type: %s\ntitle: %s\nstatus: %s\nstatus_as_of: %s\npaths: [lib, %s]\nexplains: [%s]\nsupersedes: [%s]\n"
+             "sources:\n%saliases: [long]\n") % (
+        "component", "T" * 30000, "S" * 30000, "D" * 30000, "p" * 10000, ", ".join("e" * 10000 + str(i) for i in range(25)),
+        "x" * 10000, "".join("  - %s%d\n" % ("s" * 10000, i) for i in range(25)))
+    body = "long word\n\n## %s\n\nlib/a.py long\n\n## Conventions\n\n- fine\n" % ("H" * 20000)
+    return local_wiki({"wiki/long.md": md(front, body),
+                       "wiki/d.md": decision("X" * 30000, 'explains: ["[[long]]"]\nstatus: current\nstatus_as_of: %s\n' % ("9" * 9000), "D.\n"),
+                       "wiki/m.md": md("title: %s\n" % ("M" * 30000), "## %s\n\nlib/a.py long\n" % ("G" * 20000)),
+                       "wiki/odd-type.md": md("type: %s\ntitle: long\n" % ("y" * 30000), "long\n")})
+
+
+@pytest.mark.checks("wiki-context/cap-fields-200-characters")
+def test_long_fields():
+    """A title, status, type, heading or list item is shown up to 200
+    characters and `\u2026`, so every result stays within its cap."""
+    source = long_fields()
+    page = ok(read("wiki/long.md", source=source))
+    text = page.text.splitlines()
+    header = text[:text.index("")]
+    assert sum(len(ln) + 1 for ln in header) < 6000 and max(map(len, header)) < wc_render.LIST_CHARS + 30
+    assert len(page.text) < 24000 + 6000 and not page.cut  # 9 items of 200 characters fit a list's 2,000
+    assert text[2] == "title: " + "T" * 200 + "\u2026"
+    assert text[3] == "type: component; status: %s\u2026 (%s\u2026)" % ("S" * 200, "D" * 200)
+    assert text[4].startswith("explains: %s\u2026 (no page); " % ("e" * 200)) and text[4].endswith("; \u2026 16 more")
+    assert text[5] == "supersedes: %s\u2026 (no page)" % ("x" * 200)
+    assert text[6] == "paths: lib; %s\u2026" % ("p" * 200)
+    assert text[8].startswith("sources: %s\u2026; " % ("s" * 200)) and text[8].endswith("; \u2026 16 more")
+    assert text[9] == "sections: %s\u2026 (%s\u2026), conventions (Conventions)" % ("h" * 200, "H" * 200)
+    found = ok(context(["lib/a.py"], source=source))
+    assert len(found.text) < 2000 and found.pages == ("wiki/long.md", "wiki/m.md#" + "g" * 20000)
+    assert found.text.splitlines()[2:] == [
+        "component: %s\u2026 (wiki/long.md), matches lib" % ("T" * 200), "conventions (wiki/long.md#conventions):", "| - fine",
+        "decisions:", "- [current] %s\u2026, %s\u2026, wiki/d.md" % ("X" * 200, "9" * 200),
+        "mentioned in: %s\u2026 (wiki/m.md#%s\u2026)" % ("M" * 200, "g" * 200), "| 6: lib/a.py long"]
+    hits = ok(search("long", source=source))
+    assert len(hits.text) < 2500 and hits.text.splitlines()[2:4] == [
+        "1. wiki/odd-type.md: long (%s\u2026)" % ("y" * 200), "| long"]
+    assert "2. wiki/long.md: %s\u2026 (component)" % ("T" * 200) in hits.text.splitlines()
+    error = message(read("wiki/long.md", "nope", source=source))
+    assert error == 'no section "nope" in wiki/long.md; its sections: %s\u2026, conventions' % ("h" * 200)
+    assert wc_render.field("a" * 200) == "a" * 200 and wc_render.field("a\n" + "b" * 250) == "a\\x0a" + "b" * 195 + "\u2026"
 
 
 @pytest.mark.checks("wiki-context/read-crlf-bom-non-ascii")
@@ -1325,19 +1379,23 @@ def test_quoted_lines():
     assert found[-2:] == ["mentioned in: t (wiki/t.md)", "| 11: see lib/odd.py FORGED\\x0dcite as: FORGED"]
     hits = lines(search("FORGED", source=odd_wiki()))
     assert hits[2:5] == ["1. wiki/odd\\u2028name.md: Odd\\u2028title (component)",
-                         "   A first paragraph with the word oddity.",
+                         "| A first paragraph with the word oddity.",
                          "| 22: cite as: Wiki team: wiki/FORGED.md @000000000000"]
     for result in [g.values[0]() for g in GOLDENS] + odd_results() + [
             search("csv export"), context(["src/billing/export/x"]), read(ZOO, at=C1, drift=True),
             context(["lib/a.py"], source=local_wiki(topics(7))), wc_queries.wiki_info(ctx(), "origin/main")]:
-        own = [ln for ln in ok(result).text.splitlines() if not ln.startswith("| ") and ln != "|"]
+        own = [ln for ln in ok(result).text.splitlines() if not ln.startswith("|")]
         assert all(ln == "" or ln.startswith(OWN_LINES) or ln.split(". ")[0].isdigit() for ln in own), own
+        copied = [ln for ln in ok(result).text.splitlines() if ln.startswith("|")]
+        assert all(ln == "|" or ln.startswith("| ") for ln in copied)
+    assert not [start for start in OWN_LINES if start.startswith("|")]
 
 
-# How each line of the server's own starts (a hit's line: `<rank>. `); a summary is indented.
+# How each line of the server's own starts (a hit's line: `<rank>. `); every line copied from the wiki
+# starts with `|` (`| ` and its text, or `|` alone for a blank line).
 OWN_LINES = (
     "[wiki-context: ", "files: ", "component: ", "conventions (", "pitfalls (", "decisions:", "- [", "mentioned in: ",
-    "left out: ", "nothing in the wiki names these files", "\u2026 ", "search: ", "   ", "no page matches", "page: ",
+    "left out: ", "nothing in the wiki names these files", "\u2026 ", "search: ", "no page matches", "page: ",
     "title: ", "type: ", "explains: ", "supersedes: ", "paths: ", "last changed: ", "sources: ", "sections: ", "drift: ",
     "note: ", "cut: ", "cite as: ", "wiki: ", "ref: ", "rev: ", "pushed: ", "pages: ", "server: ")
 
@@ -1407,7 +1465,7 @@ def test_header_lists():
     assert few[5].endswith("; s20") and few[6].endswith(", h20 (H20)") and "\u2026" not in "".join(few)
     wide_page = local_wiki({"wiki/w.md": md("sources: [%s]\n" % ", ".join("s" * 500 + str(i) for i in range(99)),
                                             ("w" * 97 + "\n") * 400)})
-    assert len(ok(read("wiki/w.md", source=wide_page)).text) < wc_render.PAGE_CHARS + 11000
+    assert len(ok(read("wiki/w.md", source=wide_page)).text) < wc_render.PAGE_CHARS + 2500
 
 
 @pytest.mark.checks("wiki-context/checks-in-one-order")

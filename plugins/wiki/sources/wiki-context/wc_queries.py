@@ -371,7 +371,7 @@ def _cited(snapshot: Snapshot, path: str, section: str | None) -> tuple[Page, Se
         return ToolError(E_NOT_SERVED.format(path=one_line(path), sha12=snapshot.commit.sha[:12]))
     found = _section(page, section) if section is not None else None
     if section is not None and found is None:
-        slugs = wc_render.listed([s.slug for s in page.sections])
+        slugs = wc_render.listed([wc_render.field(s.slug) for s in page.sections])
         has = f"its sections: {slugs}" if slugs else "it has no sections"
         return ToolError(E_SECTION.format(s=one_line(section), path=one_line(path), has=has))
     return page, found

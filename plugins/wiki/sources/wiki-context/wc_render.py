@@ -38,6 +38,7 @@ PAGE_LINES = 400
 PAGE_CHARS = 24000
 LEFT_OUT_NAMED = 5
 LISTED = 20  # items of a header line or a list of sections
+LIST_CHARS = 2000  # and their characters
 
 # A decision's effective status, in the results' words.
 CURRENT, REJECTED, SUPERSEDED = "current", "rejected", "superseded"
@@ -171,7 +172,8 @@ def cite_line(cite_key: str, path: str, slug: str | None, sha: str) -> str:
 
 def mark(standing: Standing) -> str:
     if standing.status == SUPERSEDED:
-        return f"[SUPERSEDED by {standing.live_title} ({standing.live_path})]" if standing.live_path else "[SUPERSEDED]"
+        live = f"{field(standing.live_title)} ({standing.live_path})"
+        return f"[SUPERSEDED by {live}]" if standing.live_path else "[SUPERSEDED]"
     return "[REJECTED]" if standing.status == REJECTED else "[current]"
 
 
@@ -181,10 +183,24 @@ def quoted(line: str) -> str:
     return f"| {one_line(line)}".rstrip()
 
 
+def field(text: str) -> str:
+    """A value copied from the wiki into one of the server's lines: one
+    line, at most LINE_CHARS characters, then `\u2026`."""
+    shown = one_line(text)
+    return shown if len(shown) <= LINE_CHARS else f"{shown[:LINE_CHARS]}\u2026"
+
+
 def listed(items: Sequence[str], separator: str = ", ") -> str:
-    """The first LISTED items, then how many more."""
-    more = len(items) - LISTED
-    return separator.join([*items[:LISTED], *([f"\u2026 {more} more"] if more > 0 else [])])
+    """The first LISTED items, as many as come to LIST_CHARS characters
+    (one at least), then how many more."""
+    sizes = accumulate(len(item) + len(separator) for item in items[:LISTED])
+    shown = max(1, sum(1 for size in sizes if size <= LIST_CHARS))
+    more = len(items) - shown
+    return separator.join([*items[:shown], *([f"\u2026 {more} more"] if more > 0 else [])])
+
+
+def _more(n: int, what: str) -> str:
+    return f"{n} more {what}" if n == 1 else f"{n} more {what}s"
 
 
 def _anchored(path: str, slug: str | None) -> str:
@@ -222,20 +238,21 @@ class _Block:
 
 def _section_lines(path: str, section: SectionText) -> list[str]:
     more = len(section.lines) - SECTION_LINES
-    return [f"{section.label} ({path}#{section.slug}):", *map(quoted, section.lines[:SECTION_LINES]),
-            *([f"\u2026 {more} more lines: read_page {path} section {section.slug}"] if more > 0 else [])]
+    return [f"{field(section.label)} ({path}#{field(section.slug)}):", *map(quoted, section.lines[:SECTION_LINES]),
+            *([f"\u2026 {_more(more, 'line')}: read_page {path} section {section.slug}"] if more > 0 else [])]
 
 
 def _decision_lines(block: ComponentBlock) -> list[str]:
     more = len(block.decisions) - DECISIONS
-    shown = [f"- {mark(d.standing)} {d.title}, {d.as_of or 'no date'}, {d.path}" for d in block.decisions[:DECISIONS]]
+    shown = [f"- {mark(d.standing)} {field(d.title)}, {field(d.as_of) or 'no date'}, {d.path}"
+             for d in block.decisions[:DECISIONS]]
     return ["decisions:", *shown,
-            *([f"\u2026 {more} more decisions: read_page {block.path} section decisions"] if more > 0 else [])]
+            *([f"\u2026 {_more(more, 'decision')}: read_page {block.path} section decisions"] if more > 0 else [])]
 
 
 def _component_block(block: ComponentBlock) -> _Block:
     folded = " (case-folded match)" if block.folded else ""
-    lines = (f"component: {block.title} ({block.path}), matches {block.match}{folded}",
+    lines = (f"component: {field(block.title)} ({block.path}), matches {field(block.match)}{folded}",
              *(ln for s in block.sections for ln in _section_lines(block.path, s)),
              *(_decision_lines(block) if block.decisions else ()))
     capped = len(block.decisions) > DECISIONS or any(len(s.lines) > SECTION_LINES for s in block.sections)
@@ -244,7 +261,8 @@ def _component_block(block: ComponentBlock) -> _Block:
 
 def _mention_block(mention: Mention) -> _Block:
     page = _anchored(mention.path, mention.slug)
-    return _Block(page, mention.path, (one_line(f"mentioned in: {mention.title} ({page})"),
+    shown = _anchored(mention.path, None if mention.slug is None else field(mention.slug))
+    return _Block(page, mention.path, (one_line(f"mentioned in: {field(mention.title)} ({shown})"),
                                        *_numbered(mention.lines, TIER2_LINES)))
 
 
@@ -260,7 +278,7 @@ def _first_cut(block: _Block, room: int) -> _Block:
     """The first block, which is always shown, cut at a line boundary to
     fit room characters with the line that says so."""
     def notice(kept: int) -> str:
-        return one_line(f"\u2026 {len(block.lines) - kept} more lines: read_page {block.path}")
+        return one_line(f"\u2026 {_more(len(block.lines) - kept, 'line')}: read_page {block.path}")
 
     sizes = list(accumulate(len(ln) + 1 for ln in block.lines))
     kept = next((k for k in range(len(sizes) - 1, 0, -1) if sizes[k - 1] + len(notice(k)) + 1 <= room), 1)
@@ -296,8 +314,8 @@ def context(config: Config, commit: Commit, view: ContextView) -> ToolResult:
 
 def _hit_lines(rank: int, hit: Hit) -> list[str]:
     standing = f" {mark(hit.standing)}" if hit.standing else ""
-    return [f"{rank}. {hit.path}: {hit.title} ({hit.type or UNTYPED}){standing}",
-            *([f"   {hit.summary}"] if hit.summary else []),
+    return [f"{rank}. {hit.path}: {field(hit.title)} ({field(hit.type) or UNTYPED}){standing}",
+            *([quoted(hit.summary)] if hit.summary else []),
             *_numbered(hit.lines, SEARCH_LINES)]
 
 
@@ -307,7 +325,7 @@ def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit
     more = total - len(hits)
     lines = [first_line(config, commit), f"search: {query}",
              *(ln for rank, hit in enumerate(hits, 1) for ln in _hit_lines(rank, hit)),
-             *([f"\u2026 {more} more pages match"] if more > 0 else []), *([] if hits else ["no page matches"])]
+             *(["\u2026 1 more page matches" if more == 1 else f"\u2026 {more} more pages match"] if more > 0 else []), *([] if hits else ["no page matches"])]
     pages = tuple(hit.path for hit in hits)
     return ToolResult(_text(lines), commit.sha, pages, (len(pages),), more > 0)
 
@@ -315,23 +333,23 @@ def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit
 # --- read_page ------------------------------------------------------------------------
 
 def _resolved(key: str, items: Sequence[tuple[str, str | None]]) -> list[str]:
-    return [f"{key}: " + listed([f"{item} ({path or 'no page'})" for item, path in items], "; ")] if items else []
+    return [f"{key}: " + listed([f"{field(item)} ({path or 'no page'})" for item, path in items], "; ")] if items else []
 
 
 def _type_line(view: PageView) -> str:
-    as_of = f" ({view.as_of})" if view.as_of else ""
+    as_of = f" ({field(view.as_of)})" if view.as_of else ""
     live = view.standing
-    return (f"type: {view.type or UNTYPED}" + (f"; status: {view.status}{as_of}" if view.status else "")
-            + (f"; superseded by: {live.live_title} ({live.live_path})" if live.live_path else ""))
+    return (f"type: {field(view.type) or UNTYPED}" + (f"; status: {field(view.status)}{as_of}" if view.status else "")
+            + (f"; superseded by: {field(live.live_title)} ({live.live_path})" if live.live_path else ""))
 
 
 def _header(view: PageView) -> list[str]:
     changed = f"{view.changed.date} {view.changed.sha[:12]}" if view.changed else "unknown"
-    sections = listed([f"{s.slug} ({s.heading})" for s in view.sections])
-    return [f"page: {view.path}", f"title: {view.title}", _type_line(view),
+    sections = listed([f"{field(s.slug)} ({field(s.heading)})" for s in view.sections])
+    return [f"page: {view.path}", f"title: {field(view.title)}", _type_line(view),
             *_resolved("explains", view.relations.explains), *_resolved("supersedes", view.relations.supersedes),
-            *([f"paths: {listed(view.relations.paths, '; ')}"] if view.relations.paths else []),
-            f"last changed: {changed}", f"sources: {listed(view.sources, '; ') or 'none'}",
+            *([f"paths: {listed([*map(field, view.relations.paths)], '; ')}"] if view.relations.paths else []),
+            f"last changed: {changed}", f"sources: {listed([*map(field, view.sources)], '; ') or 'none'}",
             f"sections: {sections or 'none'}", *_drift_lines(view.drift)]
 
 
@@ -341,19 +359,25 @@ def _drift_lines(drift: Drift | None) -> list[str]:
 
 def _page_text(text: Sequence[str]) -> tuple[list[str], str]:
     """The text's lines as printed, as many as fit PAGE_LINES and
-    PAGE_CHARS, and what was cut ("" for nothing). A first line that is
-    over PAGE_CHARS by itself is shown up to there."""
+    PAGE_CHARS, and what was cut ("" for nothing). A line that is over
+    PAGE_CHARS by itself is shown as far as the room left goes, so no
+    read of a smaller part is needed to reach it."""
     lines = [quoted(ln) for ln in text]
-    kept = sum(1 for size in accumulate(len(ln) + 1 for ln in lines[:PAGE_LINES]) if size <= PAGE_CHARS)
-    if kept or not lines:
-        return lines[:kept], f"{len(lines) - kept} more lines" if len(lines) > kept else ""
-    rest = f"; {len(lines) - 1} more lines" if len(lines) > 1 else ""
-    return [lines[0][:PAGE_CHARS]], f"a line over {PAGE_CHARS} characters{rest}"
+    sizes = [0, *accumulate(len(ln) + 1 for ln in lines[:PAGE_LINES])]
+    kept = sum(1 for size in sizes[1:] if size <= PAGE_CHARS)
+    rest = len(lines) - kept
+    if not rest:
+        return lines, ""
+    room = PAGE_CHARS - sizes[kept] - 1
+    if kept == PAGE_LINES or len(lines[kept]) < PAGE_CHARS or room < len("| ") + 1:
+        return lines[:kept], _more(rest, "line")
+    after = f"; {_more(rest - 1, 'line')}" if rest > 1 else ""
+    return [*lines[:kept], lines[kept][:room]], f"a line over {PAGE_CHARS} characters{after}"
 
 
 def page(config: Config, commit: Commit, view: PageView) -> ToolResult:
     text, cut = _page_text(view.text)
-    others = listed([s.slug for s in view.sections if s.slug != view.slug])
+    others = listed([field(s.slug) for s in view.sections if s.slug != view.slug])
     lines = [first_line(config, commit), *_header(view), "", *text,
              *([f"cut: {cut}" + (f"; read a section: {others}" if others else "")] if cut else []),
              cite_line(config.cite_key, view.path, view.slug, commit.sha)]
