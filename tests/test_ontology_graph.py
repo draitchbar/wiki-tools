@@ -15,6 +15,8 @@ WIKI = TESTS / "ontology-wiki"
 TEXT = (WIKI / "ontology.md").read_text(encoding="utf-8")
 DATA = json.loads(TEXT.split("```json\n")[1].split("```")[0])
 SUMMARY = "6 types, 5 relations."
+NOTE = ("Note: question `who-decided` leaves out each `decision` page without `decided_by` (optional for the type); fine "
+        "if the question means that.")
 
 
 def document(**changes):
@@ -68,14 +70,15 @@ def test_graph(place, request):
     assert before and place.status() == before
 
 
-@pytest.mark.checks("ontology-graph/draft")
+@pytest.mark.checks("ontology-graph/draft", "ontology-graph/draft-filter-note")
 def test_draft(place):
+    """Drawn, with a note about a question's filter, which stops nothing."""
     draft = place.draft("\ufeff" + document(version=4).replace("\n", "\r\n"))
     (place.root / "ontology.md").unlink()
     r = place.draw("--draft")
     picture = place.pictures / "draft.svg"
     assert (r.rc, r.err) == (0, b"")
-    assert r.out == printed(picture, f"Ontology v4 drawn from {posix(draft)}: {SUMMARY}")
+    assert r.out == printed(picture, f"Ontology v4 drawn from {posix(draft)}: {SUMMARY}", NOTE)
     assert ">Ontology v4, draft</text>" in picture.read_text(encoding="utf-8")
     assert place.files() == ["draft.svg"] and [p.name for p in place.drafts.iterdir()] == ["draft.md"]
 
@@ -215,4 +218,4 @@ def test_url_git_bash_home(tmp_path, cli, monkeypatch):
     r = cli("ontology", "graph", "--draft", cwd=place.root, env={"HOME": given})
     assert (r.rc, r.err) == (0, b"")
     assert r.out == printed(place.pictures / "draft.svg", f"Ontology v3 drawn from {given}/.cache/wiki-sources/wiki/"
-                            f"_ontology/draft.md: {SUMMARY}")
+                            f"_ontology/draft.md: {SUMMARY}", NOTE)

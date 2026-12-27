@@ -42,7 +42,7 @@ WC_ENTRY = "wiki_context"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_graph_model", "ontology_graph_view",
+    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_check_view", "ontology_filters", "ontology_graph_model", "ontology_graph_view",
              "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
              "ontology_rules", "query_view", "wiki_check_model", "wiki_check_view", "wikitext"},
     "contract": {"contract"},
