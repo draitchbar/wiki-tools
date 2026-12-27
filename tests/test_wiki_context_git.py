@@ -135,11 +135,13 @@ def test_snapshot_parity(reads, built_wiki, name):  # noqa: F811
 
 @pytest.mark.checks("wc-git/served-set")
 def test_served_set(reads):
-    """The raw tree git gave at C2 holds the symlink entry and the text file
-    under wiki/; the served set holds neither, nor any NOT_SERVED path."""
+    """The raw tree git gave at C2 holds the symlink entry, the text file and
+    the page whose path holds a newline, under wiki/; the served set holds
+    none of them, nor any NOT_SERVED path."""
     ls_tree = [ran.out for argv, ran in reads.calls if "ls-tree" in argv][-1]
     modes = {path: mode for mode, _, path in wc_git._tree(ls_tree)[0]}
     assert modes["wiki/link.md"] == SYMLINK and "wiki/notes.txt" in modes
+    assert modes["wiki/new\nline.md"] == "100644"
     assert not set(NOT_SERVED) & set(reads.snaps["C2"].pages)
     assert "wiki/topics/unresolved.md" in reads.snaps["C2"].pages  # mode 100755
 
@@ -191,11 +193,13 @@ def test_snapshot_unknown_commit(clone, built_wiki):  # noqa: F811
 @pytest.mark.checks("wc-git/work-tree-not-read")
 def test_work_tree_not_read(wiki_copy):  # noqa: F811
     """A dirty edit and an uncommitted (staged) page in the work tree are not
-    seen: the committed text is."""
+    seen: the committed text is. (The index from HEAD, a mixed reset: the
+    story's newline path can't be checked out on Windows.)"""
     d = wiki_copy.path
-    git(d, "reset", "-q", "--hard")
+    git(d, "reset", "-q")
     billing = d / "wiki/components/billing.md"
-    assert billing.read_bytes() == PAGES_C2["wiki/components/billing.md"].encode()
+    billing.parent.mkdir(parents=True)
+    (d / "wiki/topics").mkdir()
     billing.write_text("---\ntype: component\ntitle: Dirty\n---\nEdited, not committed.\n", encoding="utf-8")
     (d / "wiki/topics/draft.md").write_text("# Draft\n\nNot committed.\n", encoding="utf-8")
     git(d, "add", "wiki/topics/draft.md")
@@ -373,6 +377,48 @@ def test_timeout(built_wiki, monkeypatch):  # noqa: F811
     assert wc_git.open_clone(config(built_wiki)) == wc_pages.ToolError("git rev-parse took over 10 s")
 
 
+@pytest.mark.checks("wc-git/failure-git-not-started")
+def test_git_not_started(built_wiki, monkeypatch):  # noqa: F811
+    """A git that can't be started is its own error, never a bad ref or a
+    commit not in the clone (which drift would print as deleted)."""
+    def gone(argv, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory")
+    monkeypatch.setattr(wc_git.subprocess, "run", gone)
+    c = wc_git.Clone(config(built_wiki), "/srv/no/git")
+    c2 = built_wiki.shas["C2"]
+    for rev, sub in (("HEAD", "log"), (c2[:7], "log")):
+        assert c.resolve(rev) == wc_pages.ToolError(f"git {sub} could not be started", detail="No such file or directory")
+    assert c.snapshot(wc_pages.Commit(c2, "2026-02-20")) == wc_pages.ToolError(
+        "git ls-tree could not be started", detail="No such file or directory")
+    assert c.is_ancestor(built_wiki.shas["C1"], c2) is False and c.pushed(c2) is False
+    assert c.last_changed(c2, "wiki/components/billing.md") is None
+    assert wc_git.open_clone(config(built_wiki)).message == "git rev-parse could not be started"
+
+
+def canned(batch):
+    """A _run that answers ls-tree with one page and cat-file with batch."""
+    def run(argv, data=None):
+        if "ls-tree" in argv:
+            return wc_git.Ran(0, b"100644 blob " + b"f0" * 20 + b"\twiki/a.md\0", b"")
+        assert "cat-file" in argv and data == b"f0" * 20 + b"\n"
+        return wc_git.Ran(0, batch, b"")
+    return run
+
+
+@pytest.mark.parametrize("batch,message", [
+    p("cat-file-missing", b"f0" * 20 + b" missing\n",
+      "blob f0f0f0f0f0f0 of wiki/a.md is missing from this clone (a partial clone?)"),
+    p("cat-file-odd", b"f0" * 20 + b" blob x\n", "git cat-file gave output this server can't read"),
+    p("cat-file-short", b"", "git cat-file gave output this server can't read"),
+])
+def test_cat_file_answers(monkeypatch, batch, message):
+    """A blob the clone lacks (cat-file says missing, exit 0) or output that
+    can't be read: one line, no folder."""
+    monkeypatch.setattr(wc_git, "_run", canned(batch))
+    c = wc_git.Clone(wc_pages.Config(folder="/srv/wikis/" + WIKI_NAME), "git")
+    assert c.snapshot(wc_pages.Commit("e5" * 20, "2026-01-01")) == wc_pages.ToolError(message)
+
+
 @pytest.mark.checks("wc-git/git-error-text")
 def test_git_error_text():
     got = wc_git.git_error("cat-file", wc_git.Ran(128, b"", b"fatal: bad object\nmore\n"))
@@ -405,3 +451,4 @@ def test_clean_env(monkeypatch):
     assert "GIT_DIR" not in env and "git_index_file" not in env and "MSYS2_ARG_CONV_EXCL" not in env
     assert env["GIT_SSL_CAINFO"] == "/srv/ca.pem" and env["HTTPS_PROXY"] == "http://proxy.invalid"
     assert (env["GIT_TERMINAL_PROMPT"], env["GIT_NO_REPLACE_OBJECTS"], env["GIT_OPTIONAL_LOCKS"]) == ("0", "1", "0")
+    assert env["GIT_NO_LAZY_FETCH"] == "1"  # a partial clone's missing blob: an error, not a fetch
