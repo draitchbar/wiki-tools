@@ -210,6 +210,8 @@ def test_skill_merged_bind():
     assert "without asking when all" in unasked and "`mcp__claude_ai_…`" in unasked and "`mcp__plugin_…`" in unasked
     assert "no MCP item for Claude Code" in asked and "a plain `mcp:` item" in asked
     assert "Wiki guard: active (<commit>)" in text
+    copies = text[text.index("2. **The plugin copies:**"):text.index("3. **The commit line**")]
+    assert "If the header says `unknown`, say instead" in copies and "can't be told" in copies
     assert "claude plugin marketplace update wiki-tools" in text
     assert "claude plugin update wiki@wiki-tools --scope project" in text
     assert "copilot plugin marketplace update wiki-tools" in text

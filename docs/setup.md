@@ -100,8 +100,10 @@ No such lines means the plugin didn't load, so the guard isn't running. Otherwis
 | Plugin root | Commit shown | Which copy it is |
 |---|---|---|
 | under `~/.claude/plugins/cache/` | when the folder is named after one, else `unknown` | Claude Code's |
-| under `~/.copilot/installed-plugins/` | `unknown` | Copilot's own, installed from GitHub |
+| under `~/.copilot/installed-plugins/` | `unknown, installed <date> by Copilot's record`, or `unknown` when no date is found | Copilot's own, installed from GitHub |
 | a clone's `plugins/wiki/` | the clone's | the clone |
+
+The date shows roughly how old Copilot's copy is. It comes from Copilot's own `config.json`, and it isn't known whether an update changes it. If in doubt, [update the plugin](#update-the-plugin).
 
 ## Git and GitHub
 
