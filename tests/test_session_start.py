@@ -191,6 +191,64 @@ def test_commit_folder(name, want, tmp_path):
     assert session_start.commit(posix(tmp_path / name)) == want
 
 
+def record(at='"2026-12-06T09:30:00.000Z"', marketplace="wiki-tools", name="wiki"):
+    """One installedPlugins entry of Copilot's config.json, as JSON text."""
+    return '{"name": "%s", "marketplace": "%s", "source_sha": "%s", "installed_at": %s}' % (
+        name, marketplace, "0" * 64, at)
+
+
+def config(*entries):
+    return '{"installedPlugins": [%s]}' % ", ".join(entries)
+
+
+@pytest.mark.parametrize("text,want", [
+    pytest.param(config(record()), "2026-12-06", id="session-start/installed-day"),
+    pytest.param("// Managed by Copilot\n  // \"x\"\n" + config(record()), "2026-12-06",
+                 id="session-start/installed-day-comments"),
+    pytest.param(config("3", record('"2026-01-01"', marketplace="other"), record('"2026-01-02"', name="other"),
+                        record('"2026-12-06"')), "2026-12-06", id="session-start/installed-day-other-entries"),
+    pytest.param(config(record(), record('"2026-01-01"')), "", id="session-start/installed-day-two-entries"),
+    pytest.param(config(record(marketplace="other")), "", id="session-start/installed-day-no-entry"),
+    pytest.param(config('{"name": "wiki", "marketplace": "wiki-tools"}'), "", id="session-start/installed-day-absent"),
+    pytest.param(config(record("1796549400000")), "", id="session-start/installed-day-number"),
+    pytest.param(config(record('"yesterday"')), "", id="session-start/installed-day-not-a-date"),
+    pytest.param('{"installedPlugins": {"wiki": 1}}', "", id="session-start/installed-day-not-a-list"),
+    pytest.param("[]", "", id="session-start/installed-day-not-an-object"),
+    pytest.param("{", "", id="session-start/installed-day-broken-json"),
+    pytest.param("[" * 200000, "", id="session-start/installed-day-too-deep"),
+])
+def test_installed_day(text, want):
+    """Only one entry with an ISO date gives a day; any surprise gives none."""
+    assert session_start.installed_day(text, "wiki-tools", "wiki") == want
+
+
+@pytest.mark.parametrize("data,want", [
+    pytest.param(config(record()).encode(), "unknown, installed 2026-12-06 by Copilot's record",
+                 id="session-start/version-copilot"),
+    pytest.param(b"\xef\xbb\xbf" + config(record()).encode(), "unknown, installed 2026-12-06 by Copilot's record",
+                 id="session-start/version-copilot-bom"),
+    pytest.param(b"{}", "unknown", id="session-start/version-copilot-no-record"),
+    pytest.param(b"\xff\xfe{", "unknown", id="session-start/version-copilot-not-utf8"),
+    pytest.param(None, "unknown", id="session-start/version-copilot-no-config"),
+])
+def test_version_copilot(data, want, tmp_path):
+    """Copilot's own copy: the config.json of the home the copy is in."""
+    copy = tmp_path / "home" / "installed-plugins" / "wiki-tools" / "wiki"
+    copy.mkdir(parents=True)
+    if data is not None:
+        write(tmp_path / "home" / "config.json", data)
+    assert session_start.header(posix(copy)).split("\n")[0] == "Wiki guard: active (%s)" % want
+
+
+@pytest.mark.checks("session-start/version-commit-known")
+def test_version_commit_known(tmp_path):
+    """A known commit is shown alone, whatever Copilot recorded."""
+    copy = tmp_path / "installed-plugins" / "wiki-tools" / "0123456789ab"
+    copy.mkdir(parents=True)
+    write(tmp_path / "config.json", config(record(name="0123456789ab")))
+    assert session_start.version(posix(copy)) == "0123456789ab"
+
+
 @pytest.mark.checks("session-start/commit-no-git-dir")
 def test_commit_no_git_dir(tmp_path, monkeypatch):
     """plugins/wiki without .git above: git never runs (V14, as the guard's

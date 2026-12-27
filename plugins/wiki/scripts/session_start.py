@@ -28,7 +28,12 @@ possible. <commit>: `git --git-dir=<clone>/.git rev-parse --short=12
 HEAD` when the plugin is a clone's plugins/wiki and the clone has .git
 (as the guard's protected clone; that .git only, never a repository
 further up); else the plugin folder's name when it is 7-40 hex digits (an
-install folder); else `unknown`. Never fails.
+install folder); else `unknown`, for Copilot CLI's own copy
+(<home>/installed-plugins/<marketplace>/<plugin>) followed by the
+`installed_at` day of its entry in Copilot's <home>/config.json:
+`unknown, installed <YYYY-MM-DD> by Copilot's record`. That file's shape is
+only partly known, so anything unexpected in it leaves plain `unknown`.
+Never fails.
 
 The hooks run on every start, resume, /clear and compaction, so a wiki
 needs no CLAUDE.md import and no fixed clone path. Claude Code caps each
@@ -66,6 +71,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from datetime import datetime
 
 # The plugin folder, forward slashes.
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
@@ -77,6 +83,8 @@ ARGUMENTS = ("Arguments: plain words or '<text>' (letters, digits, space, _ . , 
              "passed as '@<path>'.")
 _HEX = re.compile(r"[0-9a-fA-F]{7,40}")
 _CLONE_TAIL = "/plugins/wiki"
+_COPILOT_COPY = re.compile(r"(.+)/installed-plugins/([^/]+)/([^/]+)")
+_COMMENT_LINE = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
 # The guard takes a call form's root on Windows only as a drive path.
 _DRIVE = re.compile(r"[A-Za-z]:/")
 # Quote marks PowerShell reads as quotes besides ' (the call form's own
@@ -111,10 +119,43 @@ def commit(plugin: str) -> str:
     return name if _HEX.fullmatch(name) else "unknown"
 
 
+def installed_day(config: str, marketplace: str, name: str) -> str:
+    """The day (YYYY-MM-DD) Copilot's config.json text records for the
+    plugin's install; "" unless exactly one entry names it, with an ISO
+    date."""
+    try:
+        data = json.loads(_COMMENT_LINE.sub("", config))
+        entries = data.get("installedPlugins") if isinstance(data, dict) else None
+        found = [e.get("installed_at") for e in (entries if isinstance(entries, list) else [])
+                 if isinstance(e, dict) and (e.get("marketplace"), e.get("name")) == (marketplace, name)]
+        if len(found) != 1 or not isinstance(found[0], str):
+            return ""
+        return datetime.fromisoformat(found[0]).date().isoformat()
+    except (ValueError, RecursionError):
+        return ""
+
+
+def version(plugin: str) -> str:
+    """What the marker line shows: the commit, or `unknown` with the
+    install day where Copilot's record gives one; never fails."""
+    known = commit(plugin)
+    if known != "unknown":
+        return known
+    try:
+        copy = _COPILOT_COPY.fullmatch(os.path.realpath(plugin).replace("\\", "/"))
+        if not copy:
+            return known
+        with open(copy[1] + "/config.json", encoding="utf-8-sig") as f:
+            day = installed_day(f.read(), copy[2], copy[3])
+    except (OSError, ValueError):
+        return known
+    return "%s, installed %s by Copilot's record" % (known, day) if day else known
+
+
 def header(plugin: str) -> str:
     """The context header that opens wiki-conventions."""
     py = "py -3" if os.name == "nt" else "python3"
-    lines = ["Wiki guard: active (%s)" % commit(plugin)]
+    lines = ["Wiki guard: active (%s)" % version(plugin)]
     if unquotable(plugin):
         shown = "".join(c if unicodedata.category(c) != "Cc" else "?" for c in plugin)
         lines += ["Plugin root: %s   (written {plugin} in skills)" % shown,

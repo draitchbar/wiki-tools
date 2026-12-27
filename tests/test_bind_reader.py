@@ -206,6 +206,8 @@ def test_skill_merged_bind():
     assert "**The other client's items stay.**" in text
     assert "recommending `@copilot`" in text and "drop `@copilot`" in text
     assert "Wiki guard: active (<commit>)" in text
+    copies = text[text.index("2. **The plugin copies:**"):text.index("3. **The commit line**")]
+    assert "If the header says `unknown`, say instead" in copies and "can't be told" in copies
     assert "claude plugin marketplace update wiki-tools" in text
     assert "claude plugin update wiki@wiki-tools --scope project" in text
     assert "copilot plugin marketplace update wiki-tools" in text
