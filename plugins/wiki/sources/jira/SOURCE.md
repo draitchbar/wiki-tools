@@ -49,7 +49,7 @@ The operations used below:
 - **find project** (recommended): whether a project key is visible to the user;
 - **search** (required): the issues a JQL query matches, in the query's order, with only the fields asked for (at least key, `summary` and `updated`), following the reader's paging to the last page;
 - **count** (optional): the number of issues a JQL query matches;
-- **read issue** (required): one issue by key, with the fields asked for (Jira field ids, custom fields included) and the description as Markdown or plain text. It must not mark the issue as viewed by the user (Jira's "recently viewed"): pass the reader's option for that if it has one;
+- **read issue** (required): one issue by key, with the fields asked for (Jira field ids, custom fields included) and the description as Markdown or plain text. It must not mark the issue as viewed by the user (Jira's "recently viewed"): pass the reader's option for that if it has one. Every call uses the reader's read options from the instance's `## Reader` notes, since a reader's default view can drop fields;
 - **list comments** (required): an issue's comments, newest first, with paging;
 - **list remote links** (recommended): the Confluence pages and URLs attached to an issue (its Web links), not issue-to-issue links.
 

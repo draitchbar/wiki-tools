@@ -43,7 +43,7 @@ Run `{wiki} sources list`.
 1. `all` takes no filter: if anything follows it, stop and say so (a filter belongs to one source: `/wiki:ingest <key> <filter>`).
 2. Run `{wiki} sources due`. It lists the due sources (last checked before today, oldest first; `raw` only when there is something new in `raw/`), and those not due or skipped, with the reason: research sources, sources at `never` (first ingest), with **Check needed**, invalid or not available on this platform or in this session (no reader in this session, e.g. a local command in a cloud session; no root on this machine), manual keys. Show the user the list. If no source is due, report that and stop. If the list opens with `Cloud sessions are off for this wiki`, this is a cloud session in a wiki that isn't set up for it: every source is skipped; report that line and stop (the user turns cloud sessions on in a local session).
 3. Ingest each due source in the order listed, from step 3 of **Before you start** on, with its own commit. Questions (step 7) and a data-model proposal are asked as for a single key (unattended: deferred).
-4. **Nothing new**: when **List new** finds no items, update the state as **State** says, add a history row `nothing new`, and commit it as `Ingest <key>: nothing new` (so the source isn't due again tomorrow).
+4. A source with nothing new: as **Reading the material**, **Nothing new**, says.
 5. **A source fails** where a single key would "stop and show the user the message" (a `show` refusal, a wrapper refusal, an unreachable reader, a failed probe, **Check needed** after all):
    - if you haven't written any file for it yet, note the failure with the message and go on with the next source;
    - if you have (pages, `wiki/index.md`, `wiki/log.md`, the sync-log), stop the whole run: the next source's commit would take in those edits. Report the uncommitted paths.
@@ -114,6 +114,8 @@ Never edit the shared files in `{plugin}/schema/`; suggest changes to them for a
 5. If a wrapper refuses (outside roots, syntax check, unknown op), stop and show the user the message. Don't try another route.
 
 **raw**: new or changed files in `raw/` that aren't listed in `raw/sync-log.md`'s history, leaving out `raw/state/` and `raw/sync-log.md` (scripts write them). Read them with the same core rules.
+
+**Nothing new** (a single key or `all`, attended or not): when the listing (for `raw`, the check for new files) leaves no item to ingest, write no pages and no `wiki/log.md` entry. Do the contract's **Mark ingested** step, if it has one, update the state as **State** says, add a history row `nothing new`, and commit as `Ingest <key>: nothing new` (so the source isn't due again tomorrow). After a filter, only report that it found nothing and change nothing (no **Mark ingested**, state, history row or commit): the rest of the source wasn't looked at.
 
 ## Writing pages
 - For a source (not `raw`), read **Resolve citation** before writing, unless already read: `{wiki} sources contract <type> --section 'Resolve citation'`.
