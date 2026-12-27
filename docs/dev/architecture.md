@@ -86,7 +86,7 @@ Hooks, skills, contracts and the user start the plugin's code one way ([decision
 
 `<py>` is `py -3` on Windows and `python3` elsewhere; the hooks look for no other Python. One form gives the same arguments in bash, Git Bash and PowerShell, and lets the guard recognise a call exactly ([guard-internals.md](guard-internals.md#how-the-guard-works), "The call form").
 
-Python 3.10 is past its end of life, hence 3.11. Rejected in [decision 4](../adr.md): PowerShell (a second implementation); `.sh` launchers beside `wiki.py` (two forms of every call to guard and test).
+Python 3.10 is past its end of life, hence 3.11. Rejected: PowerShell (a second implementation); `.sh` launchers beside `wiki.py` (two forms of every call to guard and test).
 
 - **The plugin's modules** run in `wiki.py`'s own process. It checks the Python version first; on an older Python the guard hook refuses the call and names the version needed.
 - **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
