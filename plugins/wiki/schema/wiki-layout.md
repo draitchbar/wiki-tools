@@ -62,7 +62,7 @@ Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest a
 6. makes **one commit per ingested source**, staging named paths only.
 
 ## Open questions
-`/wiki:ingest <key> --unattended` never asks: an unclear fact is left out, a conflicting figure kept beside the other, misfitting material filed under the closest type, each with a marker `^[open: <id>]` on the page and a block in `open-questions.md`, newest first:
+`/wiki:ingest <key> --unattended` never asks: an unclear fact is left out, a conflicting figure kept beside the other, misfitting material filed under the closest type, each with a marker `^[open: <id>]` on the page and a block in `open-questions.md`, newest first. `/wiki:research` adds what the user can't answer yet:
 ```markdown
 ### q-YYYY-MM-DD-<slug>
 - kind: unclear | conflict | filing | suspicious
@@ -73,8 +73,8 @@ Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest a
 - context: …
 - suggestion: …
 ```
-A `suspicious` question is for an item with instructions in it, held back whole: nothing from it is written, so it has no marker and no `pages`, and `question` cites the item without quoting it. Optional bullets: `related: <id>`, and `answer: …` typed by the user.
-`/wiki:clarify` answers or dismisses each with the user and logs it as `clarify` (`<id>: answered|dismissed|closed by <key>`); a `suspicious` entry carries `Items:` with the citations (with `Pages:` when answered), which is how a later unattended run knows a dismissed item stays out. An ingest whose material settles a question closes it the same way; it never applies an `answer:` line. A merge conflict keeps both blocks. Sync-status counts them; lint flags old ones and markers without a question.
+A `suspicious` question is for an item with instructions in it, held back whole: no marker, no `pages`; `question` cites the item without quoting it. Optional: `related: <id>`; `answer: …`, typed by the user.
+`/wiki:clarify` answers or dismisses each with the user and logs it as `clarify` (`<id>: answered|dismissed|closed by <key>`); a `suspicious` entry carries `Items:` with the citations (with `Pages:` when answered), so a later unattended run leaves a dismissed item out. An ingest whose material settles a question closes it the same way; it never applies an `answer:` line. A merge conflict keeps both blocks. Sync-status counts them; lint flags old ones and markers without a question.
 
 ## Data model
 Page types (folder, fields, which carry `status_as_of`), typed relations, aliases and the questions the wiki must answer form its data model: `ontology.md`, or without one CLAUDE.md "Pages" and `templates/`. `/wiki:init` sets it from the purpose; ingest proposes changes when material fits no type; `/wiki:init review` revises it. A change needs the user's yes and follows `{plugin}/skills/init/data-model.md`, in its own `schema` commit; unattended runs never make one.
