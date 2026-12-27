@@ -258,8 +258,12 @@ def _ref_sha(gitdir, ref):
 def commit_wiki(d):
     """Build the story as a git repository in folder d; name -> commit sha."""
     git(d, "init", "-q")
-    subprocess.run(["git", "-C", str(d), "fast-import", "--quiet"], input=stream(),
-                   stdout=subprocess.DEVNULL, check=True)
+    # Git for Windows refuses a control character in a path (the NOT_SERVED
+    # newline page) while protectNTFS is on; the server only reads trees.
+    git(d, "config", "core.protectNTFS", "false")
+    done = subprocess.run(["git", "-C", str(d), "fast-import", "--quiet"], input=stream(),
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
     gitdir = d / ".git"
     return {"C1": _ref_sha(gitdir, "refs/remotes/origin/main"), "side": _ref_sha(gitdir, "refs/heads/side"),
             "C2": _ref_sha(gitdir, "refs/heads/main"), "no-wiki": _ref_sha(gitdir, "refs/heads/no-wiki")}
