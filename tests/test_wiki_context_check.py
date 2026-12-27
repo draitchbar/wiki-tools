@@ -42,22 +42,13 @@ def text(built, data):
 
 @pytest.mark.checks("wiki-context/check-head")
 def test_check_head(built_wiki):  # noqa: F811
+    """HEAD through a real Clone; the report's exact text is
+    test_wiki_context_core.py's."""
     r = check("--wiki", posix(built_wiki.path))
     assert (r.rc, r.err) == (0, b""), r
-    assert text(built_wiki, r.out) == (
-        "wiki: @WIKI@\n"
-        "ref: HEAD at %s (2026-02-20)\n"
-        "pages: 24 (component 6, decision 11, topic 4, untyped 3)\n"
-        "shape problems: 8\n"
-        "  wiki/components/bad-paths.md: paths item \"../up\" refused: has a '.' or '..' segment\n"
-        "  wiki/components/no-shape.md: component without paths\n"
-        "  wiki/components/no-shape.md: component without ## Pitfalls\n"
-        "  wiki/decisions/no-status.md: decision without explains\n"
-        "  wiki/decisions/no-status.md: decision without status\n"
-        "  wiki/topics/broken-frontmatter.md: frontmatter not read: no closing ---\n"
-        "  wiki/topics/unresolved.md:3: link [[nowhere]] resolves to no page\n"
-        "  duplicate page slug billing: wiki/components/billing.md, wiki/other/billing.md\n"
-    ) % built_wiki.shas["C2"][:12]
+    assert text(built_wiki, r.out).splitlines()[:4] == [
+        "wiki: @WIKI@", "ref: HEAD at %s (2026-02-20)" % built_wiki.shas["C2"][:12],
+        "pages: 24 (component 6, decision 11, topic 4, untyped 3)", "shape problems: 8"]
 
 
 @pytest.mark.checks("wiki-context/check-ref")

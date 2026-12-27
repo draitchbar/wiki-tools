@@ -337,6 +337,30 @@ def test_normal_path(arg, want):
         assert got == want
 
 
+@pytest.mark.checks("wc-pages/one-line")
+def test_one_line():
+    assert wc_pages.one_line("a\nb\rc\td\x00e\x7ff\x85g\x9fh\u2028i\u2029j") == (
+        "a\\x0ab\\x0dc\\x09d\\x00e\\x7ff\\x85g\\x9fh\\u2028i\\u2029j")
+    kept = "plain \u00e9 \u0939\u093f \u00a0\u200b\u00ad \\x0a | \U0001f600"
+    assert wc_pages.one_line(kept) == kept and wc_pages.one_line(wc_pages.one_line("a\nb")) == "a\\x0ab"
+
+
+@pytest.mark.parametrize("arg,why", [
+    p("refusal-none", "wiki\\a.md", ""),
+    p("refusal-dot-slash", "./wiki/a.md", ""),
+    p("refusal-empty", "./", "empty"),
+    p("refusal-absolute", "/a", "absolute"),
+    p("refusal-drive", "C:\\a", "a drive"),
+    p("refusal-dots", "a/../b", "has a '.' or '..' segment"),
+    p("refusal-control", "a\tb", "has a control character"),
+])
+def test_refusal_reason(arg, why):
+    """normal_path's reason, by itself: what check and the roots rule say."""
+    assert wc_pages.refusal_reason(arg) == why
+    refused = wc_pages.normal_path(arg)
+    assert (refused.message == 'path "%s" refused: %s' % (wc_pages.one_line(arg), why)) if why else isinstance(refused, str)
+
+
 @pytest.mark.parametrize("mode,kind,path,is_served", [
     p("served-regular", "100644", "blob", "wiki/x.md", True),
     p("served-executable", "100755", "blob", "wiki/a/b.md", True),
