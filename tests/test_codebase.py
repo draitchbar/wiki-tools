@@ -106,10 +106,6 @@ def story(ctx):
     o, rc = cbn("code", "show", c1, "app/src/A.java#L2-L3", "L1-L2")
     eq("codebase/show-hash-and-range", "codebase: 'app/src/A.java#L2-L3' is not a file at %s (a folder? use ls).\n|1"
        % s1, "%s|%d" % (o, rc))
-    eq("codebase/show-two-ranges", "codebase: 'show' takes one range (Lx-Ly or two line numbers), then C<n> or nothing."
-       "\n|1", "%s|%d" % cbn("code", "show", c1, "app/src/A.java", "1", "2", "3"))
-    eq("codebase/show-c-zero", "codebase: 'C0': characters are counted from C1.\n|1",
-       "%s|%d" % cbn("code", "show", c1, "app/src/A.java", "C0"))
     o, rc = cbn("code", "show", "ref", "-n", "app/src/A.java")
     eq("codebase/refuse-show-flag", "codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or "
        "as two numbers, or on it as '<path>#Lx-Ly'; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
@@ -478,26 +474,52 @@ def test_whole(body, x, c, room, rows, rest):
 @pytest.mark.checks("codebase/show-long-lines")
 def test_show_long_lines(ctx):
     """show cuts at 300 characters; C<n> prints the rest, in parts of
-    20,000 characters whose last line names the next call."""
-    repo_ = ctx.cb / "long"
-    git(ctx.cb, "init", "-q", "long")
+    20,000 characters whose last line names the next call. On a branch of
+    its own, made by one process, and one Repo (process_starts.py)."""
     text = "æ€🙂x" * 11000
-    write(repo_ / "p.md", "one\n%s\nthree\n" % text)
-    git(repo_, "add", "-A")
-    git(repo_, "commit", "-qm", "long lines")
-    sha = rev(repo_)[:12]
-    write(ctx.inst / "long.md", "---\nkey: long\ntype: codebase\nroots:\n  - %s\nref: %s\n---\n" % (posix(repo_), rev(repo_)))
-    head = "p.md#%s @" + sha + " (3 lines in the file)%s\n"
-    more = "(more, at most 20000 characters per call: show ref p.md L2-L3 C%d)\n"
-    want = {("p.md", "L2"): head % ("L2-L2", "") + "     2  %s …\n(more: show ref p.md L3-L3)\n" % text[:300],
-            ("p.md#L2", "C43991"): head % ("L2-L2", ", from character 43991") + "     2  %s\n(more: show ref p.md L3-L3 C1)\n"
-            % text[43990:],
-            ("p.md", "C1"): head % ("L1-L3", "") + "     1  one\n     2  %s …\n" % text[:19997] + more % 19998,
-            ("p.md", "2", "3", "C19998"): head % ("L2-L3", ", from character 19998") + "     2  %s …\n" % text[19997:39997]
-            + more % 39998,
-            ("p.md", "L2-L3", "C39998"): head % ("L2-L3", ", from character 39998") + "     2  %s\n     3  three\n" % text[39997:]}
-    assert {a: ctx.cbn("long", "show", "ref", *a) for a in want} == {a: (o, 0) for a, o in want.items()}
-    assert ctx.cbn("long", "show", "ref", "p.md", "L1", "C4") == ("codebase: L1 of 'p.md' has only 3 characters.\n", 1)
+    blob = ("one\n%s\nthree\n" % text).encode()
+    subprocess.run(["git", "-C", str(ctx.clone), "fast-import", "--quiet"], check=True, input=(
+        b"commit refs/heads/long\ncommitter T <t@example.com> 1700000000 +0000\ndata 1\nc\n"
+        b"M 100644 inline p.md\ndata %d\n%s\n" % (len(blob), blob)))
+    r = repo(ctx)
+
+    def show(*args):
+        o, rc = ctx.call(lambda _: wrapperlib.main("codebase", lambda _: cb_git.op_show(r, ["long", *args]), []), [])
+        return re.sub(r"@[0-9a-f]{12} ", "@SHA ", o, count=1), rc
+
+    head = "p.md#%s @SHA (3 lines in the file)%s\n"
+    assert show("p.md", "L2") == (head % ("L2-L2", "") + "     2  %s …\n(more: show long p.md L3-L3)\n" % text[:300], 0)
+    assert show("p.md#L2-L3", "C19998") == (
+        head % ("L2-L3", ", from character 19998") + "     2  %s …\n(more, at most 20000 characters per call: show "
+        "long p.md L2-L3 C39998)\n" % text[19997:39997], 0)
+    assert show("p.md", "2", "2", "C39998") == (
+        head % ("L2-L2", ", from character 39998") + "     2  %s\n(more: show long p.md L3-L3 C1)\n" % text[39997:], 0)
+    assert show("p.md", "L1", "C4") == ("codebase: L1 of 'p.md' has only 3 characters.\n", 1)
+
+
+@pytest.mark.checks("codebase/show-takes-five")
+def test_show_takes_five():
+    """<rev>, the path, two numbers and C<n> pass the count."""
+    five = ["ref", "p", "1", "2", "C1"]
+    cb_git._counts("show", five, five)
+    with pytest.raises(wrapperlib.Refused):
+        cb_git._counts("show", [*five, "x"], [*five, "x"])
+
+
+@pytest.mark.parametrize("args, want", [
+    pytest.param(["p", "C1"], ("p", "", 1), id="codebase/show-args-c-alone"),
+    pytest.param(["C1"], ("C1", "", 0), id="codebase/show-args-path-named-c1"),
+    pytest.param(["p", "1", "2", "3"], "'show' takes one range (Lx-Ly or two line numbers), then C<n> or nothing.",
+                 id="codebase/show-args-two-ranges"),
+    pytest.param(["p", "C0"], "'C0': characters are counted from C1.", id="codebase/show-args-c-zero"),
+])
+def test_show_args(args, want):
+    if isinstance(want, tuple):
+        assert cb_git._show_args(args) == want
+    else:
+        with pytest.raises(wrapperlib.Refused) as e:
+            cb_git._show_args(args)
+        assert str(e.value) == want
 
 
 @pytest.mark.checks("codebase/git-exe-only")
