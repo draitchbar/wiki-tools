@@ -72,9 +72,11 @@ def _duplicates(paths: tuple[str, ...]) -> list[str]:
 
 
 def problems(snapshot: Snapshot) -> tuple[str, ...]:
-    """Every shape problem, pages by path, the duplicate stems last."""
+    """Every shape problem, pages by path, the duplicate stems last;
+    ontology.md is the data model, no page, so it has none."""
     wiki = wc_queries.wiki_of(snapshot)
-    return (*(line for page in wiki.ordered() for line in _page_problems(page, wiki.resolve)),
+    pages = (page for page in wiki.ordered() if page.path != ONTOLOGY)
+    return (*(line for page in pages for line in _page_problems(page, wiki.resolve)),
             *_duplicates(byte_order(snapshot.pages)))
 
 

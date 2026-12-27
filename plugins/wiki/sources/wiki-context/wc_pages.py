@@ -466,7 +466,7 @@ def _first_by(pages: Sequence[Page], names: Callable[[Page], Iterable[str]]) -> 
 
 def resolver(snapshot: Snapshot) -> Callable[[str], str | None]:
     """resolve_link for many targets in one snapshot: its indexes built once."""
-    pages = [snapshot.pages[p] for p in byte_order(snapshot.pages)]
+    pages = [snapshot.pages[p] for p in sorted(byte_order(snapshot.pages), key=lambda p: p == ONTOLOGY)]
     by_path = _first_by(pages, lambda p: (p.path.removeprefix("wiki/").removesuffix(".md"),))
     tiers = (_first_by(pages, lambda p: (_stem(p.path),)), _first_by(pages, lambda p: (p.title,)),
              _first_by(pages, lambda p: p.aliases))
@@ -476,6 +476,8 @@ def resolver(snapshot: Snapshot) -> Callable[[str], str | None]:
 
     def resolve(target: str) -> str | None:
         name = target.strip(_SP).casefold()
+        if _UP.sub("", name) == ONTOLOGY and ONTOLOGY in snapshot.pages:
+            return ONTOLOGY
         if "/" not in name:
             return by_name(name)
         wanted = _UP.sub("", name).removeprefix("wiki/").removesuffix(".md")
@@ -487,5 +489,7 @@ def resolver(snapshot: Snapshot) -> Callable[[str], str | None]:
 def resolve_link(target: str, snapshot: Snapshot) -> str | None:
     """The served path a link target names, or None: a target with `/` by
     its path below wiki/ (else its last segment); one without by stem, then
-    title, then alias, casefolded; of several, the first in byte order."""
+    title, then alias, casefolded; of several, the first in byte order.
+    ontology.md is the data model, no page: any wiki page comes before it
+    in each of these, and `ontology.md` itself names it."""
     return resolver(snapshot)(target)

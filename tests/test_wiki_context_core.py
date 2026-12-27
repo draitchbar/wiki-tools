@@ -1288,6 +1288,19 @@ def test_check_ontology_not_a_page():
     assert lines(wc_queries.read_page(ctx(source), "ontology.md"))[1] == "page: ontology.md"
 
 
+@pytest.mark.checks("wiki-context/ontology-loses-to-a-page")
+def test_ontology_loses_to_a_page():
+    """A link names a wiki page before ontology.md, the data model; check
+    leaves ontology.md's own links alone."""
+    source = local_wiki({
+        "ontology.md": "# Ontology\n\nSee [[nowhere]] and [[ontology]].\n",
+        "wiki/ontology.md": "# About the ontology\n",
+        "wiki/d.md": decision("D", 'explains: ["[[ontology]]"]\nstatus: current\n',
+                              "See [[wiki/ontology]] and [[ontology.md]].\n")})
+    assert lines(read("wiki/d.md", source=source))[4] == "explains: [[ontology]] (wiki/ontology.md)"
+    assert wc_check.check(source, source.config).problems == ()
+
+
 # --- the result's shape ----------------------------------------------------------------------------------
 
 @pytest.mark.checks("wiki-context/first-line")

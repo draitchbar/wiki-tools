@@ -282,6 +282,27 @@ def test_resolve_link(target, path):
     assert wc_pages.resolver(snap())(target) == path
 
 
+ONTOLOGY_PAGE = "---\ntitle: The model\naliases: [schema]\n---\n# Ontology\n"
+
+
+@pytest.mark.parametrize("target,path", [
+    p("resolve-ontology-stem-to-page", "ontology", "wiki/ontology.md"),
+    p("resolve-ontology-path-to-page", "wiki/ontology", "wiki/ontology.md"),
+    p("resolve-ontology-relative-to-page", "../ontology", "wiki/ontology.md"),
+    p("resolve-ontology-title-to-page", "The Model", "wiki/ontology.md"),
+    p("resolve-ontology-alias-to-page", "SCHEMA", "wiki/ontology.md"),
+    p("resolve-ontology-page-path", "wiki/ontology.md", "wiki/ontology.md"),
+    p("resolve-ontology-own-path", "ontology.md", "ontology.md"),
+    p("resolve-ontology-own-path-dot-slash", "./Ontology.md", "ontology.md"),
+])
+def test_resolve_ontology_is_no_page(target, path):
+    """ontology.md is the data model, no page: a wiki page wins over it by
+    path, stem, title and alias; its own path still names it."""
+    commit = wc_pages.Commit(C2, "2026-02-20")
+    pages = {p: wc_pages.parse_page(p, ONTOLOGY_PAGE) for p in ("ontology.md", "wiki/ontology.md")}
+    assert wc_pages.resolve_link(target, wc_pages.Snapshot(commit, pages)) == path
+
+
 # --- confinement and the served set ---------------------------------------------------
 
 @pytest.mark.parametrize("arg,want", [
