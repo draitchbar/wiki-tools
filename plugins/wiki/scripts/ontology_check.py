@@ -4,8 +4,9 @@
 
 `check` reports every finding; with named pages only those that concern
 them, each page still judged against the whole wiki (its link targets, pages
-of the same name), and nothing about templates or history. `lint_sections`
-is lint's part of it: what lint reports itself is left out there.
+of the same name), and nothing about templates, history or the questions'
+filters. `lint_sections` is lint's part of it: what lint reports itself is
+left out there, and so are the filters, since good questions keep that note.
 
 A relation to a page without a type of the data model is that page's finding
 in a check that shows it, else the linking page's.
@@ -29,9 +30,34 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import lint_model
 import ontology
+import ontology_filters
 import pagelib
 import sourcelib
 from ontology import FILE, STATUS_FIELD, Ontology, OntologyError
+from ontology_check_view import (
+    BUILTIN,
+    CYCLE,
+    DEPRECATED,
+    FILTER,
+    HISTORY,
+    MALFORMED,
+    MERGED,
+    RELATION,
+    REPEATED,
+    REQUIRED,
+    SAME_NAME,
+    TARGET,
+    TEMPLATE,
+    TYPE,
+    UNDECLARED,
+    VALUE,
+    WAITS,
+    Finding,
+    Kind,
+    count,
+    report,
+    sections,
+)
 from sourcelib import Die
 from wikitext import links_of
 
@@ -49,38 +75,6 @@ _LINK_ITEM = re.compile(r'"\[\[[^\]\n]+\]\]"')
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 _FENCE = "---"
 _UNCLOSED = f"its frontmatter has no closing `{_FENCE}` line"
-
-
-class Kind(NamedTuple):
-    severity: str
-    title: str
-
-
-MALFORMED = Kind("ERROR", f"{FILE} malformed")
-TYPE = Kind("ERROR", "page type not in the data model")
-BUILTIN = Kind("ERROR", "missing fields every page has")
-REQUIRED = Kind("ERROR", "missing fields the page type requires")
-RELATION = Kind("ERROR", "bad relations")
-TARGET = Kind("ERROR", "relations to no page")
-CYCLE = Kind("ERROR", "supersedes cycles")
-SAME_NAME = Kind("ERROR", "pages of one type with the same name")
-WAITS = Kind("WARN", "missing required fields that wait for an open question")
-DEPRECATED = Kind("WARN", "deprecated terms in use (`{wiki} ontology migrate`)")
-UNDECLARED = Kind("WARN", "fields not declared for the page type")
-VALUE = Kind("WARN", "values of the wrong kind")
-TEMPLATE = Kind("WARN", "templates that don't fit the data model")
-HISTORY = Kind("WARN", f"{FILE} history")
-MERGED = Kind("INFO", f"{FILE} merged")
-KINDS = (MALFORMED, TYPE, BUILTIN, REQUIRED, RELATION, TARGET, CYCLE, SAME_NAME, WAITS, DEPRECATED,
-         UNDECLARED, VALUE, TEMPLATE, HISTORY, MERGED)
-
-
-class Finding(NamedTuple):
-    kind: Kind
-    text: str
-    pages: tuple[str, ...] = ()  # below wiki/
-    by_lint: bool = False  # lint has a finding of its own for it
-    echoes: str = ""  # the page whose own finding is the cause
 
 
 @dataclass(frozen=True)
@@ -221,6 +215,7 @@ def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     if not old_type:
         yield from _lists(wiki, page, page_type)
     yield from _relations(wiki, page, page_type)
+    yield from _repeated(wiki.model, page)
     yield from _values(wiki.model, page)
 
 
@@ -295,6 +290,19 @@ def _link(wiki: Wiki, page: Page, link: str, slug: str, allowed: tuple[str, ...]
         yield page.finding(RELATION, f"{link} {what}")._replace(echoes=targets[0].path)
 
 
+def _links(page: Page, key: str) -> list[str]:
+    """The slugs the key's value links to, in whatever form it is written."""
+    return links_of("\n".join((page.raw[key].value, *page.raw[key].items))) if key in page.raw else []
+
+
+def _repeated(model: Ontology, page: Page) -> Iterator[Finding]:
+    """The links in `related` that a relation of the page has too."""
+    linked = {key: _links(page, key) for key in page.raw if _live(model, key, ("relation",))}
+    for slug in dict.fromkeys(_links(page, "related")):
+        if having := [key for key, slugs in linked.items() if slug in slugs]:
+            yield page.finding(REPEATED, f"`[[{slug}]]` is in {_code(having)}: remove it from `related`")
+
+
 def _is_date(value: str) -> bool:
     try:
         return bool(_DATE.fullmatch(value) and datetime.date.fromisoformat(value))
@@ -361,7 +369,7 @@ def _same_names(wiki: Wiki) -> Iterator[Finding]:
 def _superseded(wiki: Wiki, page: Page) -> tuple[str, ...]:
     """The other pages the page supersedes, by path."""
     slugs = [slug for key in page.values if _live(wiki.model, key, ("relation",)) == "supersedes"
-             for slug in links_of("\n".join((page.raw[key].value, *page.raw[key].items)))]
+             for slug in _links(page, key)]
     targets = (wiki.by_slug.get(slug, ()) for slug in slugs)
     return tuple(dict.fromkeys(t[0].path for t in targets if len(t) == 1 and t[0].path != page.path))
 
@@ -488,18 +496,7 @@ def all_findings(root: str, model: Ontology, texts: Mapping[str, str]) -> list[F
     return [*pages, *_templates(root, model), *history(root, model, texts.get(LOG, ""))]
 
 
-# --- the report --------------------------------------------------------------
-
-def _sections(findings: Sequence[Finding]) -> list[str]:
-    """The findings in lint's form, a section per kind."""
-    by_kind = [(kind, [f.text for f in findings if f.kind == kind]) for kind in KINDS]
-    return [line for kind, texts in by_kind if texts
-            for line in ("", f"### {kind.severity}: {kind.title} ({len(texts)})", "", *texts)]
-
-
-def _count(findings: Sequence[Finding], severity: str) -> int:
-    return sum(f.kind.severity == severity for f in findings)
-
+# --- for lint ----------------------------------------------------------------
 
 class LintPart(NamedTuple):
     lines: list[str]
@@ -523,8 +520,8 @@ def lint_sections(root: str, texts: Mapping[str, str]) -> LintPart:
             return LintPart([], 0, 0, 0, None)
         findings = [f for f in all_findings(root, model, texts) if not f.by_lint]
         status_types = frozenset(t.name for t in model.types.values() if STATUS_FIELD in t.optional)
-    return LintPart(_sections(findings), _count(findings, "ERROR"), _count(findings, "WARN"),
-                    _count(findings, "INFO"), status_types)
+    return LintPart(sections(findings), count(findings, "ERROR"), count(findings, "WARN"),
+                    count(findings, "INFO"), status_types)
 
 
 # --- the command -------------------------------------------------------------
@@ -548,20 +545,13 @@ def _named(root: str, args: Sequence[str], texts: Mapping[str, str]) -> frozense
     return frozenset(pages.values())
 
 
-def _report(findings: Sequence[Finding]) -> tuple[str, int]:
-    """(the findings as text, how many are errors)."""
-    errors = _count(findings, "ERROR")
-    lines = [*_sections(findings), "", f"Errors: {errors}. Warnings: {_count(findings, 'WARN')}."]
-    return "\n".join(lines[1:]), errors
-
-
 def _findings_for(root: str, model: Ontology, texts: Mapping[str, str], pages: frozenset[str]) -> list[Finding]:
     return [f for f in page_findings(root, model, texts) if pages.intersection(f.pages) and f.echoes not in pages]
 
 
 def pages_report(root: str, model: Ontology, pages: frozenset[str]) -> tuple[str, int]:
     """What `check` says of these pages (below wiki/): its text and the number of errors."""
-    return _report(_findings_for(root, model, read_texts(root), pages))
+    return report(_findings_for(root, model, read_texts(root), pages))
 
 
 def op_check(root: str, args: Sequence[str]) -> int:
@@ -576,7 +566,9 @@ def op_check(root: str, args: Sequence[str]) -> int:
             return 0
         texts = read_texts(root)
         named = _named(root, args, texts)
-        findings = _findings_for(root, model, texts, named) if named else all_findings(root, model, texts)
-    text, errors = _report(findings)
+        findings = (_findings_for(root, model, texts, named) if named else
+                    [*all_findings(root, model, texts),
+                     *(Finding(FILTER, f"- {n}") for n in ontology_filters.notes(model))])
+    text, errors = report(findings)
     sourcelib.out(text)
     return 1 if errors else 0

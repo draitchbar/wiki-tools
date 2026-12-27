@@ -3,8 +3,9 @@ of every tracked .py under plugins/ and scripts/:
 
 1. a module imports only its own layer of LAYERS or a lower one (imports for
    types alone don't count, but the guard and what it imports take none from
-   above the guard); a wrapper only wrapperlib and its own folder; scripts/
-   none of the plugin;
+   above the guard); a wrapper only wrapperlib and its own folder, but
+   wiki-context's server (wiki_context.py, wc_*.py) only its wc_*.py;
+   scripts/ none of the plugin;
 2. a pure module (the lowest layer, every *_model.py and *_view.py) does no
    I/O, and its own test file uses no files, processes or patches;
 3. no function changes a list, dict or set bound at module level;
@@ -37,10 +38,11 @@ from test_docs import DIAGRAM, PART, PARTS
 REPO = TESTS.parent
 SCRIPTS = "plugins/wiki/scripts/"
 SOURCES = "plugins/wiki/sources/"
+WC_ENTRY = "wiki_context"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_graph_model", "ontology_graph_view",
+    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_check_view", "ontology_filters", "ontology_graph_model", "ontology_graph_view",
              "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
              "ontology_rules", "query_view", "wiki_check_model", "wiki_check_view", "wikitext"},
     "contract": {"contract"},
@@ -128,9 +130,18 @@ def imports(nodes):
     return found
 
 
+def is_server(name):
+    """wiki-context's server modules: its entry point and wc_*.py, which run
+    outside `wiki.py run` and so import only each other (not wrapperlib);
+    keyed on the names, as the folder may hold a wrapper too."""
+    return name == WC_ENTRY or name.startswith("wc_")
+
+
 def importable(path, paths):
     """The repo's modules this file may import, or None where no rule places it."""
     beside = {stem(p) for p in paths if folder(p) == folder(path)}
+    if path.startswith(SOURCES) and is_server(stem(path)):
+        return {s for s in beside if s.startswith("wc_")}
     if path.startswith(SOURCES):
         return beside | {"wrapperlib"}
     if path.startswith("scripts/"):
@@ -381,7 +392,10 @@ def test_layers_diagram():
 READ, FAR = SOURCES + "a/read.py", SOURCES + "b/far.py"
 CORE, LINT, PII = SCRIPTS + "sourcelib.py", SCRIPTS + "lint.py", "scripts/pii_check.py"
 NEW = SCRIPTS + "new.py"
-PATHS = [READ, SOURCES + "a/near.py", FAR, CORE, LINT, PII, NEW, SCRIPTS + "contract.py", SCRIPTS + "wrapperlib.py"]
+WC = SOURCES + "wiki-context/"
+WC_ENTRY_PY, WC_GIT, WC_CTX = WC + "wiki_context.py", WC + "wc_git.py", WC + "ctx.py"
+PATHS = [READ, SOURCES + "a/near.py", FAR, CORE, LINT, PII, NEW, SCRIPTS + "contract.py", SCRIPTS + "wrapperlib.py",
+         WC_ENTRY_PY, WC_GIT, WC + "wc_pages.py", WC_CTX]
 
 
 @pytest.mark.parametrize("path, text, flagged", [
@@ -398,6 +412,14 @@ PATHS = [READ, SOURCES + "a/near.py", FAR, CORE, LINT, PII, NEW, SCRIPTS + "cont
     pytest.param(READ, "import wrapperlib, near", False, id="structure/wrapper-own-folder"),
     pytest.param(READ, "import far", True, id="structure/wrapper-other-folder"),
     pytest.param(READ, "import sourcelib", True, id="structure/wrapper-core"),
+    pytest.param(WC_GIT, "import os\nfrom wc_pages import Commit", False, id="structure/wc-beside"),
+    pytest.param(WC_ENTRY_PY, "if sys.version_info >= FLOOR:\n    import wc_git, wc_pages", False,
+                 id="structure/wc-entry-imports-wc"),
+    pytest.param(WC_GIT, "import wrapperlib", True, id="structure/wc-wrapperlib"),
+    pytest.param(WC_GIT, "import ctx", True, id="structure/wc-wrapper-beside"),
+    pytest.param(WC_GIT, "import wiki_context", True, id="structure/wc-imports-entry"),
+    pytest.param(WC_GIT, "import sourcelib", True, id="structure/wc-core"),
+    pytest.param(WC_CTX, "import wrapperlib, wc_pages", False, id="structure/wc-folder-wrapper"),
     pytest.param(PII, "import os", False, id="structure/repo-script"),
     pytest.param(PII, "import contract", True, id="structure/repo-script-plugin"),
 ])

@@ -1,6 +1,6 @@
 # Plan: a team wiki for coding agents
 
-Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Nothing is built. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
+Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). `wiki-context`'s phase 1a (its page reader and `check`) is built; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
 
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?

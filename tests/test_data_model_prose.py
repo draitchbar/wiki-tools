@@ -163,6 +163,27 @@ def test_questions_as_a_list():
     assert "The questions (**Drafting**, 1)" in _section(DATA_MODEL, "Derive")
 
 
+@pytest.mark.checks("data-model/derive-reviewer")
+def test_derive_reviewer():
+    """A derived draft is reviewed before its plan is shown, for filters that
+    miss pages too; the note about one is no problem of the draft."""
+    derive = _section(DATA_MODEL, "Derive")
+    steps = [derive.index(s) for s in ("**Draft** version 1", "**Reviewer:** one subagent", "**Plan,** shown in full",
+                                       "On the yes to this plan")]
+    assert steps == sorted(steps)
+    assert "filters that miss pages (**Drafting**, 1)" in derive
+    assert "leaves out every page without it" in _section(DATA_MODEL, "Drafting")
+    assert "A `Note:` line about a question's filter is not one" in _section(DATA_MODEL, "Drawing")
+
+
+@pytest.mark.checks("data-model/related-or-relation")
+def test_related_or_relation():
+    """A link is in a relation or in `related`, never both, on one page."""
+    assert "its entry in `related` of the same page goes" in _section(DATA_MODEL, "Format")
+    assert "The target page's own `related` entry back stays" in _section(DATA_MODEL, "Format")
+    assert "`related` entries that are now in a relation of the same page" in _section(DATA_MODEL, "Change procedure")
+
+
 @pytest.mark.checks("data-model/lookups-first")
 def test_lookups_first():
     """Research looks names up also for pages the agent knows, and the query

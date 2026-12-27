@@ -49,7 +49,7 @@ The operations used below:
 - **find project** (recommended): whether a project key is visible to the user;
 - **search** (required): the issues a JQL query matches, in the query's order, with only the fields asked for (at least key, `summary` and `updated`), following the reader's paging to the last page;
 - **count** (optional): the number of issues a JQL query matches;
-- **read issue** (required): one issue by key, with the fields asked for (Jira field ids, custom fields included) and the description as Markdown or plain text. It must not mark the issue as viewed by the user (Jira's "recently viewed"): pass the reader's option for that if it has one;
+- **read issue** (required): one issue by key, with the fields asked for (Jira field ids, custom fields included) and the description as Markdown or plain text. It must not mark the issue as viewed by the user (Jira's "recently viewed"): pass the reader's option for that if it has one. Every call uses the reader's read options from the instance's `## Reader` notes, since a reader's default view can drop fields;
 - **list comments** (required): an issue's comments, newest first, with paging;
 - **list remote links** (recommended): the Confluence pages and URLs attached to an issue (its Web links), not issue-to-issue links.
 
@@ -93,7 +93,15 @@ gives, for the first two scopes, `(("Team[Team]" = 11111111-… AND component in
 **Probe.** The first call of a run, made after `{wiki} sources select` and before any state, cursor or cache change: the first of `site access`, `search` that the instance binds and the session has (the `Probe:` line `select` prints). `site access`: the accessible-resources list, as Check step 2 reads it. `search`: `SCOPE_JQL`, field `key`, limit 1; without a site id from **site access**, pass the instance's `site` host as the `cloudId` (the done run confirms this). An instance that binds only the required operations (`search`, `read issue`, `list comments`) probes with `search`; it needs no migration. An error from the probe is a failed Check: stop and show it.
 
 ## Bind
-For `/wiki:bind-reader`. The safe item is one issue the user names, with no customer data, that they haven't opened recently. One call each, in this order:
+For `/wiki:bind-reader`. The safe item is one issue the user names, with no customer data, that they haven't opened recently.
+
+**A search for the safe item.** Users can't know what is in their issue history, so offer to pick one: one **search**, at most 3 results, fields `summary` and `updated`, with the instance's whole `SCOPE_JQL` (all its scopes and `exclude_types`, as **Scopes** says) in brackets:
+```
+(<SCOPE_JQL>) AND resolution is not EMPTY AND component is not EMPTY AND NOT issue in issueHistory() ORDER BY updated DESC
+```
+The reader's site id isn't known yet: pass the instance's `site` host. The results are in scope and resolved, as tests 3 and 6 want. If nothing matches, or the user wants none of them, search once more without `AND component is not EMPTY`, with the user's OK for that second search; if that finds none either, ask the user to name an issue.
+
+The tests, one call each, in this order:
 1. **site access.** Expect Jira read-only.
 2. **find project:** the safe issue's project key.
 3. **search:** `key = <safe key>`, fields `key`, `summary`, `updated`, one result. Note the reader's paging fields.

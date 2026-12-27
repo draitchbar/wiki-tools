@@ -47,6 +47,7 @@ Why `/wiki:ingest … --unattended` and `open-questions.md` work as they do (`do
 Why `/wiki:research` runs as it does (`docs/adr.md`, 5; what a run does: `docs/dev/source-reference.md`, "Research types"):
 
 - **Model and effort:** the agents run on the session's model at medium effort, so start the session on the strongest model it offers. A smaller model or low effort gave thinner and some wrong answers. A cheaper setup must cost at least 15% less at equal quality.
+- **Questions:** only what the user alone can answer, can't answer now and matters for the wiki's purpose goes to `open-questions.md`, usually a handful: a run can produce many, and `/wiki:clarify` takes them one by one. Claims that couldn't be verified, with nothing to decide, stay in the page's own list. A run without pages raises none, since a question needs a page for its marker.
 - **No code index:** searches scoped to a few paths, and leaving bulk files out, are the fix for slow searches. An index must save at least 25% of the time or cost at equal quality.
 - **If an index comes,** it only gives leads. It is built in the cache, never in the clone. The names kept for it are in the `codebase` contract's Caveats.
 

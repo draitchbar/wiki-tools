@@ -42,6 +42,7 @@ plugins/wiki/
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
     local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
     codebase/{SOURCE.md,git.py,gh.py}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh; the call-form wrappers, on wrapperlib.py, with their sibling modules (gitrepo.py, gitcite.py, gitgrep.py)
+    wiki-context/                 the wiki-context MCP server's modules, no SOURCE.md yet (phase 1a: `check` only): wiki_context.py, its own entry point outside wiki.py (`<py> -I -S -X utf8 wiki_context.py check --wiki <folder> [--ref <ref>]`; a version gate first, compiles on Python 3.7; docs/adr.md, 4), wc_pages.py (page reader, section slugs, the shared types), wc_git.py (git reads at one commit), wc_queries.py (the four tools, verify, drift), wc_check.py (check's model) and wc_render.py (the result texts)
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
     run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
@@ -71,7 +72,8 @@ plugins/wiki/
     pagelib.py                    reading the wiki's pages, for lint, ontology and query: the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands
     ontology.py                   `wiki.py ontology check|show|graph|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
     ontology_rules.py             the format of that JSON block, as rules; every problem names its JSON path
-    ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections
+    ontology_check.py             `ontology check`: pages, templates and the file's git history against the model; also lint's ontology sections; ontology_check_view.py holds the kinds of finding and the report's form; pure
+    ontology_filters.py           the stored questions whose `where` or `has` names a term optional for their type, as notes for `ontology check` and `ontology graph --draft`; pure
     ontology_graph.py             `ontology graph`: draws the model, or a draft outside the wiki, as an SVG file in the wiki's git folder (`wiki-ontology/`); ontology_graph_model.py places the boxes, arrows and labels, ontology_graph_view.py writes the SVG; both pure
     ontology_migrate.py           `ontology migrate`: rewrites and moves pages, and renames templates, after a change of the model (only with --apply, only what git can give back); ontology_migrate_model.py plans it, ontology_migrate_links.py finds the links a move breaks, ontology_migrate_view.py holds the output text
     query.py, query_view.py       `wiki.py query`: finds pages by type, field, name and relation, on any wiki, typed when it has an ontology.md (read-only); `--summary` counts types and keys, and names the keys it can't read; the view holds the output text
@@ -86,7 +88,7 @@ scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, sh
 pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/dev/development.md, "Dev environment"); never the plugin's
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)
 .github/workflows/                ci.yml (lint, tests), pii.yml (personal-data check), claude-review.yml (the review with its reviewer guide, then the refactoring review)
-tests/                            run-tests.sh (runs pytest from .venv), conftest.py and test_*.py, codebase_story.py (the codebase modules' shared setup), fixtures and fixture wikis, fakes
+tests/                            run-tests.sh (runs pytest from .venv), conftest.py and test_*.py, codebase_story.py (the codebase modules' shared setup), wiki_context_story.py (the wiki-context modules' made-up wiki, its in-memory fake and the reader-parity table), fixtures and fixture wikis, fakes
 docs/                             the pages for people using a wiki; adr.md, the index of the decisions; the roadmap
 docs/dev/                         the pages for people changing wiki-tools: architecture.md (start here), development.md (set up, test, send a change), layout.md, clients.md (Claude Code, Copilot CLI and cloud sessions), source-reference.md, guard-internals.md, skills-design.md; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share
 docs/adr/{general,wiki}/          one file per decision: how the repo is built and changed; the plugin and the wikis
