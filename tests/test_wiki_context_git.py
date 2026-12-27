@@ -10,6 +10,7 @@ import subprocess
 from dataclasses import dataclass
 
 import pytest
+import wiki_settings
 
 from conftest import git
 from wiki_context_story import (
@@ -452,3 +453,17 @@ def test_clean_env(monkeypatch):
     assert env["GIT_SSL_CAINFO"] == "/srv/ca.pem" and env["HTTPS_PROXY"] == "http://proxy.invalid"
     assert (env["GIT_TERMINAL_PROMPT"], env["GIT_NO_REPLACE_OBJECTS"], env["GIT_OPTIONAL_LOCKS"]) == ("0", "1", "0")
     assert env["GIT_NO_LAZY_FETCH"] == "1"  # a partial clone's missing blob: an error, not a fetch
+
+
+@pytest.mark.checks("wc-git/clean-env-as-the-core")
+def test_clean_env_as_the_core(monkeypatch):
+    """wc_git's local copy of wiki_settings.clean_env drops and keeps what
+    the core's does, and adds only no optional locks and no lazy fetch."""
+    table = {"GIT_DIR": "/srv/x", "Git_Work_Tree": "/srv/w", "GIT_CONFIG_PARAMETERS": "'a.b=c'",
+             "GIT_SSL_CAINFO": "/srv/ca.pem", "git_ssl_capath": "/srv/ca", "GIT_TERMINAL_PROMPT": "1",
+             "GIT_NO_REPLACE_OBJECTS": "0", "GIT_OPTIONAL_LOCKS": "1", "GIT_NO_LAZY_FETCH": "0",
+             "MSYS2_ARG_CONV_EXCL": "*", "msys2_arg_conv_excl": "*", "HTTPS_PROXY": "http://proxy.invalid",
+             "GH_TOKEN": "x", "GITHUB_SHA": "0" * 40, "PATH": "/usr/bin"}
+    for k, v in table.items():
+        monkeypatch.setenv(k, v)
+    assert wc_git.clean_env() == {**wiki_settings.clean_env(), "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1"}
