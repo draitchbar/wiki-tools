@@ -106,6 +106,10 @@ def story(ctx):
     o, rc = cbn("code", "show", c1, "app/src/A.java#L2-L3", "L1-L2")
     eq("codebase/show-hash-and-range", "codebase: 'app/src/A.java#L2-L3' is not a file at %s (a folder? use ls).\n|1"
        % s1, "%s|%d" % (o, rc))
+    eq("codebase/show-two-ranges", "codebase: 'show' takes one range (Lx-Ly or two line numbers), then C<n> or nothing."
+       "\n|1", "%s|%d" % cbn("code", "show", c1, "app/src/A.java", "1", "2", "3"))
+    eq("codebase/show-c-zero", "codebase: 'C0': characters are counted from C1.\n|1",
+       "%s|%d" % cbn("code", "show", c1, "app/src/A.java", "C0"))
     o, rc = cbn("code", "show", "ref", "-n", "app/src/A.java")
     eq("codebase/refuse-show-flag", "codebase: '-n': show takes no flags: the range goes after the path as Lx-Ly or "
        "as two numbers, or on it as '<path>#Lx-Ly'; for anything else see the contract.\n|1", "%s|%d" % (o, rc))
@@ -456,6 +460,44 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+@pytest.mark.parametrize("body, x, c, room, rows, rest", [
+    pytest.param(["ab", "", "cdef"], 1, 1, 6, [(1, "ab"), (2, ""), (3, "cdef")], "", id="codebase/whole-fits"),
+    pytest.param(["ab", "", "cdef"], 1, 1, 5, [(1, "ab"), (2, ""), (3, "cde …")], "L3-L3 C4", id="codebase/whole-capped"),
+    pytest.param(["ab", "", "cdef"], 1, 1, 2, [(1, "ab"), (2, "")], "L3-L3 C1", id="codebase/whole-capped-between-lines"),
+    pytest.param(["ab", "cdef"], 1, 2, 9, [(1, "b"), (2, "cdef")], "", id="codebase/whole-from-first-line-only"),
+    pytest.param(["abcdef"], 1, 3, 2, [(1, "cd …")], "L1-L1 C5", id="codebase/whole-goes-on"),
+    # Characters, not bytes.
+    pytest.param(["æ€🙂øå"], 1, 2, 2, [(1, "€🙂 …")], "L1-L1 C4", id="codebase/whole-utf-8"),
+])
+def test_whole(body, x, c, room, rows, rest):
+    assert gitrepo.whole(body, x, len(body), c, room) == (rows, rest)
+
+
+@pytest.mark.checks("codebase/show-long-lines")
+def test_show_long_lines(ctx):
+    """show cuts at 300 characters; C<n> prints the rest, in parts of
+    20,000 characters whose last line names the next call."""
+    repo_ = ctx.cb / "long"
+    git(ctx.cb, "init", "-q", "long")
+    text = "æ€🙂x" * 11000
+    write(repo_ / "p.md", "one\n%s\nthree\n" % text)
+    git(repo_, "add", "-A")
+    git(repo_, "commit", "-qm", "long lines")
+    sha = rev(repo_)[:12]
+    write(ctx.inst / "long.md", "---\nkey: long\ntype: codebase\nroots:\n  - %s\nref: %s\n---\n" % (posix(repo_), rev(repo_)))
+    head = "p.md#%s @" + sha + " (3 lines in the file)%s\n"
+    more = "(more, at most 20000 characters per call: show ref p.md L2-L3 C%d)\n"
+    want = {("p.md", "L2"): head % ("L2-L2", "") + "     2  %s …\n(more: show ref p.md L3-L3)\n" % text[:300],
+            ("p.md#L2", "C43991"): head % ("L2-L2", ", from character 43991") + "     2  %s\n(more: show ref p.md L3-L3 C1)\n"
+            % text[43990:],
+            ("p.md", "C1"): head % ("L1-L3", "") + "     1  one\n     2  %s …\n" % text[:19997] + more % 19998,
+            ("p.md", "2", "3", "C19998"): head % ("L2-L3", ", from character 19998") + "     2  %s …\n" % text[19997:39997]
+            + more % 39998,
+            ("p.md", "L2-L3", "C39998"): head % ("L2-L3", ", from character 39998") + "     2  %s\n     3  three\n" % text[39997:]}
+    assert {a: ctx.cbn("long", "show", "ref", *a) for a in want} == {a: (o, 0) for a, o in want.items()}
+    assert ctx.cbn("long", "show", "ref", "p.md", "L1", "C4") == ("codebase: L1 of 'p.md' has only 3 characters.\n", 1)
 
 
 @pytest.mark.checks("codebase/git-exe-only")

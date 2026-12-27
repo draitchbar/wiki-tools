@@ -1,6 +1,6 @@
 """gitcite.py: git.py's citation checks: verify and drift of one citation
 `<path>#L<x>-L<y> @<sha>`, and verify-all and drift-all of every citation in
-a file. A sibling module of the type's folder (docs/adr.md, 4): never run,
+a file (another instance's are skipped: split). A sibling module of the type's folder (docs/adr.md, 4): never run,
 never in the contract's `scripts:`; git.py imports it.
 
 verify: `ok: <path>#L<x>-L<y> @<sha12>`, with ` (wide: <n> lines)` after it
@@ -23,6 +23,7 @@ import re
 import subprocess
 import tempfile
 from collections import Counter
+from collections.abc import Collection, Iterable
 from functools import cache, partial
 from typing import IO
 
@@ -32,7 +33,8 @@ from wrapperlib import Refused, out
 
 CITE_MAX = 300
 WIDE = 60  # lines; a longer cited range is noted as wide
-_CITE = re.compile(r"(?:\.(?=[A-Za-z0-9_]))?[A-Za-z0-9_][A-Za-z0-9_./-]*#L[0-9]{1,7}(?:-L[0-9]{1,7})? @[0-9a-f]{7,40}", re.ASCII)
+# A citation, with the key when "Codebase <key>: " (the contract's Cite) stands right in front.
+_CITE = re.compile(r"(?:(?<![A-Za-z0-9_-])Codebase ([a-z0-9][a-z0-9-]*): )?((?:\.(?=[A-Za-z0-9_]))?[A-Za-z0-9_][A-Za-z0-9_./-]*#L[0-9]{1,7}(?:-L[0-9]{1,7})? @[0-9a-f]{7,40})", re.ASCII)
 _FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/ -]*", re.ASCII)
 _HEAD = re.compile(rb"([0-9a-f]+) ([a-z]+) ([0-9]+)")
 _NONE = ("", "", 0)
@@ -226,9 +228,36 @@ def _clone(r: Repo, sha: str) -> Repo:
     return r if here else Repo(r.inst, sha)
 
 
-def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
-    """(the file as named in messages, its distinct citations in order) of
-    @<path below the cache> or a path relative to the wiki."""
+def cited(body: str) -> list[tuple[str, str]]:
+    """The distinct (key or "", `<path>#L<x>[-L<y>] @<sha>`) in body, in order."""
+    return list(dict.fromkeys(_CITE.findall(body)))
+
+
+def split(found: Iterable[tuple[str, str]], others: Collection[str]) -> tuple[list[str], Counter[str]]:
+    """(the distinct citations to check, how many are skipped per key):
+    skipped are those whose key is in others. The same citation without a
+    key, or with one not in others, is checked all the same."""
+    found = list(found)
+    return (list(dict.fromkeys(c for key, c in found if key not in others)),
+            Counter(key for key, _ in found if key in others))
+
+
+def _is_instance(key: str) -> bool:
+    try:
+        wrapperlib.instance(key, "codebase")
+    except Refused:
+        return False
+    return True
+
+
+def _skips(op: str, skipped: Counter[str]) -> str:
+    """The tally's end: what was left to other instances."""
+    return "; %d skipped, not checked: %s (run %s-all with each of these keys)" % (skipped.total(), ", ".join(
+        "%d %s" % (skipped[k], k) for k in sorted(skipped, key=wrapperlib.sort_key)), op) if skipped else ""
+
+
+def _cites(r: Repo, f: str) -> tuple[str, list[tuple[str, str]]]:
+    """(the file as named in messages, its citations: cited) of @<path below the cache> or a path relative to the wiki."""
     pf = f.removeprefix("@")
     if not _FILE.fullmatch(pf):
         raise Refused("'%s': give @<path below %s/> or a path relative to the wiki." % (f, r.cshow))
@@ -239,7 +268,7 @@ def _cites(r: Repo, f: str) -> tuple[str, list[str]]:
         raise Refused("'%s' not found." % (path or r.cshow + "/" + pf))
     with open(path, "rb") as fh:
         body = fh.read().replace(b"\r", b"").decode("utf-8", "surrogateescape")
-    return pf, list(dict.fromkeys(_CITE.findall(body)))
+    return pf, cited(body)
 
 
 def _ask(r: Repo, op: str, cites: list[str]) -> list[tuple[str, _Asked | None, _Cite | str]]:
@@ -266,8 +295,13 @@ def _ask(r: Repo, op: str, cites: list[str]) -> list[tuple[str, _Asked | None, _
 def all_(r: Repo, op: str, args: list[str]) -> int:
     """Every citation <path>#L<x>[-L<y>] @<sha> in a file, each checked as
     verify or drift checks it, in a clone that has its SHA (_clone), from
-    one batch per clone."""
-    pf, cites = _cites(r, args[0])
+    one batch per clone; another instance's are skipped and counted. Exit 1
+    when all are: nothing was checked."""
+    pf, found = _cites(r, args[0])
+    cites, skipped = split(found, {k for k in {key for key, _ in found} - {"", r.key} if _is_instance(k)})
+    if not cites and skipped:
+        out("0 citations checked" + _skips(op, skipped))
+        return 1
     if not cites:
         out("no citations found in %s" % pf)
         return 0
@@ -290,9 +324,9 @@ def all_(r: Repo, op: str, args: list[str]) -> int:
         # Only what needs attention, unless --all.
         if kind not in ("ok", "unchanged") or over or len(args) == 2:
             out("%s -> %s" % (c, res))
-    out("%d citations: %s%s" % (len(cites), ", ".join(
+    out("%d citations: %s%s%s" % (len(cites), ", ".join(
         "%d %s" % (kinds[k], k) for k in sorted(kinds, key=wrapperlib.sort_key)),
-        "; %d wide (over %d lines)" % (wide, WIDE) if wide else ""))
+        "; %d wide (over %d lines)" % (wide, WIDE) if wide else "", _skips(op, skipped)))
     if op == "drift":
         out("compared with %s as of the last fetch; fetch first if that is old." % r.iref)
         r.fetch_note()

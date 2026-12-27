@@ -1,0 +1,1 @@
+{"session_id":"t","transcript_path":"/tmp/t.jsonl","cwd":"/home/u/wikis/mywiki","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/home/u/.cache/wiki-sources/mywiki/code2/runs/2026-10-31-x/answer.md","content":"notes"},"tool_use_id":"x"}

@@ -105,6 +105,9 @@ def test_index_dates(index, found):
 @pytest.mark.parametrize("entries, unknown", [
     pytest.param(['"Web: example.com"', '"gmail: B"', "Gmail B", '"Local file: raw/a.pdf"', "raw: b", "User statement x",
                   "https://e"], [], id="lint/prefix-case-and-local-file"),
+    # A codebase instance's pull request, as its contract's Cite writes it.
+    pytest.param(['"Codebase core: PR #12 Fix: it (merged 2026-10-01)"', "core PR #12"], ["core PR #12"],
+                 id="lint-model/source-codebase-pull-request"),
     pytest.param(["Gmailx: a", "webb: a", "RAW/x", ": x"], ["Gmailx: a", "webb: a", "RAW/x", ": x"],
                  id="lint-model/source-near-miss"),
     # Unescaped only in double quotes.
@@ -112,7 +115,7 @@ def test_index_dates(index, found):
                  ['Brave "garden" C:\\x', 'Brave \\"kept\\"', 'Brave \\"kept\\" x'], id="lint/source-yaml-unescape"),
 ])
 def test_unknown_sources(entries, unknown):
-    found = lint_model.unknown_sources({"a.md": entries}, ["Gmail", "web", ""])
+    found = lint_model.unknown_sources({"a.md": entries}, ["Gmail", "web", "Codebase", ""])
     assert list(found) == [Finding("unknown-source", "a.md", (s,)) for s in unknown]
 
 
