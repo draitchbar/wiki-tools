@@ -42,6 +42,9 @@ E_NO_WIKI = "no wiki/ folder at {ref} ({sha12}) in {name}"
 E_NO_WIKI_AT = "no wiki/ folder at {sha12} in {name}"  # a commit other than the config ref's
 E_GIT = "git {sub} failed (exit {code})"
 E_GIT_SLOW = "git {sub} took over {timeout} s"
+E_GIT_START = "git {sub} could not be started"
+E_GIT_ODD = "git {sub} gave output this server can't read"
+E_MISSING = "blob {obj12} of {path} is missing from this clone (a partial clone?)"
 
 TIMED_OUT = -1  # Ran.code when git ran past GIT_TIMEOUT
 NOT_STARTED = 127  # Ran.code when git could not be started
@@ -63,10 +66,13 @@ class Ran(NamedTuple):
 
 def clean_env() -> dict[str, str]:
     """os.environ without the inherited GIT_* (but the TLS ones) and
-    MSYS2_ARG_CONV_EXCL, with no prompts, replace objects or optional locks."""
+    MSYS2_ARG_CONV_EXCL, with no prompts, replace objects or optional locks,
+    and no lazy fetch: a partial clone's missing blob is an error, never a
+    fetch that writes to the clone."""
     env = {k: v for k, v in os.environ.items()
            if (not k.upper().startswith("GIT_") or k.upper() in _KEEP_GIT) and k.upper() not in _DROP_ENV}
-    return {**env, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0"}
+    return {**env, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_NO_LAZY_FETCH": "1"}
 
 
 def _run(argv: list[str], data: bytes | None = None) -> Ran:
@@ -87,9 +93,12 @@ def _first_line(b: bytes) -> str:
 
 
 def git_error(sub: str, ran: Ran) -> ToolError:
-    """E_GIT for a failed or slow git <sub>, git's first stderr line as detail."""
+    """E_GIT for a failed, slow or unstartable git <sub>, git's first stderr
+    line (or why it couldn't start) as detail."""
     if ran.code == TIMED_OUT:
         return ToolError(E_GIT_SLOW.format(sub=sub, timeout=GIT_TIMEOUT))
+    if ran.code == NOT_STARTED:
+        return ToolError(E_GIT_START.format(sub=sub), detail=_first_line(ran.err))
     return ToolError(E_GIT.format(sub=sub, code=ran.code), detail=_first_line(ran.err))
 
 
@@ -137,14 +146,17 @@ def _tree(out: bytes) -> tuple[list[tuple[str, str, str]], dict[str, str]]:
     return entries, objects
 
 
-def _blobs(out: bytes, count: int) -> list[str] | None:
-    """`cat-file --batch` output of count blobs, decoded; None if malformed."""
+def _blobs(out: bytes, paths: tuple[str, ...]) -> list[str] | ToolError:
+    """`cat-file --batch` output of the paths' blobs, decoded; E_MISSING for
+    a blob the clone lacks, E_GIT_ODD for output it can't read."""
     texts, at = [], 0
-    for _ in range(count):
+    for path in paths:
         end = out.find(b"\n", at)
         head = out[at:end].split(b" ")
-        if end < 0 or len(head) != 3 or head[1] != b"blob":
-            return None
+        if end >= 0 and len(head) == 2 and head[1] == b"missing":
+            return ToolError(E_MISSING.format(obj12=head[0].decode("ascii", "replace")[:12], path=path))
+        if end < 0 or len(head) != 3 or head[1] != b"blob" or not head[2].isdigit():
+            return ToolError(E_GIT_ODD.format(sub="cat-file"))
         start = end + 1
         at = start + int(head[2]) + 1
         texts.append(out[start:at - 1].decode("utf-8", "replace"))
@@ -172,7 +184,7 @@ class Clone:
         commit = _commit(ran.out) if ran.code == 0 else None
         if commit:
             return commit
-        if ran.code == TIMED_OUT:
+        if ran.code in (TIMED_OUT, NOT_STARTED):
             return git_error("log", ran)
         if _HEX.fullmatch(rev):
             return ToolError(E_NOT_IN_CLONE.format(x=rev), NOT_IN_CLONE, _first_line(ran.err))
@@ -193,7 +205,7 @@ class Clone:
 
     def _read(self, commit: Commit) -> Snapshot | ToolError:
         ran = self._git("ls-tree", "-r", "-z", "--full-tree", commit.sha, "--", "wiki", "ontology.md")
-        if ran.code == TIMED_OUT:
+        if ran.code in (TIMED_OUT, NOT_STARTED):
             return git_error("ls-tree", ran)
         if ran.code != 0:
             return ToolError(E_NOT_IN_CLONE.format(x=commit.sha), NOT_IN_CLONE, _first_line(ran.err))
@@ -205,9 +217,9 @@ class Clone:
         if not paths:
             return Snapshot(commit, {})
         batch = self._git("cat-file", "--batch", data=b"".join(f"{objects[p]}\n".encode() for p in paths))
-        texts = _blobs(batch.out, len(paths)) if batch.code == 0 else None
-        if texts is None:
-            return git_error("cat-file", batch)
+        texts = _blobs(batch.out, paths) if batch.code == 0 else git_error("cat-file", batch)
+        if isinstance(texts, ToolError):
+            return texts
         return Snapshot(commit, {p: parse_page(p, t) for p, t in zip(paths, texts, strict=True)})
 
     def last_changed(self, sha: str, path: str) -> Change | None:
@@ -243,7 +255,7 @@ def open_clone(config: Config) -> Clone | ToolError:
     if git is None:
         return ToolError(E_NO_GIT)
     ran = _run([git, "-C", folder, "--no-pager", "rev-parse", "--show-toplevel"])
-    if ran.code == TIMED_OUT:
+    if ran.code in (TIMED_OUT, NOT_STARTED):
         return git_error("rev-parse", ran)
     top = ran.out.decode("utf-8", "replace").strip()
     if ran.code != 0 or not top:
