@@ -138,12 +138,19 @@ def _refusal(path: str) -> str:
     segments = path.split("/")
     checks = (
         (path == "", "empty"),
+        (any(unicodedata.category(c) == "Cc" for c in path), "has a control character"),
         (path.startswith("/"), "absolute"),
         (bool(_DRIVE.match(path)), "a drive"),
         (":" in path, "has ':'"),
         ("." in segments or ".." in segments, "has a '.' or '..' segment"),
     )
     return next((why for failed, why in checks if failed), "")
+
+
+def _one_line(text: str) -> str:
+    """text with each control character as an escape (\\x0a), so a
+    message that quotes it stays one line."""
+    return "".join(f"\\x{ord(c):02x}" if unicodedata.category(c) == "Cc" else c for c in text)
 
 
 def normal_path(arg: str) -> str | ToolError:
@@ -154,7 +161,7 @@ def normal_path(arg: str) -> str | ToolError:
         path = path[2:]
     why = _refusal(path)
     if why:
-        return ToolError(f'path "{arg}" refused: {why}')
+        return ToolError(f'path "{_one_line(arg)}" refused: {why}')
     return path.removesuffix("/")
 
 
@@ -388,13 +395,16 @@ def _links(body: Sequence[tuple[int, str]]) -> tuple[Link, ...]:
 
 
 def _summary(body: Sequence[tuple[int, str]]) -> str:
+    """The first paragraph; a fence (a gap in body's numbers) ends one too."""
     paragraph: list[str] = []
-    for _, ln in body:
+    last = 0
+    for number, ln in body:
         prose = ln.strip(_SP) and not _heading(ln) and not _LIST.match(ln)
+        if paragraph and (not prose or number != last + 1):
+            break
         if prose:
             paragraph.append(ln.strip(_SP))
-        elif paragraph:
-            break
+        last = number
     return " ".join(" ".join(paragraph).split())[:SUMMARY_CHARS].rstrip()
 
 

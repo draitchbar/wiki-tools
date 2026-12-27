@@ -135,6 +135,12 @@ PAGES_C1 = {
         "## A\n"
         "## A\n"
         "## A 2\n"
+        "## A 2\n"
+        "## A\n"
+        "## A\n"
+        "## Intro\n"
+        "## ???\n"
+        "## Intro\n"
         "### Star\ufe0fFall\n"
         "## Closing ##\n\n"
         "```\n# not a heading\n```\n\nThe end.\n")),

@@ -118,6 +118,8 @@ def test_summary_rules():
     assert page.summary == (long.strip() + " next line")[:200].rstrip()
     assert len(page.summary) <= wc_pages.SUMMARY_CHARS
     assert wc_pages.parse_page("wiki/a.md", "---\ntitle: '  '\n---\n").title == "a"
+    assert wc_pages.parse_page("wiki/a.md", "before\n```\ncode\n```\nafter\n").summary == "before"
+    assert wc_pages.parse_page("wiki/a.md", "before\n~~~\nunclosed\n").summary == "before"
 
 
 @pytest.mark.checks("wc-pages/page-fields-lists")
@@ -180,6 +182,12 @@ def test_slug_reference():
         assert wc_pages.slugs(headings) == reference_slugs(headings)
 
 
+@pytest.mark.checks("wc-pages/invisible-is-the-guards")
+def test_invisible_copy():
+    import guard
+    assert wc_pages.INVISIBLE.pattern == guard._CF_INVISIBLE.pattern
+
+
 @pytest.mark.checks("wc-pages/sections-zoo")
 def test_sections_zoo():
     zoo = snap(C1).pages["wiki/topics/heading-zoo.md"]
@@ -188,7 +196,8 @@ def test_sections_zoo():
         "\u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac",
         "\u0939\u093f\u0928\u094d\u0926\u0940-\u0928\u094b\u091f\u094d\u0938",
         "\u0e44\u0e21\u0e49\u0e15\u0e23\u0e35", "caf\u00e9", "caf\u00e9-2", "i\u0307lmo", "strasse",
-        "section-12", "a", "a-2", "a-2-2", "star-fall", "closing"]
+        "section-12", "a", "a-2", "a-2-2", "a-2-3", "a-3", "a-4", "intro", "section-20", "intro-2",
+        "star-fall", "closing"]
     assert "not a heading" not in [s.heading for s in zoo.sections]
     assert zoo.sections[-1].heading == "Closing"
     assert zoo.sections[0].end == len(zoo.lines)
@@ -292,11 +301,16 @@ def test_resolve_link(target, path):
     p("path-dot", ".", "has a '.' or '..' segment"),
     p("path-inner-dot", "wiki/./a.md", "has a '.' or '..' segment"),
     p("path-dotfile", ".claude/x.md", ".claude/x.md"),
+    p("path-newline", "wiki/a.md\nx", "has a control character"),
+    p("path-nul", "wiki/\x00a.md", "has a control character"),
+    p("path-tab", "\twiki/a.md", "has a control character"),
 ])
 def test_normal_path(arg, want):
     got = wc_pages.normal_path(arg)
     if isinstance(got, wc_pages.ToolError):
-        assert got.message == f'path "{arg}" refused: {want}'
+        shown = "".join("\\x%02x" % ord(c) if ord(c) < 32 else c for c in arg)
+        assert got.message == f'path "{shown}" refused: {want}'
+        assert "\n" not in got.message and "\x00" not in got.message
         assert got.kind == ""
     else:
         assert got == want
