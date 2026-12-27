@@ -458,6 +458,70 @@ def test_every_check_run(story):
     assert sorted(story.results) == NAMES
 
 
+@pytest.mark.parametrize("body, x, c, room, rows, rest", [
+    pytest.param(["ab", "", "cdef"], 1, 1, 6, [(1, "ab"), (2, ""), (3, "cdef")], "", id="codebase/whole-fits"),
+    pytest.param(["ab", "", "cdef"], 1, 1, 5, [(1, "ab"), (2, ""), (3, "cde …")], "L3-L3 C4", id="codebase/whole-capped"),
+    pytest.param(["ab", "", "cdef"], 1, 1, 2, [(1, "ab"), (2, "")], "L3-L3 C1", id="codebase/whole-capped-between-lines"),
+    pytest.param(["ab", "cdef"], 1, 2, 9, [(1, "b"), (2, "cdef")], "", id="codebase/whole-from-first-line-only"),
+    pytest.param(["abcdef"], 1, 3, 2, [(1, "cd …")], "L1-L1 C5", id="codebase/whole-goes-on"),
+    # Characters, not bytes.
+    pytest.param(["æ€🙂øå"], 1, 2, 2, [(1, "€🙂 …")], "L1-L1 C4", id="codebase/whole-utf-8"),
+])
+def test_whole(body, x, c, room, rows, rest):
+    assert gitrepo.whole(body, x, len(body), c, room) == (rows, rest)
+
+
+@pytest.mark.checks("codebase/show-long-lines")
+def test_show_long_lines(ctx):
+    """show cuts at 300 characters; C<n> prints the rest, in parts of
+    20,000 characters whose last line names the next call. On a branch of
+    its own, made by one process, and one Repo (process_starts.py)."""
+    text = "æ€🙂x" * 11000
+    blob = ("one\n%s\nthree\n" % text).encode()
+    subprocess.run(["git", "-C", str(ctx.clone), "fast-import", "--quiet"], check=True, input=(
+        b"commit refs/heads/long\ncommitter T <t@example.com> 1700000000 +0000\ndata 1\nc\n"
+        b"M 100644 inline p.md\ndata %d\n%s\n" % (len(blob), blob)))
+    r = repo(ctx)
+
+    def show(*args):
+        o, rc = ctx.call(lambda _: wrapperlib.main("codebase", lambda _: cb_git.op_show(r, ["long", *args]), []), [])
+        return re.sub(r"@[0-9a-f]{12} ", "@SHA ", o, count=1), rc
+
+    head = "p.md#%s @SHA (3 lines in the file)%s\n"
+    assert show("p.md", "L2") == (head % ("L2-L2", "") + "     2  %s …\n(more: show long p.md L3-L3)\n" % text[:300], 0)
+    assert show("p.md#L2-L3", "C19998") == (
+        head % ("L2-L3", ", from character 19998") + "     2  %s …\n(more, at most 20000 characters per call: show "
+        "long p.md L2-L3 C39998)\n" % text[19997:39997], 0)
+    assert show("p.md", "2", "2", "C39998") == (
+        head % ("L2-L2", ", from character 39998") + "     2  %s\n(more: show long p.md L3-L3 C1)\n" % text[39997:], 0)
+    assert show("p.md", "L1", "C4") == ("codebase: L1 of 'p.md' has only 3 characters.\n", 1)
+
+
+@pytest.mark.checks("codebase/show-takes-five")
+def test_show_takes_five():
+    """<rev>, the path, two numbers and C<n> pass the count."""
+    five = ["ref", "p", "1", "2", "C1"]
+    cb_git._counts("show", five, five)
+    with pytest.raises(wrapperlib.Refused):
+        cb_git._counts("show", [*five, "x"], [*five, "x"])
+
+
+@pytest.mark.parametrize("args, want", [
+    pytest.param(["p", "C1"], ("p", "", 1), id="codebase/show-args-c-alone"),
+    pytest.param(["C1"], ("C1", "", 0), id="codebase/show-args-path-named-c1"),
+    pytest.param(["p", "1", "2", "3"], "'show' takes one range (Lx-Ly or two line numbers), then C<n> or nothing.",
+                 id="codebase/show-args-two-ranges"),
+    pytest.param(["p", "C0"], "'C0': characters are counted from C1.", id="codebase/show-args-c-zero"),
+])
+def test_show_args(args, want):
+    if isinstance(want, tuple):
+        assert cb_git._show_args(args) == want
+    else:
+        with pytest.raises(wrapperlib.Refused) as e:
+            cb_git._show_args(args)
+        assert str(e.value) == want
+
+
 @pytest.mark.checks("codebase/git-exe-only")
 def test_git_exe_only(ctx, tmp_path):
     """On Windows only a git.exe runs: a git.cmd first on PATH (which would

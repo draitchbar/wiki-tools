@@ -17,7 +17,9 @@
   with Python's regexes, and takes no pattern file; see gitgrep.py)
   {wiki} run codebase git.py <key> show     <rev> '<path>' [Lx-Ly]
   (the range also as two numbers, `show <rev> '<path>' 160 200`, or on the
-  path as a citation has it, `show <rev> '<path>#L160-L200'`; no flags)
+  path as a citation has it, `show <rev> '<path>#L160-L200'`; no flags. A last word C<n> prints the
+  lines whole, not cut at 300 characters, the first from its character n;
+  at most 20,000 characters a call, then the range that goes on)
   {wiki} run codebase git.py <key> ls       <rev> ['<path>']
   {wiki} run codebase git.py <key> log      <rev> ['<path>' [Lx-Ly]]
   (with -n <k>, anywhere after the operation, the newest k commits only,
@@ -48,8 +50,9 @@ instance's cache folder as bulk-<sha12>.txt.
 verify-all and drift-all run verify or drift on every citation
 `<path>#L<x>-L<y> @<sha>` in <file>: @<path below the cache folder> (a run's
 answer.md) or a path relative to the wiki (a page). At most 300 citations.
-They print only results other than ok/unchanged (all with --all) and a
-tally; drift-all also prints when the ref was last fetched.
+A citation with another codebase instance's key right in front is skipped
+and counted in the tally, per key. They print only results other than
+ok/unchanged (all with --all) and a tally; drift-all also prints when the ref was last fetched.
 
 A grep <regex> of the form @<file> names a pattern file below the
 instance's cache folder ~/.cache/wiki-sources/<wiki>/<key>/ (e.g.
@@ -122,7 +125,7 @@ from wrapperlib import Refused, out  # noqa: E402
 OPS = ["status", "resolve", "fetch", "grep", "igrep", "files", "show", "ls", "log", "blame", "branches",
        "contains", "drift", "verify", "drift-all", "verify-all"]
 NARGS = {"status": (0, 0), "fetch": (0, 0), "resolve": (1, 1), "contains": (1, 2),
-         "show": (2, 4), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
+         "show": (2, 5), "ls": (1, 2), "log": (1, 3), "branches": (0, 1), "blame": (3, 3),
          "drift": (3, 3), "verify": (3, 3), "verify-all": (1, 2), "drift-all": (1, 2)}
 # The normalising pass (_flags): per operation, its flags (each with what
 # its value is, "" for none), how a refusal names them, and what it adds.
@@ -143,6 +146,7 @@ USAGE = "usage: git.py <key> <%s> [args]; see the comment at the top of git.py" 
 _SHA = re.compile(r"[0-9a-f]{7,40}", re.ASCII)
 _FILTER = re.compile(r"[A-Za-z0-9._/-]{1,100}", re.ASCII)
 _NUM = re.compile(r"[0-9]{1,7}", re.ASCII)
+_FROM = re.compile(r"C([0-9]{1,7})", re.ASCII)
 _CITED = re.compile(r"(.+)#(L[0-9]{1,7}(?:-L?[0-9]{1,7})?)", re.ASCII | re.DOTALL)
 
 
@@ -271,21 +275,35 @@ def op_fetch(r: Repo, args: list[str]) -> int:  # noqa: ARG001  # _ops calls eve
         gone(cache + "/fetch-running")
 
 
-def op_show(r: Repo, args: list[str]) -> int:
-    sha = r.rev(args[0])
-    given, span = args[1], args[2:]
+def _show_args(args: list[str]) -> tuple[str, str, int]:
+    """show's arguments after <rev>: (path, range or "", the character C<n>
+    starts at, 0 without it)."""
+    given, span = args[0], args[1:]
+    start = _FROM.fullmatch(span[-1]) if span else None
+    if start:
+        span = span[:-1]
+        if int(start.group(1)) < 1:
+            raise Refused("'%s': characters are counted from C1." % start.group())
     cited = _CITED.fullmatch(given) if not span else None
     if cited:  # '<path>#Lx-Ly', as a citation has it
         given, span = cited.group(1), [cited.group(2)]
+    if len(span) > 2:
+        raise Refused("'show' takes one range (Lx-Ly or two line numbers), then C<n> or nothing.")
     if len(span) == 2:
         if not all(_NUM.fullmatch(a) for a in span):
             raise Refused("'%s %s': 'show' takes the range as Lx-Ly or as two line numbers (show <rev> '<path>' "
                           "160 200)." % (span[0], span[1]))
         span = ["-".join(span)]
+    return given, span[0] if span else "", int(start.group(1)) if start else 0
+
+
+def op_show(r: Repo, args: list[str]) -> int:
+    sha = r.rev(args[0])
+    given, span, c = _show_args(args[1:])
     p = r.path_ok(given)
     if not r.is_blob(sha, p):
         raise Refused("'%s' is not a file at %s (a folder? use ls)." % (p, sha[:12]))
-    x, y = gitrepo.rng(span[0]) if span else (1, SHOW_DEFAULT)
+    x, y = gitrepo.rng(span) if span else (1, SHOW_DEFAULT)
     if y - x + 1 > SHOW_MAX:
         raise Refused("at most %d lines per call." % SHOW_MAX)
     _rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
@@ -295,11 +313,18 @@ def op_show(r: Repo, args: list[str]) -> int:
     y = min(y, total)
     if x > total:
         raise Refused("'%s' has only %d lines." % (p, total))
-    out("%s#L%d-L%d @%s (%d lines in the file)" % (p, x, y, sha[:12], total))
-    for i in range(x, y + 1):
-        out("%6d  %s" % (i, gitrepo.cut(body[i - 1])))
-    if y < total:
-        out("(more: show %s %s L%d-L%d)" % (args[0], p, y + 1, min(y + SHOW_DEFAULT, total)))
+    if c > max(1, len(body[x - 1])):
+        raise Refused("L%d of '%s' has only %d characters." % (x, p, len(body[x - 1])))
+    rows, rest = (gitrepo.whole(body, x, y, c) if c
+                  else ([(i, gitrepo.cut(body[i - 1])) for i in range(x, y + 1)], ""))
+    out("%s#L%d-L%d @%s (%d lines in the file)%s" % (p, x, y, sha[:12], total,
+                                                     ", from character %d" % c if c > 1 else ""))
+    for i, ln in rows:
+        out("%6d  %s" % (i, ln))
+    if rest:
+        out("(more, at most %d characters per call: show %s %s %s)" % (gitrepo.WHOLE_CAP, args[0], p, rest))
+    elif y < total:
+        out("(more: show %s %s L%d-L%d%s)" % (args[0], p, y + 1, min(y + SHOW_DEFAULT, total), " C1" if c else ""))
     return 0
 
 

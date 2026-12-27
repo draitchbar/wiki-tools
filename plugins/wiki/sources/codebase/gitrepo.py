@@ -22,6 +22,7 @@ import wrapperlib
 from wrapperlib import Instance, Refused, out
 
 LINE_CAP = 300
+WHOLE_CAP = 20000  # characters of text a show with C<n> prints: under a client's output limit
 FETCH_MAX_AGE = 7200  # seconds; a fetch-running marker older than this is stale
 HEAD_TIMEOUT = 90    # seconds Repo.head lets git run: under a client's 2-minute tool limit (#315)
 
@@ -457,3 +458,19 @@ def rng(s: str) -> tuple[int, int]:
 
 def cut(t: str) -> str:
     return t[:LINE_CAP] + " …" if len(t) > LINE_CAP else t
+
+
+def whole(body: list[str], x: int, y: int, c: int, room: int = WHOLE_CAP) -> tuple[list[tuple[int, str]], str]:
+    """Lines x to y of body uncut, line x from its character c on, at most
+    room characters of text: (number, text) per line, and the range that
+    prints the rest (`Lx-Ly C<n>`), "" when nothing is left."""
+    rows: list[tuple[int, str]] = []
+    for n in range(x, y + 1):
+        t = body[n - 1][c - 1:]
+        if len(t) > room:
+            if room:
+                rows.append((n, t[:room] + " …"))
+            return rows, "L%d-L%d C%d" % (n, y, c + room)
+        rows.append((n, t))
+        room, c = room - len(t), 1
+    return rows, ""

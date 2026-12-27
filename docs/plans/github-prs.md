@@ -25,7 +25,7 @@ Owner's requirements (2026-12-24):
 - **Reader**: `gh` with GraphQL, run locally (owner, after weighing the GitHub MCP: "gh GraphQL, MCP later"); cloud ingest out of scope for now.
 - Linux and Windows (Git Bash; Copilot runs hooks in PowerShell), Claude Code and Copilot CLI.
 
-Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` list; `decision` pages with `explains`, `supersedes`, `status` (`current | rejected | superseded`), `status_as_of`; component sections `## Decisions`, `## Conventions`, `## Pitfalls`; cite `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)` in `sources:`, inline `(GitHub PR <key> #<n>, <path>)`.
+Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` list; `decision` pages with `explains`, `supersedes`, `status` (`current | rejected | superseded`), `status_as_of`; component sections `## Decisions`, `## Conventions`, `## Pitfalls`; cite `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)` in `sources:`, inline `(GitHub PR <key> #<n>, <path>)`. The `codebase` type cites a pull request in the same form with its own prefix and key, `Codebase <key>: PR #<n> <title> (merged YYYY-MM-DD)`.
 
 ## The design in brief
 

@@ -14,12 +14,16 @@ import os
 import subprocess
 from unittest.mock import patch
 
+import contract
 import pytest
 
-from codebase_story import build, names, rev
+from codebase_story import CODEBASE, build, names, rev
 from conftest import git, story_assert, write
 
+import gitcite  # isort: skip  # codebase_story put its folder on sys.path
+
 NAMES = names(__file__)
+A, B = "a/x.java#L1-L2 @1a2b3c4d5e6f", "b/y.java#L3 @1a2b3c4d5e6f"
 
 
 def _sub(argv):
@@ -173,6 +177,30 @@ def story(tmp_path_factory, run):
     counted("two", "verify-all", page("wiki/two0.md", ["app/src/A.java#%s @%s" % (sp, s1) for sp in spans]))
     eq("codebase/verify-all-rev-parse-per-sha", (3, 3, 1), (few_picks, many_picks, picks()))
 
+    # Another instance's citations are skipped and counted; one that also
+    # stands there with this key, or whose key is no codebase instance, is
+    # checked. A file where all are skipped is not verified (exit 1).
+    a1, b1 = "app/src/A.java#L1 @" + s1, "lib/B.java#L1 @" + s1
+    gone = "gone.txt#L1 @deadbeefdead"
+    mixed = page("wiki/mixed.md", ["Codebase code: " + a1, "Codebase hub: " + a1, "Codebase hub: " + gone,
+                                   "Codebase two: " + gone, "Codebase mail: " + b1])
+    o, rc = cbn("code", "verify-all", mixed)
+    eq("codebase/verify-all-other-instance-skipped", "2 citations: 2 ok; 3 skipped, not checked: 2 hub, 1 two "
+       "(run verify-all with each of these keys)\n|0", "%s|%d" % (o, rc))
+    o, rc = cbn("hub", "verify-all", mixed)
+    chk("codebase/verify-all-own-key-still-fails", rc == 1 and o.startswith(gone + " -> 'deadbeefdead' is not a commit")
+        and "3 citations: 1 'deadbeefdead', 2 ok; 2 skipped, not checked: 1 code, 1 two (" in o, o)
+    theirs = page("wiki/theirs.md", ["Codebase hub: %s#L%d @%s" % ("lib/B.java", n, s1) for n in range(1, 302)])
+    eq("codebase/all-skipped-is-no-success", ["0 citations checked; 301 skipped, not checked: 301 hub (run %s with each "
+       "of these keys)\n|1" % op for op in ("verify-all", "drift-all")],
+       ["%s|%d" % cbn("code", op, theirs) for op in ("verify-all", "drift-all")])
+    o, rc = cbn("code", "verify-all", page("wiki/limit.md", ["Codebase hub: " + a1] + [
+        "lib/B.java#L%d @%s" % (n, s1) for n in range(1, 302)]))
+    eq("codebase/verify-all-limit-counts-checked", "codebase: 301 citations in wiki/limit.md; at most 300 per call.\n|1",
+       "%s|%d" % (o, rc))
+    eq("codebase/verify-all-pull-request-ignored", "no citations found in wiki/pr.md\n|0", "%s|%d" % cbn(
+        "code", "verify-all", page("wiki/pr.md", ["Codebase code: PR #12 Fix it (merged 2026-10-01)"])))
+
     # wide: a range over 60 lines is noted; its kind stays ok.
     write(clone / "lib/long.txt", "".join("line %d\n" % n for n in range(1, 101)))
     git(clone, "add", "-A")
@@ -283,3 +311,30 @@ def test_codebase(name, story):
 @pytest.mark.checks("codebase/cite-every-check-run")
 def test_every_check_run(story):
     assert sorted(story.results) == NAMES
+
+
+@pytest.mark.parametrize("body, checked, skipped", [
+    pytest.param("(Codebase two: %s) and\n  - \"Codebase two: %s\"" % (A, B), [], {"two": 2}, id="codebase/split-other-key"),
+    pytest.param("(Codebase one: %s; %s)" % (A, B), [A, B], {}, id="codebase/split-own-and-no-key"),
+    # Only the citation right behind the key is that key's.
+    pytest.param("(Codebase two: %s; %s)" % (A, B), [B], {"two": 1}, id="codebase/split-second-in-brackets"),
+    pytest.param("Codebase two: %s. Codebase one: %s." % (A, A), [A], {"two": 1}, id="codebase/split-same-under-both"),
+    pytest.param("Codebase two: %s, %s" % (A, A), [A], {"two": 1}, id="codebase/split-same-without-key"),
+    pytest.param("Codebase two: %s, Codebase two: %s, %s %s" % (A, A, B, B), [B], {"two": 1}, id="codebase/split-distinct"),
+    pytest.param("Codebase nosuch: " + A, [A], {}, id="codebase/split-unknown-key"),
+    pytest.param("Codebase two: .github/ci.yml#L1 @1a2b3c4", [], {"two": 1}, id="codebase/split-hidden-folder"),
+    # Not as Cite writes it: checked.
+    *(pytest.param(front + A, [A], {}, id="codebase/split-near-miss-%d" % i) for i, front in enumerate(
+        ("two: ", "Codebase two ", "Codebase two:", "Codebase: ", "codebase two: ", "MyCodebase two: ", "Codebase Two: ",
+         "Codebase -two: ", "Codebase two: see "))),
+    pytest.param("Codebase two: PR #12 Fix a#L1 (merged 2026-10-01)", [], {}, id="codebase/split-pull-request"),
+])
+def test_split(body, checked, skipped):
+    assert gitcite.split(gitcite.cited(body), {"two"}) == (checked, skipped)
+
+
+@pytest.mark.checks("codebase/key-in-front-is-cites")
+def test_key_in_front_is_cites():
+    """The prefix gitcite looks for is the contract's cite_prefix, in Cite's form."""
+    prefix = contract.field(str(CODEBASE / "SOURCE.md"), "cite_prefix")
+    assert gitcite.cited("%s some-key2: %s" % (prefix, A)) == [("some-key2", A)]
