@@ -152,22 +152,37 @@ def _refusal(path: str) -> str:
     return next((why for failed, why in checks if failed), "")
 
 
-def _one_line(text: str) -> str:
-    """text with each control character as an escape (\\x0a), so a
-    message that quotes it stays one line."""
-    return "".join(f"\\x{ord(c):02x}" if unicodedata.category(c) == "Cc" else c for c in text)
+# What can end a line: the control characters (category Cc, U+0085 among
+# them), U+2028 and U+2029.
+_BREAK = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def one_line(text: str) -> str:
+    """text with each character that can end a line as an escape (\\x0a,
+    \\u2028), so a result line or message that quotes it stays one line."""
+    return _BREAK.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 256 else f"\\u{ord(m.group()):04x}",
+                      text)
+
+
+def _slashed(arg: str) -> str:
+    path = arg.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def refusal_reason(arg: str) -> str:
+    """Why normal_path refuses a path argument; "" when it doesn't."""
+    return _refusal(_slashed(arg))
 
 
 def normal_path(arg: str) -> str | ToolError:
     """A path argument as a repository-relative path with forward slashes,
     or the refusal naming it."""
-    path = arg.replace("\\", "/")
-    while path.startswith("./"):
-        path = path[2:]
-    why = _refusal(path)
+    why = refusal_reason(arg)
     if why:
-        return ToolError(f'path "{_one_line(arg)}" refused: {why}')
-    return path.removesuffix("/")
+        return ToolError(f'path "{one_line(arg)}" refused: {why}')
+    return _slashed(arg).removesuffix("/")
 
 
 # --- frontmatter: pagelib.props's grammar ------------------------------------

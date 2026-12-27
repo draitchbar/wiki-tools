@@ -10,8 +10,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import wc_queries
-from wc_pages import Config, Page, Source, ToolError, byte_order, link_target, normal_path, values
-from wc_render import CheckReport, one_line
+from wc_pages import (
+    Config,
+    Page,
+    Source,
+    ToolError,
+    byte_order,
+    link_target,
+    one_line,
+    refusal_reason,
+    values,
+)
+from wc_render import CheckReport
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,18 +30,17 @@ if TYPE_CHECKING:
 
 
 def _component_problems(page: Page) -> list[str]:
-    if page.type != wc_queries.COMPONENT:
+    if wc_queries.kind(page) != wc_queries.COMPONENT:
         return []
     items = values(page, wc_queries.PATHS)
-    refused = [(item, path) for item in items if isinstance(path := normal_path(item), ToolError)]
     return [*([] if items else ["component without paths"]),
-            *(f'paths item "{one_line(item)}" refused: {wc_queries.refusal(error)}' for item, error in refused),
+            *(f'paths item "{one_line(item)}" refused: {why}' for item in items if (why := refusal_reason(item))),
             *(f"component without ## {name}" for name in wc_queries.COMPONENT_SECTIONS
               if not wc_queries.named_section(page, name))]
 
 
 def _decision_problems(page: Page) -> list[str]:
-    if page.type != wc_queries.DECISION:
+    if wc_queries.kind(page) != wc_queries.DECISION:
         return []
     return [f"decision without {key}" for key in (wc_queries.EXPLAINS, wc_queries.STATUS) if not values(page, key)]
 
@@ -53,9 +62,11 @@ def _stem(path: str) -> str:
 
 def _duplicates(paths: tuple[str, ...]) -> list[str]:
     """Pages a link by name can't tell apart: one file stem, case folded."""
-    stems = sorted({_stem(path) for path in paths})
-    shared = [(stem, [path for path in paths if _stem(path) == stem]) for stem in stems]
-    return [f"duplicate page slug {stem}: {', '.join(same)}" for stem, same in shared if len(same) > 1]
+    by_stem: dict[str, list[str]] = {}
+    for path in paths:
+        by_stem.setdefault(_stem(path), []).append(path)
+    return [f"duplicate page slug {stem}: {', '.join(by_stem[stem])}" for stem in sorted(by_stem)
+            if len(by_stem[stem]) > 1]
 
 
 def problems(snapshot: Snapshot) -> tuple[str, ...]:

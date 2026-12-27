@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 import wc_render
@@ -30,26 +30,28 @@ from wc_pages import (
     byte_order,
     link_target,
     normal_path,
+    one_line,
+    refusal_reason,
     resolver,
     value,
     values,
 )
-from wc_render import Drift, Standing, ToolResult, one_line
+from wc_render import Drift, Standing, ToolResult
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
 COMPONENT, DECISION = "component", "decision"
 PATHS, EXPLAINS, SUPERSEDES, STATUS, STATUS_AS_OF = "paths", "explains", "supersedes", "status", "status_as_of"
-CURRENT, REJECTED, SUPERSEDED = "current", "rejected", "superseded"
+REJECTED, SUPERSEDED = "rejected", "superseded"  # `status` values; any other is current
 COMPONENT_SECTIONS = ("Decisions", "Conventions", "Pitfalls")
 
 PATHS_MOST = 20
 QUERY_CHARS = 200
 
-E_PATHS = "give 1 to 20 paths, not {n}"
+E_PATHS = f"give 1 to {PATHS_MOST} paths, not {{n}}"
 E_NO_QUERY = "give a query"
-E_QUERY_LONG = "query too long: {n} characters, at most 200"
+E_QUERY_LONG = f"query too long: {{n}} characters, at most {QUERY_CHARS}"
 E_AT = 'at "{x}" refused: give a commit as 7 to 40 hex digits'
 E_NOT_HISTORY = "commit {x} is not in the history of {ref}"
 E_NOT_SERVED = 'no page "{path}" at {sha12}: only wiki/**/*.md and ontology.md are served'
@@ -95,9 +97,14 @@ def wiki_of(snapshot: Snapshot) -> Wiki:
     return Wiki(snapshot, resolve, dict(reversed(pairs)))
 
 
+def kind(page: Page) -> str:
+    """The page's type, case folded as its status is."""
+    return page.type.strip().casefold()
+
+
 def counts(snapshot: Snapshot) -> tuple[tuple[str, int], ...]:
     """(type, pages) by type name, the untyped ("") last."""
-    kinds = [page.type for page in snapshot.pages.values()]
+    kinds = [kind(page) for page in snapshot.pages.values()]
     return tuple((kind, kinds.count(kind)) for kind in sorted(set(kinds), key=lambda k: (not k, k)))
 
 
@@ -141,10 +148,10 @@ def _status(page: Page) -> str:
 def live_end(wiki: Wiki, path: str) -> str:
     """The page at the live end of path's supersede chain, "" when nothing
     supersedes it; a cycle ends at the last page before one repeats."""
-    chain = [path]
-    while (after := wiki.superseded_by.get(chain[-1])) and after not in chain:
-        chain = [*chain, after]
-    return chain[-1] if len(chain) > 1 else ""
+    end, seen = path, {path}
+    while (after := wiki.superseded_by.get(end)) and after not in seen:
+        end, seen = after, seen | {after}
+    return end if end != path else ""
 
 
 def standing(wiki: Wiki, page: Page) -> Standing:
@@ -168,7 +175,7 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
               if section and section.start <= link.line <= section.end]
     explaining = [page.path for page in wiki.ordered() if _explains(wiki, page, component.path)]
     found = [wiki.pages[path] for path in dict.fromkeys([*explaining, *filter(None, linked)])
-             if wiki.pages[path].type == DECISION]
+             if kind(wiki.pages[path]) == DECISION]
     lines = [wc_render.DecisionLine(standing(wiki, page), page.title, value(page, STATUS_AS_OF), page.path)
              for page in sorted(found, key=lambda p: (p.title, p.path))]
     rank = (wc_render.CURRENT, wc_render.SUPERSEDED, wc_render.REJECTED)
@@ -180,11 +187,6 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
 
 def _refused(arg: str, why: str) -> ToolError:
     return ToolError(f'path "{one_line(arg)}" refused: {why}')
-
-
-def refusal(error: ToolError) -> str:
-    """The why of a normal_path refusal."""
-    return error.message.rpartition(" refused: ")[2]
 
 
 def _relative(roots: Sequence[str], arg: str) -> str | ToolError:
@@ -205,7 +207,7 @@ def _relative(roots: Sequence[str], arg: str) -> str | ToolError:
     if top is None:
         return _refused(arg, OUTSIDE_ROOTS)
     inside = normal_path(path[len(top) + 1:])
-    return _refused(arg, refusal(inside)) if isinstance(inside, ToolError) else inside
+    return _refused(arg, refusal_reason(path[len(top) + 1:])) if isinstance(inside, ToolError) else inside
 
 
 def _files(roots: Sequence[str], paths: Sequence[str]) -> tuple[str, ...] | ToolError:
@@ -235,7 +237,7 @@ def _tier1(wiki: Wiki, files: Sequence[str]) -> list[tuple[Page, str, bool]]:
     """(component, its matching item, case folded?): exact matches, then
     case-folded ones for the files no component matches exactly; in each,
     the longest item first, then by path."""
-    components = [(page, prefixes(page)) for page in wiki.ordered() if page.type == COMPONENT]
+    components = [(page, prefixes(page)) for page in wiki.ordered() if kind(page) == COMPONENT]
     exact = [(page, q, False) for page, items in components if (q := _longest(items, files, str))]
     unmatched = [f for f in files if not any(_under(q, f) for _, items in components for q in items)]
     folded = [(page, q, True) for page, items in components
@@ -254,6 +256,7 @@ def _trimmed(lines: Sequence[str]) -> tuple[str, ...]:
 
 
 def _component(wiki: Wiki, page: Page, match: str, folded: bool) -> wc_render.ComponentBlock:
+    """A component's block, in full."""
     sections = tuple(wc_render.SectionText(name.casefold(), section.slug, _below_heading(page, section))
                      for name in COMPONENT_SECTIONS[1:] if (section := named_section(page, name)))
     return wc_render.ComponentBlock(page.title, page.path, match, folded, sections, decisions_of(wiki, page))
@@ -283,7 +286,11 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
     files = _files(ctx.roots, paths)
     if isinstance(files, ToolError):
         return files
-    components = tuple(_component(wiki, *match) for match in _tier1(wiki, files))
+    # Only the first CONTEXT_PAGES blocks can be shown: the rest are named, so not filled.
+    matches = _tier1(wiki, files)
+    components = (*(_component(wiki, *match) for match in matches[:wc_render.CONTEXT_PAGES]),
+                  *(wc_render.ComponentBlock(page.title, page.path, match, folded, (), ())
+                    for page, match, folded in matches[wc_render.CONTEXT_PAGES:]))
     listed = {c.path for c in components} | {d.path for c in components for d in c.decisions}
     token = _path_token(files)
     mentions = tuple(m for page in wiki.ordered() if page.path not in listed and (m := _mention(page, token)))
@@ -323,7 +330,7 @@ def score(page: Page, query: str) -> int:
 
 def _hit(wiki: Wiki, page: Page, query: str) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
-    return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if page.type == DECISION else None,
+    return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,
                          summary, _holding(page, _words(query)))
 
 
@@ -338,7 +345,8 @@ def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | Too
         return ToolError(E_QUERY_LONG.format(n=len(query)))
     scored = [(score(page, asked), page) for page in wiki.ordered()]
     ranked = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])
-    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, [_hit(wiki, page, asked) for _, page in ranked])
+    best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.SEARCH_HITS]]
+    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)))
 
 
 # --- read_page, verify, drift ---------------------------------------------------------------
@@ -360,12 +368,12 @@ def _cited(snapshot: Snapshot, path: str, section: str | None) -> tuple[Page, Se
     """The page, and the section when one is asked for, or what is missing."""
     page = snapshot.pages.get(path)
     if page is None:
-        return ToolError(E_NOT_SERVED.format(path=path, sha12=snapshot.commit.sha[:12]))
+        return ToolError(E_NOT_SERVED.format(path=one_line(path), sha12=snapshot.commit.sha[:12]))
     found = _section(page, section) if section is not None else None
     if section is not None and found is None:
-        slugs = ", ".join(s.slug for s in page.sections)
+        slugs = wc_render.listed([s.slug for s in page.sections])
         has = f"its sections: {slugs}" if slugs else "it has no sections"
-        return ToolError(E_SECTION.format(s=one_line(section), path=path, has=has))
+        return ToolError(E_SECTION.format(s=one_line(section), path=one_line(path), has=has))
     return page, found
 
 
@@ -395,7 +403,7 @@ def _status_notes(old: Wiki, then: Page, new: Wiki, now: Page) -> tuple[str, ...
     """What a citing wiki most needs to hear: a cited decision that has
     since been superseded or rejected."""
     after = standing(new, now)
-    if now.type != DECISION or after.status in (standing(old, then).status, wc_render.CURRENT):
+    if kind(now) != DECISION or after.status in (standing(old, then).status, wc_render.CURRENT):
         return ()
     if after.status == wc_render.REJECTED:
         return ("rejected",)
@@ -452,21 +460,34 @@ def _read(ctx: Ctx, call: _Read) -> ToolResult | ToolError:
     return wc_render.page(ctx.config, call.commit, _page_view(ctx, wiki, cited, drift))
 
 
-def read_page(ctx: Ctx, path: str, section: str | None = None, at: str | None = None,
-              drift: bool = False) -> ToolResult | ToolError:
+def _cited_at(ctx: Ctx, path: str, at: str | None, drift: bool) -> tuple[Commit, Commit | Drift, str] | ToolError:
+    """A citation's arguments, checked in the one order every call keeps:
+    the configured ref, then `at`, then the path. Gives the ref's commit,
+    the commit to read (or, for drift, why this clone can't read `at`) and
+    the path."""
     ref = ctx.source.resolve(ctx.config.ref)
     if isinstance(ref, ToolError):
         return ref
     if drift and at is None:
         return ToolError(E_DRIFT_AT)
-    wanted = normal_path(path)
-    if isinstance(wanted, ToolError):
-        return wanted
     commit = _at(ctx, ref, at)
-    if isinstance(commit, ToolError):
-        gone = _gone(ctx.config, commit) if drift else None
-        cited = wanted if section is None else f"{wanted}#{section}"
-        return wc_render.gone(ctx.config, ref, cited, gone) if gone else commit
+    read: Commit | Drift | ToolError = commit
+    if drift and isinstance(commit, ToolError):
+        read = _gone(ctx.config, commit) or commit
+    if isinstance(read, ToolError):
+        return read
+    wanted = normal_path(path)
+    return wanted if isinstance(wanted, ToolError) else (ref, read, wanted)
+
+
+def read_page(ctx: Ctx, path: str, section: str | None = None, at: str | None = None,
+              drift: bool = False) -> ToolResult | ToolError:
+    checked = _cited_at(ctx, path, at, drift)
+    if isinstance(checked, ToolError):
+        return checked
+    ref, commit, wanted = checked
+    if isinstance(commit, Drift):
+        return wc_render.gone(ctx.config, ref, wanted if section is None else f"{wanted}#{section}", commit)
     return _read(ctx, _Read(ref, commit, wanted, section, drift))
 
 
@@ -483,17 +504,12 @@ def verify(ctx: Ctx, path: str, section: str | None, at: str) -> Literal["ok", "
 
 def drift(ctx: Ctx, path: str, section: str | None, at: str) -> Drift | ToolError:
     """How a citation made at commit `at` stands at the served ref."""
-    ref = ctx.source.resolve(ctx.config.ref)
-    if isinstance(ref, ToolError):
-        return ref
-    wanted = normal_path(path)
-    if isinstance(wanted, ToolError):
-        return wanted
-    commit = _at(ctx, ref, at)
-    if isinstance(commit, ToolError):
-        return _gone(ctx.config, commit) or commit
-    old = _wiki(ctx, commit)
-    if isinstance(old, ToolError):
+    checked = _cited_at(ctx, path, at, drift=True)
+    if isinstance(checked, ToolError):
+        return checked
+    ref, commit, wanted = checked
+    old = commit if isinstance(commit, Drift) else _wiki(ctx, commit)
+    if isinstance(old, ToolError | Drift):
         return old
     cited = _cited(old.snapshot, wanted, section)
     return cited if isinstance(cited, ToolError) else _drift(ctx, ref, old, cited)
@@ -509,7 +525,7 @@ def wiki_info(ctx: Ctx, rev: str | None = None) -> ToolResult | ToolError:
         return ref
     commit = ref if rev is None else ctx.source.resolve(rev)
     if isinstance(commit, ToolError):
-        return commit
+        return replace(commit, message=one_line(commit.message))
     snapshot = ctx.source.snapshot(commit)
     if isinstance(snapshot, ToolError):
         return snapshot
