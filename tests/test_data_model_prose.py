@@ -130,7 +130,8 @@ def test_optional():
     without = grill.split("### Without an `ontology.md`\n")[1]
     note = "No `ontology.md`, by choice"
     written = f"{note} (YYYY-MM-DD): `/wiki:init` doesn't offer one again; `/wiki:init review` does."
-    assert f'only when the user said no, as its last line, "{written}"' in without
+    assert ("only when the answer was no (a recommended no accepted in a non-interactive run counts), "
+            f'as its last line, "{written}"') in without
     assert written in check
     assert f'says "{note}"**: don\'t offer one' in check
     assert '(a "No `ontology.md`, by choice" or "No `ontology.md` yet" line goes)' in _section(DATA_MODEL, "Derive")
@@ -149,6 +150,8 @@ def test_notes_parse():
     notes = _notes(_section(INIT, "Check mode"))
     assert [sync_status.offer_from(n, False) for n in notes] == [86, None]
     assert sorted(_notes(_section(INIT, "2. Grill"))) == sorted(notes)
+    for section in ("2. Grill", "Check mode"):
+        assert "exactly as quoted, in English and without markup, whatever the wiki's language" in _section(INIT, section)
 
 
 @pytest.mark.checks("data-model/offer-thresholds")
@@ -157,7 +160,8 @@ def test_offer_thresholds():
     grill, check = _section(INIT, "2. Grill"), _section(INIT, "Check mode")
     ingested, anyway = sync_status.OFFER_INGESTED, sync_status.OFFER_ANYWAY
     assert f"from {ingested} pages when every source has had its first ingest, from {anyway} regardless" in grill
-    assert f"at least {anyway} of the files become pages, or {ingested} when no source but `raw/` is planned" in grill
+    assert (f"at least {anyway} of the files become pages, or {ingested} when no source but `raw/` and research "
+            "sources is planned") in grill
     assert f"in adopt mode, when {ingested} or more files become pages" in grill
     assert f"Below {ingested}, don't ask" in check
     assert f"From {ingested}, offer once" in check
