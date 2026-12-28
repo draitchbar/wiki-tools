@@ -1,6 +1,6 @@
 # Plan: ontology format 2 (ontology-format-2)
 
-Status: **design, reviewed, waiting for the owner** (2026-12-28; [Review outcomes](#review-outcomes)). From issue #424; indexed in [the roadmap](../roadmap.md) as **Ontology format 2**. It changes one statement of [the ontology plan](wiki-ontology.md), "no later phase changes the format"; merging this plan accepts that. Deleted when built.
+Status: **design, reviewed, the open question decided by the owner** (2026-12-28; [Review outcomes](#review-outcomes)); waiting for the merge. From issue #424; indexed in [the roadmap](../roadmap.md) as **Ontology format 2**. It changes one statement of [the ontology plan](wiki-ontology.md), "no later phase changes the format"; merging this plan accepts that. Deleted when built.
 
 **TL;DR**
 - One change to `ontology.md`'s format adds a replacement per page type in `deprecated`, any-of in a question's `type` and `where`, and fixed `values` on a list.
@@ -8,7 +8,8 @@ Status: **design, reviewed, waiting for the owner** (2026-12-28; [Review outcome
 - `ontology migrate` splits a key by page type; what the replacements don't cover is left for a person.
 - `{wiki} query --where status:open status:pending` means either value.
 - Released plugins already answer format 2 with "update the plugin": no release has to come first.
-- Four tasks, no wiki migration. One question for the owner: a wiki served by `wiki-context` can't split a decision's `status` yet.
+- `wiki-context` follows the model, so a recorded split of `status` no longer turns a rejected decision into a current one.
+- Five tasks, no wiki migration.
 
 ## Goal
 A real wiki's first model couldn't express three things (issue #424):
@@ -56,7 +57,7 @@ Nothing else changes. A made-up garden wiki, only the parts that differ:
 | uses none | valid, as today | valid (accepted, but the skills don't write it) |
 
 - **Who sets it:** the change procedure writes 2 in the change that adds the first new form, and 1 again if the last one goes. No command rewrites `ontology.md`.
-- A new form under 1 is an error because an older plugin would answer it with a puzzling line instead of "update the plugin". 2 without a new form is accepted because removing a question shouldn't break a file.
+- A new form under 1 is an error because an older plugin would answer it with a puzzling line. 2 without one is accepted because removing a question shouldn't break a file.
 - Format 3 and up: "update the plugin", as today. `format` is no part of the model, so the history check ignores it; the change that sets it raises `version` anyway.
 
 ### Replacement per type
@@ -110,7 +111,47 @@ Nothing else changes. A made-up garden wiki, only the parts that differ:
 
 **No change:** the picture `ontology graph` draws, `sync-status`, `save`, `wiki-check` and the guard.
 
-**`wiki-context`** serves `ontology.md` as text and never parses it, but reads the page key `status` by that fixed name, and takes a decision without one as current. Once a split renames `status` on `decision`, it shows a **rejected decision as CURRENT** to coding agents (run in the review). A split renames it on every type named, and a type left out keeps a deprecated key. So in a wiki it serves, `status` can't be split while `decision` has it, until that reader follows the model. The change procedure and `docs/plans/wiki-context.md` say so.
+**`wiki-context`** changes; see the next section.
+
+## `wiki-context` follows the model
+It reads five keys and two types by fixed names, and takes a decision without `status` as current. So any rename of a decision's `status` turns a **rejected decision into a current one** (run in the review).
+
+**The change.** A new pure module, `wc_names.py` (a name ending in `_model` may not import `wc_pages`), reads `ontology.md` out of the snapshot the pages come from: the same commit, no new git read. When a commit's pages are opened (`wiki_of`), it puts what a page holds under the model's name, or an old one, under the fixed name. The queries, `check` and `drift` keep reading fixed names; a page's text, and its type as shown, stay as written.
+
+| Fixed name | Followed because |
+|---|---|
+| `status` | the false "current" |
+| `supersedes` | its live name is fixed, but a page still under an old one would leave its target "current" |
+| `explains`, `paths`, `status_as_of` | the same loop; without the first two a decision or component silently drops out |
+| types `decision`, `component` | a renamed `decision` loses its mark |
+
+Section headings (`## Decisions`, …) stay fixed.
+
+- **Keys:** those `query` accepts for the page's type, the live one and every old one that ends there, so an unmigrated page is read too. If a page holds several, all their values count. For a name dropped for this type, only the fixed name is read.
+- **Types:** the page's type is case-folded before the lookup, as `wiki-context` does today; that is the one intended difference from the core. When the model deprecates `decision` or `component`, its live type is followed only if no other old name leads there, the names on its own chain (`decision` → `adr` → `record`) aside: after a merge, not every page of the live type is a decision. Otherwise only pages still written with the fixed name count, and `check` says so.
+
+**What a decision's status says,** in a wiki with an `ontology.md`. The field's `replaced_values` are applied first, to the page's value and to the three words alike: if `rejected` became `declined`, both mean rejected.
+
+| Value | Mark |
+|---|---|
+| `current`, `rejected`, `superseded` | as today |
+| any other | the wiki's own word, `[status: decided]`, through `wc_render.field` (one line, control characters escaped, 200 characters) |
+| none | `[STATUS UNKNOWN]` |
+
+- Of several values, the first of `rejected`, `superseded`, another word, `current` wins. A page that supersedes the decision still comes before all. Own words and unknown are sorted after current.
+- `read_page`'s header shows a decision's mark and all its values as written: `status: [REJECTED] current, declined (2026-03-01)`. Today it prints the first value only. `superseded by:` stays.
+- `drift` reads each commit with that commit's own model. It adds `note: status: <word>` or `note: status-unknown` when the value itself changed, not when only a key or a replaced value was migrated.
+
+**No usable model.**
+- No `ontology.md`: exactly as today.
+- Malformed (a wrong type in any part it reads, or a cycle anywhere, as in the core), or a newer format: nothing is renamed; the table above applies to the fixed key. `check` and all four tools print `ontology.md not used: <why>`, in fixed words, since the agent never sees `check`. With `drift`, the line names the commit.
+- **What remains:** a page that holds both keys, with an old `status: current`, still shows as current while the file is unusable, or while the model doesn't connect the two (next point).
+
+**A split done by hand** (`replaced_by: null`, or a `decision_status` of the wiki's own with no entry for `status`) says nowhere which field is the status, so its decisions are unknown. `check` names the cause once, ``no field of `decision` stands for `status` ``, instead of a line per page. The remedy is under [Migration](#migration). Otherwise `check` keeps `decision without status` for a missing one, and has no line for a word of the wiki's own.
+
+**The price:** in a wiki with an `ontology.md`, a decision without a status, or with a word of the wiki's own, no longer reads as current. Nothing guesses whether `decided` still holds.
+
+**Older copies.** Only phase 1a is built (`check`; no server yet), so no deployed server can show a wrong status. This ships in the same pull request as the format, before phase 1b's `serve`. So the change procedure needs no rule against renaming `status`; its general notice (below) also names machines that serve the wiki.
 
 ## Compatibility
 **An older plugin needs no preparation.** The check for a newer format came with the first version that read `ontology.md` (#353), and runs before every other rule. Run on `main` (e4350c3) with a format 2 file:
@@ -126,7 +167,7 @@ Nothing else changes. A made-up garden wiki, only the parts that differ:
 | `/wiki:clarify` (by its text) | still writes answers to pages, without the page check; suggests the review too |
 | `/wiki:init review` (by its text) | reads "malformed" and proposes a fix, which could be a rewrite to format 1 |
 
-**Clients with different copies** (#416): the older one changes nothing by script, but the last two rows are a real risk. So the plan of a change that sets 2 says before the yes: update the plugin in every client, machine and cloud environment that uses this wiki; until then, don't accept a proposed fix to `ontology.md` from an older copy. No command can check that. From this version on, the skills take that message as "update", never as something to fix.
+**Clients with different copies** (#416): the older one changes nothing by script, but the last two rows are a real risk. So the plan of a change that sets 2 says before the yes: update the plugin in every client, machine and cloud environment that uses or serves this wiki; until then, don't accept a proposed fix to `ontology.md` from an older copy. No command can check that. From this version on, the skills take that message as "update", never as something to fix.
 
 **Merge conflicts.** Two changes conflict on the lines `format` and `version` in the usual case (tried). `format` is 2 when the merged file uses a new form. A wrong 1 is a load error, and so is a type renamed on one side and named in an object on the other.
 
@@ -139,17 +180,22 @@ Nothing else changes. A made-up garden wiki, only the parts that differ:
 | Several words, field repeated | commas: `status:open,pending` | values hold commas today (`sources:web: example.com, about`), and an unquoted comma is outside the call form |
 | | `--where status:open pending` | a forgotten quote would silently become any-of |
 | | a repeated `--where`, or `\|` | the first already means "all of"; the call form refuses the second |
+| `wiki-context` renames keys when it opens the pages | a lookup at each place that reads one | about ten places, and one forgotten is a silent error |
+| | running `{wiki} query` | it reads the working tree, not a commit; a process per call |
+| | importing the core's `ontology.py` | the server imports only its own modules (`docs/adr.md`, 4) |
+| Another word shown as it is | as current, or as unknown | the first is a guess; the second hides every `decided` |
 | `format` by what the file uses | always 2 from now on | would lock older copies out of wikis that gain nothing |
 
 ## Tasks
 | Task | Depends on | Owns (scripts and their tests) | Tier |
 |---|---|---|---|
 | 1. Format and query | none | `ontology_rules.py`, `ontology.py`, `ontology_filters.py`, `query.py`, `query_view.py`; `test_ontology.py`, `test_ontology_filters.py`, `test_query.py`, one row in `test_call_form.py` | strong |
-| 2. Check | 1 | `ontology_check.py`; `test_ontology_check.py`; for a new module, `test_structure.py`, `docs/dev/architecture.md`, `docs/dev/layout.md` | standard |
+| 2. Check | 1 | `ontology_check.py`; `test_ontology_check.py`; for a new module, `test_structure.py`, `docs/dev/architecture.md` (its `layout.md` line at integration) | standard |
 | 3. Migrate | 1 | `ontology_migrate_model.py`, `ontology_migrate_view.py`, `pagelib.py`; `test_ontology_migrate_model.py`, `test_ontology_migrate.py`, `test_pagelib.py` | strong: it rewrites people's pages |
-| 4. Prose | 1 to 3 | `data-model.md`, the `SKILL.md` of ingest, research and clarify, `docs/skills.md`, `docs/plans/wiki-context.md`; `test_data_model_prose.py` | standard |
+| 4. Prose | 1 to 3, 5 | `data-model.md`, the `SKILL.md` of ingest, research and clarify, `docs/skills.md`, `docs/plans/wiki-context.md`, `docs/plans/github-prs.md`; `test_data_model_prose.py` | standard |
+| 5. `wiki-context` | 1 | `wc_names.py` (new), `wc_queries.py`, `wc_render.py`, `wc_check.py`, `docs/dev/layout.md`; `test_wiki_context_names.py` (new), `test_wiki_context_core.py`, `test_wiki_context_check.py` | strong: a wrong answer here misleads coding agents |
 
-Tasks 2 and 3 can run in parallel. The integration step removes the roadmap item and this file, corrects the links to it, and adds a decision under `docs/adr/wiki/`: when the format number rises, and why.
+Tasks 2, 3 and 5 can run in parallel. The integration step removes the roadmap item and this file, corrects the links to it, and adds a decision under `docs/adr/wiki/`: when the format number rises, and why.
 
 **1. Format and query.** The shared interface: `Ontology.replacement(name, page_type=None)` follows a chain for a page of that type, given live or deprecated; without a type, an object has no replacement. `Query.type` and the values of `Query.where` become tuples. Whether an entry fits its type is a second function of the model, which tasks 2 and 3 share. Cycle detection has to handle a name with several successors.
 - Tests: each new form under 2 and 1; every rule above that can fail; mixed chains; a cycle through an object; `show` for a split; the old name on a named type, an unnamed type and an unmigrated page; any-of on types, values, links and replaced values; the usage errors, `--type decision status:open` among them; a question across a split with a wrong value, with and without a `type`; the any-value-anywhere test over a format 2 model.
@@ -166,18 +212,31 @@ Tasks 2 and 3 can run in parallel. The integration step removes the roadmap item
 **4. Prose.** `data-model.md`:
 - **Format:** the table's three rows and the `format` rule. The new forms are shown inline, not in a second `json` block, which the example's test refuses.
 - **Derive:** a key several types share with different values is split, `since` 1.
-- **Change procedure,** step 1: the notice about older copies; in a wiki that coding agents read through a server, a decision's `status` isn't renamed (no server's name there: the core stays source-neutral). Step 2: splitting a key by type, where each new field gets those of the old one's `values` and `replaced_values` that its pages hold, found with `{wiki} query --type <type> --where <field>:<value>` **before** the edit; what later changes to a named type do; adding `values` to a list, with the pages whose items don't fit shown in the plan. The merge paragraph: `format`.
+- **Change procedure,** step 1: the notice about older copies. Step 2: splitting a key by type, where each new field gets those of the old one's `values` and `replaced_values` that its pages hold, found with `{wiki} query --type <type> --where <field>:<value>` **before** the edit; what later changes to a named type do; adding `values` to a list, with the pages whose items don't fit shown in the plan; an earlier split by hand, as under Migration (no server's name there: the core stays source-neutral). The merge paragraph: `format`.
 - **Drafting:** any-of instead of listing a whole type; the old name to ask across a split.
 - **Review,** step 1, and the malformed case in ingest, research and clarify: "newer than this plugin reads" means update the plugin; never propose a fix.
 
 `docs/skills.md`: the query forms, and what migrate rewrites.
+
+`docs/plans/wiki-context.md`, what becomes false: the page shape and its constants are fixed names (lines 28, 44); the marks and their order (52, 60); `read_page`'s header (54); `wiki_info`'s lines (55); what `check` reports (71); the `drift` notes (121); "none uses ontology code" (190: it reads the model with its own code, and 1b comes after this change); the later option's "fixed names" and fallback constants (216).
+
+`docs/plans/github-prs.md`, the `## Data model` line (190): also `status`, with `current`, `rejected` and `superseded`.
+
+**5. `wiki-context`.** As designed above. `wc_queries.py` grows by a few lines (532 of 600). `FORMAT_VERSION` goes to 2, since a result text changes (`wc_render.py`'s own rule).
+- Tests, statuses: a rejected decision after a split, migrated and not; a plain rename; a chain into an object; `rejected` renamed; another word, also with control characters and over-long; `supersedes` under an old name.
+- Through `read_page`: both keys on one page, `declined`, no status.
+- Types: a renamed one and its old pages; one renamed twice; two old names merged into one live type.
+- Models: none; each unusable one, its line in all four tools; a wrong type anywhere in the JSON, never a crash; a split by hand, with `null` and without an entry, one `check` line.
+- `drift`: over a migration, and over a status that changed too.
+- One table of models the core accepts, read by both `wc_names` and `ontology`, which must accept the same names.
+- Done when: the only existing `test_wiki_context_*` expectations that change are the format number, a decision's header line, and `ontology.md`'s own text, since the fixtures' prose-only file gets a small valid model.
 
 Checks for every task: `bash tests/run-tests.sh` and `bash scripts/dev-lint.sh`; `--e2e` once at integration, for the call-form row.
 
 **The design pull request** also changes, in `wiki-ontology.md`, "no later phase changes it" to say that format 2 came later and where it is designed, and links this plan from the roadmap item.
 
 ## Migration
-None: no wiki has to change. A wiki that split a key by hand, with `replaced_by: null`, may keep it so.
+None: no wiki has to change. A wiki that split a key by hand may keep it so, unless `wiki-context` reads it and the key is a decision's `status`: then the `null` becomes an object (`{"decision": "decision_status", …}`), or the missing entry is added, by the change procedure, with a new `version`.
 
 ## Live steps
 None: the fixture wiki covers what the commands do. The first real split is the user's, and doesn't hold the pull request.
@@ -189,29 +248,31 @@ In a copy of a wiki where two types share `status`:
 3. Misspell an item of a list with `values`: `{wiki} ontology check` names it.
 
 ## Research
-- **Git's repository format,** the closest precedent: a reader that doesn't know the version must not operate on the repository, and bumps are kept to a minimum. Readers learn a format before anyone writes it; here they already refuse correctly. ([repository-version](https://raw.githubusercontent.com/git/git/master/Documentation/technical/repository-version.adoc))
-- **Compose files** went the other way: `version` only informs, unknown fields give a warning. A model read half would judge pages wrongly. ([Compose specification](https://raw.githubusercontent.com/compose-spec/compose-spec/main/04-version-and-name.md))
-- **OBO ontologies** separate `replaced_by`, which a tool may apply, from `consider`, which a person must look at first: here, the "By hand" cases. ([oboInOwl](https://raw.githubusercontent.com/geneontology/go-ontology/master/contrib/oboInOwl))
-- **Avro** makes an unknown enum symbol an error unless a default is declared. ([Avro specification](https://raw.githubusercontent.com/apache/avro/main/doc/content/en/docs/%2B%2Bversion%2B%2B/Specification/_index.md))
+- **Git's repository format,** the closest precedent: a reader that doesn't know the version must not operate on the repository, and bumps are kept to a minimum. ([repository-version](https://raw.githubusercontent.com/git/git/master/Documentation/technical/repository-version.adoc))
+- **Compose files** went the other way: `version` only informs. A model read half would judge pages wrongly. ([Compose specification](https://raw.githubusercontent.com/compose-spec/compose-spec/main/04-version-and-name.md))
+- **OBO ontologies** separate `replaced_by`, which a tool may apply, from `consider`, which a person must look at: here, "By hand". ([oboInOwl](https://raw.githubusercontent.com/geneontology/go-ontology/master/contrib/oboInOwl))
 - **GitHub's issue search:** label values inside one qualifier are alternatives, a repeated qualifier narrows. ([filtering issues](https://raw.githubusercontent.com/github/docs/main/content/issues/tracking-your-work-with-issues/using-issues/filtering-and-searching-issues-and-pull-requests.md))
 
-## Open question for the owner
-**No type keeps the old name in a split, and therefore a wiki served by `wiki-context` can't split a decision's `status` until that reader follows the model. Accept?** Otherwise decisions could keep `status` while other types move. But the name would be live and deprecated at once. The format's single namespace and the history check (a deprecated name that is live again counts as redefined) both rest on a name being one or the other. Allowing it later would be another format change. Recommendation: accept.
+## Decided by the owner (2026-12-28)
+- No type keeps the old name in a split: a name is live or deprecated, never both.
+- `wiki-context` is made to follow the data model as part of this work, instead of a limit on splitting `status`.
 
 ## Review outcomes
+Two rounds (2026-12-28), all findings accepted.
 
-One round (2026-12-28), 12 findings, all accepted:
-1. A split of `status` makes `wiki-context` show a rejected decision as current: effect stated, covered in step 1 of the change procedure, a line in its plan.
-2. The owner question hid that cost: restated with it.
-3. A swapped object renames pages wrongly for good: an entry that doesn't fit its type is left "By hand", and `check` names it.
-4. A new value with a comma splits an inline list: quoted, and the page is read again before it is accepted.
-5. Two old items can become one value: each value stands once; an item with a comment goes "By hand".
-6. A forgotten `--where` after `--type` became a type: a word with `:` there is bad usage.
-7. "Can't damage" was too strong: clarify and review added to the table, the notice extended, three skills and the review step corrected.
-8. A question across a split had an unchecked value: checked against its replacements' values.
-9. The old enum's `replaced_values` were lost at a split: step 2 carries them over.
-10. The task table missed files, tests that change and a size limit: added.
-11. Dropping or merging a named type later was open: rules added.
-12. The note on fields a type doesn't list: cut.
+**First, 12 findings:**
+- A split of `status` made `wiki-context` show a rejected decision as current, and the owner question hid it: decided, task 5.
+- Migrate: a swapped object is left "By hand"; a new value with a comma is quoted and read back; two items that become one stand once.
+- Query: a word with `:` after `--type` is bad usage; a question across a split has its value checked; the note on unlisted fields is cut.
+- "Can't damage" was too strong: the table and the notice extended, three skills and the review step corrected.
+- Rules added for the old enum's `replaced_values` and for later changes to a named type; missing files, tests and size limits added to the tasks.
+
+**Second, 8 findings on the `wiki-context` part:**
+- Every `decided` in the plugin's own example became unknown: the wiki's word is shown.
+- `read_page`'s header could still say `status: current` for a rejected decision: the mark and all values.
+- A split by hand hid the status: a remedy and one `check` line. A missing status is reported once.
+- The agent wasn't told of an unusable model: a line in every tool; "never" corrected.
+- A cycle makes the file unusable, as in the core; case-folding is stated; a merged type isn't followed.
+- Two other plans' outdated lines are listed in task 4.
 
 Not checked: the merge trial, the external links, Windows, `--e2e`.
