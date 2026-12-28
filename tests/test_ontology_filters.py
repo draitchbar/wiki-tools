@@ -55,6 +55,8 @@ def test_optional_filters(query, names):
     ("each-type", {"type": ["visit", "topic"], "has": ["aliases", "place"]},
      (("visit", ("aliases", "place")), ("topic", ("aliases",)))),
     ("where-type", {"where": {"type": ["topic", "visit"]}, "has": ["host"]}, (("visit", ("host",)),)),
+    ("type-and-where-type", {"type": ["visit", "topic"], "where": {"type": "call"}, "has": ["aliases"]},
+     (("visit", ("aliases",)),)),
     ("one-live-type", {"type": ["call", "visit", "memo"], "has": ["host"]}, (("visit", ("host",)),)),
     ("values", {"type": "visit", "where": {"place": ["x", "y"]}}, (("visit", ("place",)),)),
     ("split", {"type": ["visit", "topic"], "where": {"spot": "x"}}, (("visit", ("spot",)),)))])

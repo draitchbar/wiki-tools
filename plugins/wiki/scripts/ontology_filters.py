@@ -31,9 +31,11 @@ class Filter(NamedTuple):
 
 
 def _asked_types(model: Ontology, query: Query) -> tuple[str, ...]:
-    """The live types the query names."""
-    asked = query.type or query.where.get("type", ())
-    return tuple(dict.fromkeys(live for name in asked if (live := model.replacement(name))))
+    """The live types the query names; those in both when `type` and
+    `where` name some."""
+    named = [tuple(dict.fromkeys(live for name in names if (live := model.replacement(name))))
+             for names in (query.type, query.where.get("type", ())) if names]
+    return tuple(t for t in named[0] if all(t in types for types in named)) if named else ()
 
 
 def _optional_names(model: Ontology, page_type: str, query: Query) -> tuple[str, ...]:
