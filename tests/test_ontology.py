@@ -480,6 +480,17 @@ def model():
     return ontology.validate(DATA)
 
 
+@pytest.mark.parametrize("conditions,want", [pytest.param(c, w, id="ontology/types-asked-" + i) for i, c, w in (
+    ("nothing", ((), ()), None),
+    ("any-of", (("task", "plant"),), {"plant", "task"}),
+    ("in-both", (("task", "plant"), ("plant",)), {"plant"}),
+    ("in-neither", (("task",), ("plant",)), set()),
+    ("unknown", (("shrub",),), set()))])
+def test_types_asked(conditions, want):
+    model = ontology.validate(GARDEN)
+    assert set(model.types_asked(*conditions)) == (set(model.types) if want is None else want)
+
+
 @pytest.mark.checks("ontology/model-lookups")
 def test_lookups(model):
     assert dict(model.inverses) == {"superseded_by": "supersedes", "offers": "offered_by", "decided": "decided_by",

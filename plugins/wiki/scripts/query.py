@@ -232,8 +232,7 @@ def _name_note(model: Ontology, name: str, page_type: str | None = None) -> Note
 
 def _live_fields(model: Ontology, wanted: Conditions, field: str) -> tuple[str, ...]:
     """The live fields that field stands for on pages of the types asked for."""
-    asked = (t for t in model.types if all(t in {live_name(model, n) for n in names} for names in wanted.types))
-    return tuple(dict.fromkeys(live_name(model, field, t) for t in (None, *asked)))
+    return tuple(dict.fromkeys(live_name(model, field, t) for t in (None, *model.types_asked(*wanted.types))))
 
 
 def _value_notes(model: Ontology, wanted: Conditions, matches: tuple[Match, ...]) -> list[Note]:

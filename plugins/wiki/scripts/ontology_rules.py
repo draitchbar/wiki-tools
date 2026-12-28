@@ -429,7 +429,8 @@ def _query_key(terms: _Terms, path: str, v: object) -> Iterator[str]:
 
 
 def _asked_types(terms: _Terms, query: object) -> tuple[str, ...]:
-    """The live types whose pages the query may find: all when it names none."""
+    """The live types whose pages the query may find: all when it names none.
+    Ontology.types_asked, on the JSON before there is a model."""
     q = query if isinstance(query, dict) else {}
     conditions = [v for v in (q.get("type"), _table(q, "where").get("type")) if v]
     named = [{terms.replacement(text) for _, text in _texts("", v)} for v in conditions]

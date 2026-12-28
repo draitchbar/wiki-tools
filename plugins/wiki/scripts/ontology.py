@@ -211,6 +211,13 @@ class Ontology:
             return None
         return Misfit(per_type[-1], live, term)
 
+    def types_asked(self, *conditions: tuple[str, ...]) -> tuple[str, ...]:
+        """The live types whose pages meet every condition on the type, each
+        the names it accepts any of, live or deprecated; an empty condition
+        asks nothing."""
+        named = [{self.replacement(name) for name in names} for names in conditions if names]
+        return tuple(t for t in self.types if all(t in types for types in named))
+
     def status_types(self) -> frozenset[str]:
         """The types whose pages carry status_as_of."""
         return frozenset(self.domain(STATUS_FIELD))
