@@ -234,12 +234,15 @@ def _edited(model: Ontology, page_type: str, key: KeyLine, lines: Sequence[str])
 
 def _misread(facts: Facts, page: Page, edited: Sequence[Edited], after: str) -> str:
     """The reason a page is refused whose rewritten list wouldn't be read as
-    it was meant, "" for any other page."""
-    lists = dict.fromkeys(e.name for k, e in zip(page.keys, edited, strict=True)
-                          if isinstance(k.value, list) and e.value != k.value)
-    if not lists or [(k.key, k.value) for k in facts.read(after)] == [(e.name, e.value) for e in edited]:
+    it was meant, naming the keys that are read differently; "" for any
+    other page."""
+    lists = [e.name for k, e in zip(page.keys, edited, strict=True) if isinstance(k.value, list) and e.value != k.value]
+    meant = [(e.name, e.value) for e in edited]
+    if not lists or (found := [(k.key, k.value) for k in facts.read(after)]) == meant:
         return ""
-    return f"{code(lists)} would not be read back as meant: replace the items by hand"
+    differ = [name for name, value in meant if (name, value) not in found]
+    differ += [name for name, value in found if (name, value) not in meant]
+    return f"{code(dict.fromkeys(differ or lists))} would not be read back as meant: change this by hand"
 
 
 def _twice(model: Ontology, page: Page, edited: Iterable[str]) -> str:

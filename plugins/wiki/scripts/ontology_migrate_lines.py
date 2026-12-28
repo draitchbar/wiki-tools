@@ -82,17 +82,19 @@ def next_content(lines: Sequence[str], number: int) -> int:
 
 def _has_comment(lines: Sequence[str], item: Item) -> bool:
     """Whether a comment belongs to an item on a line of its own: behind it,
-    on the line above it, or below it and indented deeper."""
+    above it, or below it and indented deeper, blank lines between or not."""
     def indent(line: str) -> int:
         return len(line) - len(line.lstrip())
 
-    line, below = lines[item.line], lines[item.line + 1]
-    return bool(line[item.end:].strip() or lines[item.line - 1].lstrip().startswith("#")
+    line = lines[item.line]
+    above = next(ln for ln in reversed(lines[:item.line]) if ln.strip())
+    below = next(ln for ln in lines[item.line + 1:] if ln.strip())
+    return bool(line[item.end:].strip() or above.lstrip().startswith("#")
                 or (below.lstrip().startswith("#") and indent(below) > indent(line)))
 
 
-def _stuck(key: KeyLine, lines: Sequence[str], same: Sequence[Item]) -> str:
-    """Why the items that end as one value can't be made one, "" if they can."""
+def _stuck(key: KeyLine, lines: Sequence[str], value: str, same: Sequence[Item]) -> str:
+    """Why the items that end as value can't be made one, "" if they can."""
     own = {i.line for i in key.places}
     after = {i.line: next_content(lines, i.line) for i in same}
     if any(n not in own and GOES_ON.match(lines[n]) for n in after.values()):
@@ -101,8 +103,7 @@ def _stuck(key: KeyLine, lines: Sequence[str], same: Sequence[Item]) -> str:
         written = (lines[i.line][i.start:i.end] for i in key.places)
         is_nested = any(_PART.match(w) and not (_is_quoted(w, '"') or _is_quoted(w, "'") or _LINK.fullmatch(w)) for w in written if w)
         return "the list isn't a plain one" if is_nested else ""
-    return ("the value would stand twice, and removing one would take a comment with it"
-            if any(_has_comment(lines, i) for i in same[1:]) else "")
+    return f"removing a second `{value}` would take a comment with it" if any(_has_comment(lines, i) for i in same[1:]) else ""
 
 
 def edited_items(model: Ontology, name: str, key: KeyLine, lines: Sequence[str]) -> Edited:
@@ -114,11 +115,13 @@ def edited_items(model: Ontology, name: str, key: KeyLine, lines: Sequence[str])
         return Edited(name, key.value, {})
     ends = [(i, replaced.get(i.value, i.value)) for i in key.places]
     same = {new: [i for i, end in ends if end == new] for _, new in ends if new}
-    stuck = {new: why for new, items in same.items() if (why := _stuck(key, lines, items))}
-    notes = tuple(f"holds `{i.value}` in `{name}`, now `{new}`: change it by hand, since {stuck[new]}"
-                  for i, new in ends if new in stuck and i.value in replaced)
-    if len(notes) == sum(i.value in replaced for i in key.places):
+    stuck = {new: why for new, items in same.items() if (why := _stuck(key, lines, new, items))}
+    notes = tuple(dict.fromkeys(f"holds `{i.value}` in `{name}`, now `{new}`: change it by hand, since {stuck[new]}"
+                                for i, new in ends if new in stuck and i.value in replaced))
+    if all(new in stuck for i, new in ends if i.value in replaced):
         return Edited(name, key.value, {}, notes=notes)
+    repeated = tuple(f"holds `{new}` more than once in `{name}`: settle it by hand, since {why}" for new, why in stuck.items()
+                     if len(same[new]) > 1 and not any(i.value in replaced for i in same[new]))
     changed: dict[int, list[str]] = {}
     edits: list[Edit] = []
     value: list[str] = []
@@ -139,4 +142,4 @@ def edited_items(model: Ontology, name: str, key: KeyLine, lines: Sequence[str])
                 changed[item.line] = [line[:item.start] + written + line[item.end:]]
         if new != item.value:
             edits.append(Edit("value", name, item.value, new))
-    return Edited(name, value[::-1], changed, tuple(edits[::-1]), notes)
+    return Edited(name, value[::-1], changed, tuple(edits[::-1]), (*notes, *repeated))
