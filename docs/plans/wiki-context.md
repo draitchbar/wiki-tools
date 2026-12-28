@@ -171,7 +171,7 @@ Linux and Windows; no bash in this design, so Copilot's PowerShell hook runner d
 | tests (section 9) | | about 1,300 |
 | `AGENTS.md`, `docs/adr.md`, `docs/setup.md`, `docs/sources.md`, `docs/dev/layout.md`, `docs/roadmap.md`, `docs/plans/team-wiki.md`, new `docs/wiki-context.md` | lists, decisions, setup, the log, the trial's judging | about 170 |
 
-About 1,740 lines of maintained Python in 10 modules (review M5's estimate, after its cuts), each under ADR 22's 600. Built in 1a: about 2,300 lines in its 7 modules (`wiki_context.py`, `wc_git.py`, `wc_pages.py`, `wc_names.py`, `wc_queries.py`, `wc_render.py`, `wc_check.py`) and about 3,300 lines of tests, so the estimates above are low. Module names carry a `wc_` prefix, unique among the plugin's and wrappers' module names, so `mypy` (strict, ADR 15) checks the folder like the other wrapper folders without a clash.
+About 1,740 lines of maintained Python in 10 modules (review M5's estimate, after its cuts), each under ADR 22's 600. Built in 1a: about 2,300 lines in its 7 modules (`wiki_context.py`, `wc_git.py`, `wc_pages.py`, `wc_names.py`, `wc_queries.py`, `wc_render.py`, `wc_check.py`) and about 3,800 lines of tests, so the estimates above are low. Module names carry a `wc_` prefix, unique among the plugin's and wrappers' module names, so `mypy` (strict, ADR 15) checks the folder like the other wrapper folders without a clash.
 
 ## 9. Tests (ADR 6)
 

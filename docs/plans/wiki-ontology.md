@@ -304,7 +304,7 @@ Deprecated terms in use are a `check` WARN, not a signal (a migration, not a rev
 **Unattended runs** (an unattended ingest, and a research run with nobody to answer) never edit `ontology.md` and never run `migrate --apply` (a rule in prose, as today's "never apply a model change"); material that fits no type is filed under the closest type with a `filing` question whose suggestion may name the change (the ingest skill, "Unattended"; unchanged); they run `check` on their pages and fix what needs no judgement, leave an unsourced required value out with an `unclear` question (§1), and raise a `filing` question for the rest.
 
 ## 5. Protection and failure modes
-- **History check** (`ontology_check.history`, WARN or INFO, so a wiki is never locked), comparing **parsed models**, not bytes:
+- **History check** (`ontology_history.history`, WARN or INFO, so a wiki is never locked), comparing **parsed models**, not bytes:
   - uncommitted changes to `ontology.md`: WARN, unless its `version` is above HEAD's (a change in progress, as during the procedure's step 4);
   - the last commit touching it (`git log -1 --format=%H%x00%P -- ontology.md`): skipped when the commit has two parents (a merge), when the parent isn't available (shallow clone: `git cat-file -e <parent>` fails) or when the file is new there; otherwise against the parent's model: same `version` → "changed without a version bump" (a `def` rewording with a bump is fine; prose outside the block isn't compared); a live name gone and not in `deprecated` → "removed without deprecation"; a deprecated name live again → "redefined";
   - always: a `| schema |` or `| init |` heading in `wiki/log.md` naming `ontology v<version>`, else "no schema log entry";
