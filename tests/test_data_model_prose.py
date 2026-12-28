@@ -12,6 +12,7 @@ import merge_rules
 import ontology
 import ontology_rules
 import pytest
+import sync_status
 
 from conftest import TESTS
 
@@ -112,20 +113,62 @@ def test_init_modes():
 
 @pytest.mark.checks("data-model/optional")
 def test_optional():
-    """A new wiki may go without `ontology.md`. The line init writes then, and
-    after a "no" in check mode, is the one check mode looks for."""
+    """A new wiki gets an `ontology.md`, waits with one, or goes without. The
+    line init writes after a "no", there and in check mode, is the one check
+    mode looks for."""
     grill, check = _section(INIT, "2. Grill"), _section(INIT, "Check mode")
     assert "First settle whether the wiki gets an `ontology.md`" in grill
     assert "not by page types you picture yourself" in grill
-    assert "recommend going without, unless a question the user has stated needs a relation" in grill
+    assert "gets an `ontology.md`: yes, later or no" in grill
+    answers = [grill.index(s) for s in ("- **No** for a small subject", "- **Yes** when ingests will run unattended",
+                                        "- **Later** for every other wiki")]
+    assert answers == sorted(answers)
+    asked = grill.index("If the user hasn't said, ask first, as one question: will ingests run unattended from the start, "
+                        "and is there a similar wiki whose `ontology.md` works well?")
+    assert asked < answers[0]
+    assert "(ask the user for that `ontology.md` and draft from it)" in grill
     without = grill.split("### Without an `ontology.md`\n")[1]
     note = "No `ontology.md`, by choice"
     written = f"{note} (YYYY-MM-DD): `/wiki:init` doesn't offer one again; `/wiki:init review` does."
-    assert written in without
+    assert f'only when the user said no, as its last line, "{written}"' in without
     assert written in check
     assert f'says "{note}"**: don\'t offer one' in check
-    assert 'On "not now", change nothing.' in check
-    assert note in _section(DATA_MODEL, "Derive")
+    assert '(a "No `ontology.md`, by choice" or "No `ontology.md` yet" line goes)' in _section(DATA_MODEL, "Derive")
+
+
+def _notes(text):
+    """The CLAUDE.md notes the text quotes, as init writes them at 43 pages."""
+    return [q.replace("YYYY-MM-DD", "2026-01-02").replace("N pages", "43 pages")
+            for q in re.findall(r'"(No `ontology\.md`[^"]*\(YYYY-MM-DD[^"]*)"', text)]
+
+
+@pytest.mark.checks("data-model/notes-parse")
+def test_notes_parse():
+    """The two notes check mode writes are the ones the session start reads,
+    and a new wiki's plan has the same two."""
+    notes = _notes(_section(INIT, "Check mode"))
+    assert [sync_status.offer_from(n, False) for n in notes] == [86, None]
+    assert sorted(_notes(_section(INIT, "2. Grill"))) == sorted(notes)
+
+
+@pytest.mark.checks("data-model/offer-thresholds")
+def test_offer_thresholds():
+    """Init names the page counts of the session start's offer."""
+    grill, check = _section(INIT, "2. Grill"), _section(INIT, "Check mode")
+    ingested, anyway = sync_status.OFFER_INGESTED, sync_status.OFFER_ANYWAY
+    assert f"from {ingested} pages when every source has had its first ingest, from {anyway} regardless" in grill
+    assert f"at least {anyway} of the files become pages, or {ingested} when no source but `raw/` is planned" in grill
+    assert f"in adopt mode, when {ingested} or more files become pages" in grill
+    assert f"Below {ingested}, don't ask" in check
+    assert f"From {ingested}, offer once" in check
+
+
+@pytest.mark.checks("data-model/review-offers-always")
+def test_review_offers_always():
+    """Review mode asks where check mode wouldn't: a small wiki, a declined one."""
+    review = _section(INIT, "Review mode")
+    assert ("with **Check mode** step 4's question and answers, whatever the number of pages, also when CLAUDE.md "
+            "says the wiki has none by choice") in review
 
 
 @pytest.mark.checks("data-model/procedure-order")
