@@ -10,7 +10,9 @@ import re
 
 import merge_rules
 import ontology
+import ontology_migrate_model
 import ontology_rules
+import pagelib
 import pytest
 import query
 import sync_status
@@ -296,7 +298,9 @@ def test_format_2_forms():
     model["cqs"] = [{"id": f"q{i}", "q": "q", "query": {"type": forms["type"], "where": forms["where"]}}
                     for i in range(5)]
     assert not ontology_rules.problems(model)
-    assert [p for p in ontology_rules.problems({**model, "format": 1}) if 'needs "format": 2' in p]
+    refused = ontology_rules.problems({**model, "format": 1})
+    for form in ("a replacement per type", "any of several types", "any of several values", "a list with fixed values"):
+        assert [p for p in refused if f'{form} needs "format": 2' in p], form
 
 
 @pytest.mark.checks("data-model/query-forms")
@@ -335,17 +339,28 @@ def test_newer_format():
 
 @pytest.mark.checks("data-model/split-by-type")
 def test_split_by_type():
-    """The pages of a key are found before it is split, and each later change
-    to a type named in a replacement is settled."""
+    """The pages are found before the edit, and a model split as the steps
+    say is one that moves each page to its type's field."""
     change = _section(DATA_MODEL, "Change procedure")
-    steps = [change.index(s) for s in ("**Before the edit,**", "`{wiki} query --type <type> --where <field>:<value>`",
-                                       "A new field per type", "No type keeps the old name",
+    steps = [change.index(s) for s in ("`{wiki} query --type <type> --where <field>:<value>`",
                                        "**Migrate, before any page is edited by hand.**")]
     assert steps == sorted(steps)
-    for said in ("`values` added to a list", "renamed, its key gets the new name", "an object left empty becomes `null`",
-                 "Merged: first finish by hand", "A key split by hand earlier", "`format` to what the merged file needs"):
-        assert said in change, said
-    assert "split: a field per type" in _section(DATA_MODEL, "Derive")
-    drafting = _section(DATA_MODEL, "Drafting")
-    assert "rather than list a whole type" in drafting
-    assert "asks by the old name" in drafting
+    plain = {"def": "d", "optional": []}
+    model = ontology.validate({
+        "format": 2, "version": 1, "cqs": [],
+        "fields": {"plant_status": {"kind": "enum", "values": ["sown"]},
+                   "task_status": {"kind": "enum", "values": ["open"], "replaced_values": {"pending": "open"}}},
+        "relations": {"supersedes": {"def": "d", "to": "same", "inverse": "superseded_by"}},
+        "types": {"plant": {**plain, "folder": "plants", "required": ["plant_status"]},
+                  "task": {**plain, "folder": "tasks", "required": ["task_status"]}},
+        "deprecated": {"status": {"kind": "field", "since": 1, "reason": "r",
+                                  "replaced_by": {"plant": "plant_status", "task": "task_status"}}}})
+    pages = {f"wiki/{t}s/x.md": f"---\ntype: {t}\nstatus: {value}\n---\n"
+             for t, value in (("plant", "sown"), ("task", "pending"))}
+    found = ontology_migrate_model.plan(ontology_migrate_model.Facts(
+        model, None, tuple(ontology_migrate_model.Page(p, text, pagelib.key_lines(text)) for p, text in pages.items()),
+        (), {}, ontology_migrate_model.Git(frozenset(pages), frozenset(), frozenset(), frozenset()), pagelib.key_lines,
+        frozenset()))
+    assert not found.refused
+    assert {c.path: c.after.split("\n")[2] for c in found.pages} == {
+        "wiki/plants/x.md": "plant_status: sown", "wiki/tasks/x.md": "task_status: open"}
