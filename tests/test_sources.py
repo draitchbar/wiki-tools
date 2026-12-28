@@ -96,6 +96,10 @@ LIST_ETC = [
     ("list-research", ('- code: type codebase (standard), research (/wiki:research code "<question>"; '
                        'not ingested), valid'), ["list"]),
     ("catalog-codebase", "- codebase (standard, filesystem): Codebase", ["catalog"]),
+    # github-prs: a call-form wrapper, so its cache rule is the only allow.
+    ("catalog-github-prs", "- github-prs (standard, script): GitHub pull requests", ["catalog"]),
+    ("settings-github-prs-read", '"Read(~/.cache/wiki-sources/sw/x/**)"', ["settings", "github-prs", "--key", "x"]),
+    ("settings-github-prs-deny", '"Bash(gh api *)"', ["settings", "github-prs"]),
     # ms-teams (access: tools): only the walk file's cache rule; teams's
     # binding gives the connector's rules, Outlook and people tools denied.
     ("settings-teams-note", "ms-teams (access: tools) names no tools", ["settings", "ms-teams"]),
@@ -137,6 +141,7 @@ COUNTS = [  # name, args, a regex no line may match
     # local-folder runs in the call form, which the guard allows: no rule
     # for its wrappers (read_tools empty), in either form.
     ("settings-type-no-rule", ["settings", "local-folder"], r"read\.(sh|py)|Bash\("),
+    ("settings-github-prs-no-wrapper", ["settings", "github-prs"], r"prs\.py|Edit\("),
     # Bound: no note for jira; executeRead once.
     ("settings-reader-no-note", ["settings"], r"^jira \(access: tools\)"),
     ("show-bound-no-check", ["show", "tracker"], r"^Check needed"),

@@ -1,4 +1,5 @@
-"""wrapperlib.py: the shared checks for a source type's Python wrapper.
+"""wrapperlib.py: the shared checks for a source type's Python wrapper,
+and how it starts a program and picks a gh account.
 
 A wrapper is a type's script listed in its contract's `scripts:`, standard
 (<plugin>/sources/<type>/<name>.py) or a wiki's own
@@ -46,7 +47,8 @@ add, don't change. A standard type's read.py is the model wrapper.
   Instance            .root (the wiki's top folder), .wiki (its name),
                       .key, .file (the instance file); .field(name) -> str
                       and .values(name) -> list[str], the instance's
-                      frontmatter; .roots(pick=None) -> list[Root], its
+                      frontmatter; .frontmatter() -> list[str], its lines
+                      as those two read them; .roots(pick=None) -> list[Root], its
                       `roots:` expanded (~/, \\ -> /) and native, numbered
                       from 1; with pick, only root <pick>, else Refused
                       ("--root=<n>: instance '<k>' has <m> root(s).");
@@ -103,6 +105,31 @@ add, don't change. A standard type's read.py is the model wrapper.
                       HOME nor USERPROFILE); "cannot create <folder>"
   sort_key(s) -> bytes
                       C-locale order (LC_ALL=C sort)
+  tool(name) -> str | None
+                      a program on PATH as its absolute path: start it by
+                      that, never by name. None if missing, or found only
+                      in the current folder
+  run(argv, env, data=b"", timeout=None) -> (exit, out, err)
+                      argv with exactly env and data on stdin, no shell.
+                      Refused: "<argv[0]> can't be run: <why>"; with a
+                      timeout, in seconds, "<argv[0]> did not finish within
+                      <n> s." once it is killed (a program it started
+                      itself, as a batch file does, may run on; one that
+                      ended but left such a child holding its output is
+                      refused too). data then goes through a temporary
+                      file: never a secret
+  LOGIN               the pattern of a GitHub login, for fullmatch
+  gh_env(**extra) -> dict[str, str]
+                      the environment for gh: the caller's without GH_HOST,
+                      GH_REPO, GH_TOKEN and GITHUB_TOKEN, extra set over it
+  gh_token(gh, user) -> str
+                      the token gh (a path from tool()) holds for user on
+                      github.com, "" if none. Check user with LOGIN first. Pass the token
+                      on in gh_env(GH_TOKEN=...) only; never print it or
+                      put it in an argument
+  pick_account(gh, users) -> (user, token) | None
+                      the first of users (checked with LOGIN) with a
+                      token; the active account is never switched
 """
 
 from __future__ import annotations
@@ -111,8 +138,11 @@ import contextlib
 import fnmatch
 import os
 import re
+import shutil
 import stat
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 
 import contract
@@ -120,6 +150,7 @@ import sourcelib
 from sourcelib import home
 
 ENV = "WIKI_PLUGIN_SCRIPTS"
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
 
 _MAGIC = re.compile(r"[*?[]")
 _DRIVE_SEG = re.compile(r"[A-Za-z]:")
@@ -218,6 +249,9 @@ class Instance:
 
     def values(self, name: str) -> list[str]:
         return contract.values(self.file, name)
+
+    def frontmatter(self) -> list[str]:
+        return contract.fm(self.file)
 
     def roots(self, pick: int | None = None) -> list[Root]:
         roots = [Root(i + 1, v) for i, v in enumerate(self.values("roots"))]
@@ -380,3 +414,80 @@ def cache_path(inst: Instance, rel: str) -> str:
     except OSError:
         raise Refused("cannot create %s" % os.path.dirname(dest)) from None
     return dest
+
+
+def _same(p: str) -> str:
+    return os.path.normcase(os.path.realpath(p))
+
+
+def tool(name: str) -> str | None:
+    """name on PATH, as its absolute path (B1: run by path, never by name,
+    which on Windows searches system folders first); None if missing or
+    found only in the current folder (which Windows searches before PATH)."""
+    exe = shutil.which(name)
+    if not exe:
+        return None
+    where = _same(os.path.dirname(os.path.abspath(exe)))
+    if where == _same(os.getcwd()) and not any(
+            p and _same(p) == where for p in os.environ.get("PATH", "").split(os.pathsep)):
+        return None
+    return os.path.abspath(exe)
+
+
+def run(argv: list[str], env: dict[str, str], data: bytes = b"",
+        timeout: float | None = None) -> tuple[int, bytes, bytes]:
+    """argv with env (never os.environ's changes), stdin data: (exit, out, err)."""
+    try:
+        if timeout is not None:
+            return _run_within(argv, env, data, timeout)
+        r = subprocess.run(argv, env=env, input=data, capture_output=True, check=False)
+    except OSError as e:
+        raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
+    return r.returncode, r.stdout, r.stderr
+
+
+def _run_within(argv: list[str], env: dict[str, str], data: bytes, timeout: float) -> tuple[int, bytes, bytes]:
+    """run() with a limit that holds. subprocess.run's doesn't on Windows: a
+    program that never reads its stdin blocks the write (so stdin is a file
+    here), and after the kill it waits for the pipes, which a batch file's
+    own child keeps open."""
+    with tempfile.TemporaryFile() as sent:
+        sent.write(data)
+        sent.seek(0)
+        p = subprocess.Popen(argv, env=env, stdin=sent, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            o, e = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise Refused("%s did not finish within %g s." % (argv[0], timeout)) from None
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+    return p.returncode, o, e
+
+
+_GH_DROP = ("GH_HOST", "GH_REPO", "GITHUB_TOKEN", "GH_TOKEN")
+
+
+def gh_env(**extra: str) -> dict[str, str]:
+    """The environment for gh: none of the caller's host, repository or
+    token variables (as the old bash wrapper unset them), extra set over it."""
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _GH_DROP}
+    env.update(extra)
+    return env
+
+
+def gh_token(gh: str, user: str) -> str:
+    """gh's token for user (local, never gh auth status), "" if none. With
+    only another host signed in, gh's default would be that host."""
+    rc, o, _ = run([gh, "auth", "token", "--hostname", "github.com", "-u", user], gh_env(GH_PROMPT_DISABLED="1"))
+    return o.decode("utf-8", "surrogateescape").strip() if rc == 0 else ""
+
+
+def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
+    """The first of the instance's gh_user alternatives with a token, and the token."""
+    for u in users:
+        tok = gh_token(gh, u)
+        if tok:
+            return u, tok
+    return None

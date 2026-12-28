@@ -34,6 +34,7 @@ A guided setup for opening a wiki at claude.ai/code (web or phone) or running it
    | `onenote` | Through the `onenote` reader plugin, in an environment of its own: **Reader plugins**. Its state is in the wiki's repo (`raw/state/<key>.tsv`), so a routine and a local run share it. |
    | `local-folder` | No: local folders. |
    | `codebase` | No: the clone would be a second repository, and `gh` has no login there. |
+   | `github-prs` | No: GitHub's GraphQL interface, which it reads through, is refused there; its `check` says so. |
 
    A source that isn't available is skipped by `/wiki:ingest all --unattended` with a note; the spike saw a Proton source fail cleanly because its reader wasn't there.
 2. **Privacy.** The wiki's content goes to a private GitHub repository and into Anthropic-hosted VMs. That is the user's decision per wiki. The `cloud` setting (step 3) is not a privacy boundary: it stops wiki work in a cloud session by mistake, but the repository is already in the VM before any hook runs. What keeps a wiki out of the cloud is the Claude GitHub app's repository access (step 2) and, since `claude --cloud` can upload a local repository to a cloud session without the app (a repository with no remote, or a github.com one the app can't see, with its uncommitted changes to tracked files), what the user chooses to start there. A work wiki also needs its organisation to allow cloud sessions (on Team and Enterprise an Owner turns them on; they aren't available with zero data retention, the HIPAA configuration or customer-managed keys).

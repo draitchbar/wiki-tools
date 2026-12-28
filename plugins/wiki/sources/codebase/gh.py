@@ -16,7 +16,7 @@ Rules:
   GitHub remote of its clone (the first usable `roots:` item, gitrepo).
 - Only these GET operations reach gh, found on PATH and run by its path.
   The account is picked per call: the first of the gh_user alternatives
-  that `gh auth token -u <account>` has a token for, passed as GH_TOKEN;
+  that gh has a github.com token for (`gh auth token`), passed as GH_TOKEN;
   the active account is never switched.
 - gh prints JSON (--json, or the API's reply) and this wrapper formats it,
   so no jq program goes on a command line (a gh that is a batch file,
@@ -60,7 +60,7 @@ _NUMBER = re.compile(r"[0-9]{1,7}", re.ASCII)
 _CMD_META = re.compile(r'[&|<>^%!"()\r\n]')
 # Per operation: the help command and what its output must still show.
 SYNTAX = {
-    "auth": (("auth", "token"), ("gh auth token [flags]", "-u, --user string")),
+    "auth": (("auth", "token"), ("gh auth token [flags]", "-h, --hostname string", "-u, --user string")),
     "pr-of": (("api",), ("gh api <endpoint> [flags]", "-X, --method string")),
     "pr": (("pr", "view"), ("gh pr view [<number> | <url> | <branch>] [flags]", "--json")),
     "pr-diff": (("pr", "diff"), ("gh pr diff [<number> | <url> | <branch>] [flags]", "--color")),

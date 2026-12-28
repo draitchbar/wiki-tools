@@ -12,7 +12,7 @@ An agent plugin for LLM-managed wikis. Your coding agent, **Claude Code** or **G
 
 - **Agents:** Claude Code and GitHub Copilot CLI, the same plugin and the same wiki in both
 - **Platforms:** Linux, and Windows
-- **Sources:** Gmail, Google Drive, Microsoft Teams, Jira, Proton Drive, OneNote, local folders and git codebases, all read-only
+- **Sources:** Gmail, Google Drive, Microsoft Teams, Jira, Proton Drive, OneNote, GitHub pull requests, local folders and git codebases, all read-only
 
 ## What you get
 
@@ -137,9 +137,10 @@ The plugin comes with these source types:
 | `google-drive` | Files in Drive folders |
 | `ms-teams` | Teams channels, chats and their files |
 | `jira` | Jira issues |
+| `github-prs` | Merged GitHub pull requests with their reviews |
 | `onenote` | OneNote notebooks |
 | `proton-files` | Files in Proton Drive |
-| `codebase` | A git repository; too big to read in full, so it is researched per question (`/wiki:research`) instead of ingested |
+| `codebase` | A git repository, researched per question (`/wiki:research`) instead of ingested |
 
 A wiki can have several sources of one type, each with its own key, e.g. `work-mail` and `home-mail`, both `gmail`. You add one with `/wiki:add-source <type> <key>`, then bring its new material in with `/wiki:ingest <key>`. For a type read through an online service, the agent also needs a **reader**: the connector or MCP server that reaches the service. `/wiki:bind-reader <key>` sets it up; what each type needs: [Setting up each source](docs/sources.md#setting-up-each-source). A wiki can also define a source type of its own ([`docs/sources.md`](docs/sources.md)).
 
