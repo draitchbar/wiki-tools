@@ -5,7 +5,7 @@ Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reorde
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?
 - Coding agents and other wikis' agents read it through one read-only MCP server, `wiki-context`.
-- Order: the ontology's P1 and P2, the `github-prs` source, a quick check of its pages with `--add-dir`, the server, then about two weeks of normal use.
+- Order: the ontology's P1 and P2 (built), the `github-prs` source, a quick check of its pages with `--add-dir`, the server, then about two weeks of normal use.
 - A container, gap reports, nightly research and team use come only if that shows value.
 - Pages name no people. Which code repository to use is still open.
 
@@ -28,7 +28,7 @@ Question to answer: does the wiki make coding agents do better work on the produ
 4. After a quick check of the pages, a simple MCP server is built, before a longer trial. It should eventually run in a local container (e.g. Docker Desktop), preferably always on.
 5. Other wikis' agents reach the team wiki through that MCP server too, not only coding agents: through a standard source type, `wiki-context`, whose wrapper is an MCP client of the server, already within the experiment (2026-12-24).
 6. Page shape (2026-12-24): `component` pages carry a `paths` list (matched longest prefix first) and the sections `## Decisions`, `## Conventions`, `## Pitfalls`; decisions are pages of their own with `explains`, `supersedes`, `status` (`current | rejected | superseded`) and `status_as_of`. A pull request is cited as `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)`, inline `(GitHub PR <key> #<n>, <path>)`; no line numbers, no SHA. No names of people on pages.
-7. `github-prs` (2026-12-24): a standard type from the start, one code repository per instance; only PRs authored by a team list kept in the instance (updatable; new listings only); a backfill of about 30 PRs before a cut-off date, with everything later held out as a test set; every review comment that was addressed counts, from a bot or a human, with what "addressed" means settled from real data during implementation; read with `gh` GraphQL locally, the GitHub MCP kept as a later route to cloud ingest.
+7. `github-prs` (2026-12-24): a standard type from the start, one code repository per instance; only PRs authored by a team list kept in the instance (updatable; new listings only); a backfill of about 30 PRs before a cut-off date, with everything later held out as a test set; review comments from bots and humans count by their outcome (2026-12-28): fixed by a code change and a general lesson likely to recur, a follow-up agreed, or declined with a reason (the plan's section 4), calibrated on real data; read with `gh` GraphQL locally, the GitHub MCP kept as a later route to cloud ingest.
 8. `wiki-context` (2026-12-24): a second plugin here, `plugins/wiki-context/`, with skills the coding agent discovers and a research agent working through the server's tools; nothing committed to the code repository; both clients, both systems; everything through the MCP server.
 9. Designs are graded by a gate (the owner's requirements met), then maintenance 50%, requirements 30%, setup 20%.
 
