@@ -9,14 +9,16 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from ontology_migrate_model import Change, Edit, Plan
+    from ontology_migrate_lines import Edit
+    from ontology_migrate_model import Change, Plan
 
 
 def _edit(edit: Edit) -> str:
     return {"type": f"type `{edit.old}` -> `{edit.new}`",
             "key": f"`{edit.old}` -> `{edit.new}`",
             "value": f"`{edit.name}`: `{edit.old}` -> `{edit.new}`",
-            "list": f"`{edit.name}` as a list"}[edit.what]
+            "list": f"`{edit.name}` as a list",
+            "repeat": f"`{edit.name}`: a second `{edit.old}` removed"}[edit.what]
 
 
 def _page(change: Change) -> str:

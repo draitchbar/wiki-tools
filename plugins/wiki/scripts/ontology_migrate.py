@@ -101,7 +101,7 @@ def _plan(root: str, model: Ontology, moves: tuple[str, ...] | None) -> tuple[Pl
     # () means every page to the command, None to the model.
     asked = _asked(root, model, moves, pages) if moves else Asked(None if moves == () else frozenset(), {})
     found = plan(Facts(model, ontology_history.model_at(root, "HEAD"), pages, _template_files(root),
-                      MappingProxyType(links), _git(root), asked.pages))
+                      MappingProxyType(links), _git(root), pagelib.key_lines, asked.pages))
     return found, asked.already
 
 

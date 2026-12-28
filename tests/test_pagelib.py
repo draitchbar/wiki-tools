@@ -131,6 +131,24 @@ def test_key_lines_each():
         (1, "role", "a", ("a",)), (2, "about", ["b"], ()), (5, "role", "c", ("c",))]
 
 
+@pytest.mark.parametrize("lines,want", [pytest.param(ls, w, id="pagelib/key-lines-places-" + n) for n, ls, w in (
+    ("block", ["about:  # c", "  - 'b, c'  # d", "", "    more", '  - ""', "  -", "    - deeper", "  - e\t"],
+     [("'b, c'", "b, c"), ('""', ""), ("", ""), ("e", "e")]),
+    ("block-no-indent", ["about:", "- b", "-   c"], [("b", "b"), ("c", "c")]),
+    ("inline", ['about: [ b , "", "c, d" ,[[e, f]]]  # g'],
+     [("b", "b"), ('""', ""), ('"c, d"', "c, d"), ("[[e, f]]", "[[e, f]]")]),
+    ("none", ["about: b"], []), ("bare-link", ["about: [[b]]"], []))])
+def test_key_lines_places(lines, want):
+    """Each item's span holds it as written, also with a CR; its own text for
+    an empty one."""
+    text = page("title: a", *lines, "role: [x]").replace("\n", "\r\n")
+    key = pagelib.key_lines(text)[1]
+    at = text.split("\n")
+    found = [(at[i.line][i.start:i.end], i.value) for i in key.places]
+    assert [f for f in found if f != ("", "")] == [w for w in want if w != ("", "")]
+    assert [i.value for i in key.places if i.value] == (key.value if isinstance(key.value, list) else [])
+
+
 @pytest.mark.checks("pagelib/lint-shares-the-helpers")
 def test_lint_shares():
     assert (lint.pages_of, lint.slug_of) == (pagelib.pages_of, pagelib.slug_of)
