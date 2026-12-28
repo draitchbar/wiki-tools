@@ -51,7 +51,7 @@ def plan(pages, state=None, model=MODEL, committed=None, templates=(), links=Non
     """The plan for {path: text}, every page committed unless state says else."""
     return model_.plan(model_.Facts(
         model, committed, tuple(model_.Page(p, t, pagelib.key_lines(t)) for p, t in pages.items()), tuple(templates),
-        links or {}, state or git(*pages, *("templates/" + t for t in templates)),
+        links or {}, state or git(*pages, *("templates/" + t for t in templates)), pagelib.key_lines,
         moves if moves is None else frozenset(moves)))
 
 
@@ -264,6 +264,81 @@ def test_template(names, facts, want):
      {"wiki/index.md": "[[x]]"}, []))])
 def test_by_hand(pages, links, want):
     assert list(plan(pages, links=links).by_hand) == want
+
+
+# --- a replacement per type ----------------------------------------------------
+
+def split(by, **deprecated):
+    """A model whose `status` is replaced per type."""
+    return validate({
+        "format": 2, "version": 1,
+        "relations": {**RELATIONS, "about": {"def": "d", "to": ["rule"], "inverse": "discussed_in"}},
+        "fields": {"plant_status": {"kind": "enum", "values": ["sown", "gone"]},
+                   "task_status": {"kind": "enum", "values": ["open", "done"], "replaced_values": {"pending": "open"}}},
+        "types": {"plant": {"def": "d", "folder": "plants", "required": ["plant_status"], "optional": []},
+                  "task": {"def": "d", "folder": "tasks", "required": ["task_status"], "optional": ["about"]},
+                  "rule": {"def": "d", "folder": "rules", "required": [], "optional": []}},
+        "deprecated": {"status": old("field", by), "state": old("field", "status"), "job": old("type", "task"),
+                       "norm": old("type", "rule"), "memo": old("type", None), **deprecated}, "cqs": []})
+
+
+SPLIT = split({"plant": "plant_status", "task": "task_status"})
+
+
+@pytest.mark.parametrize("before,after", [pytest.param(b, a, id="ontology-migrate/split-" + n) for n, b, a in (
+    ("one-type", "type: plant\nstatus: sown # c", "type: plant\nplant_status: sown # c"),
+    ("other-type-and-value", "type: task\nstatus: 'pending'", "type: task\ntask_status: 'open'"),
+    ("renamed-type", "status: pending\ntype: job", "task_status: open\ntype: task"),
+    ("chain", "type: plant\nstate: gone", "type: plant\nplant_status: gone"),
+    ("value-of-another-type", "type: plant\nstatus: pending", "type: plant\nplant_status: pending"),
+    ("relation", "type: task\nin: '[[a]]'", 'type: task\nabout:\n  - "[[a]]"'))])
+def test_split(before, after):
+    """Each page by its own type, also one renamed in the same version; then
+    there is nothing left to do."""
+    model = split({"plant": "plant_status", "task": "task_status"}, **{"in": old("relation", {"task": "about"})})
+    path = "wiki/tasks/x.md" if "plant" not in before else "wiki/plants/x.md"
+    found = plan({path: page(*before.split("\n"))}, model=model)
+    (change,) = found.pages
+    assert change.after == page(*after.split("\n")) and not found.refused and not found.by_hand
+    again = plan({path: change.after}, model=model)
+    assert not again.pages and not again.refused and not again.by_hand
+
+
+@pytest.mark.parametrize("model,lines,want", [pytest.param(*c, id="ontology-migrate/split-by-hand-" + n) for n, *c in (
+    ("type-not-named", SPLIT, "type: rule\nstatus: x", ["holds `status`, which has no replacement for type `rule`"]),
+    ("chain", SPLIT, "type: rule\nstate: x\nstatus: x",
+     ["holds `state`, which has no replacement for type `rule`", "holds `status`, which has no replacement for type `rule`"]),
+    ("no-type", SPLIT, "status: x", ["holds `status`, which has no replacement for a page without a type"]),
+    ("unknown-type", SPLIT, "type: nope\nstatus: x", ["holds `status`, which has no replacement for type `nope`"]),
+    ("dropped-type", SPLIT, "type: memo\nstatus: x",
+     ["holds `memo`, dropped without a replacement: choose another type, or move or remove the value",
+      "holds `status`, which has no replacement for type `memo`"]),
+    ("swapped", split({"plant": "task_status", "task": "plant_status"}), "type: plant\nstate: pending",
+     ["holds `state`, whose replacement for type `plant`, `task_status`, the type doesn't list: "
+      + "correct `deprecated.status.replaced_by`"]))])
+def test_split_by_hand(model, lines, want):
+    path = "wiki/notes/x.md"
+    found = plan({path: page(*lines.split("\n"))}, model=model)
+    assert not found.pages and not found.refused
+    assert list(found.by_hand) == [f"`{path}`: {w}" for w in want]
+
+
+@pytest.mark.checks("ontology-migrate/split-retyped-not-named")
+def test_split_retyped():
+    """The type is named as it is afterwards, and the key isn't called undeclared too."""
+    found = plan({"wiki/rules/x.md": page("type: norm", "status: x")}, model=SPLIT)
+    assert found.pages[0].after == page("type: rule", "status: x")
+    assert found.by_hand == ("`wiki/rules/x.md`: holds `status`, which has no replacement for type `rule`",)
+
+
+@pytest.mark.parametrize("lines,why", [pytest.param(*c, id="ontology-migrate/split-refused-" + n) for n, *c in (
+    ("both-keys", ["type: plant", "status: sown", "plant_status: gone"],
+     "holds `status` and `plant_status`, which both end as `plant_status`"),
+    ("two-old-keys", ["type: plant", "status: sown", "state: gone"], "both end as `plant_status`"),
+    ("two-types", ["type: plant", "type: task", "status: open"], "holds `type` twice"))])
+def test_split_refused(lines, why):
+    found = plan({X: page(*lines)}, model=SPLIT)
+    assert not found.pages and [r.path for r in found.refused] == [X] and why in found.refused[0].reason
 
 
 # --- the report ----------------------------------------------------------------

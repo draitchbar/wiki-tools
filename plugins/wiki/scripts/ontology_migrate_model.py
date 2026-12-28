@@ -2,8 +2,10 @@
 functions of the data model, the pages' texts and git's state.
 
 `plan` rewrites, on the frontmatter lines concerned and nowhere else:
-- a deprecated type, field or relation to the live one that replaces it;
+- a deprecated type, field or relation to the live one that replaces it on
+  a page of its type, the type itself replaced first;
 - an enum's replaced value;
+- the replaced items of a list, of which each value then stands once;
 - a relation written on its key's line to a block list of quoted links.
 It moves a page to its type's folder when the page is retyped here, when that
 folder differs from the committed model's, or when `--moves` asks for it.
@@ -15,18 +17,26 @@ are relative to the wiki's root (`wiki/people/x.md`).
 
 from __future__ import annotations
 
-import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
+from ontology_migrate_lines import (
+    GOES_ON,
+    Edit,
+    Edited,
+    edited_items,
+    next_content,
+    relation_links,
+    written_like,
+)
 from ontology_migrate_links import code, file_name, folder_of, link_notes
-from wikitext import _LINK, _SP, links_of
+from wikitext import _SP
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from ontology import Ontology
     from pagelib import KeyLine
@@ -34,12 +44,6 @@ if TYPE_CHECKING:
 WIKI = "wiki/"
 TEMPLATES = "templates/"
 MOVES, APPLY = "--moves", "--apply"
-
-# The value or item goes on below its key's line, which `props` doesn't read.
-_GOES_ON = re.compile(r"[ \t]|-[ \t]")
-_NO_CONTENT = re.compile(r"\s*(?:#.*)?", re.DOTALL)
-_NOT_PLAIN = re.compile(r"""[-?:,\[\]{}#&*!|>'"%@`=~]|.*(?::\s|\s\#|:$)|(?:true|false|yes|no|on|off|null)$""",
-                        re.IGNORECASE)
 
 
 # --- the arguments -------------------------------------------------------------
@@ -123,14 +127,8 @@ class Facts:
     templates: tuple[str, ...]  # the file names in templates/
     links: Mapping[str, str]  # the other files whose links are read: path -> text
     git: Git
+    read: Callable[[str], tuple[KeyLine, ...]]  # a page's text -> its keys
     moves: frozenset[str] | None = frozenset()  # the pages --moves asks for, None for all
-
-
-class Edit(NamedTuple):
-    what: str  # "type", "key", "value" or "list"
-    name: str  # the key, as it is afterwards
-    old: str = ""
-    new: str = ""
 
 
 class Change(NamedTuple):
@@ -169,11 +167,16 @@ class Plan:
 
 # --- terms -------------------------------------------------------------------------
 
-def _live_key(model: Ontology, key: str) -> str | None:
-    """The key that replaces a deprecated one, None when it was dropped; any
-    other key is its own."""
-    old = model.deprecated.get(key)
-    return model.replacement(key) if old and old.kind != "type" else key
+def _is_old_key(model: Ontology, key: str) -> bool:
+    return key in model.deprecated and model.deprecated[key].kind != "type"
+
+
+def _live_key(model: Ontology, key: str, page_type: str) -> str | None:
+    """The key that replaces a deprecated one on a page of the type, None
+    when none does or it doesn't fit the type; any other key is its own."""
+    if not _is_old_key(model, key):
+        return key
+    return None if model.misfit(key, page_type) else model.replacement(key, page_type)
 
 
 def _live_type(model: Ontology, name: str) -> str | None:
@@ -199,22 +202,6 @@ def is_settled(model: Ontology, page: Page) -> bool:
 
 # --- one page's lines ----------------------------------------------------------------
 
-def _double_quoted(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
-
-
-def _is_quoted(written: str, quote: str) -> bool:
-    return len(written) > 1 and written[0] == written[-1] == quote
-
-
-def _written_like(old: str, value: str) -> str:
-    """value in old's quotes, or in double ones where YAML would misread it."""
-    if _is_quoted(old, "'"):
-        return "'" + value.replace("'", "''") + "'"
-    return _double_quoted(value) if _is_quoted(old, '"') or _NOT_PLAIN.match(value) else value
-
-
 def _new_value(model: Ontology, name: str, key: KeyLine) -> str | None:
     """The live value of a type or enum key that holds a replaced one."""
     if not isinstance(key.value, str) or key.start == key.end:
@@ -222,37 +209,42 @@ def _new_value(model: Ontology, name: str, key: KeyLine) -> str | None:
     if name == "type":
         live = _live_type(model, key.value)
         return live if live != key.value else None
-    return model.fields[name].replaced_values.get(key.value) if name in model.fields else None
+    field = model.fields.get(name)
+    return field.replaced_values.get(key.value) if field and field.kind == "enum" else None
 
 
-def _links(key: KeyLine) -> list[str]:
-    """The links on a relation's own line as quoted items, [] when it holds
-    anything else."""
-    values = [key.value] if isinstance(key.value, str) else key.value
-    if key.start == key.end or not all(_LINK.fullmatch(v) and links_of(v) for v in values):
-        return []
-    return [written if _is_quoted(written, '"') else _double_quoted(value)
-            for written, value in zip(key.items, values, strict=True)]
-
-
-def _edited_line(model: Ontology, key: KeyLine, line: str, below: str) -> tuple[list[str], list[Edit]]:
-    """The lines that replace a key's line, and what changed in it; below:
-    the next line with content."""
-    name = _live_key(model, key.key) or key.key
+def _edited(model: Ontology, page_type: str, key: KeyLine, lines: Sequence[str]) -> Edited:
+    name = _live_key(model, key.key, page_type) or key.key
+    items = edited_items(model, name, key, lines)
     edits = [Edit("key", name, key.key, name)] if name != key.key else []
+    (line,) = items.lines.get(key.line, [lines[key.line]])
     head, written, tail = name + line[len(key.key):key.start], line[key.start:key.end], line[key.end:]
-    if name in model.relations and not _GOES_ON.match(below) and (links := _links(key)):
+    below = lines[next_content(lines, key.line)]
+    if name in model.relations and not GOES_ON.match(below) and (links := relation_links(key)):
         cr = "\r" if line.endswith("\r") else ""
-        return [head.rstrip(_SP) + tail, *(f"  - {link}{cr}" for link in links)], [*edits, Edit("list", name)]
+        return Edited(name, [key.value] if isinstance(key.value, str) else key.value,
+                       {key.line: [head.rstrip(_SP) + tail, *(f"  - {link}{cr}" for link in links)]},
+                       (*edits, Edit("list", name)))
+    value = items.value
     if (new := _new_value(model, name, key)) is not None:
         edits.append(Edit("type" if name == "type" else "value", name, str(key.value), new))
-        written = _written_like(written, new)
-    return [head + written + tail], edits
+        value, written = new, written_like(written, new)
+    return Edited(name, value, {**items.lines, key.line: [head + written + tail]}, (*edits, *items.edits), items.notes)
+
+
+def _misread(facts: Facts, page: Page, edited: Sequence[Edited], after: str) -> str:
+    """The reason a page is refused whose rewritten list wouldn't be read as
+    it was meant, "" for any other page."""
+    lists = dict.fromkeys(e.name for k, e in zip(page.keys, edited, strict=True)
+                          if isinstance(k.value, list) and e.value != k.value)
+    if not lists or [(k.key, k.value) for k in facts.read(after)] == [(e.name, e.value) for e in edited]:
+        return ""
+    return f"{code(lists)} would not be read back as meant: replace the items by hand"
 
 
 def _twice(model: Ontology, page: Page, edited: Iterable[str]) -> str:
     """The reason a page is refused whose keys would end as one, "" if none do."""
-    keys = [(k.key, _live_key(model, k.key) or k.key) for k in page.keys]
+    keys = [(k.key, _live_key(model, k.key, page.type_name) or k.key) for k in page.keys]
     count = Counter(live for _, live in keys)
     name = next((n for n in edited if count[n] > 1), "")
     if not name:
@@ -272,6 +264,7 @@ class _Draft:
     is_due: bool  # to be in its type's folder after this run
     target: str
     refusal: str = ""
+    notes: tuple[str, ...] = ()  # the list items to do by hand
 
     @property
     def is_moved(self) -> bool:
@@ -302,15 +295,19 @@ def _is_new_folder(facts: Facts, live: str) -> bool:
 def _draft(facts: Facts, page: Page) -> _Draft:
     model = facts.model
     lines = page.text.split("\n")
-    below = {k.line: next(ln for ln in lines[k.line + 1:] if not _NO_CONTENT.fullmatch(ln)) for k in page.keys}
-    changed = {k.line: _edited_line(model, k, lines[k.line], below[k.line]) for k in page.keys}
-    edits = tuple(e for _, found in changed.values() for e in found)
+    edited = [_edited(model, page.type_name, k, lines) for k in page.keys]
+    changed = {number: new for e in edited for number, new in e.lines.items()}
+    edits = tuple(edit for e in edited for edit in e.edits)
+    after = "\n".join(ln for i, line in enumerate(lines) for ln in changed.get(i, [line]))
     live = _live_type(model, page.type_name)
     asked = facts.moves is None or page.path in facts.moves
     is_due = live is not None and (asked or live != page.type_name or _is_new_folder(facts, live))
-    draft = _Draft(page, live, edits, "\n".join(ln for i, line in enumerate(lines) for ln in changed.get(i, ([line],))[0]),
-                   is_due, _target(facts, page, live) if live and is_due else page.path)
-    return replace(draft, refusal=_twice(model, page, (e.name for e in edits)) or _refusal(facts, draft))
+    draft = _Draft(page, live, edits, after, is_due, _target(facts, page, live) if live and is_due else page.path,
+                   notes=tuple(note for e in edited for note in e.notes))
+    # Which of two types a key is replaced for is a person's to say.
+    by_type = ["type"] if any(e.what == "key" and model.replacements(e.old) for e in edits) else []
+    return replace(draft, refusal=_twice(model, page, [*(e.name for e in edits), *by_type])
+                   or _misread(facts, page, edited, after) or _refusal(facts, draft))
 
 
 # --- refusals --------------------------------------------------------------------------
@@ -436,15 +433,27 @@ def _templates(facts: Facts) -> _Templates:
 # --- by hand ---------------------------------------------------------------------------------
 
 def _dropped(model: Ontology, page: Page) -> list[str]:
-    """The page's terms that were dropped without a replacement."""
+    """The page's terms that were dropped without a replacement on any page."""
     old = model.deprecated.get(page.type_name)
     types = [page.type_name] if old and old.kind == "type" and model.replacement(page.type_name) is None else []
-    return [*types, *dict.fromkeys(k.key for k in page.keys if _live_key(model, k.key) is None)]
+    return [*types, *dict.fromkeys(k.key for k in page.keys if _is_old_key(model, k.key)
+                                   and model.replacement(k.key) is None and not model.replacements(k.key))]
+
+
+def _kept_by_type(model: Ontology, page: Page) -> Iterator[str]:
+    """Why a key replaced per type stays on this page, for each that does."""
+    of_type = f"type `{_live_type(model, page.type_name) or page.type_name}`" if page.type_name else "a page without a type"
+    for key in dict.fromkeys(k.key for k in page.keys if _is_old_key(model, k.key)):
+        if misfit := model.misfit(key, page.type_name):
+            yield (f"holds `{key}`, whose replacement for type `{misfit.page_type}`, `{misfit.term}`, the type doesn't "
+                   f"list: correct `deprecated.{misfit.entry}.replaced_by`")
+        elif model.replacements(key) and model.replacement(key, page.type_name) is None:
+            yield f"holds `{key}`, which has no replacement for {of_type}"
 
 
 def _unfit(model: Ontology, page: Page, live: str) -> Iterator[str]:
     """How a retyped page doesn't fit its new type."""
-    keys = [(name, k) for k in page.keys if (name := _live_key(model, k.key))]
+    keys = [(name, k) for k in page.keys if (name := _live_key(model, k.key, page.type_name))]
     undeclared = dict.fromkeys(name for name, _ in keys if name not in model.allowed(live))
     held = {name for name, k in keys if (k.value.strip() if isinstance(k.value, str) else k.value)}
     lacks = [n for n in model.types[live].required if n not in held]
@@ -458,6 +467,9 @@ def _page_notes(facts: Facts, draft: _Draft) -> Iterator[str]:
     where = draft.page.path if draft.refusal else draft.target
     if dropped := _dropped(facts.model, draft.page):
         yield f"`{where}`: holds {code(dropped)}, dropped without a replacement: choose another type, or move or remove the value"
+    yield from (f"`{where}`: {kept}" for kept in _kept_by_type(facts.model, draft.page))
+    if not draft.refusal:
+        yield from (f"`{where}`: {note}" for note in draft.notes)
     if draft.live and draft.live != draft.page.type_name and not draft.refusal:
         yield from (f"`{where}`: {unfit}" for unfit in _unfit(facts.model, draft.page, draft.live))
 
