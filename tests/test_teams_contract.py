@@ -449,7 +449,8 @@ def test_library_top_as_channel_folder():
     assert "for the id only: `/drives/<driveId>/root?$select=id`, fetched alone" in row
     # The id decides, in this order; an empty <x> and Graph's alias `root` are no item ids.
     steps = (
-        "unless `<x>`, percent-decoded and without its slashes, is empty (the whole library) or `root`",
+        "unless `<x>`, percent-decoded and without slashes at its ends, is empty (the whole library) or has `root`",
+        "as its first segment",
         "`/drives/<driveId>/items/<x>?$select=id`",
         "try each listed channel until one does",
         "`filesFolder` on that listed channel",
@@ -458,8 +459,9 @@ def test_library_top_as_channel_folder():
         "The same `id`: the channel folder is the library's top, `/`, and holds every `<x>` on that drive",
         "Another `id`: the channel folder is `/<name>` at the library's top",
         "if it is that folder, record the channel folder's `id`",
-        "an `<x>` not at or below it is unknown, not unreachable",
-        "name the call and leave the folder for a later run; don't ask to unlist it",
+        "an `<x>` not at or below it, or any `<x>` when `<name>` is `root`, is unresolved",
+        "name the call and don't ask to unlist it; Bind: don't bind the folders group until a re-run resolves it",
+        "Check: the folders group is out for this run, without the two fixes",
         "Walk the segments",
     )
     positions = [folder.index(step) for step in steps]
@@ -468,6 +470,7 @@ def test_library_top_as_channel_folder():
     assert "never list the drive root to find a folder (out of scope), except by its item id when it is the " \
         "channel folder" in folder
     assert "(the whole library `/` too, unless it is itself a listed channel's files folder)" in folder
+    assert "for one a failed call left unresolved, **Bind**, name the call instead" in section("Check")
     head = (PLUGIN / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8").split("\n## Bind\n")[0]
     assert "and the id, nothing else, of the top folder of that files folder's library" in head
     caveats = section("Caveats")
