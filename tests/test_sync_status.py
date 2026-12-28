@@ -441,7 +441,7 @@ def test_offer_threshold(log, instances, start, tmp_path):
     pytest.param("last_checked_scans: soon\n", False, id="sync-status/ingested-unreadable"),
 ])
 def test_waits_for_ingest(text, waits):
-    assert sync_status.waits_for_ingest(text, "scans") is waits
+    assert sync_status.waits_for_ingest(sync_status.checked(text), "scans") is waits
 
 
 @pytest.mark.parametrize("claude_md,start", [

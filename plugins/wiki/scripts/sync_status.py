@@ -148,7 +148,7 @@ def raw_unchanged(root: str, d: datetime.date) -> bool:
     return git_out(root, "log", "-1", "--format=%H", "--since=%s 00:00:00" % d.isoformat(), "HEAD", *spec) == ""
 
 
-def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa: C901, PLR0912  # docs/adr.md, 22
+def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa: C901  # docs/adr.md, 22
     """The report for the wiki at root, or None."""
     log = root + "/raw/sync-log.md"
     if not os.path.isfile(log):
@@ -169,17 +169,11 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
             research += k + " "
 
     out: list[str] = []
-    # `while read`: a last line without a newline isn't read.
-    for row in text.split("\n")[:-1]:
-        line = row.removesuffix("\r")
-        if not line.startswith("last_checked_") or ":" not in line:
-            continue
-        key, _, rest = line.partition(":")
-        key = key[len("last_checked_"):]
+    # `while read`: a last line without a newline isn't shown.
+    for key, val in checked(text[:text.rfind("\n") + 1]):
         if " %s " % key in research:
             continue
         note = " (manual key: enters via raw/ or user statements)" if " %s " % key in manual else ""
-        val = SPACE.sub("", rest)
         d = day(val)
         if val == "never" and note:
             out.append("- %s: never checked%s" % (key, note))
@@ -191,18 +185,15 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         else:
             out.append("- %s: unreadable date '%s'" % (key, val))
 
-    lines = text.split("\n")
-    for k in keys:
-        if " %s " % k in research:
-            continue
-        pre = "last_checked_%s:" % k
-        if not any(ln.startswith(pre) for ln in lines):
-            out.append("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k))
+    ingestible = [k for k in keys if " %s " % k not in research]
+    pairs = checked(text)
+    out.extend("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k)
+               for k in ingestible if all(key != k for key, _ in pairs))
     read = sourcelib.read_questions(root)
     questions = read[0] if read else []
     model = usable_model(root)
     review = filing_to_review(questions) if model else 0
-    waiting = any(waits_for_ingest(text, k) for k in keys if " %s " % k not in research)
+    waiting = any(waits_for_ingest(pairs, k) for k in ingestible)
     last = ontology_line(model, review) if model else _ontology_offer(root, waiting)
     tail = [ln for ln in (questions_line(questions, today, review > 0), last) if ln]
     if not out and not tail:
@@ -256,11 +247,18 @@ def ontology_line(model: Ontology, review: int) -> str:
             "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
 
 
-def waits_for_ingest(text: str, key: str) -> bool:
-    """True when the sync-log text has no line for the source key, or one that
+def checked(text: str) -> list[tuple[str, str]]:
+    """The key and the value, without spaces, of each last_checked_<key>: line
+    of the sync-log text."""
+    parts = [ln.removeprefix("last_checked_").partition(":") for ln in text.split("\n")
+             if ln.startswith("last_checked_")]
+    return [(key, SPACE.sub("", value)) for key, colon, value in parts if colon]
+
+
+def waits_for_ingest(pairs: list[tuple[str, str]], key: str) -> bool:
+    """True when the sync-log's pairs have none for the source key, or one that
     says never: its first ingest is still to come."""
-    pre = f"last_checked_{key}:"
-    values = [SPACE.sub("", ln.removeprefix(pre)) for ln in text.split("\n") if ln.startswith(pre)]
+    values = [value for k, value in pairs if k == key]
     return not values or "never" in values
 
 
