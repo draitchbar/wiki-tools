@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ontology
 import ontology_check
+import ontology_history
 import pagelib
 import sourcelib
 from ontology_migrate_links import INDEX
@@ -99,7 +100,7 @@ def _plan(root: str, model: Ontology, moves: tuple[str, ...] | None) -> tuple[Pl
     links = {INDEX: texts.get(INDEX.removeprefix(WIKI), ""), "CLAUDE.md": sourcelib.read_text(root + "/CLAUDE.md")}
     # () means every page to the command, None to the model.
     asked = _asked(root, model, moves, pages) if moves else Asked(None if moves == () else frozenset(), {})
-    found = plan(Facts(model, ontology_check.model_at(root, "HEAD"), pages, _template_files(root),
+    found = plan(Facts(model, ontology_history.model_at(root, "HEAD"), pages, _template_files(root),
                       MappingProxyType(links), _git(root), pagelib.key_lines, asked.pages))
     return found, asked.already
 

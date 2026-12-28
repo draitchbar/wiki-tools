@@ -12,10 +12,13 @@ import subprocess
 
 import ontology
 import ontology_check
+import ontology_filters
+import ontology_history
 import pagelib
 import pytest
 
 from conftest import TESTS, copytree, git, posix, write
+from test_ontology import document, garden
 
 WIKI = TESTS / "ontology-wiki"
 TEXT = (WIKI / "ontology.md").read_text(encoding="utf-8")
@@ -411,6 +414,124 @@ def test_lint_sections(wiki):
     assert ontology_check.lint_sections(root, texts) == ([], 0, 0, 0, None)
 
 
+# --- format 2 ------------------------------------------------------------------
+
+def garden_found(tmp_path, pages, *edits):
+    """(severity, title, text) of the findings for these pages of the garden
+    model, each page's slug -> (type, its lines)."""
+    model = ontology.parse(document(json.dumps(garden(*edits))))
+    texts = {f"{slug}.md": page(kind, *lines, title=slug) for slug, (kind, lines) in pages.items()}
+    return [(*f.kind, f.text) for f in ontology_check.page_findings(posix(tmp_path), model, texts)]
+
+
+def on_p(*want):
+    return [(*kind, f"- `p.md`: {text}") for kind, text in want]
+
+
+def gone(key, page_type):
+    return f"field `{key}` is deprecated with no replacement for {page_type}"
+
+
+PLANT, TASK = "`plant_status`", "`task_status`"
+SWAPPED = ("deprecated.status.replaced_by", {"plant": "task_status", "task": "plant_status"})
+
+
+def misfit(key, page_type, term):
+    return (f"field `{key}` is deprecated, whose replacement for type `{page_type}`, {term}, the type doesn't list: "
+            "correct `deprecated.status.replaced_by`")
+
+
+def lacks(names, page_type):
+    return f"missing or empty {names}, required for type `{page_type}`"
+
+
+@pytest.mark.parametrize("kind,lines,want", [
+    # The old key counts for the field that the page's type requires.
+    pytest.param("plant", ["status: sown"], [(DEPRECATED, "field `status` is deprecated, use `plant_status`")],
+                 id="named-type"),
+    pytest.param("task", ["status: open", "season:", "  - spring"],
+                 [(DEPRECATED, "field `status` is deprecated, use `task_status`")], id="other-named-type"),
+    pytest.param("plant", ["state: sown"], [(DEPRECATED, "field `state` is deprecated, use `plant_status`")],
+                 id="chain-into-split"),
+    pytest.param("bed", ["status: sown"], [(DEPRECATED, gone("status", "type `bed`"))], id="unnamed-type"),
+    pytest.param("job", ["status: pending", "season: [spring]"], [
+        (DEPRECATED, ("type `job` is deprecated, use `task`; field `status` is deprecated, use `task_status`; "
+                      "value `pending` of `status` is deprecated, use `open`"))], id="renamed-type"),
+    pytest.param("memo", ["status: sown"], [
+        (DEPRECATED, "type `memo` is deprecated with no replacement; " + gone("status", "type `memo`"))],
+        id="dropped-type"),
+    pytest.param("shrub", ["status: sown"], [
+        (TYPE, "no type `shrub`; the types are `plant`, `task`, `rule`, `bed`"),
+        (DEPRECATED, gone("status", "type `shrub`"))], id="unknown-type"),
+    pytest.param("", ["status: sown"], [(TYPE, "no `type:`"), (DEPRECATED, gone("status", "a page without a type"))],
+                 id="no-type"),
+    # Values of the new field, while still under the old key.
+    pytest.param("plant", ["status: dead"],
+                 [(DEPRECATED, "field `status` is deprecated, use `plant_status`"),
+                  (VALUE, "`status` is `dead`, not one of `sown`, `growing`, `gone`")], id="old-key-wrong-value"),
+    pytest.param("plant", ["status: [sown]"],
+                 [(DEPRECATED, "field `status` is deprecated, use `plant_status`"),
+                  (VALUE, "`status` must be one value, not a list")], id="old-key-wrong-kind"),
+    pytest.param("plant", ["plant_status: sown", "season: [spring, sumer, wintr, sumer]"],
+                 [(VALUE, "`season` holds `sumer`, `wintr`, not among `spring`, `summer`, `autumn`")],
+                 id="list-wrong-items"),
+    pytest.param("plant", ["plant_status: sown", "season:", "  - Spring", "  - fall", "  - fall"],
+                 [(DEPRECATED, "value `fall` of `season` is deprecated, use `autumn`"),
+                  (VALUE, "`season` holds `Spring`, not among `spring`, `summer`, `autumn`")], id="list-replaced-item"),
+    pytest.param("plant", ["plant_status: sown", "season: fall"],
+                 [(DEPRECATED, "value `fall` of `season` is deprecated, use `autumn`"),
+                  (VALUE, "`season` must be a list")], id="list-as-scalar"),
+    pytest.param("plant", ["plant_status: sown", "season: []"], [], id="list-empty"),
+    pytest.param("task", ["task_status: open", "season: []"], [(REQUIRED, lacks("`season`", "task"))],
+                 id="required-list-empty"),
+    pytest.param("task", ["task_status: open", "season: [spring]", "tools: [anything, at all]"], [], id="free-list"),
+])
+def test_format_2_page(kind, lines, want, tmp_path):
+    assert garden_found(tmp_path, {"p": (kind, lines)}) == on_p(*want)
+
+
+def test_swapped_split(tmp_path):
+    """The entry is named, and the field the type requires stays missing."""
+    got = garden_found(tmp_path, {"p": ("plant", ["status: sown"])}, SWAPPED)
+    assert got == on_p((DEPRECATED, misfit("status", "plant", TASK)), (REQUIRED, lacks(PLANT, "plant")))
+    got = garden_found(tmp_path, {"p": ("job", ["state: open", "season: [spring]"])}, SWAPPED)
+    assert got[0][2].endswith("(which also requires `task_status`); " + misfit("state", "task", PLANT))
+    assert [f[:2] for f in got] == [DEPRECATED]
+
+
+def test_relation_split_by_type(tmp_path):
+    """`supersedes` under an old key counts only on the type the entry names."""
+    old = ("deprecated.replaces", {"kind": "relation", "replaced_by": {"rule": "supersedes"}, "since": 4, "reason": "r"})
+    both = {slug: ("rule", ["applies_to:", '  - "[[b]]"', "replaces:", f'  - "[[{other}]]"', "related:",
+                            f'  - "[[{other}]]"']) for slug, other in (("x", "y"), ("y", "x"))}
+    got = garden_found(tmp_path, {**both, "b": ("bed", [])}, old)
+    assert [f[:2] for f in got] == [DEPRECATED, REPEATED, DEPRECATED, REPEATED, CYCLE]
+    beds = {slug: ("bed", lines) for slug, (_, lines) in both.items()}
+    got = garden_found(tmp_path, beds, old)
+    assert not [f for f in got if f[:2] in (REPEATED, CYCLE)]
+
+
+def test_lint_sections_format_2(tmp_path):
+    write(tmp_path / "ontology.md", document(json.dumps(garden())))
+    git(tmp_path, "init", "-q")
+    texts = {"p.md": page("plant", "status: dead", "season: [sumer, fall]"), "log.md": LOGGED % 4}
+    part = ontology_check.lint_sections(posix(tmp_path), texts)
+    assert [ln for ln in part.lines if ln] == [
+        "### WARN: deprecated terms in use (`{wiki} ontology migrate`) (1)",
+        ("- `p.md`: field `status` is deprecated, use `plant_status`; value `fall` of `season` is deprecated, "
+         "use `autumn`"),
+        "### WARN: values of the wrong kind (2)",
+        "- `p.md`: `status` is `dead`, not one of `sown`, `growing`, `gone`",
+        "- `p.md`: `season` holds `sumer`, not among `spring`, `summer`, `autumn`"]
+    assert part[1:] == (0, 3, 0, frozenset())
+
+
+def test_note_per_asked_type(tmp_path):
+    data = garden(("types.task.required", ["task_status"]), ("types.task.optional", ["season", "tools"]))
+    notes = [n for n in ontology_filters.notes(ontology.parse(document(json.dumps(data)))) if "spring-work" in n]
+    assert [n.split("`")[3] for n in notes] == ["plant", "task"]
+
+
 # --- history -------------------------------------------------------------------
 
 TYPES, FIELDS = DATA["types"], DATA["fields"]
@@ -418,6 +539,19 @@ REWORDED = {**TYPES, "topic": {**TYPES["topic"], "def": "A subject."}}
 OTHER = {**TYPES, "person": {**TYPES["person"], "def": "Somebody."}}
 GONE = {n: f for n, f in FIELDS.items() if n != "valid_until"}
 NO_VALID = {**TYPES, "offer": {**TYPES["offer"], "optional": ["supersedes"]}}
+# `status` split over the two types that have it.
+SPLIT_FIELDS = {**{n: f for n, f in FIELDS.items() if n != "status"}, "offer_status": FIELDS["status"],
+                "choice_status": FIELDS["status"]}
+SPLIT_TYPES = {n: {**d, "required": [("offer_status" if n == "offer" else "choice_status") if k == "status" else k
+                                     for k in d["required"]]} for n, d in TYPES.items()}
+
+
+def split(by):
+    return {**DATA["deprecated"], "status": {"kind": "field", "replaced_by": by, "since": 3, "reason": "r"}}
+
+
+SPLIT = split({"offer": "offer_status", "decision": "choice_status"})
+RESPLIT = split({"offer": "offer_status"})
 
 
 @pytest.mark.parametrize("before,after,want", [
@@ -432,9 +566,19 @@ NO_VALID = {**TYPES, "offer": {**TYPES["offer"], "optional": ["supersedes"]}}
     pytest.param({}, {"fields": {**FIELDS, "date": {"kind": "date"}}, "version": 4,
                       "deprecated": {"meeting_note": DATA["deprecated"]["meeting_note"]}},
                  ["redefined, though deprecated before: `date`"], id="ontology-history/redefined"),
+    pytest.param({}, {"format": 2}, [], id="ontology-history/format-only"),
+    pytest.param({}, {"format": 2, "fields": {**FIELDS, "tags": {"kind": "list", "values": ["a"]}}},
+                 ["changed without a version bump (still v3)"], id="ontology-history/list-gains-values"),
+    pytest.param({"format": 2, "fields": SPLIT_FIELDS, "types": SPLIT_TYPES, "deprecated": SPLIT},
+                 {"format": 2, "fields": SPLIT_FIELDS, "types": SPLIT_TYPES, "deprecated": SPLIT}, [], id="ontology-history/same-split"),
+    pytest.param({"format": 2, "fields": SPLIT_FIELDS, "types": SPLIT_TYPES, "deprecated": SPLIT},
+                 {"format": 2, "fields": SPLIT_FIELDS, "types": SPLIT_TYPES, "deprecated": RESPLIT},
+                 ["changed without a version bump (still v3)"], id="ontology-history/split-changed"),
+    pytest.param({}, {"format": 2, "version": 4, "fields": SPLIT_FIELDS, "types": SPLIT_TYPES, "deprecated": SPLIT}, [],
+                 id="ontology-history/split"),
 ])
 def test_changes(before, after, want):
-    assert ontology_check.changes(ontology.parse(model_text(**before)), ontology.parse(model_text(**after))) == want
+    assert ontology_history.changes(ontology.parse(model_text(**before)), ontology.parse(model_text(**after))) == want
 
 
 V4A, V4B = model_text(version=4, types=REWORDED), model_text(version=4, types=OTHER)
@@ -485,7 +629,7 @@ LOGGED = "# Log\n\n## 2026-10-11 | schema | ontology v%d: x\n"
     "merged-same-version", "merged-with-bump", "parent-malformed", "head-malformed")])
 def test_history(branch, work, version, want, repo):
     write(repo / ".git/HEAD", "ref: refs/heads/%s\n" % branch)
-    got = ontology_check.history(posix(repo), ontology.parse(work), LOGGED % version)
+    got = ontology_history.history(posix(repo), ontology.parse(work), LOGGED % version)
     assert [(f.kind.severity, f.text) for f in got] == [
         (s, f.text if s == "WARN" and f.text.endswith(": " + t) and f.text.startswith("- commit ") else "- " + t)
         for (s, t), f in zip(want, got, strict=True)]
@@ -497,7 +641,7 @@ def test_history_shallow(repo):
     write(repo / ".git/HEAD", "ref: refs/heads/nobump\n")
     write(repo / ".git/shallow", (repo / ".git/refs/heads/nobump").read_text())
     try:
-        assert ontology_check.history(posix(repo), ontology.parse(NO_BUMP), LOGGED % 3) == []
+        assert ontology_history.history(posix(repo), ontology.parse(NO_BUMP), LOGGED % 3) == []
     finally:
         (repo / ".git/shallow").unlink()
 
@@ -512,6 +656,6 @@ def test_history_shallow(repo):
 ])
 def test_logged(log, logged, tmp_path):
     """Also outside a git repository."""
-    got = ontology_check.history(posix(tmp_path / "missing"), ontology.parse(TEXT), log)
+    got = ontology_history.history(posix(tmp_path / "missing"), ontology.parse(TEXT), log)
     assert [f.text for f in got] == ([] if logged else [
         "- no schema log entry: no `| schema |` or `| init |` heading in `wiki/log.md` names `ontology v3`"])
