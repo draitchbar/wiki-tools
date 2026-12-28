@@ -16,7 +16,12 @@ counted in a line, with the oldest.
 With an ontology.md, a last line names its version and page types, and from
 FILING_REVIEW open filing questions asks the agent to tell the user to run
 /wiki:init review, then /wiki:clarify (the Open questions line names the same
-order); a malformed file gives no line. Both lines read no page.
+order); a malformed file gives no line. Without one, a last line asks the
+agent to tell the user to run /wiki:init, which offers to derive it: from
+OFFER_INGESTED pages when every ingestible instance has had its first
+ingest, from OFFER_ANYWAY regardless. CLAUDE.md's "No `ontology.md`, by
+choice" line silences it, its "No `ontology.md` yet (..., N pages)" line
+until the wiki has twice as many pages. Pages are counted, never read.
 
 With saving on (HEAD's .claude/settings.wiki.json, save.py's own reading
 of it), one more line, `unsaved: ...`, when commits in HEAD but not in
@@ -67,6 +72,14 @@ if TYPE_CHECKING:
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 SPACE = re.compile(r"[ \t\n\v\f\r]")
 FILING_REVIEW = 3
+# Pages from which a wiki without an ontology.md is offered one: with every source's first ingest done, and regardless.
+OFFER_INGESTED = 30
+OFFER_ANYWAY = 50
+# The two notes /wiki:init writes in CLAUDE.md (skills/init/SKILL.md, Check mode).
+_BY_CHOICE = re.compile(r"No\s+`?ontology\.md`?,\s+by\s+choice\b", re.IGNORECASE)
+# The count may stand right after the date's comma, but is never the tail of a longer number (1,200).
+_NOT_NOW = re.compile(r"No\s+`?ontology\.md`?\s+yet\s*\([^()]*?"
+                      r"(?:(?<![\d.,])|(?<=[0-9]{4}-[0-9]{2}-[0-9]{2},))([0-9]{1,6})\s+pages?\b", re.IGNORECASE)
 
 
 def plugin_note(plugin: str) -> str | None:
@@ -135,7 +148,7 @@ def raw_unchanged(root: str, d: datetime.date) -> bool:
     return git_out(root, "log", "-1", "--format=%H", "--since=%s 00:00:00" % d.isoformat(), "HEAD", *spec) == ""
 
 
-def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa: C901, PLR0912  # docs/adr.md, 22
+def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa: C901  # docs/adr.md, 22
     """The report for the wiki at root, or None."""
     log = root + "/raw/sync-log.md"
     if not os.path.isfile(log):
@@ -156,17 +169,11 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
             research += k + " "
 
     out: list[str] = []
-    # `while read`: a last line without a newline isn't read.
-    for row in text.split("\n")[:-1]:
-        line = row.removesuffix("\r")
-        if not line.startswith("last_checked_") or ":" not in line:
-            continue
-        key, _, rest = line.partition(":")
-        key = key[len("last_checked_"):]
+    # `while read`: a last line without a newline isn't shown.
+    for key, val in checked(text[:text.rfind("\n") + 1]):
         if " %s " % key in research:
             continue
         note = " (manual key: enters via raw/ or user statements)" if " %s " % key in manual else ""
-        val = SPACE.sub("", rest)
         d = day(val)
         if val == "never" and note:
             out.append("- %s: never checked%s" % (key, note))
@@ -178,18 +185,17 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         else:
             out.append("- %s: unreadable date '%s'" % (key, val))
 
-    lines = text.split("\n")
-    for k in keys:
-        if " %s " % k in research:
-            continue
-        pre = "last_checked_%s:" % k
-        if not any(ln.startswith(pre) for ln in lines):
-            out.append("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k))
+    ingestible = [k for k in keys if " %s " % k not in research]
+    pairs = checked(text)
+    out.extend("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k)
+               for k in ingestible if all(key != k for key, _ in pairs))
     read = sourcelib.read_questions(root)
     questions = read[0] if read else []
     model = usable_model(root)
     review = filing_to_review(questions) if model else 0
-    tail = [ln for ln in (questions_line(questions, today, review > 0), model and ontology_line(model, review)) if ln]
+    waiting = any(waits_for_ingest(pairs, k) for k in ingestible)
+    last = ontology_line(model, review) if model else _ontology_offer(root, waiting)
+    tail = [ln for ln in (questions_line(questions, today, review > 0), last) if ln]
     if not out and not tail:
         return None
     return "Wiki sync status (raw/sync-log.md):\n" + "\n".join(out + tail)
@@ -239,6 +245,59 @@ def ontology_line(model: Ontology, review: int) -> str:
         return line
     return (f"{line} {review} filing questions: unless this run is unattended, tell the user in your first reply "
             "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
+
+
+def checked(text: str) -> list[tuple[str, str]]:
+    """The key and the value, without spaces, of each last_checked_<key>: line
+    of the sync-log text."""
+    parts = [ln.removeprefix("last_checked_").partition(":") for ln in text.split("\n")
+             if ln.startswith("last_checked_")]
+    return [(key, SPACE.sub("", value)) for key, colon, value in parts if colon]
+
+
+def waits_for_ingest(pairs: list[tuple[str, str]], key: str) -> bool:
+    """True when the sync-log's pairs have none for the source key, or one that
+    says never: its first ingest is still to come."""
+    values = [value for k, value in pairs if k == key]
+    return not values or "never" in values
+
+
+def offer_from(claude_md: str, waiting: bool) -> int | None:
+    """The number of pages from which a wiki without an ontology.md is offered
+    one, None when its CLAUDE.md says it has none by choice. A "yet" note
+    without a readable count doesn't count."""
+    if _BY_CHOICE.search(claude_md):
+        return None
+    noted = [2 * int(n) for n in _NOT_NOW.findall(claude_md)]
+    return max([OFFER_ANYWAY if waiting else OFFER_INGESTED, *noted])
+
+
+def offer_line(pages: int) -> str:
+    return (f"Ontology: none yet. {pages} pages: unless this run is unattended, tell the user in your first reply to run "
+            '/wiki:init, which offers to derive an ontology.md from them (or notes "not now" or "no").')
+
+
+def ontology_offer(root: str, waiting: bool) -> str | None:
+    """The offer for the wiki at root, or None: anything named ontology.md is
+    there (a malformed one too), the user declined, or it is too small."""
+    if os.path.lexists(root + "/ontology.md"):
+        return None
+    start = offer_from(sourcelib.read_text(root + "/CLAUDE.md"), waiting)
+    if start is None:
+        return None
+    import lint_model  # with pagelib, only for a wiki without a model
+    import pagelib
+
+    pages = sum(p not in lint_model.NOT_PAGES for p in pagelib.pages_of(root + "/wiki"))
+    return offer_line(pages) if pages >= start else None
+
+
+def _ontology_offer(root: str, waiting: bool) -> str | None:
+    """ontology_offer, but never a failure: the rest of the report stays."""
+    try:
+        return ontology_offer(root, waiting)
+    except Exception:  # noqa: BLE001  # part of a hook: no offer, never a lost report
+        return None
 
 
 def save_pin(root: str) -> tuple[str, str, list[str]] | None:

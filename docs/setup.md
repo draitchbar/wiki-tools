@@ -229,14 +229,17 @@ It picks one of four modes:
 |---|---|---|
 | **New** | an empty folder | Asks you closely about scope, researches the domain and shows the full plan. Creates the raw/wiki layout after your go. |
 | **Adopt** | a folder with content | The same, plus a move table: notes go into `wiki/` (with `git mv` and frontmatter), source files into `raw/`. |
-| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. Without `ontology.md`, offers to derive one from the wiki, unless you chose to go without; with it, checks the pages against it. |
+| **Check** | already set up | Runs `wiki.py wiki-check` and reports what's missing. Without `ontology.md`, offers to derive one once the wiki has about 30 pages, unless you chose to go without; with it, checks the pages against it. |
 | **Review** | `/wiki:init review` | Goes over `ontology.md` with you: the questions it must answer, its types and relations. |
 
 **What it does:**
 
 - **The plan** covers `CLAUDE.md`, the data model, the templates and the sources. With an `ontology.md` you also get a picture of the data model to open in your browser before you say go. In a folder that isn't a git repo yet, it asks to run `git init` first.
-- **`ontology.md` is your choice.** `/wiki:init` asks early, with a recommendation: worth it when several page types link to each other or unattended ingest writes many pages, more than a small subject with one or two page types needs. With it, the data model is drafted from the questions the wiki must answer. Without it, the page types are in `CLAUDE.md` "Pages" and `templates/`, the interview is shorter, and `CLAUDE.md` notes the choice so it isn't offered again. `/wiki:init review` can still derive one later.
-- **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model, notes that you want none or finishes a migration.
+- **`ontology.md` is your choice.** `/wiki:init` asks early, with a recommendation. With one, the data model is drafted from the questions the wiki must answer. Without one, the page types are in `CLAUDE.md` "Pages" and `templates/`, and the interview is shorter.
+  - **Later** is the usual advice for a new wiki: a model derived from pages that exist fits better than one drafted before them. Once the wiki has 30 pages and every source has had its first ingest, or 50 pages regardless, Claude tells you at the session start to run `/wiki:init`, which offers to derive one. Answer "not now" and `CLAUDE.md` notes it: the session start is quiet until the wiki has twice as many pages.
+  - **Yes** when ingests run unattended from day one, a similar wiki has a model worth copying, or you adopt a folder that already has that many pages.
+  - **No** for a small subject with one or two page types. `CLAUDE.md` notes the choice, so it isn't offered again; `/wiki:init review` can still derive one.
+- **Git identity:** new, adopt and review mode check it before asking or writing anything ([Set up git](#set-up-git)). Check mode does so only before it derives a data model, notes that you want none, or not now, or finishes a migration.
 - **Derive and review need you.** A non-interactive run only reports the offer.
 - **Check mode** also lists Markdown files outside the layout, as INFO and not as a failure. In a folder that enables the plugin but isn't a git repo, it says the wiki isn't initialised yet and points to `/wiki:init`.
 - **Sources:** `raw/` is the only built-in one. You choose every other source during init, with the same flow as `/wiki:add-source`.

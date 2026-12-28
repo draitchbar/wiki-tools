@@ -1,4 +1,5 @@
-"""pagelib.py: reading a wiki's pages, shared by lint, ontology and query.
+"""pagelib.py: reading a wiki's pages, shared by lint, ontology, query
+and sync-status (which only counts them).
 
 The page list and slugs are lint's identities of a page (lint.py's docstring
 has their rules); a link's is wikitext.py's. `props` reads a page's

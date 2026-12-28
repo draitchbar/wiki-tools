@@ -345,7 +345,8 @@ def test_ontology_alone(tmp_path):
 
 @pytest.mark.checks("sync-status/ontology-unusable")
 def test_ontology_unusable(tmp_path):
-    """No ontology.md and a malformed one give the same report, byte for byte."""
+    """No ontology.md and a malformed one give the same report, byte for byte,
+    in a wiki too small for the offer to derive one."""
     write(tmp_path / "raw/sync-log.md", "last_checked_gmail: never\n")
     write(tmp_path / "open-questions.md", _filing(3))
     want = ("Wiki sync status (raw/sync-log.md):\n"
@@ -374,3 +375,179 @@ def test_ontology_reads_no_page(tmp_path, monkeypatch):
     monkeypatch.setattr(pagelib, "pages_of", refuse)
     monkeypatch.setattr("builtins.open", guarded)
     assert report(tmp_path).endswith(VOCABULARY)
+
+
+# --- the offer to derive an ontology.md, in a wiki without one --------------
+
+DATED = "last_checked_scans: 2026-01-02\n"
+SCANS = "---\nkey: scans\ntype: local-folder\nroots:\n  - /x\n---\n"
+CODE = "---\nkey: code\ntype: codebase\nroots:\n  - /x\n---\n"
+BY_CHOICE = "No `ontology.md`, by choice (2026-01-02): `/wiki:init` doesn't offer one again; `/wiki:init review` does.\n"
+YET = ("No `ontology.md` yet (2026-01-02, %s pages): the session start doesn't offer one again before the wiki has "
+       "twice as many pages; `/wiki:init` does.\n")
+
+
+def _offer(n):
+    return ("Ontology: none yet. %d pages: unless this run is unattended, tell the user in your first reply to run "
+            '/wiki:init, which offers to derive an ontology.md from them (or notes "not now" or "no").' % n)
+
+
+def _grow(w, n):
+    """The wiki at w with n pages in all, index.md and log.md beside them."""
+    for name in ("index", "log", *("topics/p%d" % i for i in range(n))):
+        page = w / "wiki" / (name + ".md")
+        if not page.exists():
+            write(page, "---\ntype: topic\n---\n")
+
+
+def _wiki(w, log=DATED, claude_md="", **instances):
+    write(w / "raw/sync-log.md", log)
+    write(w / "CLAUDE.md", claude_md)
+    for key, body in (instances or {"scans": SCANS}).items():
+        write(w / ".claude/sources/instances" / (key + ".md"), body)
+    return w
+
+
+def _offered(w):
+    return [ln for ln in report(w).split("\n") if ln.startswith("Ontology")]
+
+
+@pytest.mark.parametrize("log,instances,start", [
+    pytest.param(DATED, {}, 30, id="sync-status/offer-all-ingested"),
+    pytest.param("last_checked_scans: never\n", {}, 50, id="sync-status/offer-source-at-never"),
+    pytest.param("last_checked_old: 2026-01-02\n", {}, 50, id="sync-status/offer-instance-without-line"),
+    pytest.param("last_checked_raw: never\n" + DATED, {}, 30, id="sync-status/offer-raw-never"),
+    pytest.param("last_checked_old: never\n" + DATED, {}, 30, id="sync-status/offer-manual-key-never"),
+    pytest.param("last_checked_scans: soon\n", {}, 30, id="sync-status/offer-unreadable-date"),
+    pytest.param("last_checked_raw: never\n", {"code": CODE}, 30, id="sync-status/offer-research-only"),
+    pytest.param("", {"odd": "---\nkey: odd\ntype: no-such-type\n---\n"}, 50, id="sync-status/offer-unknown-type"),
+])
+def test_offer_threshold(log, instances, start, tmp_path):
+    """One page below the threshold nothing, at it the line, once and last."""
+    w = _wiki(tmp_path, log, **instances)
+    _grow(w, start - 1)
+    assert _offered(w) == []
+    _grow(w, start)
+    assert _offered(w) == [_offer(start)]
+    assert report(w).endswith("\n" + _offer(start))
+
+
+@pytest.mark.parametrize("text,waits", [
+    pytest.param("", True, id="sync-status/waits-no-line"),
+    pytest.param("last_checked_scans: never\r\n", True, id="sync-status/waits-never"),
+    pytest.param("last_checked_scans: never", True, id="sync-status/waits-unterminated"),
+    pytest.param("last_checked_scans2: 2026-01-02\n", True, id="sync-status/waits-longer-key"),
+    pytest.param("last_checked_scans: 2026-01-02", False, id="sync-status/ingested-dated"),
+    pytest.param("last_checked_scans: soon\n", False, id="sync-status/ingested-unreadable"),
+])
+def test_waits_for_ingest(text, waits):
+    assert sync_status.waits_for_ingest(sync_status.checked(text), "scans") is waits
+
+
+@pytest.mark.parametrize("claude_md,start", [
+    pytest.param("", 30, id="sync-status/note-none"),
+    pytest.param("## Pages\n" + BY_CHOICE, None, id="sync-status/note-by-choice"),
+    pytest.param("## Sider\r\nNo `ontology.md`,\r\nby choice (2026-01-02).\r\n", None,
+                 id="sync-status/note-by-choice-other-heading-crlf"),
+    pytest.param(BY_CHOICE + YET % 40, None, id="sync-status/note-by-choice-and-yet"),
+    pytest.param(YET % 40, 80, id="sync-status/note-yet"),
+    pytest.param(YET % 12, 30, id="sync-status/note-yet-small"),
+    pytest.param(YET % 40 + YET % 45 + YET % 41, 90, id="sync-status/note-yet-highest"),
+    pytest.param("No ontology.md yet (40\r\npages)", 80, id="sync-status/note-yet-loose"),
+    pytest.param("No `ontology.md` yet (2026-01-02,43 pages): x", 86, id="sync-status/note-yet-comma-after-date"),
+    pytest.param(YET % "1,200", 30, id="sync-status/note-yet-thousands"),
+    pytest.param("No `ontology.md` yet (1,200 pages): x", 30, id="sync-status/note-yet-thousands-no-date"),
+    pytest.param(YET % "many", 30, id="sync-status/note-yet-words"),
+    pytest.param(YET % "1234567", 30, id="sync-status/note-yet-seven-digits"),
+    pytest.param("No `ontology.md` yet (2026-01-02): the wiki has 40 pages.", 30, id="sync-status/note-yet-no-number"),
+])
+def test_offer_notes(claude_md, start):
+    """What CLAUDE.md's two notes do to the threshold, with nothing waiting."""
+    assert sync_status.offer_from(claude_md, False) == start
+
+
+@pytest.mark.checks("sync-status/offer-waiting-and-yet")
+def test_offer_waiting_and_yet():
+    assert sync_status.offer_from(YET % 24, True) == 50
+    assert sync_status.offer_from(YET % 26, True) == 52
+
+
+@pytest.mark.checks("sync-status/offer-declined")
+def test_offer_declined(tmp_path):
+    """The notes are read from the wiki's CLAUDE.md."""
+    w = _wiki(tmp_path, claude_md="# Wiki\n\n## Pages\n" + BY_CHOICE)
+    _grow(w, 60)
+    assert _offered(w) == []
+    write(w / "CLAUDE.md", "# Wiki\n\n## Pages\n" + YET % 40)
+    _grow(w, 79)
+    assert _offered(w) == []
+    _grow(w, 80)
+    assert _offered(w) == [_offer(80)]
+
+
+@pytest.mark.checks("sync-status/offer-only-without-a-model")
+def test_offer_only_without_a_model(tmp_path):
+    """Anything named ontology.md ends the offer: a malformed file, a folder;
+    a valid one has its own line."""
+    w = _wiki(tmp_path)
+    _grow(w, 60)
+    assert _offered(w) == [_offer(60)]
+    write(w / "ontology.md", "# Ontology\n\n```json\n{\n```\n")
+    assert _offered(w) == []
+    write(w / "ontology.md", ONTOLOGY)
+    assert _offered(w) == [VOCABULARY]
+    (w / "ontology.md").unlink()
+    (w / "ontology.md").mkdir()
+    assert _offered(w) == []
+
+
+@pytest.mark.checks("sync-status/offer-alone")
+def test_offer_alone(tmp_path):
+    """With nothing else to say, the offer is a report of its own; without a
+    sync-log there is none."""
+    _grow(tmp_path, 30)
+    assert report(tmp_path) == ""
+    write(tmp_path / "raw/sync-log.md", "")
+    assert report(tmp_path) == "Wiki sync status (raw/sync-log.md):\n" + _offer(30)
+
+
+@pytest.mark.checks("sync-status/offer-after-questions")
+def test_offer_after_questions(tmp_path):
+    """The Open questions line is the one of a wiki without a model."""
+    w = _wiki(tmp_path)
+    write(w / "open-questions.md", _filing(3))
+    before = report(w)
+    assert before.endswith("\nOpen questions (open-questions.md): 4. " + CLARIFY)
+    _grow(w, 30)
+    assert report(w) == before + "\n" + _offer(30)
+
+
+@pytest.mark.checks("sync-status/offer-reads-no-page")
+def test_offer_reads_no_page(tmp_path, monkeypatch):
+    w = _wiki(tmp_path)
+    _grow(w, 50)
+    real_open = open
+
+    def guarded(file, *args, **kwargs):
+        assert not str(file).replace("\\", "/").startswith(posix(w) + "/wiki/"), "a page was read"
+        return real_open(file, *args, **kwargs)
+
+    # The failure is seen, not turned into no line.
+    monkeypatch.setattr(sync_status, "_ontology_offer", sync_status.ontology_offer)
+    monkeypatch.setattr("builtins.open", guarded)
+    assert _offered(w) == [_offer(50)]
+
+
+@pytest.mark.checks("sync-status/offer-failure")
+def test_offer_failure(tmp_path, monkeypatch):
+    """A failure costs the offer, not the report."""
+    w = _wiki(tmp_path)
+    before = report(w)
+    _grow(w, 30)
+
+    def fail(_):
+        raise RuntimeError("no listing")
+
+    monkeypatch.setattr(pagelib, "pages_of", fail)
+    assert before
+    assert report(w) == before
