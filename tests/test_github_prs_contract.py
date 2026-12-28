@@ -132,6 +132,7 @@ def test_calls():
     check("no-sign-returned", "Delegating Fetch", "**without** a sign is returned too"),
     check("no-page-per-pr", "Pages", "Never one page per PR"),
     check("longest-prefix", "Pages", "`paths` has the longest item"),
+    check("nothing-found", "Pages", "A PR that gives nothing appears only in the history row"),
     check("still-true", "Pages", "check each finding against the code at that instance's ref"),
     check("no-check-past-the-hold-out", "Pages", "With a hold-out date, don't check"),
     check("outside-the-code", "Pages", "do something outside the code"),

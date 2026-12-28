@@ -191,6 +191,8 @@ A convention or pitfall is about how the code is written. A point that would hav
 
 A decision's page says what was decided or refused, and why, in a few sentences, each with its citation.
 
+A PR that gives nothing appears only in the history row (**Mark ingested**).
+
 ## Mark ingested
 Not supported: `cursor` and the history rows track what was read. Nothing is written to GitHub.
 
