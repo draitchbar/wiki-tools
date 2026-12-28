@@ -18,6 +18,7 @@ PARITY is the frontmatter table both readers run over (wc_pages.props
 against pagelib.props); NOT_SHARED names a case they may differ on, and why.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -54,6 +55,28 @@ def decision(title, front, body):
     return md("type: decision\ntitle: %s\n%s" % (title, front), body)
 
 
+def _type(folder, *optional):
+    return {"def": "d", "folder": folder, "required": [], "optional": list(optional)}
+
+
+# The story's data model: every name is the fixed one. PROSE is the summary of its page.
+PROSE = "Types: component, decision, topic."
+MODEL = {
+    "format": 1, "version": 1,
+    "fields": {"status": {"kind": "enum", "values": ["current", "rejected", "superseded"]},
+               "status_as_of": {"kind": "date"}, "paths": {"kind": "list"}},
+    "relations": {"supersedes": {"def": "d", "to": "same", "inverse": "superseded_by"},
+                  "explains": {"def": "d", "to": ["component"], "inverse": "explained_by"}},
+    "types": {"component": _type("components", "paths"), "topic": _type("topics"),
+              "decision": _type("decisions", "explains", "supersedes", "status", "status_as_of")},
+    "deprecated": {}, "cqs": []}
+
+
+def ontology_md(model=MODEL, prose=PROSE):
+    """An ontology.md holding the model (any JSON value)."""
+    return "# Ontology\n\n%s\n\n```json\n%s\n```\n" % (prose, json.dumps(model, indent=1))
+
+
 SECTIONS3 = "## Decisions\n\n{d}\n\n## Conventions\n\n{c}\n\n## Pitfalls\n\n{p}\n"
 
 BILLING_C1 = component("Billing", ["src/billing"], (
@@ -70,7 +93,7 @@ BILL_C1 = component("Bill", ["src/bill"], "# Bill\n\nThe printed bill.\n\n" + SE
     d="- [[cycle-a]]", c="- One page per bill.", p="- The footer is fixed height."))
 
 PAGES_C1 = {
-    "ontology.md": "# Ontology\n\nTypes: component, decision, topic.\n",
+    "ontology.md": ontology_md(),
     "wiki/components/billing.md": BILLING_C1,
     "wiki/components/billing-export.md": component("Billing export", ["src/billing/export"], (
         "# Billing export\n\nWrites invoices as CSV for the ledger.\n\n" + SECTIONS3.format(

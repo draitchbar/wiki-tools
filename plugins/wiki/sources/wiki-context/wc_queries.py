@@ -5,8 +5,10 @@ Pure but for the Source it is given: every read goes through Ctx.source at
 one commit (the configured ref's, or the call's `at`). A tool returns the
 ToolResult wc_render makes, or a ToolError; an expected outcome is a value.
 
-The names below are the page shape a team wiki gives its components and
-decisions; on a wiki without them, tier 1 is empty and the rest works.
+The page shape a team wiki gives its components and decisions has fixed
+names (wc_names'); when a commit's pages are opened (`wiki_of`), what its
+ontology.md calls them is put under those. On a wiki without them, tier 1 is
+empty and the rest works.
 """
 
 from __future__ import annotations
@@ -16,7 +18,9 @@ import unicodedata
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
+import wc_names
 import wc_render
+from wc_names import Names
 from wc_pages import (
     DRIVE,
     HEX,
@@ -45,9 +49,9 @@ from wc_render import Drift, Standing, ToolResult
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-COMPONENT, DECISION = "component", "decision"
-PATHS, EXPLAINS, SUPERSEDES, STATUS, STATUS_AS_OF = "paths", "explains", "supersedes", "status", "status_as_of"
-REJECTED, SUPERSEDED = "rejected", "superseded"  # `status` values; any other is current
+COMPONENT, DECISION = wc_names.KINDS
+PATHS, EXPLAINS, SUPERSEDES, STATUS, STATUS_AS_OF = wc_names.KEYS
+REJECTED, SUPERSEDED = "rejected", "superseded"  # `status` values; without an ontology.md any other is current
 COMPONENT_SECTIONS = ("Decisions", "Conventions", "Pitfalls")
 
 PATHS_MOST = 20
@@ -78,8 +82,10 @@ class Ctx:
 
 @dataclass(frozen=True)
 class Wiki:
-    """One commit's pages with what every query derives from them."""
+    """One commit's pages, under the fixed names, with what every query
+    derives from them."""
     snapshot: Snapshot
+    names: Names | None  # its ontology.md's; None without one
     resolve: Callable[[str], str | None]  # a link target's page path
     superseded_by: dict[str, str]  # a page's path -> the first page (by path) whose `supersedes` names it
 
@@ -90,18 +96,26 @@ class Wiki:
     def ordered(self) -> list[Page]:
         return [self.pages[path] for path in byte_order(self.pages)]
 
+    def not_used(self, *, name_commit: bool = False) -> tuple[str, ...]:
+        """The line saying its ontology.md can't be used, if so."""
+        return wc_render.not_used(self.names.not_used if self.names else "",
+                                  self.snapshot.commit.sha if name_commit else "")
 
-def wiki_of(snapshot: Snapshot) -> Wiki:
+
+def wiki_of(written: Snapshot) -> Wiki:
+    names = wc_names.of(written)
+    snapshot = wc_names.fixed(names, written) if names else written
     resolve = resolver(snapshot)
     pairs = [(target, path) for path in byte_order(snapshot.pages)
              for item in values(snapshot.pages[path], SUPERSEDES)
              if (target := resolve(link_target(item))) and target != path]
-    return Wiki(snapshot, resolve, dict(reversed(pairs)))
+    return Wiki(snapshot, names, resolve, dict(reversed(pairs)))
 
 
 def kind(page: Page) -> str:
-    """The page's type, case folded as its status is."""
-    return page.type.strip().casefold()
+    """The page's type, case folded as its status is; on an opened page
+    (wiki_of) the fixed one it stands for."""
+    return value(page, wc_names.TYPE).strip().casefold()
 
 
 def counts(snapshot: Snapshot) -> tuple[tuple[str, int], ...]:
@@ -144,10 +158,6 @@ def _open(ctx: Ctx, at: str | None) -> Wiki | ToolError:
 
 # --- decisions ---------------------------------------------------------------------------
 
-def _status(page: Page) -> str:
-    return value(page, STATUS).strip().casefold()
-
-
 def live_end(wiki: Wiki, path: str) -> str:
     """The page at the live end of path's supersede chain, "" when nothing
     supersedes it; a cycle ends at the last page before one repeats."""
@@ -161,8 +171,11 @@ def standing(wiki: Wiki, page: Page) -> Standing:
     end = live_end(wiki, page.path)
     if end:
         return Standing(wc_render.SUPERSEDED, wiki.pages[end].title, end)
+    if wiki.names:
+        status, word = wiki.names.status(page.type, values(page, STATUS))
+        return Standing(status, word=word)
     words = {SUPERSEDED: wc_render.SUPERSEDED, REJECTED: wc_render.REJECTED}
-    return Standing(words.get(_status(page), wc_render.CURRENT))
+    return Standing(words.get(value(page, STATUS).strip().casefold(), wc_render.CURRENT))
 
 
 def _explains(wiki: Wiki, page: Page, path: str) -> bool:
@@ -171,8 +184,9 @@ def _explains(wiki: Wiki, page: Page, path: str) -> bool:
 
 def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, ...]:
     """The decisions about a component: those whose `explains` names it and
-    those its Decisions section links, each once; current, superseded,
-    rejected, in each group the newest `status_as_of` first, then by title."""
+    those its Decisions section links, each once; current, the wiki's own
+    words, unknown, superseded, rejected, in each group the newest
+    `status_as_of` first, then by title."""
     section = named_section(component, COMPONENT_SECTIONS[0])
     linked = [wiki.resolve(link.target) for link in component.links
               if section and section.start <= link.line <= section.end]
@@ -181,7 +195,7 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
              if kind(wiki.pages[path]) == DECISION]
     lines = [wc_render.DecisionLine(standing(wiki, page), page.title, value(page, STATUS_AS_OF), page.path)
              for page in sorted(found, key=lambda p: (p.title, p.path))]
-    rank = (wc_render.CURRENT, wc_render.SUPERSEDED, wc_render.REJECTED)
+    rank = (wc_render.CURRENT, wc_render.OWN, wc_render.UNKNOWN, wc_render.SUPERSEDED, wc_render.REJECTED)
     newest_first = sorted(lines, key=lambda d: d.as_of, reverse=True)
     return tuple(sorted(newest_first, key=lambda d: rank.index(d.standing.status)))
 
@@ -293,7 +307,8 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
     listed = {c.path for c in components} | {d.path for c in components for d in c.decisions}
     token = _path_token(files)
     mentions = tuple(m for page in wiki.ordered() if page.path not in listed and (m := _mention(page, token)))
-    return wc_render.context(ctx.config, wiki.snapshot.commit, wc_render.ContextView(files, components, mentions))
+    view = wc_render.ContextView(files, components, mentions, wiki.not_used())
+    return wc_render.context(ctx.config, wiki.snapshot.commit, view)
 
 
 # --- search_wiki ----------------------------------------------------------------------------
@@ -345,7 +360,7 @@ def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | Too
     scored = [(score(page, asked), page) for page in wiki.ordered()]
     ranked = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])
     best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.SEARCH_HITS]]
-    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)))
+    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)), wiki.not_used())
 
 
 # --- read_page, verify, drift ---------------------------------------------------------------
@@ -398,11 +413,29 @@ def _drift_word(then: Page, section: Section | None, now: Page) -> str:
     return wc_render.UNCHANGED if now.lines == then.lines else wc_render.CHANGED_ELSEWHERE
 
 
+def _same_status(old: Wiki, then: Page, new: Wiki, now: Page) -> bool:
+    """Whether the page's own status, read at each commit with that commit's
+    model, is the same but for its key, or a value replaced since."""
+    old_names, names = old.names or Names(), new.names or Names()
+    said = [old_names.live_status(then.type, item) for item in values(then, STATUS)]
+    (was, was_word), (status, word) = (names.status(now.type, held) for held in (said, values(now, STATUS)))
+    return (was, wc_names.folded(was_word)) == (status, wc_names.folded(word))
+
+
 def _status_notes(old: Wiki, then: Page, new: Wiki, now: Page) -> tuple[str, ...]:
     """What a citing wiki most needs to hear: a cited decision that has
-    since been superseded or rejected."""
+    since been superseded or rejected, or whose status is now another word
+    or gone. With a data model now, a page that was a decision then counts
+    as one: its type may have been merged into another's."""
     after = standing(new, now)
-    if kind(now) != DECISION or after.status in (standing(old, then).status, wc_render.CURRENT):
+    cited_decision = kind(now) == DECISION or (new.names is not None and kind(then) == DECISION)
+    if not cited_decision or after.status == wc_render.CURRENT:
+        return ()
+    if after.status in (wc_render.OWN, wc_render.UNKNOWN):
+        if _same_status(old, then, new, now):
+            return ()
+        return (f"status: {wc_render.field(after.word)}" if after.word else "status-unknown",)
+    if after.status == standing(old, then).status:
         return ()
     if after.status == wc_render.REJECTED:
         return ("rejected",)
@@ -417,7 +450,9 @@ def _drift(ctx: Ctx, ref: Commit, old: Wiki, cited: tuple[Page, Section | None])
         return new
     now = new.pages.get(then.path)
     word = wc_render.DELETED if now is None else _drift_word(then, section, now)
-    return Drift(word, _status_notes(old, then, new, now) if now is not None and word != wc_render.DELETED else ())
+    not_used = (*old.not_used(name_commit=True), *(new.not_used(name_commit=True) if new is not old else ()))
+    notes = _status_notes(old, then, new, now) if now is not None and word != wc_render.DELETED else ()
+    return Drift(word, notes, not_used)
 
 
 def _relations(wiki: Wiki, page: Page) -> wc_render.Relations:
@@ -430,11 +465,15 @@ def _relations(wiki: Wiki, page: Page) -> wc_render.Relations:
 def _page_view(ctx: Ctx, wiki: Wiki, cited: tuple[Page, Section | None], drift: Drift | None) -> wc_render.PageView:
     page, section = cited
     text = _span(page, section) if section else page.lines[page.body_start - 1:]
+    marked = wiki.names is not None and kind(page) == DECISION
+    every = marked or (wiki.names is not None and not wiki.names.not_used)
+    statuses = values(page, STATUS)
     return wc_render.PageView(
-        path=page.path, title=page.title, type=page.type, status=value(page, STATUS),
-        as_of=value(page, STATUS_AS_OF), standing=standing(wiki, page), relations=_relations(wiki, page),
+        path=page.path, title=page.title, type=page.type, statuses=statuses if every else statuses[:1],
+        as_of=value(page, STATUS_AS_OF), standing=standing(wiki, page), marked=marked, relations=_relations(wiki, page),
         changed=ctx.source.last_changed(wiki.snapshot.commit.sha, page.path), sources=page.sources,
-        sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text))
+        sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text),
+        not_used=drift.not_used if drift else wiki.not_used())
 
 
 @dataclass(frozen=True)
@@ -528,5 +567,7 @@ def wiki_info(ctx: Ctx, rev: str | None = None) -> ToolResult | ToolError:
     snapshot = ctx.source.snapshot(commit)
     if isinstance(snapshot, ToolError):
         return snapshot
-    view = wc_render.InfoView(rev, ctx.source.pushed(commit.sha), counts(snapshot))
+    names = wc_names.of(snapshot)
+    not_used = wc_render.not_used(names.not_used if names else "")
+    view = wc_render.InfoView(rev, ctx.source.pushed(commit.sha), counts(snapshot), not_used)
     return wc_render.info(ctx.config, commit, view)
