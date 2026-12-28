@@ -55,6 +55,7 @@ from ontology_check_view import (
     WAITS,
     Finding,
     Kind,
+    code,
     count,
     report,
     sections,
@@ -187,10 +188,6 @@ def _judged_by(model: Ontology, key: str, page_type: str) -> ontology.Field | No
     return field if field and (model.replacements(key) or (field.kind == "list" and field.values)) else None
 
 
-def _code(names: Iterable[str]) -> str:
-    return ", ".join(f"`{n}`" for n in names)
-
-
 def _missing(wiki: Wiki, page: Page, page_type: str) -> list[str]:
     """The required names without a value; one still under its deprecated
     name counts as there."""
@@ -208,7 +205,7 @@ def _undeclared(wiki: Wiki, page: Page, page_type: str) -> list[str]:
 
 def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     if page.lacks:
-        yield page.finding(BUILTIN, f"missing {_code(page.lacks)}", by_lint=True)
+        yield page.finding(BUILTIN, f"missing {code(page.lacks)}", by_lint=True)
     yield from _builtin_values(page)
     if page.untyped:
         yield page.finding(TYPE, page.untyped, by_lint=page.untyped_in_lint)
@@ -221,7 +218,7 @@ def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     page_type = wiki.live_type(page)
     old_type = _is_old_type(wiki.model, page.type_name)
     if page_type is None and not old_type:
-        yield page.finding(TYPE, f"no type `{page.type_name}`; the types are {_code(wiki.model.types)}")
+        yield page.finding(TYPE, f"no type `{page.type_name}`; the types are {code(wiki.model.types)}")
         yield from _unresolved(wiki.model, page)
         return
     if deprecated := [*_old_type(wiki, page, page_type, old_type), *_old_terms(wiki.model, page, page_type)]:
@@ -248,11 +245,11 @@ def _lists(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
     if missing := _missing(wiki, page, page_type):
         if page.waits_for:
             be = "is" if len(page.waits_for) == 1 else "are"
-            yield page.finding(WAITS, f"required {_code(missing)} missing while {', '.join(page.waits_for)} {be} open")
+            yield page.finding(WAITS, f"required {code(missing)} missing while {', '.join(page.waits_for)} {be} open")
         else:
-            yield page.finding(REQUIRED, f"missing or empty {_code(missing)}, required for type `{page_type}`")
+            yield page.finding(REQUIRED, f"missing or empty {code(missing)}, required for type `{page_type}`")
     if undeclared := _undeclared(wiki, page, page_type):
-        yield page.finding(UNDECLARED, f"{_code(undeclared)} not declared for type `{page_type}`")
+        yield page.finding(UNDECLARED, f"{code(undeclared)} not declared for type `{page_type}`")
 
 
 def _instead(live: str | None) -> str:
@@ -262,7 +259,7 @@ def _instead(live: str | None) -> str:
 def _old_type(wiki: Wiki, page: Page, page_type: str | None, is_old: bool) -> Iterator[str]:
     if not is_old:
         return
-    fit = [f"{label} {_code(names)}" for label, names in (
+    fit = [f"{label} {code(names)}" for label, names in (
         ("requires", _missing(wiki, page, page_type)), ("doesn't declare", _undeclared(wiki, page, page_type)),
     ) if names] if page_type else []
     yield (f"type `{page.type_name}` is deprecated{_instead(page_type)}"
@@ -318,12 +315,12 @@ def _link(wiki: Wiki, page: Page, link: str, slug: str, allowed: tuple[str, ...]
         yield (page.finding(RELATION, f"{link}, which has no page type") if slug in wiki.other_slugs
                else page.finding(TARGET, f"{link}, no such page", by_lint=True))
     elif len(targets) > 1:
-        yield page.finding(RELATION, f"{link}, which is ambiguous: {_code(t.path for t in targets)}")
+        yield page.finding(RELATION, f"{link}, which is ambiguous: {code(t.path for t in targets)}")
     elif targets[0] is page:
         yield page.finding(RELATION, f"{link}, the page itself")
     elif found := wiki.live_type(targets[0]):
         if found not in allowed:
-            yield page.finding(RELATION, f"{link} of type `{found}`, but takes only {_code(allowed)}")
+            yield page.finding(RELATION, f"{link} of type `{found}`, but takes only {code(allowed)}")
     elif not _is_old_type(wiki.model, targets[0].type_name):
         what = f"of type `{targets[0].type_name}`, not in the data model" if targets[0].type_name else "without a type"
         yield page.finding(RELATION, f"{link} {what}")._replace(echoes=targets[0].path)
@@ -339,7 +336,7 @@ def _repeated(model: Ontology, page: Page) -> Iterator[Finding]:
     linked = {key: _links(page, key) for key in page.raw if _live(model, key, ("relation",), page.type_name)}
     for slug in dict.fromkeys(_links(page, "related")):
         if having := [key for key, slugs in linked.items() if slug in slugs]:
-            yield page.finding(REPEATED, f"`[[{slug}]]` is in {_code(having)}: remove it from `related`")
+            yield page.finding(REPEATED, f"`[[{slug}]]` is in {code(having)}: remove it from `related`")
 
 
 def _is_date(value: str) -> bool:
@@ -356,13 +353,13 @@ def _wrong_value(field: ontology.Field, value: list[str] | str) -> str:
             return "must be a list"
         allowed = (*field.values, *field.replaced_values)
         outside = [item for item in dict.fromkeys(value) if field.values and item not in allowed]
-        return f"holds {_code(outside)}, not among {_code(field.values)}" if outside else ""
+        return f"holds {code(outside)}, not among {code(field.values)}" if outside else ""
     if isinstance(value, list):
         return "must be one value, not a list"
     if field.kind == "date" and not _is_date(value):
         return f"is `{value}`, not a YYYY-MM-DD date"
     if field.kind == "enum" and value not in (*field.values, *field.replaced_values):
-        return f"is `{value}`, not one of {_code(field.values)}"
+        return f"is `{value}`, not one of {code(field.values)}"
     return ""
 
 
@@ -406,7 +403,7 @@ def _same_names(wiki: Wiki) -> Iterator[Finding]:
             if len(pages) > 1:
                 shared.setdefault((page_type, tuple(p.path for p in pages)), []).append(name)
     for (page_type, paths), names in shared.items():
-        yield Finding(SAME_NAME, f"- {_code(paths)}: same name {_code(names)} for type `{page_type}`; merge them, "
+        yield Finding(SAME_NAME, f"- {code(paths)}: same name {code(names)} for type `{page_type}`; merge them, "
                                  "or give two things distinguishing titles, aliases and file names", paths)
 
 

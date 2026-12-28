@@ -9,7 +9,11 @@ from typing import NamedTuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
+
+
+def code(names: Iterable[str]) -> str:
+    return ", ".join(f"`{n}`" for n in names)
 
 
 class Kind(NamedTuple):

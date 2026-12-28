@@ -15,17 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ontology
 import sourcelib
 from ontology import FILE, Ontology, OntologyError
-from ontology_check_view import HISTORY, MERGED, Finding
-
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from ontology_check_view import HISTORY, MERGED, Finding, code
 
 LOG = "log.md"
-
-
-def _code(names: Iterable[str]) -> str:
-    return ", ".join(f"`{n}`" for n in names)
 
 
 def model_at(root: str, commit: str) -> Ontology | None:
@@ -49,8 +41,8 @@ def changes(before: Ontology, after: Ontology) -> list[str]:
     removed = sorted(_live_names(before) - _live_names(after) - set(after.deprecated))
     redefined = sorted(set(before.deprecated) & _live_names(after))
     return [*([f"changed without a version bump (still v{after.version})"] if after.version == before.version else []),
-            *([f"removed without deprecation: {_code(removed)}"] if removed else []),
-            *([f"redefined, though deprecated before: {_code(redefined)}"] if redefined else [])]
+            *([f"removed without deprecation: {code(removed)}"] if removed else []),
+            *([f"redefined, though deprecated before: {code(redefined)}"] if redefined else [])]
 
 
 def _last_commit(root: str, committed: Ontology) -> list[Finding]:
