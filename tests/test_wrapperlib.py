@@ -8,6 +8,8 @@ message."""
 
 import os
 import runpy
+import sys
+import time
 
 import pytest
 import wiki
@@ -487,6 +489,142 @@ def test_home_root_no_home(wl):
 def test_sort_key():
     """C-locale order: bytes, upper case before lower, non-ASCII last."""
     assert sorted(["b", "\u00e6", "a", "B", "_"], key=wrapperlib.sort_key) == ["B", "_", "a", "b", "\u00e6"]
+
+
+# --- tool, run --------------------------------------------------------------------
+
+def _program(folder, name):
+    """A file which() takes for a program: its path."""
+    path = folder / (name + ".cmd" if IS_WIN else name)
+    write(path, "")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.checks("wrapperlib/tool")
+def test_tool(tmp_path):
+    """A program on PATH, as its absolute path, the current folder or not; a
+    missing one is None."""
+    prog = _program(tmp_path / "bin", "wl-prog")
+    env = {"PATH": str(tmp_path / "bin")}
+    for cwd in (tmp_path, tmp_path / "bin"):
+        r, got = call(lambda: wrapperlib.tool("wl-prog"), cwd=cwd, env=env)
+        assert r.rc == 0 and os.path.isabs(got) and os.path.samefile(got, prog), (r, got)
+    assert call(lambda: wrapperlib.tool("wl-none"), cwd=tmp_path, env=env)[1] is None
+
+
+@pytest.mark.checks("wrapperlib/tool-current-folder")
+def test_tool_only_in_the_current_folder(tmp_path, monkeypatch):
+    """Found only in the current folder, which Windows searches before PATH:
+    None. which() is made to find it there on every platform."""
+    prog = _program(tmp_path / "here", "wl-prog")
+    monkeypatch.setattr(wrapperlib.shutil, "which", lambda name: os.path.join(os.curdir, prog.name))
+    (tmp_path / "bin").mkdir()
+    assert call(lambda: wrapperlib.tool("wl-prog"), cwd=tmp_path / "here", env={"PATH": str(tmp_path / "bin")})[1] is None
+
+
+ECHO = "import os, sys; sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.stderr.write(os.environ['WL_X']); sys.exit(3)"
+
+
+@pytest.mark.parametrize("timeout", [
+    pytest.param(None, id="wrapperlib/run"),
+    pytest.param(60, id="wrapperlib/run-in-time"),
+])
+def test_run(timeout):
+    """data on stdin byte for byte, more than a pipe holds; the exit code and
+    both outputs; the environment is the one given."""
+    data = b"a\r\n\xff" * 50000
+    got = wrapperlib.run([sys.executable, "-c", ECHO], {**os.environ, "WL_X": "given"}, data, timeout)
+    assert got == (3, data, b"given")
+
+
+@pytest.mark.parametrize("timeout", [
+    pytest.param(None, id="wrapperlib/run-not-runnable"),
+    pytest.param(60, id="wrapperlib/run-not-runnable-timeout"),
+])
+def test_run_not_runnable(timeout, tmp_path):
+    prog = str(tmp_path / "wl-none")
+    assert refused(lambda: wrapperlib.run([prog], dict(os.environ), timeout=timeout)).startswith(
+        prog + " can't be run: ")
+
+
+@pytest.mark.checks("wrapperlib/run-timeout")
+def test_run_timeout():
+    """The limit holds though the program reads no stdin and its own child, as
+    a batch file's, keeps the output open: refused, naming program and limit."""
+    child = "import time; time.sleep(20)"
+    parent = "import subprocess, sys; subprocess.run([sys.executable, '-c', %r])" % child
+    start = time.monotonic()
+    msg = refused(lambda: wrapperlib.run([sys.executable, "-c", parent], dict(os.environ), b"x" * 200000, 1.5))
+    assert msg == "%s did not finish within 1.5 s." % sys.executable
+    assert time.monotonic() - start < 15
+
+
+# --- LOGIN, gh_env, gh_token, pick_account ------------------------------------------
+
+@pytest.mark.parametrize("name,ok", [
+    pytest.param("dev-1", True, id="wrapperlib/login"),
+    pytest.param("dev_acme", True, id="wrapperlib/login-managed"),
+    pytest.param("a" * 39, True, id="wrapperlib/login-longest"),
+    pytest.param("a" * 40, False, id="wrapperlib/login-too-long"),
+    pytest.param("-u", False, id="wrapperlib/login-option"),
+    pytest.param("helper[bot]", False, id="wrapperlib/login-bot"),
+    pytest.param("d\u00e9v", False, id="wrapperlib/login-non-ascii"),
+    pytest.param("", False, id="wrapperlib/login-empty"),
+])
+def test_login(name, ok):
+    assert bool(wrapperlib.LOGIN.fullmatch(name)) is ok
+
+
+@pytest.mark.checks("wrapperlib/gh-env")
+def test_gh_env():
+    """The caller's host, repository and tokens dropped, the rest kept, extra
+    set over it; os.environ unchanged."""
+    dropped = {"GH_HOST": "gh.example.com", "GH_REPO": "acme/other", "GITHUB_TOKEN": "fake-1", "GH_TOKEN": "fake-2"}
+
+    def body():
+        return wrapperlib.gh_env(), wrapperlib.gh_env(GH_TOKEN="fake-3", WL_KEPT="new"), os.environ["GH_TOKEN"]
+    _, (plain, extra, still) = call(body, env={**dropped, "WL_KEPT": "yes"})
+    assert plain["WL_KEPT"] == "yes" and not dropped.keys() & plain.keys()
+    assert (extra["GH_TOKEN"], extra["WL_KEPT"], still) == ("fake-3", "new", "fake-2")
+    assert not {"GH_HOST", "GH_REPO", "GITHUB_TOKEN"} & extra.keys()
+
+
+@pytest.fixture
+def fake_run(monkeypatch):
+    """wrapperlib.run answering `gh auth token ... -u <user>`: dev2 and dev3 have a
+    made-up token, dev1 none, dev0 an empty one. The calls it got."""
+    calls = []
+
+    def answer(argv, env):
+        calls.append((argv, env))
+        return {"dev0": (0, b"\n", b""), "dev2": (0, b"fake-two\r\n", b""), "dev3": (0, b"fake-three\n", b"")}.get(
+            argv[-1], (1, b"", b"no oauth token found"))
+    monkeypatch.setattr(wrapperlib, "run", answer)
+    return calls
+
+
+@pytest.mark.checks("wrapperlib/gh-token")
+def test_gh_token(fake_run):
+    """The token without its line end, "" when gh has none; nothing printed."""
+    r, got = call(lambda: [wrapperlib.gh_token("/bin/gh", u) for u in ("dev2", "dev1")], env={"GH_TOKEN": "fake-9"})
+    assert (got, r.out, r.err) == (["fake-two", ""], b"", b"")
+    argv, env = fake_run[0]
+    assert argv == ["/bin/gh", "auth", "token", "--hostname", "github.com", "-u", "dev2"]
+    assert env["GH_PROMPT_DISABLED"] == "1" and "GH_TOKEN" not in env
+
+
+@pytest.mark.parametrize("users,want,asked", [
+    pytest.param(["dev0", "dev1", "dev2", "dev3"], ("dev2", "fake-two"), ["dev0", "dev1", "dev2"],
+                 id="wrapperlib/pick-account-first"),
+    pytest.param(["dev0", "dev1"], None, ["dev0", "dev1"], id="wrapperlib/pick-account-none"),
+    pytest.param([], None, [], id="wrapperlib/pick-account-no-users"),
+])
+def test_pick_account(users, want, asked, fake_run):
+    """The first with a token, the ones after it never asked."""
+    r, got = call(lambda: wrapperlib.pick_account("/bin/gh", users))
+    assert (got, r.out, r.err) == (want, b"", b"")
+    assert [argv[-1] for argv, _ in fake_run] == asked
 
 
 # --- a wiki-local wrapper through wiki.py run ---------------------------------------

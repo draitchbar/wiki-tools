@@ -1,11 +1,11 @@
 # Plan: a team wiki for coding agents
 
-Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). `wiki-context`'s phase 1a (its page reader and `check`) is built; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
+Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Built: `wiki-context`'s phase 1a (its page reader and `check`) and the `github-prs` source type (its phases 1 and 2, 2026-12-28), not yet used on a real repository; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
 
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?
 - Coding agents and other wikis' agents read it through one read-only MCP server, `wiki-context`.
-- Order: the ontology's P1 and P2 (built), the `github-prs` source, a quick check of its pages with `--add-dir`, the server, then about two weeks of normal use.
+- Order: the ontology's P1 and P2 (built), the `github-prs` source (the type is built, its calibration and first ingest are next), a quick check of its pages with `--add-dir`, the server, then about two weeks of normal use.
 - A container, gap reports, nightly research and team use come only if that shows value.
 - Pages name no people. Which code repository to use is still open.
 
@@ -46,7 +46,7 @@ Use the team wiki as a test case. Competency questions:
 Candidate page types: `component`, `decision`, `convention`, `pitfall`. Candidate relations: `applies_to`, and the planned `supersedes`.
 
 ### 2. Pull request source (`github-prs`)
-Design: [`github-prs`](github-prs.md). Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
+Design: [`github-prs`](github-prs.md). The type is built; its calibration and this wiki's first ingest are left. Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
 
 ### 3. Quick check
 In the code repository, run `claude --add-dir <wiki folder>` on a few real tasks, with a line in its `AGENTS.md` or `CLAUDE.md`: check the wiki's index before changing code, never edit the wiki from here. (`--add-dir` also allows edits, so only that line and the permission prompts prevent them.)

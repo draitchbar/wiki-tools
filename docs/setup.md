@@ -34,7 +34,7 @@ What each source needs (Gmail, Teams, Jira and so on) is on the sources page: [S
 | Git | every wiki | [git](https://git-scm.com/downloads) | [Git for Windows](https://git-scm.com/downloads/win) |
 | Python 3.11 or later | every wiki | `python3`, from your distribution or [python.org](https://www.python.org/downloads/) | [python.org](https://www.python.org/downloads/windows/), with its `py` launcher |
 | PowerShell 7.x | Copilot CLI on Windows | not needed | [PowerShell](https://github.com/PowerShell/PowerShell#get-powershell) |
-| GitHub CLI, `gh` (optional) | [the wiki on GitHub](#optional-the-wiki-on-github), [Saving](#saving) there; `/wiki:research` on a [`codebase`](sources.md#codebase) source, only to read its pull requests and issues | [gh](https://github.com/cli/cli#installation) | the same |
+| GitHub CLI, `gh` (optional) | [the wiki on GitHub](#optional-the-wiki-on-github), [Saving](#saving) there; `/wiki:research` on a [`codebase`](sources.md#codebase) source, only to read its pull requests and issues; a [`github-prs`](sources.md#github-prs) source | [gh](https://github.com/cli/cli#installation) | the same |
 | OCR (optional) | scanned PDFs | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF#installation) and Tesseract | none: OCR runs on Linux only |
 
 - **Python** needs only its standard library. On Windows the hooks start it as `py -3`, so the launcher must be there. For Copilot CLI alone, the Python install manager works too: it also provides `py`.

@@ -1,7 +1,8 @@
 """gitrepo.py: a codebase instance's clone, for its wrappers (git.py,
-gh.py) and gitcite.py: the `roots:` and `gh_user` alternatives, git and gh
-run by path with an explicit environment, the argument checks, and the
-fetch marker. A sibling module of the type's folder (docs/adr.md, 4): never
+gh.py) and gitcite.py: the `roots:` alternatives, git run by path with an
+explicit environment, the argument checks, and the fetch marker. Starting a
+program and picking the gh account are wrapperlib's, passed on here under
+the same names. A sibling module of the type's folder (docs/adr.md, 4): never
 run, never in the contract's `scripts:`; it imports only wrapperlib, which
 the wrapper has put on sys.path.
 """
@@ -10,7 +11,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,7 +19,13 @@ import time
 from typing import NamedTuple
 
 import wrapperlib
+from wrapperlib import LOGIN as LOGIN
 from wrapperlib import Instance, Refused, out
+from wrapperlib import gh_env as gh_env
+from wrapperlib import gh_token as gh_token
+from wrapperlib import pick_account as pick_account
+from wrapperlib import run as run
+from wrapperlib import tool as tool
 
 LINE_CAP = 300
 WHOLE_CAP = 20000  # characters of text a show with C<n> prints: under a client's output limit
@@ -32,7 +38,6 @@ _RANGE = re.compile(r"L?([0-9]{1,7})(-L?([0-9]{1,7}))?", re.ASCII)
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _GITHUB = re.compile(r"(https://|ssh://git@|git@)github\.com[:/]([^/]+)/([^/]+)")
 NO_COMMIT = "'%s' is not a commit in this clone (fetch first?)."
-LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)
 # What the old bash wrapper unset: nothing from the environment that runs programs or pages.
 _UNSET = ("GIT_EXTERNAL_DIFF", "GIT_PAGER", "PAGER", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
           "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
@@ -54,33 +59,6 @@ def err(b: bytes) -> None:
         sys.stdout.buffer.flush()
         sys.stderr.buffer.write(b)
         sys.stderr.buffer.flush()
-
-
-def run(argv: list[str], env: dict[str, str], data: bytes = b"") -> tuple[int, bytes, bytes]:
-    """argv with env (never os.environ's changes), stdin data: (exit, out, err)."""
-    try:
-        r = subprocess.run(argv, env=env, input=data, capture_output=True, check=False)
-    except OSError as e:
-        raise Refused("%s can't be run: %s" % (argv[0], e.strerror)) from None
-    return r.returncode, r.stdout, r.stderr
-
-
-def _same(p: str) -> str:
-    return os.path.normcase(os.path.realpath(p))
-
-
-def tool(name: str) -> str | None:
-    """name on PATH, as its absolute path (B1: run by path, never by name,
-    which on Windows searches system folders first); None if missing or
-    found only in the current folder (which Windows searches before PATH)."""
-    exe = shutil.which(name)
-    if not exe:
-        return None
-    where = _same(os.path.dirname(os.path.abspath(exe)))
-    if where == _same(os.getcwd()) and not any(
-            p and _same(p) == where for p in os.environ.get("PATH", "").split(os.pathsep)):
-        return None
-    return os.path.abspath(exe)
 
 
 def git_tool() -> str:
@@ -108,32 +86,6 @@ def github_repo(url: str) -> str:
     if not m:
         return ""
     return (m.group(2) + "/" + m.group(3)).removesuffix(".git")
-
-
-_GH_DROP = ("GH_HOST", "GH_REPO", "GITHUB_TOKEN", "GH_TOKEN")
-
-
-def gh_env(**extra: str) -> dict[str, str]:
-    """The environment for gh: none of the caller's host, repository or
-    token variables (as the old bash wrapper unset them), extra set over it."""
-    env = {k: v for k, v in os.environ.items() if k.upper() not in _GH_DROP}
-    env.update(extra)
-    return env
-
-
-def gh_token(gh: str, user: str) -> str:
-    """`gh auth token -u <user>` (local, never gh auth status), "" if none."""
-    rc, o, _ = run([gh, "auth", "token", "-u", user], gh_env(GH_PROMPT_DISABLED="1"))
-    return text(o).strip() if rc == 0 else ""
-
-
-def pick_account(gh: str, users: list[str]) -> tuple[str, str] | None:
-    """The first of the instance's gh_user alternatives with a token, and the token."""
-    for u in users:
-        tok = gh_token(gh, u)
-        if tok:
-            return u, tok
-    return None
 
 
 def account_note(users: list[str]) -> str:
