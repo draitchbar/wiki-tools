@@ -11,6 +11,9 @@ left out there, and so are the filters, since good questions keep that note.
 A relation to a page without a type of the data model is that page's finding
 in a check that shows it, else the linking page's.
 
+A deprecated key is resolved for the page's type, since it may be replaced
+per type. ontology_history.py holds the history part.
+
 A page of a deprecated type is judged as a page of the live type that
 replaces it, and what it lacks for that type is part of its one warning.
 """
@@ -39,9 +42,7 @@ from ontology_check_view import (
     CYCLE,
     DEPRECATED,
     FILTER,
-    HISTORY,
     MALFORMED,
-    MERGED,
     RELATION,
     REPEATED,
     REQUIRED,
@@ -58,6 +59,7 @@ from ontology_check_view import (
     report,
     sections,
 )
+from ontology_history import LOG, history
 from sourcelib import Die
 from wikitext import links_of
 
@@ -67,7 +69,6 @@ if TYPE_CHECKING:
 
 NOT_PAGES = ("index.md", "log.md")
 BUILTIN_DATES = ("created", "updated", "as_of")
-LOG = "log.md"
 # The kinds of open question that excuse a value nobody could source.
 WAITING = ("unclear", "filing")
 
@@ -157,10 +158,11 @@ def _wiki(model: Ontology, texts: Mapping[str, str], waiting: frozenset[str]) ->
 
 # --- terms -------------------------------------------------------------------
 
-def _live(model: Ontology, name: str, kinds: tuple[str, ...]) -> str | None:
-    """The live term of one of the kinds that name is or was replaced by."""
+def _live(model: Ontology, name: str, kinds: tuple[str, ...], page_type: str | None = None) -> str | None:
+    """The live term of one of the kinds that name is or, on a page of
+    page_type, was replaced by."""
     if name in model.deprecated:
-        return model.replacement(name) if model.deprecated[name].kind in kinds else None
+        return model.replacement(name, page_type) if model.deprecated[name].kind in kinds else None
     tables = {"type": model.types, "field": model.fields, "relation": model.relations}
     return name if any(name in tables[k] for k in kinds) else None
 
@@ -173,6 +175,18 @@ def _is_old_type(model: Ontology, name: str) -> bool:
     return name in model.deprecated and model.deprecated[name].kind == "type"
 
 
+def _judged_by(model: Ontology, key: str, page_type: str) -> ontology.Field | None:
+    """The field that says what the key's value may be: its own, or for a
+    deprecated key the one that replaces it on the page's type, where that
+    takes format 2 to say (a replacement per type, or a list with values)."""
+    if key in model.fields:
+        return model.fields[key]
+    if not _is_old_key(model, key) or model.misfit(key, page_type):
+        return None
+    field = model.fields.get(model.replacement(key, page_type) or "")
+    return field if field and (model.replacements(key) or (field.kind == "list" and field.values)) else None
+
+
 def _code(names: Iterable[str]) -> str:
     return ", ".join(f"`{n}`" for n in names)
 
@@ -180,7 +194,7 @@ def _code(names: Iterable[str]) -> str:
 def _missing(wiki: Wiki, page: Page, page_type: str) -> list[str]:
     """The required names without a value; one still under its deprecated
     name counts as there."""
-    held = {_live(wiki.model, key, ("field", "relation")) for key in page.values if page.has(key)}
+    held = {_live(wiki.model, key, ("field", "relation"), page_type) for key in page.values if page.has(key)}
     return [n for n in wiki.model.types[page_type].required if n not in held]
 
 
@@ -198,6 +212,7 @@ def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     yield from _builtin_values(page)
     if page.untyped:
         yield page.finding(TYPE, page.untyped, by_lint=page.untyped_in_lint)
+        yield from _unresolved(wiki.model, page)
     else:
         yield from _typed_findings(wiki, page)
 
@@ -207,8 +222,9 @@ def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     old_type = _is_old_type(wiki.model, page.type_name)
     if page_type is None and not old_type:
         yield page.finding(TYPE, f"no type `{page.type_name}`; the types are {_code(wiki.model.types)}")
+        yield from _unresolved(wiki.model, page)
         return
-    if deprecated := [*_old_type(wiki, page, page_type, old_type), *_old_terms(wiki.model, page)]:
+    if deprecated := [*_old_type(wiki, page, page_type, old_type), *_old_terms(wiki.model, page, page_type)]:
         yield page.finding(DEPRECATED, "; ".join(deprecated))
     if page_type is None:
         return
@@ -217,6 +233,14 @@ def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     yield from _relations(wiki, page, page_type)
     yield from _repeated(wiki.model, page)
     yield from _values(wiki.model, page)
+
+
+def _unresolved(model: Ontology, page: Page) -> Iterator[Finding]:
+    """The keys replaced per type on a page whose type says nothing."""
+    where = f"for type `{page.type_name}`" if page.type_name else "for a page without a type"
+    if found := [f"{model.deprecated[key].kind} `{key}` is deprecated with no replacement {where}"
+                 for key in page.values if _is_old_key(model, key) and model.replacements(key)]:
+        yield page.finding(DEPRECATED, "; ".join(found))
 
 
 def _lists(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
@@ -245,13 +269,28 @@ def _old_type(wiki: Wiki, page: Page, page_type: str | None, is_old: bool) -> It
            + (f" (which also {' and '.join(fit)})" if fit else ""))
 
 
-def _old_terms(model: Ontology, page: Page) -> Iterator[str]:
-    """A phrase per deprecated key and enum value of the page."""
+def _old_key(model: Ontology, key: str, page_type: str | None, written: str) -> str:
+    """What `check` says of a deprecated key; page_type: the page's live type,
+    None for a dropped one, which written names."""
+    start = f"{model.deprecated[key].kind} `{key}` is deprecated"
+    if misfit := model.misfit(key, written):
+        return (f"{start}, whose replacement for type `{misfit.page_type}`, `{misfit.term}`, the type doesn't list: "
+                f"correct `deprecated.{misfit.entry}.replaced_by`")
+    live = model.replacement(key, written)
+    if live is None and model.replacements(key):
+        return f"{start} with no replacement for type `{page_type or written}`"
+    return start + _instead(live)
+
+
+def _old_terms(model: Ontology, page: Page, page_type: str | None) -> Iterator[str]:
+    """A phrase per deprecated key and value of the page."""
     for key, value in page.values.items():
         if _is_old_key(model, key):
-            yield f"{model.deprecated[key].kind} `{key}` is deprecated{_instead(model.replacement(key))}"
-        elif key in model.fields and isinstance(value, str) and value in model.fields[key].replaced_values:
-            yield f"value `{value}` of `{key}` is deprecated{_instead(model.fields[key].replaced_values[value])}"
+            yield _old_key(model, key, page_type, page.type_name)
+        if field := _judged_by(model, key, page.type_name):
+            items = [value] if isinstance(value, str) else value if field.kind == "list" else []
+            yield from (f"value `{item}` of `{key}` is deprecated{_instead(field.replaced_values[item])}"
+                        for item in dict.fromkeys(items) if item in field.replaced_values)
 
 
 def _relations(wiki: Wiki, page: Page, page_type: str) -> Iterator[Finding]:
@@ -297,7 +336,7 @@ def _links(page: Page, key: str) -> list[str]:
 
 def _repeated(model: Ontology, page: Page) -> Iterator[Finding]:
     """The links in `related` that a relation of the page has too."""
-    linked = {key: _links(page, key) for key in page.raw if _live(model, key, ("relation",))}
+    linked = {key: _links(page, key) for key in page.raw if _live(model, key, ("relation",), page.type_name)}
     for slug in dict.fromkeys(_links(page, "related")):
         if having := [key for key, slugs in linked.items() if slug in slugs]:
             yield page.finding(REPEATED, f"`[[{slug}]]` is in {_code(having)}: remove it from `related`")
@@ -313,7 +352,11 @@ def _is_date(value: str) -> bool:
 def _wrong_value(field: ontology.Field, value: list[str] | str) -> str:
     """What the field's kind asks for, "" when the value is that."""
     if field.kind == "list":
-        return "" if isinstance(value, list) else "must be a list"
+        if not isinstance(value, list):
+            return "must be a list"
+        allowed = (*field.values, *field.replaced_values)
+        outside = [item for item in dict.fromkeys(value) if field.values and item not in allowed]
+        return f"holds {_code(outside)}, not among {_code(field.values)}" if outside else ""
     if isinstance(value, list):
         return "must be one value, not a list"
     if field.kind == "date" and not _is_date(value):
@@ -334,10 +377,11 @@ def _builtin_values(page: Page) -> Iterator[Finding]:
 
 
 def _values(model: Ontology, page: Page) -> Iterator[Finding]:
+    judged = {key: field for key in page.raw if (field := _judged_by(model, key, page.type_name))}
     yield from (page.finding(VALUE, f"`{key}` holds a map, which no field kind is") for key, raw in page.raw.items()
-                if key in model.fields and (raw.nested or raw.value.startswith("{")))
+                if key in judged and (raw.nested or raw.value.startswith("{")))
     for key, value in page.values.items():
-        if key in model.fields and page.has(key) and (wrong := _wrong_value(model.fields[key], value)):
+        if key in judged and page.has(key) and (wrong := _wrong_value(judged[key], value)):
             # lint checks the date of a status_as_of written on the key's own line.
             yield page.finding(VALUE, f"`{key}` {wrong}", by_lint=key == STATUS_FIELD and bool(page.raw[key].value))
 
@@ -368,7 +412,7 @@ def _same_names(wiki: Wiki) -> Iterator[Finding]:
 
 def _superseded(wiki: Wiki, page: Page) -> tuple[str, ...]:
     """The other pages the page supersedes, by path."""
-    slugs = [slug for key in page.values if _live(wiki.model, key, ("relation",)) == "supersedes"
+    slugs = [slug for key in page.values if _live(wiki.model, key, ("relation",), page.type_name) == "supersedes"
              for slug in _links(page, key)]
     targets = (wiki.by_slug.get(slug, ()) for slug in slugs)
     return tuple(dict.fromkeys(t[0].path for t in targets if len(t) == 1 and t[0].path != page.path))
@@ -408,7 +452,7 @@ def page_findings(root: str, model: Ontology, texts: Mapping[str, str]) -> list[
     return [*(f for p in wiki.pages for f in _page_findings(wiki, p)), *_cycles(wiki), *_same_names(wiki)]
 
 
-# --- templates and history ---------------------------------------------------
+# --- templates ---------------------------------------------------------------
 
 def _templates(root: str, model: Ontology) -> Iterator[Finding]:
     folder = root + "/templates"
@@ -425,64 +469,6 @@ def _templates(root: str, model: Ontology) -> Iterator[Finding]:
                                     + (f"; `templates/{live}.md` is its replacement's" if live else ""))
         if pagelib.frontmatter(sourcelib.read_text(f"{folder}/{n}")):
             yield Finding(TEMPLATE, f"- `templates/{n}`: has frontmatter; with an {FILE} a template holds the body only")
-
-
-def model_at(root: str, commit: str) -> Ontology | None:
-    """The commit's model, None without a readable one (no such commit
-    here, no file in it, a malformed one)."""
-    rc, text = sourcelib.git(root, "show", f"{commit}:{FILE}")
-    try:
-        return ontology.parse(text) if rc == 0 else None
-    except OntologyError:
-        return None
-
-
-def _live_names(model: Ontology) -> set[str]:
-    return {*model.types, *model.fields, *model.relations}
-
-
-def changes(before: Ontology, after: Ontology) -> list[str]:
-    """What a commit from before to after did that a change may not do."""
-    if before == after:
-        return []
-    removed = sorted(_live_names(before) - _live_names(after) - set(after.deprecated))
-    redefined = sorted(set(before.deprecated) & _live_names(after))
-    return [*([f"changed without a version bump (still v{after.version})"] if after.version == before.version else []),
-            *([f"removed without deprecation: {_code(removed)}"] if removed else []),
-            *([f"redefined, though deprecated before: {_code(redefined)}"] if redefined else [])]
-
-
-def _last_commit(root: str, committed: Ontology) -> list[Finding]:
-    """The last commit that touched the file, against its parents."""
-    commit, _, rest = sourcelib.git(root, "log", "-1", "--format=%H%x00%P", "--", FILE)[1].strip().partition("\0")
-    parents = [m for p in rest.split() if (m := model_at(root, p)) is not None]
-    if not parents or len(parents) < len(rest.split()):
-        return []
-    if len(parents) == 1:
-        return [Finding(HISTORY, f"- commit {commit[:10]}: {c}") for c in changes(parents[0], committed)]
-    differ = any(p != parents[0] for p in parents)
-    if differ and all(p.version == committed.version for p in parents):
-        return [Finding(MERGED, f"- merged two v{committed.version}: bump in the next `schema` commit")]
-    return []
-
-
-def _logged(log: str, version: int) -> bool:
-    """Whether a schema or init heading of wiki/log.md names the version."""
-    return bool(re.search(rf"^## .*\| *(?:schema|init) *\|.*\bontology v{version}(?!\d)", log,
-                          re.MULTILINE | re.IGNORECASE))
-
-
-def history(root: str, model: Ontology, log: str) -> list[Finding]:
-    """How the model came to be what it is; log: wiki/log.md's text."""
-    committed = model_at(root, "HEAD")
-    found = [] if committed is None else _last_commit(root, committed)
-    if committed is not None and committed != model and model.version <= committed.version:
-        found.insert(0, Finding(HISTORY, f"- uncommitted changes without a version bump (v{committed.version} is "
-                                         f"committed, the file says v{model.version})"))
-    if not _logged(log, model.version):
-        found.append(Finding(HISTORY, f"- no schema log entry: no `| schema |` or `| init |` heading in `wiki/{LOG}` "
-                                      f"names `ontology v{model.version}`"))
-    return found
 
 
 def _malformed(e: OntologyError) -> Finding:
