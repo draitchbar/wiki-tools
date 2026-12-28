@@ -93,6 +93,7 @@ ACCEPTED = {
                             ("deprecated.status.replaced_by", {"record": "decision_status", "task": "task_status"}),
                             ("deprecated.decision", old("type", "record")), of=SPLIT),
 }
+ACCEPTED["split-and-merged-type"] = model(("deprecated.memo", old("type", "record")), of=ACCEPTED["split-and-type"])
 
 
 def names(data):
@@ -217,8 +218,14 @@ def test_status_of_type():
 
 # --- a page under the fixed names ---------------------------------------------------------
 
+def opened(own, page):
+    """The page as a snapshot of it alone gives it under the names."""
+    snapshot = wc_pages.Snapshot(wc_pages.Commit("a" * 40, "2026-01-01"), {page.path: page})
+    return wc_names.fixed(own, snapshot).pages[page.path]
+
+
 def fixed(data, front):
-    return wc_names.fixed_page(names(data), wc_pages.parse_page("wiki/a.md", md(front, "Text.\n")))
+    return opened(names(data), wc_pages.parse_page("wiki/a.md", md(front, "Text.\n")))
 
 
 @pytest.mark.checks("wiki-context/fixed-page")
@@ -230,7 +237,7 @@ def test_fixed_page():
     page = fixed(ACCEPTED["type-renamed"], "type: Record\nstatus: rejected\n")
     assert (page.type, page.props["type"], page.lines[1]) == ("Record", "decision", "type: Record")
     written = wc_pages.parse_page("wiki/a.md", md("type: decision\nstatus: [a, a]\n", "Text.\n"))
-    assert wc_names.fixed_page(names(MODEL), written) is written
+    assert opened(names(MODEL), written) is written
 
 
 # --- a model that can't be used --------------------------------------------------------------
@@ -292,6 +299,15 @@ def malformed(part):
     p("unused-field", model(("fields.status", 1)), malformed("fields")),
     p("unused-replaced-values", model(("fields.status.replaced_values", {"a": None})), malformed("fields")),
     p("unused-no-replaced-by", model(("deprecated.status.replaced_by",), of=SPLIT), malformed("deprecated")),
+    p("unused-no-relations", model(("relations",)), malformed("relations")),
+    p("unused-forgotten-type", model(("types.record", listed(*DECISION_KEYS)), ("types.decision",),
+                                     ("deprecated.decision", old("type", "record")), of=SPLIT), malformed("deprecated")),
+    p("unused-unknown-type", model(("deprecated.status.replaced_by", {"tree": "task_status"}), of=SPLIT), malformed("deprecated")),
+    p("unused-type-live-and-deprecated", model(("deprecated.task", old("type")), of=SPLIT), malformed("deprecated")),
+    p("unused-unknown-replacement", model(("deprecated.status.replaced_by", "decison_status"), of=SPLIT), malformed("deprecated")),
+    p("unused-unknown-replacement-per-type", model(("deprecated.status.replaced_by.task", "gone"), of=SPLIT),
+      malformed("deprecated")),
+    p("unused-replacement-of-other-kind", model(("deprecated.old", old(by="explains"))), malformed("deprecated")),
     p("unused-empty-name", model(("deprecated.old", old("type", ""))), malformed("deprecated")),
     p("unused-kind", model(("deprecated.old", old([]))), malformed("deprecated")),
     p("unused-empty-object", model(("deprecated.status.replaced_by", {}), of=SPLIT), malformed("deprecated")),
@@ -312,7 +328,7 @@ def ask_everything(own):
     """Every question of the tools, on types and values of any kind."""
     for page_type in ("decision", "component", "task", "record", "", "tree"):
         for front in ("status: current\n", "decision_status: [a, b]\npaths: x\n"):
-            page = wc_names.fixed_page(own, wc_pages.parse_page("wiki/a.md", md("type: %s\n%s" % (page_type, front), "")))
+            page = opened(own, wc_pages.parse_page("wiki/a.md", md("type: %s\n%s" % (page_type, front), "")))
             status, _ = own.status(page_type, wc_pages.values(page, "status"))
             assert status in (*wc_names.WINS, wc_render.UNKNOWN)
     assert {own.is_lost(k) for k in wc_names.KINDS} | {own.lists("status", "decision")} <= {True, False}

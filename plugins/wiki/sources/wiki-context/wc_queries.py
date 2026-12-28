@@ -413,24 +413,26 @@ def _drift_word(then: Page, section: Section | None, now: Page) -> str:
     return wc_render.UNCHANGED if now.lines == then.lines else wc_render.CHANGED_ELSEWHERE
 
 
-def _same_status(old: Wiki, then: Page, new: Wiki, after: Standing) -> bool:
-    """Whether the page's own status then, read with both commits' models,
-    is what it says now: only its key, or a replaced value, was migrated."""
+def _same_status(old: Wiki, then: Page, new: Wiki, now: Page) -> bool:
+    """Whether the page's own status, read at each commit with that commit's
+    model, is the same but for its key, or a value replaced since."""
     old_names, names = old.names or Names(), new.names or Names()
-    held = values(wc_names.fixed_page(names, then), STATUS)
-    status, word = names.status(then.type, [old_names.live_status(then.type, item) for item in held])
-    return (status, wc_names.folded(word)) == (after.status, wc_names.folded(after.word))
+    said = [old_names.live_status(then.type, item) for item in values(then, STATUS)]
+    (was, was_word), (status, word) = (names.status(now.type, held) for held in (said, values(now, STATUS)))
+    return (was, wc_names.folded(was_word)) == (status, wc_names.folded(word))
 
 
 def _status_notes(old: Wiki, then: Page, new: Wiki, now: Page) -> tuple[str, ...]:
     """What a citing wiki most needs to hear: a cited decision that has
     since been superseded or rejected, or whose status is now another word
-    or gone."""
+    or gone. With a data model now, a page that was a decision then counts
+    as one: its type may have been merged into another's."""
     after = standing(new, now)
-    if kind(now) != DECISION or after.status == wc_render.CURRENT:
+    cited_decision = kind(now) == DECISION or (new.names is not None and kind(then) == DECISION)
+    if not cited_decision or after.status == wc_render.CURRENT:
         return ()
     if after.status in (wc_render.OWN, wc_render.UNKNOWN):
-        if _same_status(old, then, new, after):
+        if _same_status(old, then, new, now):
             return ()
         return (f"status: {wc_render.field(after.word)}" if after.word else "status-unknown",)
     if after.status == standing(old, then).status:
@@ -464,9 +466,10 @@ def _page_view(ctx: Ctx, wiki: Wiki, cited: tuple[Page, Section | None], drift: 
     page, section = cited
     text = _span(page, section) if section else page.lines[page.body_start - 1:]
     marked = wiki.names is not None and kind(page) == DECISION
+    every = marked or (wiki.names is not None and not wiki.names.not_used)
     statuses = values(page, STATUS)
     return wc_render.PageView(
-        path=page.path, title=page.title, type=page.type, statuses=statuses if marked else statuses[:1],
+        path=page.path, title=page.title, type=page.type, statuses=statuses if every else statuses[:1],
         as_of=value(page, STATUS_AS_OF), standing=standing(wiki, page), marked=marked, relations=_relations(wiki, page),
         changed=ctx.source.last_changed(wiki.snapshot.commit.sha, page.path), sources=page.sources,
         sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text),

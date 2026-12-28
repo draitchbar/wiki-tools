@@ -213,14 +213,27 @@ def _is_field(v: object) -> bool:
     return isinstance(v, dict) and _is_object(v.get("replaced_values", {}), _is_name)
 
 
-def _is_deprecated(number: int, v: object) -> bool:
-    """number: the file's format; only 2 has a replacement per page type."""
+def _is_deprecated(data: Mapping[str, Any], v: object) -> bool:
+    """A term with its replacements: each a term of its kind, live or
+    deprecated, and one per page type, new in format 2, for live types."""
     if not isinstance(v, dict) or v.get("kind") not in TERM_KINDS or "replaced_by" not in v:
         return False
     new = v["replaced_by"]
     if isinstance(new, dict):
-        return number > 1 and v["kind"] != "type" and bool(new) and _is_object(new, _is_name)
-    return new is None or _is_name(new)
+        live = set(data["types"]) - set(data["deprecated"])
+        return (data["format"] > 1 and v["kind"] != "type" and bool(new) and set(new) <= live
+                and all(_kind_of(data, name) == v["kind"] for name in new.values()))
+    return new is None or _kind_of(data, new) == v["kind"]
+
+
+def _kind_of(data: Mapping[str, Any], name: object) -> str:
+    """The kind of a live or deprecated term, "" for no term."""
+    if not isinstance(name, str):
+        return ""
+    old = data["deprecated"].get(name)
+    if isinstance(old, dict) and old.get("kind") in TERM_KINDS:
+        return str(old["kind"])
+    return next((kind for kind in TERM_KINDS if name in data[f"{kind}s"]), "")
 
 
 def _has_cycle(after: Mapping[str, Replacement]) -> bool:
@@ -244,7 +257,8 @@ def _names(data: Any) -> Names:  # noqa: ANN401 (any JSON value)
     if number > FORMAT:
         return Names(not_used=NEWER)
     rules: tuple[tuple[str, Callable[[Any], bool]], ...] = (
-        ("types", _is_type), ("fields", _is_field), ("deprecated", lambda v: _is_deprecated(number, v)))
+        ("types", _is_type), ("fields", _is_field), ("relations", lambda _: True),
+        ("deprecated", lambda v: _is_deprecated(data, v)))
     wrong = next((part for part, rule in rules if not _is_object(data.get(part), rule)), "")
     if wrong:
         return Names(not_used=MALFORMED.format(part=wrong))
@@ -283,10 +297,6 @@ def _renamed(page: Page, kind: str, keys: Mapping[str, frozenset[str]]) -> Page:
              for name, own in held.items() if own and own != [name]}
     typed = {TYPE: kind} if kind != folded(page.type) else {}
     return replace(page, props={**page.props, **found, **typed}) if found or typed else page
-
-
-def fixed_page(names: Names, page: Page) -> Page:
-    return _renamed(page, names.kind(page.type), {name: names.keys(name, page.type) for name in KEYS})
 
 
 def fixed(names: Names, snapshot: Snapshot) -> Snapshot:

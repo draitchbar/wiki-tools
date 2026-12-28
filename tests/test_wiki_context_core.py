@@ -1309,6 +1309,7 @@ def test_ontology_loses_to_a_page():
 # --- the data model's names (wc_names.py) ----------------------------------------------------------------
 
 STANDING = "decision_status"
+MERGED = ACCEPTED["split-and-merged-type"]
 CAUSE = "ontology.md: no field of `decision` stands for `status`"
 
 
@@ -1359,8 +1360,17 @@ def test_model_marks(which, front, mark, header):
 def test_model_header_date():
     pages = pay_wiki(ACCEPTED["split"], ABOUT + "status: current\ndecision_status: declined\nstatus_as_of: 2026-03-01\n")
     assert marks(pages)[2] == "type: decision; status: [REJECTED] current, declined (2026-03-01)"
-    pages["wiki/t.md"] = md("type: topic\nstatus: [a, b]\n", "T.\n")  # no decision: as without a model
-    assert lines(read("wiki/t.md", source=local_wiki(pages)))[3] == "type: topic; status: a"
+
+
+@pytest.mark.checks("wiki-context/model-header-every-value")
+def test_header_every_value():
+    """With a usable model every page shows all its values, a decision alone
+    its mark; `record` is here a type that memos were merged into too."""
+    front = "type: record\nstatus: current\ndecision_status: declined\nstatus_as_of: 2026-03-01\n"
+    assert marks(pay_wiki(MERGED, front))[2] == "type: record; status: current, declined (2026-03-01)"
+    for text, want in ((ontology_md(), "a, b"), ("prose\n", "a"), (None, "a")):
+        pages = {**pay_wiki(None, ABOUT, text=text), "wiki/t.md": md("type: topic\nstatus: [a, b]\n", "T.\n")}
+        assert "type: topic; status: " + want in lines(read("wiki/t.md", source=local_wiki(pages)))
 
 
 @pytest.mark.checks("wiki-context/model-none-as-before")
@@ -1463,14 +1473,18 @@ def test_not_used_cap():
 
 @pytest.mark.parametrize("which", [p("by-hand-null", "dropped"), p("by-hand-no-entry", "no-entry"), p("by-hand-swapped", "swapped")])
 def test_split_by_hand(which):
-    """The cause once, not a line per page; nothing when every decision has
-    a status under the fixed name."""
+    """The cause once, not a line per page; also when every decision has a
+    status under the fixed name, which may be a stale one; not in a wiki
+    without decisions."""
     pages = pay_wiki(ACCEPTED[which], ABOUT + STANDING + ": rejected\n")
     source = local_wiki({**pages, "wiki/e.md": pages["wiki/d.md"].replace("title: D", "title: E")})
     problems = wc_check.check(source, source.config).problems
     assert problems[0] == CAUSE and not any("without status" in ln for ln in problems)
     assert marks(pages)[0] == "- [STATUS UNKNOWN] D, no date, wiki/d.md"
-    source = local_wiki(pay_wiki(ACCEPTED[which], ABOUT + "status: rejected\n"))
+    stale = pay_wiki(ACCEPTED[which], ABOUT + "status: current\n%s: rejected\n" % STANDING)
+    source = local_wiki(stale)
+    assert wc_check.check(source, source.config).problems.count(CAUSE) == 1
+    source = local_wiki({path: text for path, text in stale.items() if path != "wiki/d.md"})
     assert CAUSE not in wc_check.check(source, source.config).problems
 
 
@@ -1484,6 +1498,9 @@ def test_missing_status_per_page():
 
 
 SPLIT_LATER = {**ACCEPTED["split"], "deprecated": {}}  # a model before the entry for `status`
+BOTH_LIVE = {**ACCEPTED["split"], "deprecated": {},
+             "fields": {**ACCEPTED["split"]["fields"], "status": {"kind": "text"}}}
+BOTH = "status: current\n%s: decided\n" % STANDING
 
 
 @pytest.mark.parametrize("before,then,after,now,notes", [
@@ -1494,7 +1511,10 @@ SPLIT_LATER = {**ACCEPTED["split"], "deprecated": {}}  # a model before the entr
     p("drift-model-value-migrated-twice", TURNED, "status: agreed\n", MODEL, "status: decided\n", ()),
     p("drift-model-came-later", None, "status: decided\n", MODEL, "status: decided\n", ()),
     p("drift-model-came-later-none", None, "", MODEL, "", ()),
-    p("drift-model-entry-came-later", SPLIT_LATER, STANDING + ": decided\n", ACCEPTED["split"], STANDING + ": decided\n", ()),
+    p("drift-model-entry-came-later", SPLIT_LATER, STANDING + ": decided\n", ACCEPTED["split"], STANDING + ": decided\n",
+      ("status: decided",)),
+    p("drift-model-said-current", BOTH_LIVE, BOTH, ACCEPTED["split"], STANDING + ": decided\n", ("status: decided",)),
+    p("drift-model-said-current-same-page", BOTH_LIVE, BOTH, ACCEPTED["split"], BOTH, ("status: decided",)),
     p("drift-model-rejected-since", MODEL, "status: current\n", ACCEPTED["split"], STANDING + ": declined\n", ("rejected",)),
     p("drift-model-own-since", MODEL, "status: current\n", ACCEPTED["split"], STANDING + ": decided\n", ("status: decided",)),
     p("drift-own-word-to-another", MODEL, "status: open\n", MODEL, "status: decided\n", ("status: decided",)),
@@ -1517,6 +1537,32 @@ def test_drift_type_renamed():
     source = local_wiki(pay_wiki(MODEL, ABOUT + "status: current\n"),
                         pay_wiki(ACCEPTED["type-renamed"], "type: record\nstatus: rejected\n"))
     assert wc_queries.drift(ctx(source), "wiki/d.md", None, L1).notes == ("rejected",)
+
+
+@pytest.mark.parametrize("front,extra,notes", [
+    p("drift-merged-rejected", STANDING + ": declined\n", {}, ("rejected",)),
+    p("drift-merged-superseded", STANDING + ": current\n",
+      {"wiki/e.md": md('type: record\nsupersedes: ["[[d]]"]\n', "E.\n")}, ("superseded-by wiki/e.md",)),
+    p("drift-merged-own", STANDING + ": agreed\n", {}, ("status: agreed",)),
+    p("drift-merged-none", "", {}, ("status-unknown",)),
+    p("drift-merged-other-types-key", "task_status: decided\n", {}, ("status-unknown",)),
+    p("drift-merged-only-the-key", STANDING + ": decided\n", {}, ()),
+    p("drift-merged-current", STANDING + ": current\n", {}, ()),
+])
+def test_drift_type_merged(front, extra, notes):
+    """A page cited as a decision is followed as one after its type was
+    merged, by the new type's keys; one that never was a decision isn't."""
+    now = {**pay_wiki(MERGED, "type: record\n" + front), **extra}
+    source = local_wiki(pay_wiki(MODEL, ABOUT + "status: decided\n"), now)
+    assert wc_queries.drift(ctx(source), "wiki/d.md", None, L1).notes == notes
+    source = local_wiki(pay_wiki(MODEL, "type: topic\nstatus: current\n"), now)
+    assert wc_queries.drift(ctx(source), "wiki/d.md", None, L1).notes == ()
+
+
+@pytest.mark.checks("wiki-context/drift-retyped-without-a-model")
+def test_drift_retyped_no_model():
+    source = local_wiki(pay_wiki(None, ABOUT + "status: current\n"), pay_wiki(None, "type: topic\nstatus: rejected\n"))
+    assert wc_queries.drift(ctx(source), "wiki/d.md", None, L1).notes == ()
 
 
 @pytest.mark.checks("wiki-context/drift-not-used-names-the-commit")

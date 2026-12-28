@@ -57,10 +57,6 @@ def _lost_type(names: Names, kind: str) -> str:
     return f"{ONTOLOGY}: type `{kind}` {became}: only pages still of type `{kind}` are read as a {kind}"
 
 
-def _lacks_status(pages: Sequence[Page]) -> bool:
-    return any(_decision_problems(page, (wc_queries.STATUS,)) for page in pages)
-
-
 def _page_problems(page: Page, resolve: Callable[[str], str | None], keys: Sequence[str]) -> list[str]:
     """One page's problems, each `<path>[:<line>]: <what>`."""
     dangling = [f"{key} [[{target}]] resolves to no page" for key in (wc_queries.EXPLAINS, wc_queries.SUPERSEDES)
@@ -86,7 +82,8 @@ def problems(snapshot: Snapshot) -> tuple[str, ...]:
     """Every shape problem: the data model's, pages by path, the duplicate
     stems last; ontology.md is no page, so it has none of a page's. A model
     in which no field is a decision's status is one problem, not one for
-    each decision without it."""
+    each decision without it, and also one when they all have it: the wiki's
+    own field for it is then not read."""
     wiki = wc_queries.wiki_of(snapshot)
     names = wiki.names if wiki.names and not wiki.names.not_used else None
     pages = [page for page in wiki.ordered() if page.path != ONTOLOGY]
@@ -95,7 +92,7 @@ def problems(snapshot: Snapshot) -> tuple[str, ...]:
     decision = (names and names.live_type(wc_queries.DECISION)) or wc_queries.DECISION
     return (*(_lost_type(names, kind) for kind in wc_names.KINDS if names and names.is_lost(kind)),
             *([f"{ONTOLOGY}: no field of `{decision}` stands for `{wc_queries.STATUS}`"]
-              if no_field and _lacks_status(pages) else []),
+              if no_field and any(wc_queries.kind(page) == wc_queries.DECISION for page in pages) else []),
             *(line for page in pages for line in _page_problems(page, wiki.resolve, keys)),
             *_duplicates(byte_order(snapshot.pages)))
 
