@@ -251,8 +251,9 @@ Everything else is dropped. Pages name no authors or reviewers.
 
 **Limits**
 
-- **What is worth keeping** is the agent's judgement, and the rule for it hasn't been tried on a real repository yet. Read the first pages closely.
+- **What is worth keeping** is the agent's judgement, and the rule for it hasn't been calibrated on real comments yet. Read the first pages closely.
 - **Each pull request is read once.** Comments added later are missed.
+- **A lesson may be out of date** when a later change undid it. With a [`codebase`](#codebase) source for the same repository in the wiki, and `merged_before: none`, Claude checks each one against the code first.
 - **Reviews that are only a summary** give few lessons: a fix shows only near a comment on a line of code.
 - **The account's token can usually write.** The script only reads, and it warns when the token could push.
 - **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.

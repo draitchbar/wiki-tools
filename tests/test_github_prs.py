@@ -61,11 +61,12 @@ def merged(number, at, updated=None, who="dev1", title=None):
 
 
 class FakeGitHub:
-    """Answers ghql's four queries from plain values and keeps the calls."""
+    """Answers ghql's queries from plain values and keeps the calls."""
 
     def __init__(self):
         self.pages, self.first_again = [[]], None
         self.pulls, self.files = {}, {}
+        self.more_threads = {}  # cursor -> a page of threads
         self.permission, self.default = "READ", "main"
         self.fails = {}  # query -> gh's message
         self.calls = []
@@ -75,7 +76,8 @@ class FakeGitHub:
         assert (variables["o"], variables["r"]) == ("acme", "widgets")
         if query in self.fails:
             raise Refused(self.fails[query])
-        return {ghql.REPO: self.repo, ghql.LIST: self.list, ghql.PULL: self.pull, ghql.BLOBS: self.blobs}[query](variables)
+        return {ghql.REPO: self.repo, ghql.LIST: self.list, ghql.PULL: self.pull, ghql.THREADS: self.threads,
+                ghql.BLOBS: self.blobs}[query](variables)
 
     def repo(self, _):
         return {"isPrivate": True, "viewerPermission": self.permission,
@@ -92,6 +94,9 @@ class FakeGitHub:
 
     def pull(self, v):
         return {"pullRequest": self.pulls.get(v["n"])}
+
+    def threads(self, v):
+        return {"pullRequest": {"reviewThreads": self.more_threads[v["a"]]}}
 
     def blobs(self, v):
         return {f"b{i}": self.files.get(v[f"e{i}"]) for i in range(10)}
@@ -480,6 +485,41 @@ def test_blobs_in_tens(ask):
     sent = [[v[f"e{i}"] for i in range(10)] for v in ask.github.sent(ghql.BLOBS)]
     assert sorted(sum(sent, [])) == sorted([""] * 8 + [f"{o}:{p}" for o in (OID, HEAD) for p in paths])
     assert sent[1][2:] == [""] * 8
+
+
+def thread_page(*names, after=None):
+    """One page of threads, one per file name, of 3 in all."""
+    return {**nodes([thread(line_comment(user("rev1"), "x", line=1), path=n) for n in names], 3),
+            "pageInfo": {"hasNextPage": bool(after), "endCursor": after}}
+
+
+@pytest.mark.checks("github-prs/fetch-all-threads")
+def test_threads_of_every_page(ask):
+    """A later page's thread has its change too."""
+    ask.github.pulls = {412: pull(reviewThreads=thread_page("a.py", after="c1"))}
+    ask.github.more_threads = {"c1": thread_page("b.py", after="c2"), "c2": thread_page("c.py")}
+    ask.github.files = sides(blob("old\n"), blob("new\n"), path="c.py")
+    shown = lines(ask("fetch", 412))
+    assert [x for x in shown if x.startswith("thread")] == ["thread 1: a.py:1", "thread 2: b.py:1", "thread 3: c.py:1"]
+    assert "    +new" in shown
+    assert [v["a"] for v in ask.github.sent(ghql.THREADS)] == ["c1", "c2"]
+
+
+@pytest.mark.checks("github-prs/fetch-thread-pages-max")
+def test_thread_pages_have_a_limit(ask):
+    """What lies past it is counted, not hidden."""
+    ask.github.pulls = {412: pull(reviewThreads={**thread_page("a.py", after="c"), "totalCount": 9})}
+    ask.github.more_threads = {"c": thread_page("b.py", after="c")}
+    assert "threads (5 of 9):" in lines(ask("fetch", 412))
+    assert len(ask.github.sent(ghql.THREADS)) == ghql.THREAD_PAGES - 1
+
+
+@pytest.mark.checks("github-prs/fetch-thread-page-fails")
+def test_a_thread_page_that_fails(ask):
+    """No record with a part of the threads."""
+    ask.github.pulls = {412: pull(reviewThreads=thread_page("a.py", after="c1"))}
+    ask.github.fails[ghql.THREADS] = "gh: rate limited"
+    assert refusal(ask("fetch", 412)) == "gh: rate limited"
 
 
 @pytest.mark.checks("github-prs/blobs-missing")

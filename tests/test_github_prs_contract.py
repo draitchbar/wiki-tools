@@ -132,6 +132,8 @@ def test_calls():
     check("no-sign-returned", "Delegating Fetch", "**without** a sign is returned too"),
     check("no-page-per-pr", "Pages", "Never one page per PR"),
     check("longest-prefix", "Pages", "`paths` has the longest item"),
+    check("still-true", "Pages", "check each finding against the code at that instance's ref"),
+    check("no-check-past-the-hold-out", "Pages", "With a hold-out date, don't check"),
     check("outside-the-code", "Pages", "do something outside the code"),
     check("row-names-all", "Mark ingested", "names every PR number of the batch"),
     check("cursor-not-past", "Mark ingested", "never past a listed PR that isn't handled yet"),

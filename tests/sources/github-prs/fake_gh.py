@@ -17,7 +17,7 @@ import sys
 
 NAMES = ("GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "NO_COLOR")
 DEV = {"login": "dev1", "__typename": "User"}
-NONE = {"totalCount": 0, "nodes": []}
+NONE = {"totalCount": 0, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}
 REPO = {"isPrivate": True, "viewerPermission": "READ", "defaultBranchRef": {"name": "main"}}
 LISTED = {"number": 412, "title": "Retry the upload, også ved 503", "mergedAt": "2026-05-04T08:00:00Z",
           "updatedAt": "2026-05-05T08:00:00Z", "author": DEV}

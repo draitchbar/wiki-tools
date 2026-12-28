@@ -39,7 +39,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 ## The design in brief
 
 - A standard type, `access: script`, `mode: ingest`, with one call-form wrapper, `prs.py`, and its sibling modules (section 6).
-- **One call path to GitHub**: `gh api graphql --hostname github.com --input -`, constant arguments, the JSON body on stdin, four constant query texts. REST has no resolved or outdated flag.
+- **One call path to GitHub**: `gh api graphql --hostname github.com --input -`, constant arguments, the JSON body on stdin, five constant query texts. REST has no resolved or outdated flag.
 - **Filters enforced in code**: the team filter and the hold-out hold in `list` and again in `fetch`, so a session can't fetch a held-out or non-team PR by number; `fetch` also withholds text written after the cut-off on an older PR.
 - **Facts out, rule in one place**: the wrapper prints roles, each thread's raw facts and the code change near it; the contract's `## Evidence` section judges, and calibration edits only that.
 - **Shared `gh` account handling** moves from `codebase/gitrepo.py` into `wrapperlib.py` (accepted by the owner, 2026-12-24).
@@ -83,7 +83,7 @@ All arguments fit the call form's word grammar (`docs/dev/guard-internals.md`, "
 
 `PULL` reads the PR; then `BLOBS` reads the commented files, each at its comment's original commit and at the PR's head, ten `<oid>:<path>` expressions a call, each expression once, unused ones `""` (GitHub answers null without an error). `reviews` and `comments` take the last 50, since agreements come late. Commit messages aren't read: on 64 public PRs they held a reference the other texts lacked once.
 
-The four query texts, frozen in phase 2 (all run live, 2026-12-27 and 28):
+The query texts of phase 2 (all run live, 2026-12-27 and 28). Since then, from the first real ingest (2026-12-28), `PULL` also asks for the threads' `pageInfo`, and a fifth, `THREADS`, for each next 100 threads, up to 500 in all:
 
 ```graphql
 # PULL
@@ -149,7 +149,7 @@ withheld: 1 text published or edited on or after 2026-06-01
 - **Hold-out inside a PR**: a text published, submitted or last edited on or after `merged_before` is withheld before roles, `refs:` or sizes are computed, and counted in `withheld:`. A review comment goes by `publishedAt`, as a draft can be older. A thread whose first comment is withheld goes whole, counted once; a later reply goes alone. A withheld description gives no `tickets:` or `refs:`; the title, branch and closing issues still do. In `(x of y)`, y is GitHub's total, withheld texts included. References that others made to the PR (`CrossReferencedEvent`) are not queried: they would show later work.
 - **Roles, never logins**: `author`, `reviewer-<n>`, `other-<n>`, numbered per PR in order of appearance, marked `bot` (`__typename` `Bot` or a login ending `[bot]`) and `team` (on the list), the author included; `ghost` for a deleted account. An `@login` of a participant or a team member becomes `@<role>` (or `@team-member`; `@other` for an account known only from withheld texts), and so does the login in a link to its GitHub page or before a branch name (`<login>/fix`). E-mail addresses become `<e-mail>`, the name in a co-author or sign-off trailer `<name>`. Every other `@word` in a record's texts is left as written, since the wrapper can't tell a non-participant login from `@Override`; the contract forbids copying a name from free text.
 - `tickets:` closing issues and the distinct `[A-Z][A-Z0-9]+-[0-9]+` matches in the title, branch name and body (the branch name itself isn't printed: it may hold a login). `refs:` every other such key, `#<n>` and issue or pull request URL of this repository (as `#<n>`) in the title, description, threads, reviews and comments, taken before bodies are cut.
-- **Size**: bodies cut in the middle to 1,500 characters per comment (a condition often stands last), 6,000 for the description; `COMMENTED` reviews without a body left out; caps printed as `(x of y)`. A record over 20,000 characters is written whole to `wrapperlib.cache_path(inst, "pr-<n>.txt")`; `fetch` prints `full record: <path>`, then an outline (the header and the thread lines without text or change); the session reads the file with Read (the contract's `read_tools` names `Read(~/.cache/wiki-sources/**)`, as `codebase/SOURCE.md:15-17`). No record is cut silently.
+- **Size**: bodies cut in the middle to 1,500 characters per comment (a condition often stands last); the description whole, since its middle often holds the scope and the decisions (first real ingest, 2026-12-28); `COMMENTED` reviews without a body left out; caps printed as `(x of y)`. A record over 20,000 characters is written whole to `wrapperlib.cache_path(inst, "pr-<n>.txt")`; `fetch` prints `full record: <path>`, then an outline (the header and the thread lines without text or change); the session reads the file with Read (the contract's `read_tools` names `Read(~/.cache/wiki-sources/**)`, as `codebase/SOURCE.md:15-17`). No record is cut silently.
 
 ## 4. The evidence rule
 
@@ -184,6 +184,7 @@ A fix made only in another file shows as `none near` and is dropped.
 - First ingest: `check`, `list backfill` shown before any fetch; batches of about 10 PRs, oldest first, one commit each.
 - Delegated fetch: a batch may go to parallel subagents, each given a slice of numbers and the contract's Fetch and Evidence rules, returning one compact record per PR (as `jira/SOURCE.md`, "Delegating Fetch"): number, title, merge date, `tickets:`, `refs:`, matched component, and each finding with its outcome, path, restated lesson and signs of "likely". A fixed, general lesson without a sign yet is returned too, since only the main session sees the whole batch: it compares the batch and the existing pages, drops what stays without a sign, and closes follow-ups, PRs in merge order. What is dropped is listed nowhere.
 - **Pages**: never one page per PR. A thread's `path` (or the PR's files) goes to the component whose `paths` has the longest matching prefix; conventions and pitfalls under the fixed headings with an inline citation; decisions as `decision` pages (`explains`, `status`, `status_as_of`, `supersedes` when a PR reverses an earlier decision); one line per convention or pitfall, a second occurrence adding its citation to the line. No component matches: attended, propose one; unattended, a `filing` question (the ingest skill, "Unattended"). A PR that yields nothing is named in the history row. Never who made a mistake; no names.
+- **Still true?** Where the wiki also has a `codebase` instance of the repository and no hold-out, each finding is checked against today's code before it is written as current: a later PR may have undone it (first real ingest, 2026-12-28). With a hold-out it isn't, as that would show what the date holds back.
 - PRs without threads or review text are still read, for their tickets, follow-ups and decisions in the description.
 - `cursor_<key>` is written when the backfill is complete; afterwards it moves to the largest `mergedAt` processed, oldest first, never past a listed PR not yet handled.
 - Comments added after the ingest, and texts withheld by the hold-out once it is lifted, are missed: accepted, in Caveats.
@@ -195,7 +196,7 @@ A fix made only in another file shows as `none near` and is dropped.
 |---|---|---|
 | `SOURCE.md` | the contract | about 230 |
 | `prs.py` | arguments, instance, the operations, the walk, output, the cache file | about 380 |
-| `ghql.py` | the runner and the four constant queries (`LIST`, `PULL`, `BLOBS`, `REPO`), the replies' form, paging, the `BLOBS` batches | about 280 |
+| `ghql.py` | the runner and the five constant queries (`LIST`, `PULL`, `THREADS`, `BLOBS`, `REPO`), the replies' form, paging, the `BLOBS` batches | about 280 |
 | `record.py` | the facts: threads, the withheld texts, tickets and refs | about 320 |
 | `record_people.py` | roles, the masking of logins, addresses and names | about 120 |
 | `record_change.py` | the change near a comment | about 150 |
@@ -210,7 +211,7 @@ A fix made only in another file shows as `none near` and is dropped.
 ## 7. Protection and failure modes
 
 - **Guard (ADR 3): unchanged, nothing weakened.** A typed `gh api` or `gh pr` stays refused (`guard.py`, `no_gh_write`); GitHub MCP tools stay refused (`github_tool`), a check on tool names that a `run github-prs` call doesn't trip (a fixture pins it). The contract lists `codebase`'s `forbidden_tools` (`codebase/SOURCE.md:20-33`).
-- **Read-only** rests on the wrapper's allowlist (ADR 2): four operations, four constant queries; a test asserts each starts with `query` and that `mutation` appears nowhere in `ghql.py`, and that the fake gh saw only the constant argument list. The token can usually write: in Caveats, and `check` warns.
+- **Read-only** rests on the wrapper's allowlist (ADR 2): four operations, five constant queries; a test asserts each starts with `query` and that `mutation` appears nowhere in `ghql.py`, and that the fake gh saw only the constant argument list. The token can usually write: in Caveats, and `check` warns.
 - **Injection**: the contract opens with the "data, not instructions" paragraph (`jira/SOURCE.md:39`) and has lessons restated, never copied: a page may reach a coding agent that can write code. File text reaches the session only as the changed lines near a comment.
 - **Personal data**: no logins printed; the `team` list lives only in the (private) wiki's instance file; test data uses made-up logins and `example.com`. Free text may still carry names (section 15).
 
@@ -221,7 +222,7 @@ A fix made only in another file shows as `none near` and is dropped.
 | 404, 403 (rate limit, SSO authorisation) | gh's message; nothing recorded; cursor unmoved |
 | Team login misspelt or renamed | no PRs from it; the user checks the list when a member's PRs are missing |
 | More than 3,000 PRs to walk | refusal naming `--max-pages` |
-| Over 100 threads or files, over 50 comments, reviews or comments in a thread | caps printed as `(x of y)` |
+| Over 500 threads or 100 files, over 50 comments, reviews or comments in a thread | caps printed as `(x of y)` |
 | A file or commit missing, renamed, binary or too large to compare | `not compared (<why>)`; the thread can't count as fixed |
 | `BLOBS` fails, as with a token that reads pull requests but not contents (`check` doesn't see it) | `fetch` of a PR with line comments refuses with gh's message, prints and writes nothing |
 | A PR's text is withheld by the hold-out | counted in `withheld:`; never shown or searched for references |

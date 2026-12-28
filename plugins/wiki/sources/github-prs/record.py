@@ -35,7 +35,6 @@ from record_people import (
 from record_people import on_team as on_team  # the wrapper's name for it: record.on_team
 
 COMMENT_MAX = 1_500
-DESCRIPTION_MAX = 6_000
 COMPARED_MAX = 10_000  # lines of a file
 
 COMMIT_GONE = "commit gone"
@@ -284,9 +283,9 @@ def blob_exprs(pull: Node, cutoff: str | None) -> list[str]:
     return list(dict.fromkeys(e for t in _kept(pull, cutoff).threads if not _unplaced(t) for e in _exprs(pull, t)))
 
 
-def _shortened(text: str, limit: int) -> Text:
-    half = limit // 2
-    return Text(text) if len(text) <= limit else Text(text[:half], len(text) - 2 * half, text[-half:])
+def _shortened(text: str) -> Text:
+    half = COMMENT_MAX // 2
+    return Text(text) if len(text) <= COMMENT_MAX else Text(text[:half], len(text) - 2 * half, text[-half:])
 
 
 def _shown(items: Iterable[T], connection: Node | None) -> Shown[T]:
@@ -314,7 +313,7 @@ def build(pull: Node, blobs: Blobs, repo: str, team: Iterable[str], cutoff: str 
     mask = people.masker(repo)
 
     def said(node: Node) -> Said:
-        return Said(people.label(node.get("author")), _shortened(mask(_body(node)), COMMENT_MAX))
+        return Said(people.label(node.get("author")), _shortened(mask(_body(node))))
 
     def reviewed(node: Node) -> Said:
         spoken = said(node)
@@ -334,7 +333,7 @@ def build(pull: Node, blobs: Blobs, repo: str, team: Iterable[str], cutoff: str 
         number=pull["number"], title=title, merged=pull["mergedAt"][:10], tickets=tickets, issues=issues,
         refs=_distinct(_references(texts, repo), in_header),
         files=_shown((n["path"] for n in _nodes(pull.get("files"))), pull.get("files")),
-        description=None if kept.body is None else _shortened(body, DESCRIPTION_MAX),
+        description=None if kept.body is None else Text(body),
         threads=_shown((_thread(t, change, people, said) for t, change in zip(kept.threads, changes, strict=True)),
                        pull.get("reviewThreads")),
         reviews=_shown((reviewed(r) for r in kept.reviews if not _is_silent(r)), pull.get("reviews")),
