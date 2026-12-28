@@ -12,6 +12,7 @@ import merge_rules
 import ontology
 import ontology_rules
 import pytest
+import query
 import sync_status
 
 from conftest import TESTS
@@ -267,3 +268,84 @@ def test_key_named_as_a_type():
         data = json.loads(block.group(1))
         data[table]["person"] = value
         assert [p for p in ontology_rules.problems(data) if "'person' is already used by types.person" in p], table
+
+
+def _format_2_forms():
+    """The JSON each bullet of **Format 2** shows, as {key: value}."""
+    text = _section(DATA_MODEL, "Format").split("**Format 2** adds three forms.")[1].split("- **Names:**")[0]
+    shown = re.findall(r'`("(?:replaced_by|type|where|values)": [^`]+)`', text)
+    return {key: value for snippet in shown for key, value in json.loads("{%s}" % snippet).items()}
+
+
+@pytest.mark.checks("data-model/format-2-forms")
+def test_format_2_forms():
+    """The forms format 2 adds, as the text shows them, make a valid model,
+    and none of them is one of format 1."""
+    forms = _format_2_forms()
+    assert set(forms) == {"replaced_by", "type", "where", "values"}
+    plain = {"def": "d", "optional": []}
+    model = {
+        "format": 2, "version": 1, "cqs": [],
+        "fields": {"plant_status": {"kind": "text"}, "task_status": {"kind": "text"},
+                   "season": {"kind": "list", "values": forms["values"]}},
+        "relations": {"supersedes": {"def": "d", "to": "same", "inverse": "superseded_by"},
+                      "applies_to": {"def": "d", "to": "same", "inverse": "ruled_by"}},
+        "types": {"plant": {**plain, "folder": "plants", "required": ["plant_status", "season"]},
+                  "task": {**plain, "folder": "tasks", "required": ["task_status", "applies_to"]}},
+        "deprecated": {"status": {"kind": "field", "replaced_by": forms["replaced_by"], "since": 1, "reason": "r"}}}
+    model["cqs"] = [{"id": f"q{i}", "q": "q", "query": {"type": forms["type"], "where": forms["where"]}}
+                    for i in range(5)]
+    assert not ontology_rules.problems(model)
+    assert [p for p in ontology_rules.problems({**model, "format": 1}) if 'needs "format": 2' in p]
+
+
+@pytest.mark.checks("data-model/query-forms")
+def test_query_forms():
+    """The query with alternatives that docs/skills.md shows is one the
+    command takes."""
+    text = _text(TESTS.parent / "docs" / "skills.md")
+    m = re.search(r"are alternatives: `(--type [^`]+)`", text)
+    assert m
+    wanted = query._conditions(query._options(m.group(1).split()))
+    assert (wanted.type, wanted.where) == (("plant", "task"), (("season", ("spring", "summer")),))
+
+
+@pytest.mark.checks("data-model/older-copies")
+def test_older_copies():
+    """The plan of a change to format 2 names the older copies before the yes."""
+    step = _section(DATA_MODEL, "Change procedure").split("2. **Edit `ontology.md`")[0]
+    for said in ("When the change sets `format` 2, say before the yes",
+                 "every client, machine and cloud environment that uses or serves this wiki",
+                 "don't accept a fix to `ontology.md` that an older copy proposes"):
+        assert said in step, said
+
+
+@pytest.mark.checks("data-model/newer-format")
+def test_newer_format():
+    """A format newer than the plugin's is met with an update, never with a
+    fix to the file, wherever a refused model is handled."""
+    refusal = "newer than this plugin reads"
+    with pytest.raises(ontology.OntologyError) as e:
+        ontology.validate({"format": ontology_rules.FORMAT + 1})
+    assert refusal in str(e.value.problems)
+    for path in (DATA_MODEL, *(PLUGIN / "skills" / s / "SKILL.md" for s in ("ingest", "research", "clarify"))):
+        line = next(ln for ln in _text(path).splitlines() if refusal in ln and "never propose a fix" in ln)
+        assert "update the plugin" in line, path.parent.name
+
+
+@pytest.mark.checks("data-model/split-by-type")
+def test_split_by_type():
+    """The pages of a key are found before it is split, and each later change
+    to a type named in a replacement is settled."""
+    change = _section(DATA_MODEL, "Change procedure")
+    steps = [change.index(s) for s in ("**Before the edit,**", "`{wiki} query --type <type> --where <field>:<value>`",
+                                       "A new field per type", "No type keeps the old name",
+                                       "**Migrate, before any page is edited by hand.**")]
+    assert steps == sorted(steps)
+    for said in ("`values` added to a list", "renamed, its key gets the new name", "an object left empty becomes `null`",
+                 "Merged: first finish by hand", "A key split by hand earlier", "`format` to what the merged file needs"):
+        assert said in change, said
+    assert "split: a field per type" in _section(DATA_MODEL, "Derive")
+    drafting = _section(DATA_MODEL, "Drafting")
+    assert "rather than list a whole type" in drafting
+    assert "asks by the old name" in drafting
