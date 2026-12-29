@@ -9,8 +9,8 @@ frontmatter by the grammar the wikis use, which is less than YAML:
 - `key:` with `- item` lines below it, all at the first item's indent.
 A comment (`#` first or after a space, outside quotes) is dropped. A nested
 map gives its key no value; any other line is ignored, and `unread_keys`
-names the keys such lines hold. `key_lines` says where each key and value
-stands, for an edit of the line.
+names the keys such lines hold. `key_lines` says where each key, value and
+list item stands, for an edit of the line.
 """
 
 from __future__ import annotations
@@ -119,12 +119,21 @@ def frontmatter(text: str) -> list[str]:
     return lines[1:end] if end else []
 
 
+class Item(NamedTuple):
+    """Where an item of a list stands, its comment and CR outside."""
+    line: int  # in text.split("\n")
+    start: int
+    end: int
+    value: str  # as props gives it, "" for an empty item, which props leaves out
+
+
 class _Key(NamedTuple):
     line: int
     name: str
     start: int
     end: int
     raw: RawProp
+    below: tuple[Item, ...] = ()
 
 
 def _keys(text: str) -> list[_Key]:
@@ -145,8 +154,12 @@ def _keys(text: str) -> list[_Key]:
             raw = found[-1].raw
             indent = indent if raw.items else item.group(1)
             if item.group(1) == indent:
-                raw = raw._replace(items=(*raw.items, _uncommented(item.group(2) or "")))
-                found[-1] = found[-1]._replace(raw=raw)
+                written = item.group(2) or ""
+                value = _uncommented(written)
+                start = len(ln) - len(written.lstrip(_SP))
+                found[-1] = found[-1]._replace(
+                    raw=raw._replace(items=(*raw.items, value)),
+                    below=(*found[-1].below, Item(number, start, start + len(value), unquoted(value))))
         elif not found[-1].raw.items and _NESTED.match(ln):
             found[-1] = found[-1]._replace(raw=found[-1].raw._replace(nested=True))
             is_open = False
@@ -178,11 +191,17 @@ def _values(items: Iterable[str]) -> list[str]:
     return [v for v in map(unquoted, items) if v]
 
 
+def _inline_spans(value: str) -> list[tuple[int, int]] | None:
+    """Where the items of an inline list start and end, None for any other value."""
+    if value.startswith("[") and value.endswith("]") and not _LINK.fullmatch(value):
+        return [(m.start(1) + 1, m.end(1) + 1) for m in _INLINE_ITEM.finditer(value[1:-1])]
+    return None
+
+
 def _inline_items(value: str) -> list[str] | None:
     """The items of an inline list as written, None for any other value."""
-    if value.startswith("[") and value.endswith("]") and not _LINK.fullmatch(value):
-        return [m.group(1) for m in _INLINE_ITEM.finditer(value[1:-1])]
-    return None
+    spans = _inline_spans(value)
+    return None if spans is None else [value[start:end] for start, end in spans]
 
 
 def _typed(raw: RawProp) -> list[str] | str:
@@ -202,13 +221,14 @@ def props(text: str) -> dict[str, list[str] | str]:
 
 
 class KeyLine(NamedTuple):
-    """Where a frontmatter key stands, for an edit of its line."""
+    """Where a frontmatter key and its list's items stand, for an edit of their lines."""
     line: int  # in text.split("\n")
     key: str
     start: int  # of the value on that line, its comment and CR outside
     end: int
     value: list[str] | str  # as props gives it, items below the line too
     items: tuple[str, ...]  # the value on that line, or its inline list's items, quotes kept
+    places: tuple[Item, ...] = ()  # a list's items, on that line or below it, empty ones too
 
 
 def key_lines(text: str) -> tuple[KeyLine, ...]:
@@ -217,4 +237,10 @@ def key_lines(text: str) -> tuple[KeyLine, ...]:
         inline = _inline_items(value)
         return tuple(i for i in ([value] if inline is None else inline) if unquoted(i))
 
-    return tuple(KeyLine(k.line, k.name, k.start, k.end, _typed(k.raw), items(k.raw.value)) for k in _keys(text))
+    def places(k: _Key) -> tuple[Item, ...]:
+        written = k.raw.value
+        return k.below or tuple(Item(k.line, k.start + start, k.start + end, unquoted(written[start:end]))
+                                for start, end in _inline_spans(written) or ())
+
+    return tuple(KeyLine(k.line, k.name, k.start, k.end, _typed(k.raw), items(k.raw.value), places(k))
+                 for k in _keys(text))

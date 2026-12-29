@@ -4,24 +4,29 @@
 its JSON path (`types.offer.folder`). Each rule is a function of the path and
 the value there that yields a line per fault, and holds for a value of any
 type, so a malformed file is always a list of problems.
+
+Format 2 adds three forms to format 1: a replacement per page type, any-of in
+a question's `type` and `where`, and fixed `values` on a list. A file that
+uses one must say `"format": 2`.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 from types import MappingProxyType
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator
     from typing import Any
 
     Rule = Callable[[str, Any], Iterable[str]]  # (JSON path, value) -> the problems
 
-FORMAT = 1
+FORMAT = 2  # the newest this plugin reads
 # The fields every type has without declaring them.
 BUILTIN = ("title", "type", "sources", "related", "created", "updated", "as_of", "aliases")
 SAME = "same"  # a relation's `to`: pages of the type that carries it
@@ -38,12 +43,29 @@ _CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _NOT_IN_FOLDER = re.compile(r'[\\:*?"<>|]')
 
 
+def chain(after: Mapping[str, Any], name: str, page_type: str | None) -> tuple[str, ...]:
+    """The names a term leads to for a page of the live type, itself first.
+    after: each deprecated term's `replaced_by`. The last name is in after
+    when there is no replacement: dropped, none for the type, or a cycle."""
+    names = [name]
+    while names[-1] in after:
+        new = after[names[-1]]
+        if isinstance(new, Mapping):
+            new = new.get(page_type)
+        if not isinstance(new, str) or new in names:
+            break
+        names.append(new)
+    return tuple(names)
+
+
 @dataclass(frozen=True)
 class _Terms:
     """The names a model declares, read from data that may be malformed."""
     live: Mapping[str, frozenset[str]]  # by kind
     deprecated: Mapping[str, Any]
-    enums: Mapping[str, list[Any]]  # an enum field's values, the replaced ones too
+    after: Mapping[str, Any]  # a deprecated term -> its `replaced_by`
+    values: Mapping[str, list[Any]]  # a field's fixed values, the replaced ones too
+    format: int | None
     version: int | None
 
     def kind_of(self, name: str) -> str:
@@ -53,6 +75,11 @@ class _Terms:
             return str(old["kind"])
         return next((k for k in TERM_KINDS if name in self.live[k]), "")
 
+    def replacement(self, name: str, page_type: str | None = None) -> str | None:
+        """The live term at the end of name's chain, None without one."""
+        last = chain(self.after, name, page_type)[-1]
+        return None if last in self.after else last
+
 
 def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
     v = data.get(key)
@@ -61,13 +88,16 @@ def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
 
 def _terms(data: dict[str, Any]) -> _Terms:
     fields = _table(data, "fields")
-    version = data.get("version")
+    deprecated = _table(data, "deprecated")
+    number, version = data.get("format"), data.get("version")
     return _Terms(
         live={"type": frozenset(_table(data, "types")), "field": frozenset(fields),
               "relation": frozenset(_table(data, "relations"))},
-        deprecated=_table(data, "deprecated"),
-        enums={name: [*f["values"], *_table(f, "replaced_values")] for name, f in fields.items()
-               if isinstance(f, dict) and f.get("kind") == "enum" and isinstance(f.get("values"), list)},
+        deprecated=deprecated,
+        after={name: d.get("replaced_by") for name, d in deprecated.items() if isinstance(d, dict)},
+        values={name: [*f["values"], *_table(f, "replaced_values")] for name, f in fields.items()
+                if isinstance(f, dict) and f.get("kind") in ("enum", "list") and isinstance(f.get("values"), list)},
+        format=number if type(number) is int else None,
         version=version if type(version) is int and version >= 1 else None)
 
 
@@ -144,6 +174,30 @@ def _one_of(choices: tuple[str, ...], path: str, v: object) -> Iterator[str]:
         yield f"{path}: must be one of {', '.join(choices)}, not {_shown(v)}"
 
 
+def _format_2(terms: _Terms, path: str, form: str) -> Iterator[str]:
+    """form, at path, is not in format 1."""
+    if terms.format == 1:
+        yield f'{path}: {form} needs "format": 2'
+
+
+def _any_of(terms: _Terms, things: str, rule: Rule, path: str, v: object) -> Iterator[str]:
+    """One text, or a list of two or more different ones, each kept to the rule."""
+    if not isinstance(v, list):
+        yield from rule(path, v)
+    elif len(v) < 2:
+        yield f"{path}: a list here holds two or more {things}; write a single one as text"
+    else:
+        yield from _format_2(terms, path, f"any of several {things}")
+        yield from _array(rule, path, v)
+        yield from _unique(path, v)
+
+
+def _texts(path: str, v: object) -> list[tuple[str, str]]:
+    """The (path, text) of each text in v, one or any-of."""
+    items = [(f"{path}[{i}]", item) for i, item in enumerate(v)] if isinstance(v, list) else [(path, v)]
+    return [(at, item) for at, item in items if isinstance(item, str)]
+
+
 def _live(terms: _Terms, kinds: tuple[str, ...], path: str, v: object) -> Iterator[str]:
     """The name of a live term of one of the kinds."""
     if isinstance(v, str) and v in terms.deprecated:
@@ -163,12 +217,12 @@ def _known(terms: _Terms, kinds: tuple[str, ...], path: str, v: object) -> Itera
 
 def _format(path: str, v: object) -> Iterator[str]:
     if type(v) is not int or v < 1:
-        yield f"{path}: must be {FORMAT}, not {_shown(v)}"
+        yield f"{path}: must be 1 or {FORMAT}, not {_shown(v)}"
 
 
-def _field(path: str, v: object) -> Iterator[str]:
+def _field(terms: _Terms, path: str, v: object) -> Iterator[str]:
     yield from _object(path, v, {"kind": partial(_one_of, FIELD_KINDS)},
-                       {"values": _enum_values, "replaced_values": partial(_named, re.compile(r"(?s).*"), _line),
+                       {"values": _fixed_values, "replaced_values": partial(_named, re.compile(r"(?s).*"), _line),
                         "def": _line})
     if not isinstance(v, dict):
         return
@@ -176,11 +230,18 @@ def _field(path: str, v: object) -> Iterator[str]:
         if "values" not in v:
             yield f"{path}.values: missing (an enum lists its values)"
         yield from _replaced_values(f"{path}.replaced_values", v)
+    elif v.get("kind") == "list":
+        if "values" in v:
+            yield from _format_2(terms, f"{path}.values", "a list with fixed values")
+        elif "replaced_values" in v:
+            yield f"{path}.replaced_values: only for a list with values"
+        yield from _replaced_values(f"{path}.replaced_values", v)
     else:
-        yield from (f"{path}.{k}: only for kind enum" for k in ("values", "replaced_values") if k in v)
+        kinds = "enum" if terms.format == 1 else "enum or list"
+        yield from (f"{path}.{k}: only for kind {kinds}" for k in ("values", "replaced_values") if k in v)
 
 
-def _enum_values(path: str, v: object) -> Iterator[str]:
+def _fixed_values(path: str, v: object) -> Iterator[str]:
     yield from _array(_line, path, v)
     yield from _unique(path, v)
     if v == []:
@@ -267,29 +328,66 @@ def _types_count(types: dict[str, Any]) -> Iterator[str]:
 
 
 def _deprecated(terms: _Terms, path: str, v: object) -> Iterator[str]:
+    kind = v.get("kind") if isinstance(v, dict) else None
     yield from _object(path, v, {"kind": partial(_one_of, TERM_KINDS),
-                                 "replaced_by": lambda path, v: () if v is None or isinstance(v, str)
-                                 else (f"{path}: must be a name or null, not {_shown(v)}",),
+                                 "replaced_by": partial(_replaced_by, terms, kind),
                                  "since": _count, "reason": _line})
     if not isinstance(v, dict):
         return
-    since, new = v.get("since"), v.get("replaced_by")
+    since = v.get("since")
     if type(since) is int and terms.version is not None and since > terms.version:
         yield f"{path}.since: {since} is above the ontology's version {terms.version}"
-    if isinstance(new, str) and v.get("kind") in TERM_KINDS and terms.kind_of(new) != v["kind"]:
-        yield f"{path}.replaced_by: {_shown(new)} is not a {v['kind']}, live or deprecated"
 
 
-def _cycles(deprecated: dict[str, Any]) -> Iterator[str]:
-    """One problem per cycle of replacements, at its first name."""
-    after = {name: d["replaced_by"] for name, d in deprecated.items()
-             if isinstance(d, dict) and isinstance(d.get("replaced_by"), str)}
+def _replaced_by(terms: _Terms, kind: object, path: str, v: object) -> Iterator[str]:
+    """A name, null for a dropped term, or an object of page type -> name."""
+    if v is None:
+        return
+    if not isinstance(v, dict):
+        yield from _successor(terms, kind, "a name, an object from page types to names, or null", path, v)
+    elif kind == "type":
+        yield f"{path}: a type has one replacement or null, not one per type"
+    elif not v:
+        yield f"{path}: is empty; write null for a term without a replacement"
+    else:
+        yield from _format_2(terms, path, "a replacement per type")
+        for page_type, new in v.items():
+            at = _at(path, page_type)
+            yield from _live(terms, ("type",), at, page_type)
+            yield from _successor(terms, kind, "a name (leave out a type without a replacement)", at, new)
+
+
+def _successor(terms: _Terms, kind: object, wanted: str, path: str, v: object) -> Iterator[str]:
+    """The name of a term of the kind, live or deprecated."""
+    if not isinstance(v, str):
+        yield f"{path}: must be {wanted}, not {_shown(v)}"
+    elif kind in TERM_KINDS and terms.kind_of(v) != kind:
+        yield f"{path}: {_shown(v)} is not a {kind}, live or deprecated"
+
+
+def _cycles(terms: _Terms) -> Iterator[str]:
+    """A problem for each name that is the first, in sort order, of a cycle
+    over all the replacements, whatever the page types."""
+    after = {name: tuple(new for new in (by.values() if isinstance(by, dict) else (by,)) if isinstance(new, str))
+             for name, by in terms.after.items()}
     for name in after:
-        chain = [name]
-        while (new := after.get(chain[-1])) is not None and new not in chain:
-            chain.append(new)
-        if new == name == min(chain):
-            yield f"{_at('deprecated', name)}.replaced_by: a cycle: {' -> '.join(_at('', n) for n in [*chain, name])}"
+        if cycle := _cycle(after, name):
+            yield f"{_at('deprecated', name)}.replaced_by: a cycle: {' -> '.join(_at('', n) for n in cycle)}"
+
+
+def _cycle(after: Mapping[str, tuple[str, ...]], first: str) -> tuple[str, ...]:
+    """A shortest way from first back to it that passes no name sorted before
+    it, () when there is none."""
+    ways: dict[str, tuple[str, ...]] = {first: (first,)}
+    todo = [first]
+    for name in todo:  # grows: breadth first
+        for new in after.get(name, ()):
+            if new == first:
+                return (*ways[name], first)
+            if new > first and new not in ways:
+                ways[new] = (*ways[name], new)
+                todo.append(new)
+    return ()
 
 
 def _namespace(data: dict[str, Any]) -> Iterator[str]:
@@ -318,8 +416,8 @@ def _cq_id(path: str, v: object) -> Iterator[str]:
 
 def _query(terms: _Terms, path: str, v: object) -> Iterator[str]:
     yield from _object(path, v, {}, {
-        "type": partial(_known, terms, ("type",)),
-        "where": partial(_where, terms),
+        "type": partial(_any_of, terms, "types", partial(_known, terms, ("type",))),
+        "where": partial(_where, terms, _asked_types(terms, v)),
         "has": partial(_array, partial(_query_key, terms))})
     if isinstance(v, dict) and not any(v.values()):
         yield f"{path}: names no type, where or has"
@@ -330,14 +428,41 @@ def _query_key(terms: _Terms, path: str, v: object) -> Iterator[str]:
         yield from _known(terms, ("field", "relation"), path, v)
 
 
-def _where(terms: _Terms, path: str, v: object) -> Iterator[str]:
-    yield from _named(_OLD_NAME, _line, path, v)
+def _asked_types(terms: _Terms, query: object) -> tuple[str, ...]:
+    """The live types whose pages the query may find: all when it names none.
+    Ontology.types_asked, on the JSON before there is a model."""
+    q = query if isinstance(query, dict) else {}
+    conditions = [v for v in (q.get("type"), _table(q, "where").get("type")) if v]
+    named = [{terms.replacement(text) for _, text in _texts("", v)} for v in conditions]
+    return tuple(t for t in sorted(terms.live["type"]) if all(t in types for types in named))
+
+
+def _where(terms: _Terms, asked: tuple[str, ...], path: str, v: object) -> Iterator[str]:
+    yield from _named(_OLD_NAME, partial(_any_of, terms, "values", _line), path, v)
     for name, value in v.items() if isinstance(v, dict) else ():
-        yield from _query_key(terms, _at(path, name), name)
-        if isinstance(value, str) and name == "type":
-            yield from _known(terms, ("type",), _at(path, name), value)
-        elif isinstance(value, str) and name in terms.enums and value not in terms.enums[name]:
-            yield f"{_at(path, name)}: {_shown(value)} is not a value of {_at('', name)}"
+        at = _at(path, name)
+        yield from _query_key(terms, at, name)
+        rule: Rule = (partial(_known, terms, ("type",)) if name == "type"
+                      else partial(_value_of, terms, _judging_fields(terms, asked, name)))
+        for place, text in _texts(at, value):
+            yield from rule(place, text)
+
+
+def _judging_fields(terms: _Terms, asked: tuple[str, ...], name: str) -> tuple[str, ...]:
+    """The fields whose fixed values a value asked for under name must be
+    among: the field itself, or for a term replaced per type its replacements
+    on the types asked about. () when any value will do."""
+    if name in terms.values:
+        return (name,)
+    if name not in terms.after or terms.replacement(name):
+        return ()
+    fields = tuple(dict.fromkeys(new for t in asked if (new := terms.replacement(name, t))))
+    return fields if all(f in terms.values for f in fields) else ()
+
+
+def _value_of(terms: _Terms, fields: tuple[str, ...], path: str, v: object) -> Iterator[str]:
+    if fields and not any(v in terms.values[f] for f in fields):
+        yield f"{path}: {_shown(v)} is not a value of {' or '.join(_at('', f) for f in fields)}"
 
 
 def _cqs(terms: _Terms, path: str, v: object) -> Iterator[str]:
@@ -357,7 +482,7 @@ def problems(data: object) -> tuple[str, ...]:
     terms = _terms(top)
     found = list(_object("", data, {
         "format": _format, "version": _count,
-        "fields": partial(_named, _KEY_NAME, _field),
+        "fields": partial(_named, _KEY_NAME, partial(_field, terms)),
         "relations": partial(_named, _KEY_NAME, partial(_relation, terms)),
         "types": partial(_named, _TYPE_NAME, partial(_type, terms)),
         "deprecated": partial(_named, _OLD_NAME, partial(_deprecated, terms)),
@@ -366,4 +491,4 @@ def problems(data: object) -> tuple[str, ...]:
         found.extend(_supersedes(top["relations"]))
     if isinstance(top.get("types"), dict):
         found.extend(_types_count(top["types"]))
-    return (*found, *_namespace(top), *_cycles(_table(top, "deprecated")))
+    return (*found, *_namespace(top), *_cycles(terms))

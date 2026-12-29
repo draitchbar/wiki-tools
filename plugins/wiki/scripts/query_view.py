@@ -18,6 +18,7 @@ MAX_CANDIDATES = 10
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 NOTES = MappingProxyType({
     "old": "`{name}` is deprecated, now `{other}`.",
+    "split": "`{name}` is deprecated, now {by_type}.",
     "dropped": "`{name}` is deprecated, with no replacement.",
     "inverse": "`{name}` is the inverse of `{other}`, the one pages hold: query `{other}`, or `--page <name>` for both.",
     "unknown": "`{name}` is not in the ontology."})
@@ -69,7 +70,9 @@ def _values(shown: Iterable[tuple[str, tuple[str, ...]]]) -> list[str]:
 
 
 def _notes(notes: Iterable[Note]) -> list[str]:
-    return ["note: " + NOTES[n.kind].format(name=n.name, other=n.other) for n in notes]
+    return ["note: " + NOTES[n.kind].format(name=n.name, other=n.other,
+                                            by_type=", ".join(f"`{live}` on `{t}`" for t, live in n.by_type))
+            for n in notes]
 
 
 def found(result: Found) -> list[str]:

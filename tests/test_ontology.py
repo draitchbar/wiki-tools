@@ -24,14 +24,48 @@ DATA = json.loads(TEXT.split("```json\n")[1].split("```")[0])
 FENCE_LINE = TEXT.split("\n").index("```json") + 1
 
 
+def _type(folder, required, *optional):
+    return {"def": "d", "folder": folder, "required": required, "optional": list(optional)}
+
+
+# A made-up garden's model with every form of format 2.
+GARDEN = {
+    "format": 2, "version": 4,
+    "fields": {"plant_status": {"kind": "enum", "values": ["sown", "growing", "gone"]},
+               "task_status": {"kind": "enum", "values": ["open", "done"], "replaced_values": {"pending": "open"}},
+               "season": {"kind": "list", "values": ["spring", "summer", "autumn"], "replaced_values": {"fall": "autumn"}},
+               "tools": {"kind": "list"}, "remark": {"kind": "text"}},
+    "relations": {"supersedes": {"def": "d", "to": "same", "inverse": "superseded_by"},
+                  "applies_to": {"def": "d", "to": ["bed"], "inverse": "ruled_by"}},
+    "types": {"plant": _type("plants", ["plant_status"], "season", "remark"),
+              "task": _type("tasks", ["task_status", "season"], "tools"),
+              "rule": _type("rules", ["applies_to"], "supersedes"),
+              "bed": _type("beds", [])},
+    "deprecated": {
+        "status": {"kind": "field", "replaced_by": {"plant": "plant_status", "task": "task_status"}, "since": 4,
+                   "reason": "a plant and a task have different statuses"},
+        "state": {"kind": "field", "replaced_by": "status", "since": 2, "reason": "r"},
+        "job": {"kind": "type", "replaced_by": "task", "since": 4, "reason": "r"},
+        "memo": {"kind": "type", "replaced_by": None, "since": 3, "reason": "r"}},
+    "cqs": [
+        {"id": "bed-rules", "q": "Which rules hold for the north bed?",
+         "query": {"type": "rule", "where": {"applies_to": ["north-bed", "all-beds"]}}},
+        {"id": "spring-work", "q": "What needs attention in spring?",
+         "query": {"type": ["plant", "task"], "where": {"season": "spring"}}},
+        {"id": "unfinished", "q": "What isn't finished?",
+         "query": {"type": ["plant", "job"], "where": {"status": ["growing", "pending"]}}},
+        {"id": "autumn", "q": "What happens in autumn?", "query": {"where": {"season": ["fall", "summer"]}}},
+        {"id": "why", "q": "Why this bed?"}]}
+
+
 def document(block):
     return "# Ontology\n\n```json\n%s\n```\n" % block
 
 
-def changed(*edits):
-    """The example's data with edits applied: (path, value) sets the value
-    at a dotted path, (path,) removes it."""
-    data = copy.deepcopy(DATA)
+def changed(*edits, of=DATA):
+    """The example's data (or of) with edits applied: (path, value) sets the
+    value at a dotted path, (path,) removes it."""
+    data = copy.deepcopy(of)
     for path, *value in edits:
         *parents, last = [int(p) if p.isdigit() else p for p in path.split(".")]
         at = data
@@ -42,6 +76,10 @@ def changed(*edits):
         else:
             del at[last]
     return data
+
+
+def garden(*edits):
+    return changed(*edits, of=GARDEN)
 
 
 def problems(text):
@@ -101,9 +139,9 @@ def test_accepted_text(text):
 
 MALFORMED = [
     ("not-an-object", [], ["the JSON block: must be an object, not []"]),
-    ("newer-format", changed(("format", 2), ("types", [])),
-     ["format: 2 is newer than this plugin reads (1); update the plugin"]),
-    ("format-true", changed(("format", True)), ["format: must be 1, not true"]),
+    ("newer-format", changed(("format", 3), ("types", [])),
+     ["format: 3 is newer than this plugin reads (2); update the plugin"]),
+    ("format-true", changed(("format", True)), ["format: must be 1 or 2, not true"]),
     ("missing-keys", changed(("version",), ("types.topic.folder",)), ["version: missing", "types.topic.folder: missing"]),
     ("unknown-keys", changed(("typos", 1), ("relations.about.from", [])),
      ["typos: unknown key (known: format, version, fields, relations, types, deprecated, cqs)",
@@ -197,7 +235,8 @@ MALFORMED = [
     ("deprecated-to-nothing", changed(("deprecated.date.replaced_by", "gone")),
      ["deprecated.date.replaced_by: 'gone' is not a field, live or deprecated"]),
     ("deprecated-by-list", changed(("deprecated.date.replaced_by", ["held_on"])),
-     ['deprecated.date.replaced_by: must be a name or null, not ["held_on"]']),
+     [('deprecated.date.replaced_by: must be a name, an object from page types to names, or null, '
+       'not ["held_on"]')]),
     ("deprecated-cycle", changed(("deprecated.a", deprecated(by="b")), ("deprecated.b", deprecated(by="c")),
                                  ("deprecated.c", deprecated(by="b"))),
      ["deprecated.b.replaced_by: a cycle: b -> c -> b"]),
@@ -228,6 +267,107 @@ MALFORMED = [
 ]
 
 
+def _split(by):
+    """The garden with status replaced by it; its questions don't ask for status."""
+    return garden(("deprecated.status.replaced_by", by), ("cqs.2.query",))
+
+
+def _asking(**query):
+    return garden(("cqs.0.query", query))
+
+
+NEEDS_2 = [
+    'fields.season.values: a list with fixed values needs "format": 2',
+    'deprecated.status.replaced_by: a replacement per type needs "format": 2',
+    'cqs[0].query.where.applies_to: any of several values needs "format": 2',
+    'cqs[1].query.type: any of several types needs "format": 2',
+    'cqs[2].query.type: any of several types needs "format": 2',
+    'cqs[2].query.where.status: any of several values needs "format": 2',
+    'cqs[3].query.where.season: any of several values needs "format": 2']
+
+MALFORMED_2 = [
+    ("new-forms-in-format-1", garden(("format", 1)), NEEDS_2),
+    ("new-forms-without-format", garden(("format",)), ["format: missing"]),
+    # A replacement per type.
+    ("split-empty", _split({}), ["deprecated.status.replaced_by: is empty; write null for a term without a replacement"]),
+    ("split-null", _split({"plant": None, "task": "task_status"}),
+     [("deprecated.status.replaced_by.plant: must be a name (leave out a type without a replacement), not null")]),
+    ("split-list", _split({"plant": ["plant_status"]}),
+     [('deprecated.status.replaced_by.plant: must be a name (leave out a type without a replacement), '
+       'not ["plant_status"]')]),
+    ("split-unknown-type", _split({"tree": "plant_status"}),
+     ["deprecated.status.replaced_by.tree: 'tree' is not a type of this ontology"]),
+    ("split-field-as-type", _split({"season": "plant_status"}),
+     ["deprecated.status.replaced_by.season: 'season' is not a type of this ontology"]),
+    ("split-deprecated-type", _split({"job": "task_status"}),
+     ["deprecated.status.replaced_by.job: 'job' is deprecated; name a live type"]),
+    ("split-unknown-term", _split({"plant": "gone"}),
+     ["deprecated.status.replaced_by.plant: 'gone' is not a field, live or deprecated"]),
+    ("split-other-kind", _split({"plant": "supersedes"}),
+     ["deprecated.status.replaced_by.plant: 'supersedes' is not a field, live or deprecated"]),
+    ("split-of-type", garden(("deprecated.memo.replaced_by", {"plant": "task"})),
+     ["deprecated.memo.replaced_by: a type has one replacement or null, not one per type"]),
+    # Cycles, over names and objects.
+    ("cycle-through-object", _split({"plant": "state"}),
+     ["deprecated.state.replaced_by: a cycle: state -> status -> state"]),
+    ("cycle-to-itself", garden(("deprecated.a", deprecated(by={"plant": "a"}))),
+     ["deprecated.a.replaced_by: a cycle: a -> a"]),
+    ("cycle-no-type-runs-into", garden(("deprecated.a", deprecated(by={"plant": "b"})),
+                                       ("deprecated.b", deprecated(by={"task": "a"}))),
+     ["deprecated.a.replaced_by: a cycle: a -> b -> a"]),
+    ("cycles-sharing-a-name", garden(("deprecated.b", deprecated(by={"plant": "a", "task": "c"})),
+                                     ("deprecated.a", deprecated(by="b")), ("deprecated.c", deprecated(by="b"))),
+     ["deprecated.b.replaced_by: a cycle: b -> c -> b", "deprecated.a.replaced_by: a cycle: a -> b -> a"]),
+    # Fixed values in a list.
+    ("list-no-values", garden(("fields.tools.values", [])), ["fields.tools.values: is empty"]),
+    ("list-value-twice", garden(("fields.tools.values", ["rake", "rake"])),
+     ["fields.tools.values: 'rake' is listed twice"]),
+    ("list-replaced-alone", garden(("fields.tools.replaced_values", {"a": "b"})),
+     ["fields.tools.replaced_values: only for a list with values"]),
+    ("list-replaced-live", garden(("fields.season.replaced_values", {"spring": "summer", "fall": "winter"}),
+                                  ("cqs.3.query",)),
+     ["fields.season.replaced_values.spring: 'spring' is still in values",
+      "fields.season.replaced_values.fall: 'winter' is not in values"]),
+    ("values-on-text", garden(("fields.remark.values", ["a"])),
+     ["fields.remark.values: only for kind enum or list"]),
+    # Any-of.
+    ("any-of-one-type", _asking(type=["rule"]),
+     ["cqs[0].query.type: a list here holds two or more types; write a single one as text"]),
+    ("any-of-no-type", _asking(type=[], has=["season"]),
+     ["cqs[0].query.type: a list here holds two or more types; write a single one as text"]),
+    ("any-of-one-value", _asking(where={"remark": ["a"]}),
+     ["cqs[0].query.where.remark: a list here holds two or more values; write a single one as text"]),
+    ("any-of-twice", _asking(type=["rule", "rule"], where={"remark": ["a", "a"]}),
+     ["cqs[0].query.type: 'rule' is listed twice", "cqs[0].query.where.remark: 'a' is listed twice"]),
+    ("any-of-wrong-items", _asking(type=["rule", "tree", 1], where={"remark": ["a", ["b"]]}),
+     ["cqs[0].query.type[1]: 'tree' is not a type of this ontology",
+      "cqs[0].query.type[2]: must be the name of a type, not 1",
+      'cqs[0].query.where.remark[1]: must be text, not ["b"]']),
+    ("any-of-where-type", _asking(where={"type": ["rule", "tree"]}),
+     ["cqs[0].query.where.type[1]: 'tree' is not a type of this ontology"]),
+    ("any-of-has", _asking(has=[["season", "tools"]]),
+     ['cqs[0].query.has[0]: must be the name of a field or relation, not ["season", "tools"]']),
+    ("enum-value", _asking(where={"task_status": ["open", "opne"]}),
+     ["cqs[0].query.where.task_status[1]: 'opne' is not a value of task_status"]),
+    ("list-value", _asking(where={"season": "winter"}),
+     ["cqs[0].query.where.season: 'winter' is not a value of season"]),
+    # A question across a split.
+    ("split-value", _asking(where={"status": ["growing", "opne"]}),
+     ["cqs[0].query.where.status[1]: 'opne' is not a value of plant_status or task_status"]),
+    ("split-value-of-other-type", _asking(type="job", where={"status": "growing"}),
+     ["cqs[0].query.where.status: 'growing' is not a value of task_status"]),
+    ("split-value-where-type", _asking(where={"type": "plant", "status": "open"}),
+     ["cqs[0].query.where.status: 'open' is not a value of plant_status"]),
+    ("split-value-by-chain", _asking(type=["plant", "rule"], where={"state": "open"}),
+     ["cqs[0].query.where.state: 'open' is not a value of plant_status"]),
+]
+
+
+@pytest.mark.parametrize("data,want", [pytest.param(d, w, id="ontology/format-2-" + n) for n, d, w in MALFORMED_2])
+def test_malformed_format_2(data, want):
+    assert list(ontology.problems(data)) == want
+
+
 @pytest.mark.parametrize("data,want", [pytest.param(d, w, id="ontology/" + n) for n, d, w in MALFORMED])
 def test_malformed(data, want):
     got = problems(document(json.dumps(data)))
@@ -244,6 +384,26 @@ def test_folder_refused(folder):
     assert len(got) == 1 and got[0].startswith("types.topic.folder: ")
 
 
+@pytest.mark.parametrize("data", [pytest.param(d, id="ontology/format-2-accepts-" + n) for n, d in (
+    ("every-form", GARDEN), ("no-new-form", changed(("format", 2))),
+    ("null", _split(None)),
+    ("chain-in-object", garden(("deprecated.old_status", deprecated(by="plant_status")),
+                               ("deprecated.status.replaced_by.plant", "old_status"))),
+    ("misfit", _split({"plant": "task_status", "task": "plant_status"})),
+    ("relation-per-type", garden(("deprecated.for", deprecated("relation", {"rule": "applies_to"})))),
+    ("split-old-value", _asking(type="task", where={"status": "pending"})),
+    ("split-any-type", _asking(where={"status": ["pending", "sown"]})),
+    # One of the replacements takes any text; no type asked about has one; the plain name isn't checked, as before.
+    ("split-free-text", garden(("deprecated.status.replaced_by.plant", "remark"),
+                               ("cqs.0.query", {"where": {"status": "x"}}))),
+    ("split-type-not-named", _asking(type="rule", where={"status": "x"})),
+    ("split-dropped-type", _asking(type="memo", where={"status": "x"})),
+    ("plain-name-unchecked", garden(("deprecated.season_name", deprecated(by="season")),
+                                    ("cqs.0.query", {"where": {"season_name": "x"}}))))])
+def test_accepted_format_2(data):
+    assert ontology.problems(data) == ()
+
+
 def _paths(value, path=()):
     yield path
     items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
@@ -251,13 +411,15 @@ def _paths(value, path=()):
         yield from _paths(v, (*path, k))
 
 
-@pytest.mark.checks("ontology/any-value-anywhere")
-def test_any_value_anywhere():
+@pytest.mark.parametrize("example", [pytest.param(DATA, id="ontology/any-value-anywhere"),
+                                     pytest.param(GARDEN, id="ontology/any-value-anywhere-format-2")])
+def test_any_value_anywhere(example):
     """A value of a wrong type, at every place of the example, is accepted or
     a list of problems, never a crash."""
-    for path in _paths(DATA):
-        for value in (None, True, 1.5, -1, "", "x", [], [[]], [{}], {}, {"a": 1}, {"a": []}, {"a": None}):
-            data = {"root": copy.deepcopy(DATA)}
+    for path in _paths(example):
+        for value in (None, True, 1.5, -1, "", "x", [], [[]], [{}], {}, {"a": 1}, {"a": []}, {"a": None},
+                      ["x", "y"], ["x", 1], {"plant": "status"}, {"plant": "state"}):
+            data = {"root": copy.deepcopy(example)}
             at, last = data, "root"
             for p in path:
                 at, last = at[last], p
@@ -265,7 +427,8 @@ def test_any_value_anywhere():
             found = ontology.problems(data["root"])
             assert all(isinstance(p, str) and "\n" not in p for p in found)
             if not found:
-                ontology.show_model(ontology.validate(data["root"]))
+                m = ontology.validate(data["root"])
+                assert ontology.show_model(m) and all(ontology.show_type(m, t) for t in m.types)
 
 
 @pytest.mark.parametrize("data", [
@@ -317,6 +480,17 @@ def model():
     return ontology.validate(DATA)
 
 
+@pytest.mark.parametrize("conditions,want", [pytest.param(c, w, id="ontology/types-asked-" + i) for i, c, w in (
+    ("nothing", ((), ()), None),
+    ("any-of", (("task", "plant"),), {"plant", "task"}),
+    ("in-both", (("task", "plant"), ("plant",)), {"plant"}),
+    ("in-neither", (("task",), ("plant",)), set()),
+    ("unknown", (("shrub",),), set()))])
+def test_types_asked(conditions, want):
+    model = ontology.validate(GARDEN)
+    assert set(model.types_asked(*conditions)) == (set(model.types) if want is None else want)
+
+
 @pytest.mark.checks("ontology/model-lookups")
 def test_lookups(model):
     assert dict(model.inverses) == {"superseded_by": "supersedes", "offers": "offered_by", "decided": "decided_by",
@@ -327,7 +501,8 @@ def test_lookups(model):
     assert model.status_types() == {"offer", "decision"}
     assert model.allowed("meeting") == {*ontology.BUILTIN, "held_on", "about"}
     assert model.fields["status"].replaced_values["pending"] == "open"
-    assert model.cqs[0].query.where == {"status": "open"} and model.cqs[4].query is None
+    assert model.cqs[0].query.where == {"status": ("open",)} and model.cqs[4].query is None
+    assert model.cqs[0].query.type == ("decision",)
 
 
 @pytest.mark.checks("ontology/replacement-chain")
@@ -337,6 +512,79 @@ def test_replacement():
         ("deprecated.older", deprecated(by="gone"))))
     assert [m.replacement(n) for n in ("day", "date", "gone", "older", "held_on")] == [
         "held_on", "held_on", None, None, "held_on"]
+
+
+@pytest.fixture(scope="module")
+def chains():
+    """The garden with chains through names and objects in any mix:
+    phase -> state -> status -> {plant, task}; late, a second object behind
+    the first; ended, dropped for plants behind an object; a swapped object."""
+    return ontology.validate(garden(
+        ("deprecated.phase", deprecated(by="state")),
+        ("deprecated.late", deprecated(by={"plant": "status", "task": "old_remark", "rule": "status"})),
+        ("deprecated.old_remark", deprecated(by="remark")),
+        ("deprecated.gone_field", deprecated()),
+        ("deprecated.ended", deprecated(by={"plant": "gone_field", "bed": "remark"})),
+        ("deprecated.swapped", deprecated(by={"plant": "task_status", "task": "plant_status"})),
+        ("deprecated.older", deprecated(by="swapped")),
+        ("deprecated.plain", deprecated(by="tools"))))
+
+
+PER_TYPE = [
+    # name, page type, the live term
+    ("named", "status", "plant", "plant_status"), ("other-named", "status", "task", "task_status"),
+    ("deprecated-type", "status", "job", "task_status"), ("not-named", "status", "rule", None),
+    ("no-type", "status", None, None), ("empty-type", "status", "", None), ("unknown-type", "status", "tree", None),
+    ("dropped-type", "status", "memo", None), ("not-a-type", "status", "state", None),
+    ("name-to-object", "phase", "plant", "plant_status"), ("name-to-object-not-named", "phase", "bed", None),
+    ("object-to-object", "late", "plant", "plant_status"), ("object-to-name", "late", "job", "remark"),
+    ("object-to-object-not-named", "late", "rule", None), ("object-to-dropped", "ended", "plant", None),
+    ("plain-any-type", "plain", "bed", "tools"), ("plain-no-type", "plain", None, "tools"),
+    ("live", "remark", "bed", "remark"), ("swapped", "swapped", "plant", "task_status")]
+
+
+@pytest.mark.parametrize("name,page_type,want", [pytest.param(n, t, w, id="ontology/replacement-" + i)
+                                                 for i, n, t, w in PER_TYPE])
+def test_replacement_per_type(name, page_type, want, chains):
+    assert chains.replacement(name, page_type) == want
+
+
+@pytest.mark.checks("ontology/replacements")
+def test_replacements(chains):
+    """By live type for a term replaced per type; empty for every other."""
+    split = {"plant": "plant_status", "task": "task_status"}
+    assert chains.replacements("status") == chains.replacements("phase") == split
+    assert chains.replacements("ended") == {"bed": "remark"}
+    assert [chains.replacements(n) for n in ("plain", "gone_field", "remark", "job")] == [{}] * 4
+
+
+@pytest.mark.parametrize("name,page_type,want", [pytest.param(n, t, w, id="ontology/misfit-" + i) for i, n, t, w in (
+    ("swapped", "swapped", "plant", ("swapped", "plant", "task_status")),
+    ("deprecated-type", "swapped", "job", ("swapped", "task", "plant_status")),
+    ("behind-a-name", "older", "plant", ("swapped", "plant", "task_status")),
+    ("ends-by-a-name", "late", "task", ("late", "task", "remark")),
+    ("fits", "status", "plant", None), ("fits-by-chain", "late", "plant", None),
+    ("no-replacement", "swapped", "rule", None), ("dropped", "ended", "plant", None),
+    ("unknown-type", "swapped", "tree", None), ("no-type", "swapped", "", None),
+    ("plain-name", "plain", "bed", None), ("live", "remark", "bed", None))])
+def test_misfit(name, page_type, want, chains):
+    assert chains.misfit(name, page_type) == want
+
+
+@pytest.mark.checks("ontology/misfit-last-entry")
+def test_misfit_last():
+    """Of two entries per type, the later one on the chain is to correct."""
+    m = ontology.validate(garden(("deprecated.a", deprecated(by={"plant": "b"})),
+                                 ("deprecated.b", deprecated(by={"plant": "tools"}))))
+    assert m.misfit("a", "plant") == ontology.Misfit("b", "plant", "tools")
+
+
+@pytest.mark.checks("ontology/query-any-of")
+def test_any_of():
+    """A question's types and values are tuples, one or several."""
+    cqs = ontology.validate(GARDEN).cqs
+    assert (cqs[0].query.type, dict(cqs[0].query.where)) == (("rule",), {"applies_to": ("north-bed", "all-beds")})
+    assert cqs[1].query.type == ("plant", "task") and cqs[3].query.type == ()
 
 
 @pytest.mark.checks("ontology/model-frozen")
@@ -387,6 +635,27 @@ def test_show_bare(tmp_path, cli):
 def test_show_dropped():
     m = ontology.validate(changed(("deprecated.gone", deprecated(reason="no question needs it"))))
     assert "- `gone` (field, since v3): no replacement; no question needs it" in ontology.show_model(m)
+
+
+@pytest.mark.checks("ontology/show-split", "ontology/show-type-split")
+def test_show_split(chains):
+    """The whole model: the replacement on each type; one type: its own only,
+    and nothing for a type the split doesn't name or an entry that doesn't fit."""
+    line = "- `status` (field, since v4): use %s; a plant and a task have different statuses"
+    shown = ontology.show_model(chains)
+    assert line % "`plant_status` on `plant`, `task_status` on `task`" in shown
+    assert "- `ended` (field, since v3): use `remark` on `bed`; r" in shown
+    plant = ontology.show_type(chains, "plant")
+    assert line % "`plant_status`" in plant and "- `state` (field, since v2): use `plant_status`; r" in plant
+    assert "task_status" not in plant and "swapped" not in plant
+    assert "\n## Deprecated, now part of this type\n\nNone.\n" in ontology.show_type(chains, "rule")
+
+
+@pytest.mark.checks("ontology/show-list-values")
+def test_show_list_values():
+    task = ontology.show_type(ontology.validate(GARDEN), "task")
+    assert "- `season` (required, list: `spring`, `summer`, `autumn`; `fall` is now `autumn`)\n" in task
+    assert "task_status: <open | done>\nseason:\n  - <spring | summer | autumn>\ncreated:" in task
 
 
 @pytest.mark.checks("ontology/show-placeholders")

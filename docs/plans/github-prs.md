@@ -188,7 +188,7 @@ A fix made only in another file shows as `none near` and is dropped.
 - PRs without threads or review text are still read, for their tickets, follow-ups and decisions in the description.
 - `cursor_<key>` is written when the backfill is complete; afterwards it moves to the largest `mergedAt` processed, oldest first, never past a listed PR not yet handled.
 - Comments added after the ingest, and texts withheld by the hold-out once it is lifted, are missed: accepted, in Caveats.
-- An optional `## Data model` section suggests `component` (with `paths`), `decision`, `explains` and the four competency questions, in the form `docs/plans/wiki-ontology.md` defines (section 3).
+- An optional `## Data model` section suggests `component` (with `paths`), `decision`, `explains`, `status` (with the values `current`, `rejected` and `superseded`) and the four competency questions, in the form `docs/plans/wiki-ontology.md` defines (section 3).
 
 ## 6. Code (`plugins/wiki/sources/github-prs/` and `wrapperlib.py`)
 

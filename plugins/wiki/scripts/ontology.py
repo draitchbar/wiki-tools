@@ -34,7 +34,9 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -44,12 +46,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sourcelib
 from ontology_rules import BUILTIN as BUILTIN
 from ontology_rules import SAME as SAME
-from ontology_rules import problems
+from ontology_rules import chain, problems
 from sourcelib import Die
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable
     from typing import Any
 
 FILE = "ontology.md"
@@ -83,8 +85,8 @@ class OntologyError(Exception):
 class Field:
     name: str
     kind: str
-    values: tuple[str, ...]  # an enum's
-    replaced_values: Mapping[str, str]  # an enum's old value -> the live one
+    values: tuple[str, ...]  # an enum's, or those a list's items are drawn from; () for any
+    replaced_values: Mapping[str, str]  # an old value -> the live one
     definition: str
 
 
@@ -114,15 +116,22 @@ class PageType:
 class Deprecated:
     name: str
     kind: str
-    replaced_by: str | None
+    replaced_by: str | Mapping[str, str] | None  # one name, or by live page type
     since: int
     reason: str
 
 
+class Misfit(NamedTuple):
+    """A replacement per type that ends at a term the type doesn't list."""
+    entry: str  # the deprecated term whose `replaced_by` is to correct
+    page_type: str  # the live type it names
+    term: str  # the live term it ends at
+
+
 @dataclass(frozen=True)
 class Query:
-    type: str | None
-    where: Mapping[str, str]
+    type: tuple[str, ...]  # any of them; () for every type
+    where: Mapping[str, tuple[str, ...]]  # field -> any of the values
     has: tuple[str, ...]
 
 
@@ -156,13 +165,58 @@ class Ontology:
         to = self.relations[relation].to
         return (page_type,) if to == (SAME,) else to
 
-    def replacement(self, name: str) -> str | None:
-        """The live term at the end of a deprecated term's chain, None when
-        it was dropped; a live name is its own."""
-        current: str | None = name
-        while current is not None and current in self.deprecated:
-            current = self.deprecated[current].replaced_by
-        return current
+    @cached_property
+    def _after(self) -> Mapping[str, str | Mapping[str, str] | None]:
+        return {n: d.replaced_by for n, d in self.deprecated.items()}
+
+    def _chain(self, name: str, page_type: str | None) -> tuple[str, ...]:
+        """The names from name to its replacement; the page's type is resolved
+        first, so it may be a deprecated one."""
+        live = chain(self._after, page_type, None)[-1] if page_type else None
+        return chain(self._after, name, live)
+
+    def replacement(self, name: str, page_type: str | None = None) -> str | None:
+        """The live term that name stands for on a page of page_type, given
+        live or deprecated: the end of its chain of replacements. A live name
+        is its own.
+
+        None when there is no replacement: the term was dropped, or it is
+        replaced per type and page_type is None, unknown, dropped or not
+        named. `replacements` tells the two apart. The term may be one the
+        type doesn't list: ask `misfit` before renaming a page's key."""
+        last = self._chain(name, page_type)[-1]
+        return None if last in self.deprecated else last
+
+    def replacements(self, name: str) -> Mapping[str, str]:
+        """Each live type -> name's replacement on its pages, for a term
+        replaced per type; {} for a live one, one with the same replacement
+        on every page, and one dropped everywhere."""
+        if self.replacement(name) is not None:
+            return {}
+        return {t: new for t in self.types if (new := self.replacement(name, t)) is not None}
+
+    def misfit(self, name: str, page_type: str) -> Misfit | None:
+        """Why name must keep its place on a page of page_type, given live or
+        deprecated: its replacement there comes from an entry per type, but
+        the type doesn't list it. The entry named is the last one per type on
+        the chain.
+
+        None when the replacement fits, when there is none (`replacement`),
+        and for a chain of plain names, which is followed whether or not the
+        type lists its end."""
+        names = self._chain(name, page_type)
+        per_type = [n for n in names if isinstance(self._after.get(n), Mapping)]
+        live, term = self.replacement(page_type), names[-1]
+        if live is None or not per_type or term in self.deprecated or term in self.types[live].names:
+            return None
+        return Misfit(per_type[-1], live, term)
+
+    def types_asked(self, *conditions: tuple[str, ...]) -> tuple[str, ...]:
+        """The live types whose pages meet every condition on the type, each
+        the names it accepts any of, live or deprecated; an empty condition
+        asks nothing."""
+        named = [{self.replacement(name) for name in names} for names in conditions if names]
+        return tuple(t for t in self.types if all(t in types for types in named))
 
     def status_types(self) -> frozenset[str]:
         """The types whose pages carry status_as_of."""
@@ -193,13 +247,23 @@ def _built(data: Any) -> Ontology:  # noqa: ANN401
                                     for n, r in data["relations"].items()}),
         types=MappingProxyType({n: PageType(n, t["def"], t["folder"], tuple(t["required"]), tuple(t["optional"]))
                                 for n, t in data["types"].items()}),
-        deprecated=MappingProxyType({n: Deprecated(n, **d) for n, d in data["deprecated"].items()}),
+        deprecated=MappingProxyType({n: Deprecated(n, d["kind"], _built_replacement(d["replaced_by"]), d["since"],
+                                                   d["reason"]) for n, d in data["deprecated"].items()}),
         cqs=tuple(Question(q["id"], q["q"], _build_query(q["query"]) if "query" in q else None)
                   for q in data["cqs"]))
 
 
+def _built_replacement(by: str | dict[str, str] | None) -> str | Mapping[str, str] | None:
+    return MappingProxyType(dict(by)) if isinstance(by, dict) else by
+
+
+def _any_of(v: str | list[str]) -> tuple[str, ...]:
+    return (v,) if isinstance(v, str) else tuple(v)
+
+
 def _build_query(q: dict[str, Any]) -> Query:
-    return Query(q.get("type"), MappingProxyType(dict(q.get("where", {}))), tuple(q.get("has", ())))
+    return Query(_any_of(q.get("type", [])), MappingProxyType({n: _any_of(v) for n, v in q.get("where", {}).items()}),
+                 tuple(q.get("has", ())))
 
 
 def _json_block(text: str) -> tuple[int, str]:
@@ -303,10 +367,11 @@ def _question_line(q: Question) -> str:
     return f"- `{q.id}`: {q.text} " + (f"`{{wiki}} query --cq {q.id}`" if q.query else "(no query: read the pages)")
 
 
-def _deprecated_line(model: Ontology, d: Deprecated) -> str:
-    live = model.replacement(d.name)
-    return (f"- `{d.name}` ({d.kind}, since v{d.since}): {f'use `{live}`' if live else 'no replacement'}; "
-            f"{d.reason}")
+def _deprecated_line(model: Ontology, d: Deprecated, page_type: str | None = None) -> str:
+    """page_type: only what replaces the term on its pages."""
+    live = model.replacement(d.name, page_type)
+    new = f"`{live}`" if live else ", ".join(f"`{term}` on `{t}`" for t, term in model.replacements(d.name).items())
+    return f"- `{d.name}` ({d.kind}, since v{d.since}): {f'use {new}' if new else 'no replacement'}; {d.reason}"
 
 
 def show_model(model: Ontology) -> str:
@@ -340,8 +405,8 @@ def _placeholder(model: Ontology, page_type: str, name: str) -> str:
     if name in model.relations:
         return f'{name}:\n  - "[[<{" or ".join(model.targets(name, page_type))}>]]"'
     f = model.fields[name]
-    return {"date": f"{name}: YYYY-MM-DD", "list": f"{name}:\n  - <{name}>",
-            "enum": f"{name}: <{' | '.join(f.values)}>"}.get(f.kind, f"{name}: <{name}>")
+    value = f"<{' | '.join(f.values) or name}>"
+    return {"date": f"{name}: YYYY-MM-DD", "list": f"{name}:\n  - {value}"}.get(f.kind, f"{name}: {value}")
 
 
 def skeleton(model: Ontology, page_type: str) -> str:
@@ -362,8 +427,8 @@ def show_type(model: Ontology, page_type: str) -> str:
     fields = (_field_line(model.fields[n], need[n]) for n in t.names if n in model.fields)
     outgoing = (f"- `{r.name}` ({need[r.name]}) -> {_target(r)}, inverse `{r.inverse}`: {r.definition}"
                 for r in (model.relations[n] for n in t.names if n in model.relations))
-    replaced = (_deprecated_line(model, d) for d in model.deprecated.values()
-                if model.replacement(d.name) in (t.name, *t.names))
+    replaced = (_deprecated_line(model, d, t.name) for d in model.deprecated.values()
+                if model.replacement(d.name, t.name) in (t.name, *t.names))
     return "\n".join([
         f"# Type `{t.name}` (ontology v{model.version})", "", t.definition, "",
         f"Folder `wiki/{t.folder}/`, page body from `templates/{t.name}.md`.",

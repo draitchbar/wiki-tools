@@ -9,12 +9,12 @@ import pytest
 FILLER = [{"id": f"filler-{n}", "q": "Why?"} for n in "abcd"]
 
 
-def model(query):
+def model(query, number=1, **deprecated):
     """A type `visit` with a field and a relation of each need, terms renamed
-    and dropped, and one question with the query."""
+    and dropped, and one question with the query; number is the format's."""
     old = {"since": 1, "reason": "r"}
     return ontology.validate({
-        "format": 1, "version": 1,
+        "format": number, "version": 1,
         "fields": {"held_on": {"kind": "date"}, "place": {"kind": "text"}, "elsewhere": {"kind": "text"}},
         "relations": {"supersedes": {"def": "d", "to": "same", "inverse": "superseded_by"},
                       "host": {"def": "d", "to": ["visit"], "inverse": "hosted"}},
@@ -24,7 +24,8 @@ def model(query):
                        "memo": {"kind": "type", "replaced_by": None, **old},
                        "where_held": {"kind": "field", "replaced_by": "place", **old},
                        "date": {"kind": "field", "replaced_by": "held_on", **old},
-                       "mood": {"kind": "field", "replaced_by": None, **old}},
+                       "mood": {"kind": "field", "replaced_by": None, **old},
+                       **{name: {"kind": "field", "replaced_by": by, **old} for name, by in deprecated.items()}},
         "cqs": [{"id": "asked", "q": "Which?", **({"query": query} if query else {})}, *FILLER]})
 
 
@@ -48,6 +49,21 @@ def model(query):
 def test_optional_filters(query, names):
     want = (("asked", "visit" if "topic" not in str(query) else "topic", names),) if names else ()
     assert ontology_filters.optional_filters(model(query)) == want
+
+
+@pytest.mark.parametrize("query,want", [pytest.param(q, w, id="ontology-filters/any-of-" + i) for i, q, w in (
+    ("each-type", {"type": ["visit", "topic"], "has": ["aliases", "place"]},
+     (("visit", ("aliases", "place")), ("topic", ("aliases",)))),
+    ("where-type", {"where": {"type": ["topic", "visit"]}, "has": ["host"]}, (("visit", ("host",)),)),
+    ("type-and-where-type", {"type": ["visit", "topic"], "where": {"type": "call"}, "has": ["aliases"]},
+     (("visit", ("aliases",)),)),
+    ("one-live-type", {"type": ["call", "visit", "memo"], "has": ["host"]}, (("visit", ("host",)),)),
+    ("values", {"type": "visit", "where": {"place": ["x", "y"]}}, (("visit", ("place",)),)),
+    ("split", {"type": ["visit", "topic"], "where": {"spot": "x"}}, (("visit", ("spot",)),)))])
+def test_any_of(query, want):
+    """One per live type; a term replaced per type is that type's own."""
+    assert ontology_filters.optional_filters(model(query, 2, spot={"visit": "place", "topic": "elsewhere"})) == tuple(
+        ("asked", t, names) for t, names in want)
 
 
 @pytest.mark.checks("ontology-filters/note")

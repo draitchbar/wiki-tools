@@ -1,18 +1,22 @@
 """query.py: find a wiki's pages by their frontmatter, only reading.
 
-  {wiki} query [--type <type>] [--where <field>:<value>]... [--has <field>]...
+  {wiki} query [--type <type>...] [--where <field>:<value>...]... [--has <field>]...
   {wiki} query --page <name>
   {wiki} query --cq <id>
   {wiki} query --summary
 
 An option's value is the next argument; '@<file>' is the first line of that
-file. The conditions of the first form all hold for a page listed:
+file. More words after --type, or after one --where, are alternatives: any of
+the types, any of the values of one field, which each word repeats. The
+conditions of the first form all hold for a page listed:
 - a type and a field's name are compared exactly, a value casefolded and in
   Unicode's composed form; a list matches by any of its items, a link (asked
   for or on the page) as the slug of its page;
 - a deprecated term of `ontology.md` and its replacement are one term, and so
-  are an enum's old and new value; a note names the old one. A term dropped
-  with no replacement matches only the pages that still use it.
+  are a field's old and new value; a note names the old one. A term replaced
+  per page type is one term with the replacement for the page's own type. A
+  term with no replacement, or none for the page's type, matches only the
+  pages that still use it.
 
 --page takes a slug, title or alias, compared by pagelib.fold, or a page's
 path; it shows the page, its links both ways and its supersedes chain. When no
@@ -37,6 +41,7 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import groupby
+from types import MappingProxyType
 from typing import NamedTuple
 
 # -I leaves this folder off sys.path.
@@ -127,26 +132,33 @@ def comparable(value: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", plain).casefold())
 
 
-def live_name(model: Ontology | None, name: str) -> str:
-    """The live term a deprecated name was replaced by, else name itself."""
-    return (model and model.replacement(name)) or name
+def live_name(model: Ontology | None, name: str, page_type: str | None = None) -> str:
+    """The live term a deprecated name was replaced by on pages of the type,
+    else name itself."""
+    return (model and model.replacement(name, page_type)) or name
 
 
-def same_names(model: Ontology | None, name: str) -> frozenset[str]:
-    """The names a query for name also finds: its live term's and every
-    deprecated one's that leads there."""
-    live = live_name(model, name)
+def same_names(model: Ontology | None, name: str, page_type: str | None = None) -> frozenset[str]:
+    """The names a query for name also finds on a page of the type: its live
+    term's and every deprecated one's that leads there."""
+    live = live_name(model, name, page_type)
     old = model.deprecated if model else ()
-    return frozenset((name, live, *(n for n in old if live_name(model, n) == live)))
+    return frozenset((name, live, *(n for n in old if live_name(model, n, page_type) == live)))
 
 
 # --- pages by type and values ----------------------------------------------------
 
 @dataclass(frozen=True)
 class Conditions:
-    type: str | None
-    where: tuple[tuple[str, str], ...]
+    """Each holds for a page found; one with several values, by any of them."""
+    type: tuple[str, ...]  # () for every type
+    where: tuple[tuple[str, tuple[str, ...]], ...]
     has: tuple[str, ...]
+
+    @property
+    def types(self) -> tuple[tuple[str, ...], ...]:
+        """The alternatives of each condition on the page's type."""
+        return tuple(names for names in (self.type, *(v for f, v in self.where if f == "type")) if names)
 
     @property
     def fields(self) -> tuple[str, ...]:
@@ -158,6 +170,7 @@ class Note(NamedTuple):
     kind: str
     name: str
     other: str = ""
+    by_type: tuple[tuple[str, str], ...] = ()  # page type -> the live term there
 
 
 class Match(NamedTuple):
@@ -172,50 +185,66 @@ class Found(NamedTuple):
 
 def _keys(model: Ontology | None, page: Page, field: str) -> tuple[str, ...]:
     """The page's keys, with a value, that are the field."""
-    names = same_names(model, field)
+    names = same_names(model, field, page.type)
     return tuple(k for k in page.props if k in names and page.values(k))
 
 
 def _old_values(model: Ontology | None, field: str, value: str) -> dict[str, str]:
-    """The enum values that a query for value also finds: old -> new."""
-    enum = model.fields.get(live_name(model, field)) if model else None
-    replaced = dict(enum.replaced_values) if enum else {}
+    """The values of the live field that a query for value also finds: old -> new."""
+    fixed = model.fields.get(field) if model else None
+    replaced = dict(fixed.replaced_values) if fixed else {}
     asked = comparable(value)
     live = comparable(next((new for old, new in replaced.items() if comparable(old) == asked), value))
     return {old: new for old, new in replaced.items() if comparable(new) == live}
 
 
-def _holds(model: Ontology | None, page: Page, field: str, value: str) -> bool:
-    if field == "type":
-        return page.type in same_names(model, value)
-    old = _old_values(model, field, value)
-    wanted = set(map(comparable, (value, *old, *old.values())))
-    return any(comparable(v) in wanted for k in _keys(model, page, field) for v in page.values(k))
+def _is_of(model: Ontology | None, page: Page, types: tuple[str, ...]) -> bool:
+    return any(page.type in same_names(model, t) for t in types)
+
+
+def _holds(model: Ontology | None, page: Page, field: str, values: tuple[str, ...]) -> bool:
+    """The page has any of the values in the field."""
+    held = {comparable(v) for k in _keys(model, page, field) for v in page.values(k)}
+    if not held:
+        return False
+    old = [_old_values(model, live_name(model, field, page.type), value) for value in values]
+    return not held.isdisjoint(map(comparable, (*values, *(v for o in old for pair in o.items() for v in pair))))
 
 
 def _matches(model: Ontology | None, wanted: Conditions, page: Page) -> bool:
-    return ((wanted.type is None or _holds(model, page, "type", wanted.type))
-            and all(_holds(model, page, field, value) for field, value in wanted.where)
+    return (all(_is_of(model, page, types) for types in wanted.types)
+            and all(_holds(model, page, field, values) for field, values in wanted.where if field != "type")
             and all(_keys(model, page, field) for field in wanted.has))
 
 
-def _name_note(model: Ontology, name: str) -> Note | None:
+def _name_note(model: Ontology, name: str, page_type: str | None = None) -> Note | None:
+    """page_type: when the name is on one page, that page's type."""
     if name in model.deprecated:
-        live = model.replacement(name)
-        return Note("old", name, live) if live else Note("dropped", name)
+        if live := model.replacement(name, page_type):
+            return Note("old", name, live)
+        by_type = tuple(model.replacements(name).items())
+        return Note("split", name, by_type=by_type) if by_type else Note("dropped", name)
     if name in model.inverses:
         return Note("inverse", name, model.inverses[name])
     known = (*ontology.BUILTIN, *model.types, *model.fields, *model.relations)
     return None if name in known else Note("unknown", name)
 
 
-def _value_notes(model: Ontology, wanted: Conditions, matches: Iterable[Match]) -> list[Note]:
-    """A note per old enum value that was asked for or found."""
-    return [Note("old", f"{live_name(model, field)}: {old}", f"{live_name(model, field)}: {new}")
-            for field, value in wanted.where
-            for old, new in _old_values(model, field, value).items()
-            if comparable(old) in {comparable(value), *(comparable(v) for m in matches
-                                                        for k in _keys(model, m.page, field) for v in m.page.values(k))}]
+def _live_fields(model: Ontology, wanted: Conditions, field: str) -> tuple[str, ...]:
+    """The live fields that field stands for on pages of the types asked for."""
+    return tuple(dict.fromkeys(live_name(model, field, t) for t in (None, *model.types_asked(*wanted.types))))
+
+
+def _value_notes(model: Ontology, wanted: Conditions, matches: tuple[Match, ...]) -> list[Note]:
+    """A note per old value of a field that was asked for or found."""
+    def found(field: str, live: str) -> frozenset[str]:
+        return frozenset(comparable(v) for m in matches if live_name(model, field, m.page.type) == live
+                         for k in _keys(model, m.page, field) for v in m.page.values(k))
+
+    return [Note("old", f"{live}: {old}", f"{live}: {new}")
+            for field, values in wanted.where for live in _live_fields(model, wanted, field)
+            for value in values for old, new in _old_values(model, live, value).items()
+            if comparable(old) == comparable(value) or comparable(old) in found(field, live)]
 
 
 def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...],
@@ -223,7 +252,7 @@ def _notes(model: Ontology | None, wanted: Conditions, matches: tuple[Match, ...
     """keys are those of the matches that are a field asked for or to show."""
     if model is None:
         return ()
-    types = [t for t in (wanted.type, *(v for f, v in wanted.where if f == "type")) if t is not None]
+    types = [t for names in wanted.types for t in names]
     asked = [*types, *wanted.fields]
     found = [*(m.page.type for m in matches if types), *keys]
     names = dict.fromkeys((*asked, *(n for n in found if n in model.deprecated)))
@@ -321,7 +350,7 @@ def candidates(wiki: Wiki, name: str) -> tuple[Page, ...]:
 
 def _relation(model: Ontology | None, page: Page, key: str) -> str | None:
     """The relation that the key's links are of, None for a field."""
-    name = live_name(model, key)
+    name = live_name(model, key, page.type)
     if key == RELATED or (model and name in model.relations):
         return name
     if key in ontology.BUILTIN or (model and name in model.fields):
@@ -380,7 +409,7 @@ def neighbourhood(wiki: Wiki, page: Page) -> Neighbourhood:
     old = [n for n in (page.type, *page.props) if model and n in model.deprecated]
     return Neighbourhood(
         page,
-        tuple(n for n in (_name_note(model, name) for name in old) if n) if model else (),
+        tuple(n for n in (_name_note(model, name, page.type) for name in old) if n) if model else (),
         _fields(model, page),
         tuple((e.relation, wiki.at(e.slug)) for e in outgoing if e.relation != RELATED),
         tuple((inverse.get(e.relation, f"<-{e.relation}"), Target(e.source.slug, (e.source,)))
@@ -420,28 +449,37 @@ def unread_pages(wiki: Wiki) -> Mapping[str, int]:
 # --- the command -----------------------------------------------------------------
 
 USAGE = """\
-usage: {wiki} query [--type <type>] [--where <field>:<value>]... [--has <field>]...
+usage: {wiki} query [--type <type>...] [--where <field>:<value>...]... [--has <field>]...
        {wiki} query --page <name>
        {wiki} query --cq <id>
        {wiki} query --summary
-An option's value is the next argument, quoted when it holds a space: --page 'Two words'."""
+An option's value is the next argument, quoted when it holds a space: --page 'Two words'.
+More words are alternatives: --type a b, --where field:x field:y (the field repeated)."""
+
+
+# Each option -> the words it takes, of which all but --summary need one.
+MOST_WORDS = MappingProxyType({"--type": sys.maxsize, "--where": sys.maxsize, "--has": 1, "--page": 1, "--cq": 1,
+                               "--summary": 0})
 
 
 class Usage(Exception):  # noqa: N818  # a usage message, named for what it prints
     """Arguments the command doesn't take."""
 
 
-def _options(argv: list[str]) -> dict[str, list[str]]:
-    """Each option given -> its values as written."""
-    options: dict[str, list[str]] = {}
-    rest = iter(argv)
-    for option in rest:
-        if option not in ("--type", "--where", "--has", "--page", "--cq", "--summary"):
+def _options(argv: list[str]) -> dict[str, list[list[str]]]:
+    """Each option given -> the words after it as written, a list for each
+    time it was given."""
+    options: dict[str, list[list[str]]] = {}
+    starts = [i for i, arg in enumerate(argv) if arg.startswith("-")]
+    if starts[:1] != [0]:
+        raise Usage
+    for start, end in zip(starts, [*starts[1:], len(argv)], strict=True):
+        option, words = argv[start], argv[start + 1:end]
+        if option not in MOST_WORDS or len(words) > MOST_WORDS[option] or not all(words):
             raise Usage
-        value = "-" if option == "--summary" else next(rest, "")
-        if option != "--summary" and (not value or value.startswith("-")):
+        if not words and option != "--summary":
             raise Usage
-        options[option] = [*options.get(option, []), value]
+        options.setdefault(option, []).append(words)
     alone = options.keys() - {"--type", "--where", "--has"}
     if not options or (alone and len(options) > 1) or any(len(options[o]) > 1 for o in (*alone, "--type")
                                                           if o in options):
@@ -449,11 +487,22 @@ def _options(argv: list[str]) -> dict[str, list[str]]:
     return options
 
 
-def _where(condition: str) -> tuple[str, str]:
-    field, _, value = (part.strip() for part in condition.partition(":"))
-    if not field or not value:
+def _where(words: list[str]) -> tuple[str, tuple[str, ...]]:
+    """One field and any of its values, from a `<field>:<value>` for each."""
+    parts = [[part.strip() for part in word.partition(":")] for word in words]
+    fields = {field for field, _, _ in parts}
+    values = tuple(value for _, _, value in parts)
+    if len(fields) != 1 or "" in fields or "" in values:
         raise Usage
-    return field, value
+    return fields.pop(), values
+
+
+def _conditions(options: Mapping[str, list[list[str]]]) -> Conditions:
+    types = tuple(word for words in options.get("--type", []) for word in words)
+    if len(types) > 1 and any(":" in t for t in types):  # a condition without its --where
+        raise Usage
+    return Conditions(types, tuple(map(_where, options.get("--where", []))),
+                      tuple(word for words in options.get("--has", []) for word in words))
 
 
 def read_wiki(root: str, model: Ontology | None) -> Wiki:
@@ -513,9 +562,8 @@ def _main(argv: list[str]) -> int:
         root = sourcelib.toplevel(os.getcwd())
         if not root:
             raise Die("not inside a git repo; run from a wiki.")
-        options = {o: [sourcelib.at_file(root, "", v) for v in values] for o, values in given.items()}
-        wanted = Conditions(next(iter(options.get("--type", [])), None),
-                            tuple(map(_where, options.get("--where", []))), tuple(options.get("--has", [])))
+        options = {o: [[sourcelib.at_file(root, "", w) for w in words] for words in times] for o, times in given.items()}
+        wanted = _conditions(options)
     except Usage:
         sourcelib.err(USAGE)
         return 2
@@ -526,7 +574,7 @@ def _main(argv: list[str]) -> int:
         "--cq": lambda wanted_id: _cq(wiki, wanted_id),
         "--summary": lambda _: query_view.summary(summary(wiki), _status_templates(root), unread_pages(wiki))}
     option = next(iter(options))
-    lines = alone[option](options[option][0]) if option in alone else query_view.found(find(wiki, wanted))
+    lines = alone[option](" ".join(options[option][0])) if option in alone else query_view.found(find(wiki, wanted))
     sourcelib.out("\n".join(query_view.capped([*notice, *lines])))
     return 0
 

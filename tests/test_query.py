@@ -14,6 +14,7 @@ import query_view
 from query import Conditions, Page, Wiki
 
 from conftest import TESTS, copytree, git, posix, write
+from test_ontology import GARDEN, document
 
 WIKI = TESTS / "ontology-wiki"
 MODEL = ontology.load(posix(WIKI))
@@ -119,6 +120,14 @@ def section(out, title):
     ("deprecated-value", ["--type", "decision", "--where", "status:Pending"],
      ["note: `status: pending` is deprecated, now `status: open`.",
       KITCHEN + " | status: open | status_as_of: 2026-10-12"]),
+    ("any-type", ["--type", "topic", "meeting_note", "--where", "title:Heating", "title:site VISIT"],
+     ["note: `meeting_note` is deprecated, now `meeting`.", VISIT,
+      "- [[heating]] (topic) wiki/topics/heating.md: Heating"]),
+    ("any-value", ["--where", "status:pending", "status:dropped", "--where", "about:heating", "about: kitchen-offer"],
+     ["note: `status: pending` is deprecated, now `status: open`.",
+      KITCHEN + " | status: open | about: [[kitchen-offer]] | status_as_of: 2026-10-12"]),
+    ("any-link", ["--where", "about:[[kitchen-offer]]", "about:heating", "--has", "held_on"],
+     [VISIT + " | about: [[heating]] | held_on: 2026-09-20"]),
     ("cq", ["--cq", "current-offers"],
      ["current-offers: Which offers are current, and which version did each replace?",
       ("- [[kitchen-offer]] (offer) wiki/offers/kitchen-offer.md: Kitchen offer | status: open"
@@ -166,16 +175,16 @@ def test_chain_of_names():
     model = _model(date1="date2", date2="held_on", gone=None, older="gone")
     w = _wiki(model, *((k, {k: "x"}) for k in ("date1", "date2", "held_on", "gone", "older")))
     for name in ("date1", "date2", "held_on"):
-        assert _slugs(query.find(w, Conditions(None, (), (name,)))) == ["date1", "date2", "held_on"]
+        assert _slugs(query.find(w, Conditions((), (), (name,)))) == ["date1", "date2", "held_on"]
     for name in ("gone", "older"):
-        found = query.find(w, Conditions(None, ((name, "x"),), ()))
+        found = query.find(w, Conditions((), ((name, ("x",)),), ()))
         assert _slugs(found) == [name] and found.notes == (query.Note("dropped", name),)
 
 
 @pytest.mark.checks("query/cq-deprecated-terms")
 def test_cq_deprecated():
     """A stored query may name old terms and values: matched and noted as the options are."""
-    model = _model(ontology.Query("meeting_note", {"status": "pending"}, ("date", "gone")), gone=None)
+    model = _model(ontology.Query(("meeting_note",), {"status": ("pending",)}, ("date", "gone")), gone=None)
     old = {"type": "meeting_note", "status": "pending", "date": "d", "gone": "g", "title": "Old"}
     new = {"type": "meeting", "status": "open", "held_on": "d", "gone": "g", "title": "New"}
     w = _wiki(model, ("new", new), ("old", old), ("without", {**new, "gone": ""}))
@@ -190,7 +199,7 @@ def test_cq_deprecated():
 def test_cq_declared():
     """A stored question shows what the page's type lists, after the keys it
     names and before status_as_of, and finds the same pages."""
-    model = _model(ontology.Query("offer", {"status": "open"}, ()))
+    model = _model(ontology.Query(("offer",), {"status": ("open",)}, ()))
     full = {"title": "Full", "type": "offer", "status_as_of": "s", "supersedes": ["[[sparse]]"], "valid_until": "v",
             "status": "open", "offered_by": ["[[a]]"], "related": ["[[b]]"], "created": "c", "role": "undeclared"}
     w = _wiki(model, ("full", full), ("sparse", {"type": "offer", "status": "open", "valid_until": ""}))
@@ -204,7 +213,7 @@ def test_cq_declared():
 @pytest.mark.checks("query/cq-declared-deprecated")
 def test_cq_declared_old():
     """An old type and an old key count as the live ones, each with its note."""
-    model = _model(ontology.Query(None, {}, ("title",)))
+    model = _model(ontology.Query((), {}, ("title",)))
     w = _wiki(model, ("old", {"title": "Old", "type": "meeting_note", "date": "d"}))
     assert query.answer(w, model.cqs[0]) == [
         "q: Which?", "note: `date` is deprecated, now `held_on`.",
@@ -229,12 +238,105 @@ def test_cq_loaded(wiki, ask):
         KITCHEN + " | status: open | about: [[kitchen-offer]] | status_as_of: 2026-10-12", ""]
 
 
+# --- a term replaced per page type -----------------------------------------------------
+
+GARDEN_MODEL = ontology.validate(GARDEN)
+SPLIT = "note: `status` is deprecated, now `plant_status` on `plant`, `task_status` on `task`."
+PENDING = "note: `task_status: pending` is deprecated, now `task_status: open`."
+
+
+def _garden_wiki():
+    """Each type with the old key and with a new one."""
+    return _wiki(
+        GARDEN_MODEL,
+        *((n, dict(props, type=t)) for n, t, props in (
+            ("plant-new", "plant", {"plant_status": "open"}), ("plant-old", "plant", {"status": "open"}),
+            ("plant-older", "plant", {"state": "open"}),
+            ("task-new", "task", {"task_status": "open", "season": ["spring", "fall"]}),
+            ("task-old", "task", {"status": "pending"}), ("job-old", "job", {"status": "Open"}),
+            ("rule-new", "rule", {"task_status": "open"}), ("rule-old", "rule", {"status": "open"}),
+            ("rule-older", "rule", {"state": "open"}), ("untyped", "", {"status": "open"}),
+            ("memo", "memo", {"status": "open"}), ("unknown", "tree", {"status": "open"}))))
+
+
+@pytest.mark.parametrize("field,value,want", [pytest.param(f, v, w.split(), id="query/split-" + i) for i, f, v, w in (
+    ("old-name", "status", "open",
+     "plant-new plant-old plant-older task-new task-old job-old rule-old untyped memo unknown"),
+    ("older-name", "state", "open", "plant-new plant-old plant-older task-new task-old job-old rule-older"),
+    ("new-name", "task_status", "open", "task-new task-old job-old rule-new"),
+    ("old-value-per-type", "status", "pending", "task-new task-old job-old"))])
+def test_split(field, value, want):
+    """Each page by its own type's replacement; on a type without one, only
+    the name itself. A replaced value counts only where its field does."""
+    found = query.find(_garden_wiki(), Conditions((), ((field, (value,)),), ()))
+    assert sorted(_slugs(found)) == sorted(want)
+
+
+@pytest.mark.checks("query/split-has")
+def test_split_has():
+    found = query.find(_garden_wiki(), Conditions(("plant", "rule"), (), ("status",)))
+    assert _slugs(found) == ["plant-new", "plant-old", "plant-older", "rule-old"]
+    assert found.matches[0].shown == (("plant_status", ("open",)),)
+
+
+@pytest.mark.checks("query/split-notes")
+def test_split_notes():
+    """The replacement on each type; an old value only of the types asked for."""
+    def notes(**wanted):
+        lines = query_view.found(query.find(_garden_wiki(), Conditions(**{"type": (), "where": (), "has": (), **wanted})))
+        return [ln for ln in lines if ln.startswith("note: ")]
+
+    pending = (("status", ("pending",)),)
+    assert notes(where=pending) == [SPLIT, PENDING]
+    assert notes(type=("task",), where=pending)[-1] == PENDING
+    assert notes(type=("plant",), where=pending) == [SPLIT]
+    assert notes(where=(("season", ("fall",)),)) == ["note: `season: fall` is deprecated, now `season: autumn`."]
+    assert notes(type=("plant",), has=("plant_status",)) == [
+        SPLIT, "note: `state` is deprecated, now `plant_status` on `plant`, `task_status` on `task`."]
+
+
+@pytest.mark.checks("query/split-page-note")
+def test_split_page():
+    """One page: the replacement on its own type, or on each when it has none."""
+    w = _garden_wiki()
+    assert [query.neighbourhood(w, w.at(slug).pages[0]).notes for slug in ("plant-old", "rule-old")] == [
+        (query.Note("old", "status", "plant_status"),),
+        (query.Note("split", "status", by_type=(("plant", "plant_status"), ("task", "task_status"))),)]
+
+
+@pytest.mark.checks("query/split-relation")
+def test_split_relation():
+    """Links under an old relation key are of the page's own type's relation."""
+    by = {"rule": "applies_to", "bed": "supersedes"}
+    model = dataclasses.replace(GARDEN_MODEL, deprecated={"of": ontology.Deprecated("of", "relation", by, 4, "r")})
+    w = _wiki(model, *((t, {"type": t, "of": ["[[x]]"]}) for t in ("rule", "bed", "plant")))
+    assert [[name for name, _ in query.neighbourhood(w, p).outgoing] for p in w.pages] == [
+        ["applies_to"], ["supersedes"], ["of"]]
+
+
+@pytest.mark.checks("query/format-2-loaded")
+def test_format_2_loaded(wiki, ask):
+    """From an ontology.md on disk: a stored any-of question, and the command line."""
+    write(wiki / "ontology.md", document(json.dumps(GARDEN)))
+    page(wiki, "plants/fern.md", "title: Fern", "type: plant", "plant_status: growing")
+    page(wiki, "tasks/dig.md", "title: Dig", "type: task", "status: open", "season:", "  - spring", "  - fall")
+    fern = "- [[fern]] (plant) wiki/plants/fern.md: Fern | plant_status: growing"
+    dig = "- [[dig]] (task) wiki/tasks/dig.md: Dig | status: open"
+    assert ask(wiki, "--cq", "unfinished").split("\n")[1:] == [
+        "note: `job` is deprecated, now `task`.", SPLIT, PENDING, fern, dig + " | season: spring, fall", ""]
+    assert ask(wiki, "--where", "status:growing", "status:open", "--type", "plant", "task").split("\n") == [
+        SPLIT, fern, dig, ""]
+    assert ask(wiki, "--where", "season:summer", "season:autumn").split("\n") == [
+        "note: `season: fall` is deprecated, now `season: autumn`.",
+        "- [[dig]] (task) wiki/tasks/dig.md: Dig | season: spring, fall", ""]
+
+
 @pytest.mark.checks("query/value-composed-and-live-field")
 def test_values():
     """A value matches in either Unicode form; its note names the live field."""
     w = _wiki(_model(state="status"), ("a", {"state": "pending", "role": "Mu\u0308ller"}))
-    assert _slugs(query.find(w, Conditions(None, (("role", "M\u00dcLLER"),), ()))) == ["a"]
-    assert query.find(w, Conditions(None, (("state", "open"),), ())).notes == (
+    assert _slugs(query.find(w, Conditions((), (("role", ("M\u00dcLLER",)),), ()))) == ["a"]
+    assert query.find(w, Conditions((), (("state", ("open",)),), ())).notes == (
         query.Note("old", "state", "status"), query.Note("old", "status: pending", "status: open"))
 
 
@@ -415,7 +517,7 @@ def test_index_and_log(wiki, ask):
 def test_control_characters(wiki, cli, ask):
     """A file name or a value never breaks a line or reaches a terminal as a control."""
     model = _wiki(MODEL, ("a\nb", {"type": "x", "title": "T\r\x1b[2J\u2028\x85"}))
-    lines = query_view.capped(query_view.found(query.find(model, Conditions("x", (), ()))))
+    lines = query_view.capped(query_view.found(query.find(model, Conditions(("x",), (), ()))))
     assert lines[1:] == ["- [[a\\nb]] (x) wiki/a\\nb.md: T\\r\\x1b[2J\\u2028\\x85"]
     assert query_view.duplicates("a\rb", model.pages).count("\n") == 1
     page(wiki, "topics/a.md", "title: A\x1b[31m", "type: topic")
@@ -503,7 +605,14 @@ def test_summary_unread(wiki, ask):
     ("where-no-value", ["--where", "status:"]), ("type-twice", ["--type", "offer", "--type", "topic"]),
     ("page-twice", ["--page", "a", "--page", "b"]), ("page-and-type", ["--page", "a", "--type", "offer"]),
     ("cq-and-page", ["--cq", "a", "--page", "b"]), ("summary-and-has", ["--summary", "--has", "role"]),
-    ("summary-value", ["--summary", "offer"])]])
+    ("summary-value", ["--summary", "offer"]),
+    ("where-unquoted-space", ["--where", "role:project", "manager"]),
+    ("where-two-fields", ["--where", "status:open", "role:x"]), ("where-second-empty", ["--where", "status:open", "status:"]),
+    ("where-field-not-repeated", ["--where", "status:open", ":dropped"]),
+    ("type-without-where", ["--type", "decision", "status:open"]),
+    ("type-twice-any-of", ["--type", "offer", "topic", "--type", "decision"]),
+    ("type-empty-word", ["--type", "offer", ""]), ("has-two", ["--has", "role", "about"]),
+    ("page-two-words", ["--page", "Jane", "Doe"]), ("cq-two", ["--cq", "a", "b"])]])
 def test_usage(args, typed, cli):
     r = cli("query", *args, cwd=typed)
     assert (r.rc, r.out, r.err) == (2, b"", USAGE)
@@ -515,6 +624,8 @@ def test_at_file(wiki, cli, ask):
     assert ask(wiki, "--page", "@work/q.txt") == "no page named 'Jane Doe (supplier) & co.'\n" + MAY_BE_JANE
     write(wiki / "work" / "w.txt", "role:sales contact\n")
     assert ask(wiki, "--where", "@work/w.txt").startswith("- [[jane-doe]] (person)")
+    write(wiki / "work" / "v.txt", "role:project manager\n")
+    assert ask(wiki, "--where", "@work/w.txt", "@work/v.txt").count("(person)") == 2
     write(wiki / "work" / "w.txt", "role\n")
     assert cli("query", "--where", "@work/w.txt", cwd=wiki).rc == 2
     assert refused(cli, wiki, "--page", "@../x") == (

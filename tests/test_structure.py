@@ -43,7 +43,7 @@ WC_ENTRY = "wiki_context"
 # Lowest first.
 LAYERS = {
     "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_check_view", "ontology_filters", "ontology_graph_model", "ontology_graph_view",
-             "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
+             "ontology_migrate_lines", "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
              "ontology_rules", "query_view", "wiki_check_model", "wiki_check_view", "wikitext"},
     "files": {"filelib"},
     "contract": {"contract"},
@@ -54,7 +54,7 @@ LAYERS = {
     "reader checks": {"reader_checks"},
     "commands": {"clone_state", "cloud_update", "copilot_allows", "decode_download", "expand_saved",
                  "file_snapshot", "install_source", "lint", "ocr", "ontology", "ontology_check", "ontology_graph",
-                 "ontology_migrate", "query", "save", "save_merge",
+                 "ontology_history", "ontology_migrate", "query", "save", "save_merge",
                  "session_start", "sources", "sync_status", "wiki_check", "wrapperlib"},
     "entry": {"wiki"},
 }
