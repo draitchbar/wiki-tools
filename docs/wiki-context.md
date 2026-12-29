@@ -9,7 +9,7 @@
 
 ## Set it up
 
-You need Python 3.11 or later, git 2.21 or later, a clone of wiki-tools and a clone of the team wiki.
+You need Python 3.11 or later, git 2.25 or later, a clone of wiki-tools and a clone of the team wiki.
 
 1. In a terminal of your own (not in a wiki session), run `setup`. On Windows:
 
@@ -17,7 +17,7 @@ You need Python 3.11 or later, git 2.21 or later, a clone of wiki-tools and a cl
    py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki/sources/wiki-context/wiki_context.py setup --wiki C:/wikis/team-wiki --repo example/shop
    ```
 
-   On Linux, start it with `python3` and use your own paths.
+   On Linux write `python3` instead of `py -3`, here and in the commands below, and use your own paths.
 
 2. `setup` **changes nothing**. It prints lines for your machine: run the ones for your client.
 
@@ -35,7 +35,7 @@ You need Python 3.11 or later, git 2.21 or later, a clone of wiki-tools and a cl
 
 `setup` needs `--wiki` and at least one `--repo`. `--ref` (which commit of the wiki to read, default `HEAD`) and `--cite-key` (the name in the `cite as:` line, default `team`) are optional. It exits with 1 when the wiki can't be read, and with 2 for a value it refuses.
 
-On Windows it refuses a value or a path that PowerShell, cmd and Git Bash don't read alike: one with `$`, `%`, `!`, a backtick or a double quote (also a curly one, a control character or a trailing `\`). This includes the path of your wiki-tools clone and of Python.
+On Windows it refuses a value or a path that PowerShell, cmd and Git Bash don't read alike: one with `$`, `%`, `!`, `^`, `|`, `<`, `>`, a backtick or a double quote (also a curly one, a control character or a trailing `\`). This includes the path of your wiki-tools clone and of Python. `&` is allowed, but when PowerShell starts a client that is a `.cmd` file, a value with `&` and no space breaks the line, visibly: run it from Git Bash or cmd then.
 
 ## `--repo`: where it answers
 
@@ -93,7 +93,7 @@ registrations: 2
   gh copilot "--" mcp remove wiki-context         # or: copilot mcp remove wiki-context
   ```
 
-  The log folder stays until you delete it.
+  The log folder (`~/.cache/wiki-context/`, or the folder `WIKI_CONTEXT_LOG` names) stays until you delete it.
 
 ## The call log
 
@@ -105,9 +105,9 @@ The server logs its calls so you can see whether agents use the wiki. The log st
 
 On Windows `~` is `USERPROFILE`. At 5 MB the file is renamed to `calls.jsonl.1`, replacing an older one.
 
-Each line is one event: a session started, a call, or a session ended. A call holds the time, the tool and its arguments (queries, and paths as you or the agent gave them, absolute ones too, cut if long), the repository's folder name, branch and commit, the wiki's commit, the pages returned and the outcome. **No page text.** A call refused outside `--repo` holds only the time and the tool. An `end` line can be missing: Copilot stops the server without telling it.
+Each line is one event: a session started, a call, or a session ended. A call holds the time, the tool and its arguments (queries, and paths as you or the agent gave them, absolute ones too, cut if long), the repository's folder name, branch and commit, the wiki's commit, the pages returned and the outcome. **No page text.** A call refused outside `--repo` holds only the time, the tool and that it was refused: no folder, branch or arguments. An `end` line can be missing: Copilot stops the server without telling it.
 
-`WIKI_CONTEXT_LOG` moves the log to another folder, or turns it off. It has to be in the server's environment (and in your terminal's, for `log-summary`). Whether each client hands your shell's variables on to the server has not been tried.
+`WIKI_CONTEXT_LOG` moves the log to another folder, or turns it off. It has to be in the server's environment (and in your terminal's, for `log-summary`). Both clients hand it on from the shell to a server registered for one session. When it names a folder, all wikis share it: `log-summary` shows them as one, named after the folder, and `--wiki` makes no difference.
 
 To sum it up:
 
@@ -122,7 +122,7 @@ It counts sessions, calls, tools, pages and errors, per wiki and, with `--by-bra
 - **Branches in worktrees.** The server keeps the folder it was started in. So a session that moves into a worktree after the server started, or a subagent with its own worktree, is expected to be logged under the first folder's branch. This follows from the design; it has not been verified by a run.
 - **One wiki per registration.** The name `wiki-context` is fixed. Two wikis whose folders have the same name share a log.
 - **Copilot CLI** doesn't show the model the server's short instruction to look before changing code, so it relies on the tool descriptions.
-- **Not yet tried:** a registration for every folder in either client, a second worktree, an unrelated folder, and either client on Linux.
+- **Not yet tried:** a registration for every folder in either client, Copilot CLI in a second worktree or an unrelated folder, either client on Linux, and a session that moves into a worktree after it started.
 
 ## Fixed formats
 
