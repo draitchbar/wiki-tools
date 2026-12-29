@@ -45,7 +45,7 @@ E_NO_WIKI_AT = "no wiki/ folder at {sha12} in {name}"  # a commit other than the
 E_GIT = "git {sub} failed (exit {code})"
 E_GIT_SLOW = "git {sub} took over {timeout} s"
 E_GIT_START = "git {sub} could not be started"
-E_GIT_OLD = "git 2.21 or later is needed: update git"
+E_GIT_OLD = "git 2.25 or later is needed: update git"
 E_GIT_ODD = "git {sub} gave output this server can't read"
 E_MISSING = "blob {obj12} of {path} is missing from this clone (a partial clone?)"
 
@@ -57,7 +57,7 @@ NOT_STARTED = 127  # Ran.code when git could not be started, or its output not c
 
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_DATE = "%cs"  # since git 2.21; an older git prints it as it stands
+_DATE = "%cs"  # since git 2.25; an older git prints it as it stands
 _FIELD = "%H%x00" + _DATE
 # A local copy of wiki_settings.clean_env's rule (this server never imports the core).
 _KEEP_GIT = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")

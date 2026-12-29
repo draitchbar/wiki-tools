@@ -413,10 +413,10 @@ def test_run_output_not_collected(monkeypatch):
 
 @pytest.mark.checks("wc-git/failure-old-git")
 def test_old_git(monkeypatch):
-    """git before 2.21 doesn't know %cs and prints it as it stands."""
+    """git before 2.25 doesn't know %cs and prints it as it stands."""
     monkeypatch.setattr(wc_git, "run", lambda argv, data=None: wc_git.Ran(0, b"c3" * 20 + b"\0%cs\n", b""))
     c = wc_git.Clone(wc_pages.Config(folder="/srv/wikis/" + WIKI_NAME), "git")
-    assert c.resolve("HEAD") == wc_pages.ToolError("git 2.21 or later is needed: update git")
+    assert c.resolve("HEAD") == wc_pages.ToolError("git 2.25 or later is needed: update git")
 
 
 @pytest.mark.checks("wc-git/failure-git-not-started")
