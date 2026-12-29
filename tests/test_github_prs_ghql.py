@@ -1,4 +1,4 @@
-"""github-prs' ghql.py: the four queries are reads, `call` starts gh one way
+"""github-prs' ghql.py: the queries are reads, `call` starts gh one way
 only, and what it makes of gh's replies. In-process, with wrapperlib's `run`,
 `tool` and `pick_account` replaced: no gh is ever started
 (test_github_prs_process.py has the process boundary)."""
@@ -11,11 +11,11 @@ import wrapperlib
 from wrapperlib import Refused
 
 from conftest import PLUGIN
-from github_prs_story import OID, PATH
+from github_prs_story import OID, PATH, nodes, pull
 from test_github_prs import case, ghql, merged
 
 GH = ghql.Gh("/fake/gh", {"GH_TOKEN": "fake-token"})
-QUERIES = {"PULL": ghql.PULL, "BLOBS": ghql.BLOBS, "LIST": ghql.LIST, "REPO": ghql.REPO}
+QUERIES = {"PULL": ghql.PULL, "THREADS": ghql.THREADS, "BLOBS": ghql.BLOBS, "LIST": ghql.LIST, "REPO": ghql.REPO}
 
 
 class FakeRun:
@@ -76,10 +76,13 @@ def test_every_read_uses_the_constant_arguments(run):
 def test_the_variables_are_those_the_query_declares(name, run):
     run.answers({"pullRequest": None, "b0": None, "pullRequests": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
                  "isPrivate": True, "viewerPermission": "READ", "defaultBranchRef": None})
-    {"REPO": lambda: ghql.repository(GH, "a/b"), "PULL": lambda: ghql.pull(GH, "a/b", 1),
+    if name == "THREADS":
+        run.answers({"pullRequest": pull(reviewThreads={**nodes([]), "pageInfo": {"hasNextPage": True, "endCursor": "c"}})})
+    {"REPO": lambda: ghql.repository(GH, "a/b"), "THREADS": lambda: ghql.pull(GH, "a/b", 1), "PULL": lambda: ghql.pull(GH, "a/b", 1),
      "BLOBS": lambda: ghql.blobs(GH, "a/b", [f"{OID}:x"]), "LIST": lambda: ghql.merged_page(GH, "a/b", "m", "")}[name]()
+    sent = {s["query"]: s["variables"] for s in (json.loads(c[2]) for c in run.calls)}
     declared = re.findall(r"\$(\w+):", QUERIES[name].split("{", 1)[0])
-    assert sorted(json.loads(run.calls[0][2])["variables"]) == sorted(declared)
+    assert sorted(sent[QUERIES[name]]) == sorted(declared)
 
 
 # --- replies ------------------------------------------------------------------------------
@@ -141,6 +144,8 @@ def test_a_reply_without_a_file_asked_for(run):
 
 @pytest.mark.parametrize("read, repository", [
     case("form-no-pull", lambda: ghql.pull(GH, "a/b", 1), {}),
+    case("form-no-thread-page-info", lambda: ghql.pull(GH, "a/b", 1),
+         {"pullRequest": pull(reviewThreads={"totalCount": 101, "nodes": []})}),
     case("form-no-visibility", lambda: ghql.repository(GH, "a/b"), {"viewerPermission": "READ"}),
     case("form-branch", lambda: ghql.repository(GH, "a/b"), {"isPrivate": True, "defaultBranchRef": {}}),
     case("form-blob-lacks-cut", lambda: ghql.blobs(GH, "a/b", [f"{OID}:x"]), {"b0": {"text": "x"}}),

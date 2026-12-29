@@ -554,12 +554,11 @@ def test_refs_from_every_text_before_the_cut():
 @pytest.mark.checks("github-prs-record/middle-cut")
 def test_middle_cut():
     exact, long = "a" * 750 + "b" * 750, "a" * 750 + "xyz" + "b" * 749 + "!"
-    lines = said(comment(DEV, exact), comment(DEV, long), body="c" * 3000 + "wxyz" + "d" * 3000)
+    lines = said(comment(DEV, exact), comment(DEV, long), body="c" * 60_000)
     assert f"  [author, team] {exact}" in lines
     at = lines.index("    [3 characters cut]")
     assert lines[at - 1:at + 2] == ["  [author, team] " + "a" * 750, "    [3 characters cut]", "    | " + "b" * 749 + "!"]
-    at = lines.index("  [4 characters cut]")
-    assert lines[at - 1:at + 2] == ["  | " + "c" * 3000, "  [4 characters cut]", "  | " + "d" * 3000]
+    assert "  | " + "c" * 60_000 in lines  # a description is never cut
 
 
 @pytest.mark.checks("github-prs-record/true-totals")

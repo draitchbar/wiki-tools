@@ -1,4 +1,4 @@
-"""ghql.py: the one way the github-prs wrapper reaches GitHub: four constant
+"""ghql.py: the one way the github-prs wrapper reaches GitHub: five constant
 GraphQL queries through `gh api graphql`. A sibling module of the type's
 folder, imported by prs.py, never run.
 
@@ -21,6 +21,7 @@ from wrapperlib import Refused
 TIMEOUT = 90  # seconds a call may take: under a client's 2-minute tool limit
 ARGUMENTS = ("api", "graphql", "--hostname", "github.com", "--input", "-")
 BATCH = 10  # the BLOBS query's expressions
+THREAD_PAGES = 5  # of 100 threads each, PULL's included
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 _HELP_WANTS = {("api",): ("--hostname", "--input"), ("auth", "token"): ("--hostname", "--user")}
@@ -28,6 +29,12 @@ _PAGE_CURSOR = re.compile(r"[!-~]{1,500}")
 _BLOB_EXPR = re.compile(r"[0-9a-f]{40}:.+", re.DOTALL)
 _SHOWN_MAX = 300  # characters of gh's message
 
+_THREADS_READ = """{totalCount pageInfo{hasNextPage endCursor}
+  nodes{isResolved isOutdated resolutionReason path diffSide resolvedBy{login}
+   comments(first:50){totalCount nodes{body publishedAt lastEditedAt originalCommit{oid} originalLine originalStartLine
+     pullRequestReview{state} author{login __typename}}}}}
+}}}
+"""
 PULL = """\
 query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
  number title body lastEditedAt mergedAt baseRefName headRefName headRefOid author{login __typename}
@@ -35,11 +42,10 @@ query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(nu
  files(first:100){totalCount nodes{path changeType}}
  reviews(last:50){totalCount nodes{state body submittedAt lastEditedAt author{login __typename}}}
  comments(last:50){totalCount nodes{body createdAt lastEditedAt author{login __typename}}}
- reviewThreads(first:100){totalCount nodes{isResolved isOutdated resolutionReason path diffSide resolvedBy{login}
-   comments(first:50){totalCount nodes{body publishedAt lastEditedAt originalCommit{oid} originalLine originalStartLine
-     pullRequestReview{state} author{login __typename}}}}}
-}}}
-"""
+ reviewThreads(first:100)""" + _THREADS_READ
+THREADS = """\
+query($o:String!,$r:String!,$n:Int!,$a:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
+ reviewThreads(first:100,after:$a)""" + _THREADS_READ
 BLOBS = """\
 query($o:String!,$r:String!,$e0:String!,$e1:String!,$e2:String!,$e3:String!,$e4:String!,$e5:String!,$e6:String!,$e7:String!,$e8:String!,$e9:String!){
  repository(owner:$o,name:$r){
@@ -90,16 +96,19 @@ _LINE_COMMENT = {**_SAID, "publishedAt": Maybe(str), "originalCommit": Maybe({"o
                  "originalStartLine": Maybe(int), "pullRequestReview": Maybe({"state": Maybe(str)})}
 _THREAD = {"isResolved": bool, "isOutdated": bool, "resolutionReason": Maybe(str), "path": str, "diffSide": Maybe(str),
            "resolvedBy": Maybe({"login": str}), "comments": _connection(_LINE_COMMENT)}
+_PAGE_INFO = {"hasNextPage": bool, "endCursor": Maybe(str)}
+_THREADS = {**_connection(_THREAD), "pageInfo": _PAGE_INFO}
+_THREADS_FORM = {"pullRequest": {"reviewThreads": _THREADS}}
 _PULL_FORM = {"pullRequest": Maybe({
     **_SAID, "number": int, "title": str, "mergedAt": Maybe(str), "baseRefName": str, "headRefName": Maybe(str),
     "headRefOid": str, "closingIssuesReferences": Maybe(_connection({"number": int})),
     "files": Maybe(_connection({"path": str})),
     "reviews": Maybe(_connection({**_SAID, "state": Maybe(str), "submittedAt": Maybe(str)})),
     "comments": Maybe(_connection({**_SAID, "createdAt": Maybe(str)})),
-    "reviewThreads": Maybe(_connection(_THREAD))})}
+    "reviewThreads": Maybe(_THREADS)})}
 _BLOB = Maybe({"text": Maybe(str), "isTruncated": Maybe(bool)})
 _LIST_FORM = {"pullRequests": {
-    "pageInfo": {"hasNextPage": bool, "endCursor": Maybe(str)},
+    "pageInfo": _PAGE_INFO,
     "nodes": [Maybe({"number": int, "title": str, "mergedAt": Maybe(str), "updatedAt": Maybe(str), "author": _AUTHOR})]}}
 _REPO_FORM = {"isPrivate": bool, "viewerPermission": Maybe(str), "defaultBranchRef": Maybe({"name": str})}
 
@@ -217,12 +226,12 @@ def _object(parent: Node, name: str) -> Node:
 
 
 def call(gh: Gh, query: str, variables: Node) -> Node:
-    """The reply's `repository` object to one of the four queries."""
+    """The reply's `repository` object to one of the five queries."""
     body = json.dumps({"query": query, "variables": variables}).encode("ascii")
     return _repository_in(*wrapperlib.run([gh.exe, *ARGUMENTS], gh.env, body, timeout=TIMEOUT))
 
 
-# --- the four reads ----------------------------------------------------------------
+# --- the reads ---------------------------------------------------------------------
 
 def _named(repo: str) -> Node:
     owner, name = repo.split("/")
@@ -236,10 +245,35 @@ def repository(gh: Gh, repo: str) -> Repository:
                       found.get("viewerPermission") in ("ADMIN", "MAINTAIN", "WRITE"))
 
 
+def _next_page(info: Node) -> str:
+    """The cursor to ask the next page with, "" on the last page."""
+    cursor = (info["endCursor"] or "") if info["hasNextPage"] else ""
+    if info["hasNextPage"] and not _PAGE_CURSOR.fullmatch(cursor):
+        raise Refused("GitHub's reply has no usable cursor for the next page.")
+    return cursor
+
+
+def _all_threads(gh: Gh, asked: Node, threads: Node) -> Node:
+    """The pull request's threads, `threads` being the first page, up to
+    THREAD_PAGES pages; `totalCount` still tells of any past that."""
+    nodes, after = list(threads["nodes"] or []), _next_page(threads["pageInfo"])
+    for _ in range(THREAD_PAGES - 1):
+        if not after:
+            break
+        page = _formed(call(gh, THREADS, {**asked, "a": after}), _THREADS_FORM)["pullRequest"]["reviewThreads"]
+        nodes += page["nodes"] or []
+        after = _next_page(page["pageInfo"])
+    return {**threads, "nodes": nodes}
+
+
 def pull(gh: Gh, repo: str, number: int) -> Node | None:
-    """The `pullRequest` object, None when the number is no pull request."""
-    found: Node | None = _formed(call(gh, PULL, {**_named(repo), "n": number}), _PULL_FORM)["pullRequest"]
-    return found
+    """The `pullRequest` object with its threads from every page, None when
+    the number is no pull request."""
+    asked = {**_named(repo), "n": number}
+    found: Node | None = _formed(call(gh, PULL, asked), _PULL_FORM)["pullRequest"]
+    if not found or not found["reviewThreads"]:
+        return found
+    return {**found, "reviewThreads": _all_threads(gh, asked, found["reviewThreads"])}
 
 
 def blobs(gh: Gh, repo: str, exprs: list[str]) -> dict[str, Node | None]:
@@ -274,8 +308,5 @@ def _merged(node: Node | None) -> Merged:
 def merged_page(gh: Gh, repo: str, base: str, after: str) -> Page:
     """One page of the pull requests merged into `base`, newest update first."""
     found = _formed(call(gh, LIST, {**_named(repo), "b": base, "a": after or None}), _LIST_FORM)["pullRequests"]
-    info = found["pageInfo"]
-    cursor = (info.get("endCursor") or "") if info["hasNextPage"] else ""
-    if info["hasNextPage"] and not _PAGE_CURSOR.fullmatch(cursor):
-        raise Refused("GitHub's reply has no usable cursor for the next page.")
-    return Page([_merged(n) for n in found["nodes"]], cursor)
+    following = _next_page(found["pageInfo"])
+    return Page([_merged(n) for n in found["nodes"]], following)

@@ -24,7 +24,8 @@ def user(login):
 
 
 def nodes(items, total=None):
-    return {"totalCount": len(items) if total is None else total, "nodes": list(items)}
+    return {"totalCount": len(items) if total is None else total, "nodes": list(items),
+            "pageInfo": {"hasNextPage": False, "endCursor": None}}
 
 
 def line_comment(who, body, line=42, start=None, at=BEFORE, edited=None, oid=OID, state="COMMENTED"):

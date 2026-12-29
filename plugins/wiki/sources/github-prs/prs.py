@@ -14,7 +14,7 @@ sibling modules from its own folder. A bare `--` argument is ignored anywhere.
 - The team filter and the hold-out (`merged_before`) hold in `list` and again
   in `fetch`; `resolve` checks the hold-out only. A refusal names the rule,
   never the pull request's title or an account the instance file doesn't name.
-- ghql.py is the only way to GitHub: four fixed queries.
+- ghql.py is the only way to GitHub: five fixed queries.
 - What is printed is made by record.py and record_view.py: roles, no logins.
 - `fetch` prints or writes nothing until all of it is read. A record over
   RECORD_MAX goes to the source's cache folder; its path and an outline are
@@ -222,7 +222,7 @@ def op_check(source: Source) -> int:
         f"hold-out: nothing merged, written or edited on or after {source.cutoff} (UTC)")
     if repo.can_push:
         out("warning: this account can push to the repository; read-only rests on this wrapper, which sends only "
-            "its four fixed queries.")
+            "its five fixed queries.")
     return 0
 
 
