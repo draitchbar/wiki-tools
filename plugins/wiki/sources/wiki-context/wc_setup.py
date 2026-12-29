@@ -11,6 +11,7 @@ command and arguments of the entry wiki-context.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -34,8 +35,11 @@ E_CHARACTER = "{what} has the character {character}, which PowerShell, cmd and G
 
 _NEW_ENOUGH = "import sys; sys.exit(sys.version_info < (3, 11))"
 _BARE = re.compile(r"[A-Za-z0-9_./:=+-][A-Za-z0-9_./:=@+-]*")
-# PowerShell takes the curly double quotes for plain ones.
-_UNWRITABLE = re.compile('["$`%!\u201c\u201d\u201e\x00-\x1f\x7f-\x9f\u2028\u2029]|\\\\\\Z')
+# PowerShell takes the curly double quotes for plain ones. It also drops the
+# quotes of a word without a space when it starts a .cmd, and cmd then reads
+# ^ | < > and & itself. & stays allowed: folders have it (R&D), and there the
+# line fails with an error instead of passing another value.
+_UNWRITABLE = re.compile('["$`%!^|<>\u201c\u201d\u201e\x00-\x1f\x7f-\x9f\u2028\u2029]|\\\\\\Z')
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,11 @@ class Registration:
     args: tuple[str, ...]
 
 
+def with_slashes(path: str, windows: bool) -> str:
+    """path with forward slashes; elsewhere a backslash is part of a name."""
+    return path.replace("\\", "/") if windows else path
+
+
 # --- setup ---------------------------------------------------------------------------------
 
 def usable(words: tuple[str, ...]) -> bool:
@@ -68,7 +77,7 @@ def python(windows: bool, usable: Callable[[tuple[str, ...]], bool], executable:
     named = ("py", "-3") if windows else ("python3",)
     if usable(named):
         return named
-    return (executable.replace("\\", "/") if windows else executable,)
+    return (with_slashes(executable, windows),)
 
 
 def _ref_option(setup: Setup) -> tuple[str, ...]:
@@ -147,7 +156,7 @@ def text(plan: Plan, windows: bool) -> str:
         f"  {line(('copilot', *copilot), windows)}",
         "  If you start it as `gh copilot`:",
         f"  {line(('gh', 'copilot', '--', *copilot), windows)}",
-        "Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config @<file>`:",
+        'Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config "@<file>"`:',
         f"  {json.dumps({'mcpServers': {NAME: entry}})}",
         "",
         "A name that is already there is refused. Remove it first:",
@@ -179,6 +188,22 @@ def read_config(path: str) -> bytes | None:
         return b"{}"
     except OSError:
         return None
+
+
+def there(path: str) -> bool:
+    """Whether path exists; a name the system can't look up (a NUL in it) doesn't."""
+    try:
+        return os.path.exists(path)
+    except (OSError, ValueError):
+        return False
+
+
+def on_path(name: str) -> bool:
+    """Whether the program name is on PATH; one that can't be looked up isn't."""
+    try:
+        return wc_git.tool_path(name) is not None
+    except (OSError, ValueError):
+        return False
 
 
 def _object(value: object) -> Mapping[str, object]:

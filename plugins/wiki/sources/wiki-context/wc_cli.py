@@ -44,7 +44,8 @@ OPTIONS = {
     "log-summary": {"--wiki": ONCE, "--since": ONCE, "--by-branch": FLAG},
 }
 REQUIRED = {"setup": ("--wiki", "--repo"), "check": ("--wiki",)}
-SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), wc_setup.ENTRY).replace("\\", "/")
+WINDOWS = sys.platform == "win32"
+SCRIPT = wc_setup.with_slashes(os.path.join(os.path.dirname(os.path.realpath(__file__)), wc_setup.ENTRY), WINDOWS)
 
 LOG_OFF = f"the call log is off ({wc_log.ENV}={wc_log.OFF})\n"
 NO_LOG = "no call log: {why}\n"
@@ -117,7 +118,7 @@ def _folder(options: Options) -> str:
     when the working folder is gone."""
     given = _value(options, "--wiki")
     try:
-        return os.path.abspath(given).replace("\\", "/") if given else ""
+        return wc_setup.with_slashes(os.path.abspath(given), WINDOWS) if given else ""
     except OSError:
         return given
 
@@ -167,26 +168,25 @@ def _report(config: Config) -> CheckReport | ToolError:
 
 
 def op_setup(options: Options) -> int:
-    windows = sys.platform == "win32"
     setup = _setup(options)
-    python = wc_setup.python(windows, wc_setup.usable, sys.executable)
-    if refusal := wc_setup.refusal(setup, SCRIPT, python, windows):
+    python = wc_setup.python(WINDOWS, wc_setup.usable, sys.executable)
+    if refusal := wc_setup.refusal(setup, SCRIPT, python, WINDOWS):
         emit(sys.stderr, f"{NAME}: {refusal}\n")
         return 2
     report = _report(Config(folder=setup.wiki, ref=setup.ref))
     if isinstance(report, ToolError):
         emit(sys.stderr, error_text(report))
         return 1
-    emit(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, report.commit), windows))
+    emit(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, report.commit), WINDOWS))
     return 0
 
 
 def _registrations(env: Mapping[str, str]) -> str:
     configs = [(client, wc_setup.read_config(path))
-               for client, path in wc_setup.config_files(env, windows=sys.platform == "win32")]
+               for client, path in wc_setup.config_files(env, WINDOWS)]
     return wc_setup.registrations(
         [(client, None if data is None else wc_setup.found(client, data)) for client, data in configs],
-        there=os.path.exists, on_path=lambda name: wc_git.tool_path(name) is not None)
+        wc_setup.there, wc_setup.on_path)
 
 
 def op_check(options: Options) -> int:

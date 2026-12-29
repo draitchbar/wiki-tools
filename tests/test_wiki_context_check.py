@@ -85,13 +85,15 @@ def test_check_registrations(built_wiki, home):  # noqa: F811
     write(Path(home["HOME"], ".claude.json"), json.dumps({
         "mcpServers": {"tickets": other, "wiki-context": server("-I", script, "serve", "--wiki", folder)},
         "projects": {"/srv/" + secret: {"mcpServers": {
-            "wiki-context": server("-I", script, "serve", "--wiki", folder + "-old", "--cite-key", secret)}}}}))
+            "wiki-context": server("-I", script, "serve", "--wiki", folder + "-old", "--cite-key", secret)}},
+            "/srv/odd": {"mcpServers": {"wiki-context": {"command": "p\0y", "args": [script]}}}}}))
     write(Path(home["HOME"], "copilot", "mcp-config.json"), '{"mcpServers": {"%s"' % secret)
     r = check("--wiki", folder, env={"COPILOT_HOME": posix(Path(home["HOME"], "copilot"))})
     assert (r.rc, r.err) == (0, b""), r
     assert text(built_wiki, r.out).splitlines()[12:] == [
-        "registrations: 2", "  Claude Code (user): ok",
+        "registrations: 3", "  Claude Code (user): ok",
         "  Claude Code (one folder): stale: @WIKI@-old is not there; run setup again",
+        "  Claude Code (one folder): stale: p\\x00y is not there; run setup again",
         "  Copilot CLI: its settings file can't be read"]
     assert secret.encode() not in r.merged
 

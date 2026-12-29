@@ -7,6 +7,7 @@ import importlib
 import json
 import shutil
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -35,6 +36,13 @@ def home(tmp_path, monkeypatch):
     return folder
 
 
+@pytest.mark.checks("wiki-context/with-slashes")
+def test_with_slashes():
+    """Elsewhere a backslash is part of a folder's name."""
+    assert wc_setup.with_slashes("C:\\wikis\\team", windows=True) == "C:/wikis/team"
+    assert wc_setup.with_slashes("/srv/a\\b", windows=False) == "/srv/a\\b"
+
+
 # --- the lines -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("word,windows,elsewhere", [
@@ -44,7 +52,7 @@ def home(tmp_path, monkeypatch):
     p("line-space", "C:/team wiki", '"C:/team wiki"', "'C:/team wiki'"),
     p("line-at", "@x", '"@x"', "@x"),
     p("line-signs", "a&(b),c;d'e", '"a&(b),c;d\'e"', "'a&(b),c;d'\"'\"'e'"),
-    p("line-ref", "HEAD~1^2", '"HEAD~1^2"', "'HEAD~1^2'"),
+    p("line-ref", "HEAD~1^2", None, "'HEAD~1^2'"),
     p("line-not-ascii", "Størrelser", '"Størrelser"', "'Størrelser'"),
     p("line-dollar", "a$b", None, "'a$b'"),
 ])
@@ -55,11 +63,13 @@ def test_line(word, windows, elsewhere):
 
 
 @pytest.mark.parametrize("value,want", [
-    p("unwritable-none", "C:/a (b) & c's, d;e/~^#{x}|<æ>\\y", ""),
+    p("unwritable-none", "C:/a (b) & c's, d;e/~#{x}æ\\y", ""),
     p("unwritable-quote", 'a"$', '"'), p("unwritable-dollar", "a$b%", "$"), p("unwritable-backtick", "a`b", "`"),
     p("unwritable-percent", "%TEMP%", "%"), p("unwritable-exclamation", "a!", "!"),
     p("unwritable-curly-open", "a\u201cb", "\u201c"), p("unwritable-curly-close", "a\u201db", "\u201d"),
     p("unwritable-curly-low", "a\u201eb", "\u201e"), p("unwritable-control", "a\tb", "\t"),
+    p("unwritable-caret", "HEAD~1^2", "^"), p("unwritable-pipe", "a|b", "|"),
+    p("unwritable-less", "a<b", "<"), p("unwritable-greater", "a>b", ">"),
     p("unwritable-newline", "a\n", "\n"), p("unwritable-last-backslash", "a\\b\\", "\\"),
 ])
 def test_unwritable(value, want):
@@ -112,7 +122,7 @@ Copilot CLI, in every folder (PowerShell, cmd or Git Bash):
   copilot mcp add wiki-context "--" @SERVER@
   If you start it as `gh copilot`:
   gh copilot "--" mcp add wiki-context "--" @SERVER@
-Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config @<file>`:
+Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config "@<file>"`:
   {"mcpServers": {"wiki-context": {"type": "local", "command": "py", "args": ["-3", "-I", "-S", "-X", "utf8", \
 "C:/src/wiki-tools/wiki_context.py", "serve", "--wiki", "C:/wikis/team wiki", "--repo", "example/shop"], "tools": ["*"]}}}
 
@@ -138,7 +148,7 @@ Copilot CLI, in every folder:
   copilot mcp add wiki-context -- @SERVER@
   If you start it as `gh copilot`:
   gh copilot -- mcp add wiki-context -- @SERVER@
-Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config @<file>`:
+Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config "@<file>"`:
   {"mcpServers": {"wiki-context": {"type": "local", "command": "python3", "args": ["-I", "-S", "-X", "utf8", \
 "/opt/wiki_context.py", "serve", "--wiki", "/srv/team wiki", "--repo", "example/shop", "--repo", "till", \
 "--ref", "origin/main", "--cite-key", "shop"], "tools": ["*"]}}}
@@ -190,6 +200,7 @@ CITE_KEY = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
     p("refusal-repo-no-name-one-line", {"repos": ("\n",)}, '--repo "\\x0a" names no repository',
       '--repo "\\x0a" names no repository'),
     p("refusal-ref", {"ref": "a\tb"}, unlike("--ref", "\\x09"), ""),
+    p("refusal-ref-caret", {"ref": "HEAD~1^2"}, unlike("--ref", "^"), ""),
     p("refusal-cite-key", {"cite_key": "a b"}, CITE_KEY, CITE_KEY),
     p("refusal-script", {"script": "C:/50%/wiki_context.py"},
       unlike("the path of wiki_context.py", "%", "use a clone in another folder"), ""),
@@ -267,18 +278,22 @@ NAMED = ("py", "-3") if IS_WIN else ("python3",)
 AWKWARD = wc_serve.Setup(
     "C:/wikis/a (b) & c's, d;e/team wiki æ" if IS_WIN else "/srv/a$b `c` \"d\" 'e' %f! \\g/team wiki æ",
     "v1.10~1", "team-2", ("example/shop", "git@git.example.com:example/shop.git", "my project/_git/shop", "@x"))
-SERVER = [*NAMED, "-I", "-S", "-X", "utf8", SCRIPT, "serve", "--wiki", AWKWARD.wiki, "--repo", "example/shop",
-          "--repo", "git@git.example.com:example/shop.git", "--repo", "my project/_git/shop", "--repo", "@x",
-          "--ref", "v1.10~1", "--cite-key", "team-2"]
-ARRIVED = [
-    ["claude", "mcp", "add", "--scope", "user", "wiki-context", "--", *SERVER],
-    ["claude", "mcp", "add", "--scope", "local", "wiki-context", "--", *SERVER],
-    ["copilot", "mcp", "add", "wiki-context", "--", *SERVER],
-    ["gh", "copilot", "--", "mcp", "add", "wiki-context", "--", *SERVER],
-    ["claude", "mcp", "remove", "--scope", "user", "wiki-context"],
-    ["copilot", "mcp", "remove", "wiki-context"],
-    [*NAMED, "-I", "-S", "-X", "utf8", SCRIPT, "check", "--wiki", AWKWARD.wiki, "--ref", "v1.10~1"],
-]
+
+
+def meant(wiki):
+    """The words of each line setup prints for AWKWARD with this wiki."""
+    server = [*NAMED, "-I", "-S", "-X", "utf8", SCRIPT, "serve", "--wiki", wiki, "--repo", "example/shop",
+              "--repo", "git@git.example.com:example/shop.git", "--repo", "my project/_git/shop", "--repo", "@x",
+              "--ref", "v1.10~1", "--cite-key", "team-2"]
+    return [
+        ["claude", "mcp", "add", "--scope", "user", "wiki-context", "--", *server],
+        ["claude", "mcp", "add", "--scope", "local", "wiki-context", "--", *server],
+        ["copilot", "mcp", "add", "wiki-context", "--", *server],
+        ["gh", "copilot", "--", "mcp", "add", "wiki-context", "--", *server],
+        ["claude", "mcp", "remove", "--scope", "user", "wiki-context"],
+        ["copilot", "mcp", "remove", "wiki-context"],
+        [*NAMED, "-I", "-S", "-X", "utf8", SCRIPT, "check", "--wiki", wiki, "--ref", "v1.10~1"],
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -311,7 +326,7 @@ def _start(shell, file, body):
         return ["bash", posix(write(file, body))], b""
     if shell == "cmd":  # typed, as the user does: a batch file reads % its own way
         exe = shutil.which("cmd")
-        return exe and ([exe, "/d", "/q"], body.replace("\n", "\r\n").encode("oem"))
+        return exe and ([exe, "/d", "/q"], body.replace("\n", "\r\n").encode("ascii"))
     return _powershell(shell, file, body)
 
 
@@ -326,11 +341,13 @@ def on_windows(*marks):
     p("setup-lines-cmd", "cmd", marks=on_windows(pytest.mark.e2e_only("another shell"))),
 ])
 def test_lines_in_shells(shell, run, base_env, stand_ins, tmp_path):
-    """Every line setup prints, run as printed, brings the clients the words meant."""
-    said = wc_setup.text(wc_setup.Plan(NAMED, SCRIPT, AWKWARD, COMMIT), windows=IS_WIN)
+    """Every line setup prints, run as printed, brings the clients the words meant.
+    cmd reads what is typed in the machine's code page, which may lack æ."""
+    given = replace(AWKWARD, wiki=AWKWARD.wiki.replace("æ", "ae")) if shell == "cmd" else AWKWARD
+    said = wc_setup.text(wc_setup.Plan(NAMED, SCRIPT, given, COMMIT), windows=IS_WIN)
     names = (*CLIENTS, NAMED[0])
     lines = [ln.strip() for ln in said.splitlines() if ln.startswith("  ") and ln.split()[0] in names]
-    assert len(lines) == len(ARRIVED)
+    assert len(lines) == len(meant(given.wiki))
     started = _start(shell, tmp_path / ("lines.sh" if shell == "bash" else "lines.ps1"), "\n".join(lines) + "\n")
     if started is None:
         pytest.skip(f"{shell} is not installed")
@@ -339,7 +356,7 @@ def test_lines_in_shells(shell, run, base_env, stand_ins, tmp_path):
     path = f"{stand_ins}{';' if IS_WIN else ':'}{base_env['PATH']}"
     r = run(argv, env={"ARGV_FILE": str(arrived), "PATH": path}, input=typed)
     assert arrived.exists(), r
-    assert [json.loads(ln) for ln in arrived.read_text(encoding="utf-8").splitlines()] == ARRIVED, r
+    assert [json.loads(ln) for ln in arrived.read_text(encoding="utf-8").splitlines()] == meant(given.wiki), r
 
 
 # --- check's registrations -----------------------------------------------------------------
@@ -435,6 +452,19 @@ SERVE = ("-I", "/clone/wiki_context.py", "serve")
 def test_problem(command, want):
     there = {"/bin/python3", "/clone/wiki_context.py", "/wikis/team"}
     assert wc_setup.problem(reg(*command), there.__contains__, {"py"}.__contains__) == want
+
+
+@pytest.mark.checks("wiki-context/registrations-real-lookups")
+def test_registrations_real_lookups():
+    """Whatever a registration names, looking it up never raises."""
+    python, script = posix(sys.executable), posix(WC / "wiki_context.py")
+    for odd in ("a\0b", "a\ud800b", "x" * 40000):
+        regs = (reg(odd, script, "--wiki", posix(WC)), reg(f"/{odd}", script, "--wiki", posix(WC)),
+                reg(python, f"/{odd}/wiki_context.py", "--wiki", posix(WC)), reg(python, script, "--wiki", f"/{odd}"),
+                reg(python, script, "--wiki", posix(WC)))
+        lines = wc_setup.registrations([("Claude Code", regs)], wc_setup.there, wc_setup.on_path).splitlines()
+        assert [ln.endswith(" is not there; run setup again") for ln in lines[1:]] == [True] * 4 + [False]
+        assert lines[-1] == "  Claude Code (user): ok"
 
 
 @pytest.mark.checks("wiki-context/registrations")
