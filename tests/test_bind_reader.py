@@ -294,7 +294,7 @@ def test_skill_nothing_to_change():
     for part in ("hand over no draft and no install", "go on with step 5", "ask whether to run the tests again",
                  "Give a commit line only if a file changed"):
         assert part in said
-    assert text.index("**Nothing to change.**") < text.index("Wait until the user says the file is installed")
+    assert text.index("**Nothing to change.**") < text.index("With a draft handed over, wait until the user says")
 
 
 @pytest.mark.checks("bind-reader/uneven-group")
