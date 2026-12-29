@@ -2,8 +2,8 @@
 
 Whether it is one that --repo names (segments, matches), and what the call
 log and absolute file arguments need of it: its folder name, branch, HEAD and
-work trees. Read through wc_git.run with rev-parse, config --get and worktree
-list only: never a command that reads the index (status, diff, ls-files),
+work trees. Read through wc_git.run with rev-parse, config --get-all and
+worktree list only: never a command that reads the index (status, diff, ls-files),
 which the repository's own settings can make start a program. The origin's
 URL may hold a password: only its segments leave find.
 """
@@ -89,21 +89,22 @@ def find(git: str, cwd: str) -> Place | ToolError | None:
     top, _, common = _text(ran).rpartition("\n")
     if ran.code != 0 or not top:
         return None
-    origin = _git(git, top, "config", "--get", "remote.origin.url")
+    origin = _git(git, top, "config", "--get-all", "remote.origin.url")
     if origin.code in (wc_git.TIMED_OUT, wc_git.NOT_STARTED):
         return wc_git.git_error("config", origin)
+    url = _text(origin).partition("\n")[0] if origin.code == 0 else ""  # of several, git fetches from the first
     # git prints the common folder relative to cwd, with its links resolved.
     common_dir = os.path.normpath(os.path.join(os.path.realpath(cwd), common))
-    return Place(top.replace("\\", "/"), folder_name(common_dir), segments(_text(origin)) if origin.code == 0 else ())
+    return Place(top.replace("\\", "/"), folder_name(common_dir), segments(url))
 
 
 def head(git: str, top: str) -> Head:
     """The branch and commit checked out at top: one process."""
-    ran = _git(git, top, "rev-parse", "HEAD", "--abbrev-ref", "HEAD")
-    sha, _, branch = _text(ran).partition("\n")
+    ran = _git(git, top, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD")
+    sha, _, ref = _text(ran).partition("\n")
     if ran.code != 0 or not _SHA.fullmatch(sha):
         return Head()
-    return Head("" if branch == "HEAD" else branch, sha)
+    return Head("" if ref == "HEAD" else ref.removeprefix("refs/heads/"), sha)
 
 
 def roots(git: str, place: Place | None, project: str) -> tuple[str, ...]:

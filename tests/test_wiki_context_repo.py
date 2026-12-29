@@ -147,6 +147,15 @@ def test_find_no_origin(shop):
     assert wc_repo.find(shop.git, library) == wc_repo.Place(library, "library", ())
 
 
+@pytest.mark.checks("wc-repo/find-several-urls")
+def test_find_several_urls(shop, tmp_path):
+    """The first, which git fetches from, not one added after it."""
+    git(tmp_path, "init", "-q")
+    with open(tmp_path / ".git/config", "a", encoding="utf-8", newline="\n") as f:
+        f.write(f'[remote "origin"]\n\turl = {URL}\n\turl = https://mirror.example.com/copies/other.git\n')
+    assert wc_repo.find(shop.git, str(tmp_path)).remote == REMOTE
+
+
 @pytest.mark.parametrize("below", [p("find-outside", ""), p("find-in-git-folder", "shop/.git")])
 def test_find_none(shop, below):
     assert wc_repo.find(shop.git, str(shop.base / below)) is None
@@ -171,6 +180,15 @@ def test_head(shop):
     on_branch, detached = wc_repo.head(shop.git, shop.top), wc_repo.head(shop.git, shop.worktree)
     assert on_branch.branch == "feat/invoices" and len(on_branch.sha) == 40
     assert detached == wc_repo.Head("", on_branch.sha)
+
+
+@pytest.mark.checks("wc-repo/head-tag-named-like-the-branch")
+def test_head_tag(shop, tmp_path):
+    """The branch's own name, not git's heads/main."""
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "first")
+    git(tmp_path, "tag", "main")
+    assert wc_repo.head(shop.git, str(tmp_path)).branch == "main"
 
 
 @pytest.mark.checks("wc-repo/head-unborn")

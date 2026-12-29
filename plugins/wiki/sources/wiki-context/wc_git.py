@@ -53,7 +53,7 @@ E_MISSING = "blob {obj12} of {path} is missing from this clone (a partial clone?
 NO_FOLDER, NO_GIT, NOT_CLONE, NOT_TOP = "no-folder", "no-git", "not-clone", "not-top"
 
 TIMED_OUT = -1  # Ran.code when git ran past GIT_TIMEOUT
-NOT_STARTED = 127  # Ran.code when git could not be started
+NOT_STARTED = 127  # Ran.code when git could not be started, or its output not collected
 
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -95,8 +95,12 @@ def run(argv: list[str], data: bytes | None = None) -> Ran:
     done: list[Ran] = []
 
     def collect() -> None:
-        out, err = proc.communicate(data)
-        done.append(Ran(proc.returncode, out, err))
+        try:
+            out, err = proc.communicate(data)
+            done.append(Ran(proc.returncode, out, err))
+        except Exception as e:  # noqa: BLE001  (nobody above this thread sees it, and it would read as a timeout)
+            done.append(Ran(NOT_STARTED, b"", type(e).__name__.encode()))
+            proc.kill()
 
     reader = threading.Thread(target=collect, daemon=True)
     reader.start()

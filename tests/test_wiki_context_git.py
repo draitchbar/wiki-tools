@@ -391,6 +391,26 @@ def test_run_returns_at_the_limit(monkeypatch, data):
     assert time.monotonic() - began < 3
 
 
+@pytest.mark.checks("wc-git/failure-output-not-collected")
+def test_run_output_not_collected(monkeypatch):
+    """An error in the reading thread is told at once, not as a timeout, and
+    the child is ended."""
+    ended = []
+
+    class Broken:
+        def __init__(self, argv, **kwargs):
+            pass
+
+        def communicate(self, data):
+            raise MemoryError("made up")
+
+        def kill(self):
+            ended.append(True)
+    monkeypatch.setattr(wc_git.subprocess, "Popen", Broken)
+    assert wc_git.run(["git"]) == wc_git.Ran(wc_git.NOT_STARTED, b"", b"MemoryError")
+    assert ended == [True]
+
+
 @pytest.mark.checks("wc-git/failure-old-git")
 def test_old_git(monkeypatch):
     """git before 2.21 doesn't know %cs and prints it as it stands."""
