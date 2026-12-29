@@ -6,7 +6,8 @@ parity the query tests rely on). Failures never raise; a Clone's errors
 never name the folder; the work tree and the inherited GIT_* are never
 read. One module Clone where a case allows: git is what this costs."""
 
-import subprocess
+import sys
+import time
 from dataclasses import dataclass
 
 import pytest
@@ -90,7 +91,7 @@ def no_git(monkeypatch):
     """A case that must start no process."""
     def refuse(argv, data=None):
         raise AssertionError("git started: %r" % argv)
-    monkeypatch.setattr(wc_git, "_run", refuse)
+    monkeypatch.setattr(wc_git, "run", refuse)
 
 
 @dataclass
@@ -105,13 +106,13 @@ def reads(built_wiki):  # noqa: F811  (the fixture)
     """A fresh Clone's snapshots with two kept: C1, side, C1 again, C2; git's
     calls recorded."""
     calls = []
-    real_run, kept = wc_git._run, wc_git.SNAPSHOTS_KEPT
+    real_run, kept = wc_git.run, wc_git.SNAPSHOTS_KEPT
 
     def spy(argv, data=None):
         ran = real_run(argv, data)
         calls.append((argv, ran))
         return ran
-    wc_git._run, wc_git.SNAPSHOTS_KEPT = spy, 2
+    wc_git.run, wc_git.SNAPSHOTS_KEPT = spy, 2
     try:
         c = wc_git.Clone(config(built_wiki), wc_git.git_path())
         commit = {n: wc_pages.Commit(built_wiki.shas[n], fake_wiki().commits[FAKE_SHAS[n]].date) for n in NAMES}
@@ -120,7 +121,7 @@ def reads(built_wiki):  # noqa: F811  (the fixture)
             snaps[name] = c.snapshot(commit[name])
         return Reads(snaps, calls, list(c._snapshots))
     finally:
-        wc_git._run, wc_git.SNAPSHOTS_KEPT = real_run, kept
+        wc_git.run, wc_git.SNAPSHOTS_KEPT = real_run, kept
 
 
 # --- snapshot ------------------------------------------------------------------------
@@ -226,7 +227,7 @@ def test_open_clone(clone, built_wiki):  # noqa: F811
     p("open-no-git", "no-git"),
 ])
 def test_open_clone_errors(wiki_copy, tmp_path, monkeypatch, case):  # noqa: F811
-    """Each names the folder (they reach only check's stderr)."""
+    """Each names the folder (they reach only check's stderr) and has a kind."""
     plain = tmp_path / "plain"
     plain.mkdir()
     sub = wiki_copy.path / "sub"
@@ -243,6 +244,8 @@ def test_open_clone_errors(wiki_copy, tmp_path, monkeypatch, case):  # noqa: F81
             "sub": f"{f} is inside a git clone: give its top, {folder_of(wiki_copy.path)}",
             "no-git": "git not found on PATH: install git"}[case]
     assert isinstance(got, wc_pages.ToolError) and got.message == want
+    assert got.kind == {"missing": wc_git.NO_FOLDER, "plain": wc_git.NOT_CLONE, "sub": wc_git.NOT_TOP,
+                        "no-git": wc_git.NO_GIT}[case]
 
 
 # --- resolve -------------------------------------------------------------------------
@@ -365,10 +368,7 @@ def test_not_a_sha(clone, built_wiki, no_git):  # noqa: F811
 def test_timeout(built_wiki, monkeypatch):  # noqa: F811
     """git past GIT_TIMEOUT: False or None, and E_GIT for resolve and
     snapshot (message without the folder)."""
-    def slow(argv, **kwargs):
-        assert kwargs["timeout"] == wc_git.GIT_TIMEOUT
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
-    monkeypatch.setattr(wc_git.subprocess, "run", slow)
+    monkeypatch.setattr(wc_git, "run", lambda argv, data=None: wc_git.Ran(wc_git.TIMED_OUT, b"", b""))
     c = wc_git.Clone(config(built_wiki), "git")
     c1, c2 = built_wiki.shas["C1"], built_wiki.shas["C2"]
     assert c.is_ancestor(c1, c2) is False and c.pushed(c1) is False
@@ -378,13 +378,54 @@ def test_timeout(built_wiki, monkeypatch):  # noqa: F811
     assert wc_git.open_clone(config(built_wiki)) == wc_pages.ToolError("git rev-parse took over 10 s")
 
 
+# As Windows' cmd\git.exe: a wrapper whose child holds the pipes and outlives it.
+WRAPPER = "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(5)'])"
+
+
+@pytest.mark.parametrize("data", [p("timeout-wrapper", None), p("timeout-stdin", b"x" * 3_000_000)])
+def test_run_returns_at_the_limit(monkeypatch, data):
+    """Also when only the wrapper can be killed, and with input nobody reads."""
+    monkeypatch.setattr(wc_git, "GIT_TIMEOUT", 0.5)
+    began = time.monotonic()
+    assert wc_git.run([sys.executable, "-c", WRAPPER], data) == wc_git.Ran(wc_git.TIMED_OUT, b"", b"")
+    assert time.monotonic() - began < 3
+
+
+@pytest.mark.checks("wc-git/failure-output-not-collected")
+def test_run_output_not_collected(monkeypatch):
+    """An error in the reading thread is told at once, not as a timeout, and
+    the child is ended."""
+    ended = []
+
+    class Broken:
+        def __init__(self, argv, **kwargs):
+            pass
+
+        def communicate(self, data):
+            raise MemoryError("made up")
+
+        def kill(self):
+            ended.append(True)
+    monkeypatch.setattr(wc_git.subprocess, "Popen", Broken)
+    assert wc_git.run(["git"]) == wc_git.Ran(wc_git.NOT_STARTED, b"", b"MemoryError")
+    assert ended == [True]
+
+
+@pytest.mark.checks("wc-git/failure-old-git")
+def test_old_git(monkeypatch):
+    """git before 2.21 doesn't know %cs and prints it as it stands."""
+    monkeypatch.setattr(wc_git, "run", lambda argv, data=None: wc_git.Ran(0, b"c3" * 20 + b"\0%cs\n", b""))
+    c = wc_git.Clone(wc_pages.Config(folder="/srv/wikis/" + WIKI_NAME), "git")
+    assert c.resolve("HEAD") == wc_pages.ToolError("git 2.21 or later is needed: update git")
+
+
 @pytest.mark.checks("wc-git/failure-git-not-started")
 def test_git_not_started(built_wiki, monkeypatch):  # noqa: F811
     """A git that can't be started is its own error, never a bad ref or a
     commit not in the clone (which drift would print as deleted)."""
     def gone(argv, **kwargs):
         raise FileNotFoundError(2, "No such file or directory")
-    monkeypatch.setattr(wc_git.subprocess, "run", gone)
+    monkeypatch.setattr(wc_git.subprocess, "Popen", gone)
     c = wc_git.Clone(config(built_wiki), "/srv/no/git")
     c2 = built_wiki.shas["C2"]
     for rev, sub in (("HEAD", "log"), (c2[:7], "log")):
@@ -397,7 +438,7 @@ def test_git_not_started(built_wiki, monkeypatch):  # noqa: F811
 
 
 def canned(batch):
-    """A _run that answers ls-tree with one page and cat-file with batch."""
+    """A run that answers ls-tree with one page and cat-file with batch."""
     def run(argv, data=None):
         if "ls-tree" in argv:
             return wc_git.Ran(0, b"100644 blob " + b"f0" * 20 + b"\twiki/a.md\0", b"")
@@ -415,7 +456,7 @@ def canned(batch):
 def test_cat_file_answers(monkeypatch, batch, message):
     """A blob the clone lacks (cat-file says missing, exit 0) or output that
     can't be read: one line, no folder."""
-    monkeypatch.setattr(wc_git, "_run", canned(batch))
+    monkeypatch.setattr(wc_git, "run", canned(batch))
     c = wc_git.Clone(wc_pages.Config(folder="/srv/wikis/" + WIKI_NAME), "git")
     assert c.snapshot(wc_pages.Commit("e5" * 20, "2026-01-01")) == wc_pages.ToolError(message)
 

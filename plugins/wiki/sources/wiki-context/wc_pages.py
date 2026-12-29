@@ -39,7 +39,7 @@ PropValue = str | list[str]
 @dataclass(frozen=True)
 class ToolError:
     message: str  # one line, never an absolute folder; 1b sends it as the isError text
-    kind: str = ""  # "", NOT_IN_CLONE or NOT_IN_HISTORY
+    kind: str = ""  # "", NOT_IN_CLONE, NOT_IN_HISTORY or one of wc_git's for open_clone
     detail: str = ""  # git's first stderr line, for check's stderr only
 
 
