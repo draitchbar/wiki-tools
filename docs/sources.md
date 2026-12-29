@@ -11,6 +11,7 @@ What a source is, how to add one to your wiki, and how to set up each kind.
   - [raw](#raw)
   - [local-folder](#local-folder)
   - [codebase](#codebase)
+  - [github-prs](#github-prs)
   - [gmail](#gmail)
   - [google-drive](#google-drive)
   - [ms-teams](#ms-teams)
@@ -70,7 +71,7 @@ flowchart TD
 6. **If you use Copilot CLI,** save the wiki's allows as its approvals: [What `copilot-allows` saves](setup.md#what-copilot-allows-saves).
 7. **Commit** the files, then type `/wiki:ingest <key>`. For a codebase, use `/wiki:research` instead.
 
-`raw`, `local-folder` and `codebase` need no reader, so skip steps 4 and 5 for them.
+`raw`, `local-folder`, `codebase` and `github-prs` need no reader, so skip steps 4 and 5 for them.
 
 **Installing a drafted file,** step 2:
 
@@ -89,6 +90,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 | [`raw`](#raw) | files in the wiki's `raw/` | none | committed text only |
 | [`local-folder`](#local-folder) | a folder on your machine | none | no |
 | [`codebase`](#codebase) | a git clone | none | no |
+| [`github-prs`](#github-prs) | merged pull requests and reviews | none | no |
 | [`gmail`](#gmail) | mail threads | connector or Google's server | with the connector |
 | [`google-drive`](#google-drive) | files in Drive folders | Google's server or connector | not yet |
 | [`ms-teams`](#ms-teams) | channels, chats, files | connector or Work IQ | with the connector |
@@ -208,6 +210,56 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 - **Copilot on Windows** needs no Git Bash for it: the scripts are Python.
 - **Not in a cloud session:** the clone would be a second repository, and `gh` has no login there.
 
+### github-prs
+
+**The wiki reads** the merged pull requests of one GitHub repository, with their reviews, into pages about the parts of the code and the decisions behind them. It keeps:
+
+- a lesson from a review comment that was fixed in the code, if it holds beyond that case and is likely to come up again;
+- a follow-up that was agreed but not yet done, as a known pitfall;
+- a proposal a person declined with a reason, as a rejected decision;
+- a choice explained in a pull request's description, as a decision.
+
+Everything else is dropped. Pages name no authors or reviewers.
+
+| Reader | Agent harness | Windows | Linux | Cloud session |
+|---|---|---|---|---|
+| the type's own script | Claude Code | not tested | not tested | no |
+| the type's own script | Copilot CLI | not tested | not tested | no |
+
+**Filters**
+
+| Parameter | Picks |
+|---|---|
+| `repo` | the repository, as `owner/name` |
+| `team` | pull requests written by these GitHub logins, and no others |
+| `merged_before` | only what was merged, and written, before this date (UTC); `none` for no limit |
+| `base` | the branch merged into. Default: the repository's default branch |
+| `backfill` | how many pull requests the first ingest takes. Default: 30, at most 100 |
+
+`merged_before` holds back newer pull requests, so that you can test whether the wiki helps on work it hasn't seen. If you don't want that, write `none`.
+
+**Set up**
+
+1. On each machine that uses the wiki, install the [GitHub CLI](https://github.com/cli/cli#installation) and sign in with an account that can read the repository's pull requests and contents:
+   ```bash
+   gh auth login
+   ```
+2. Add the source ([Adding a source](#adding-a-source)). Claude asks for the parameters above and for `gh_user`, the account from step 1. For several machines or people, list several; the first that is signed in is used.
+3. Type `/wiki:ingest <key>`. The first time, stay with it: Claude shows the list of pull requests, and settles with you which parts of the code get a page.
+
+**To change the team or lift the hold-out,** ask Claude for a new version of the instance file and install it ([Adding a source](#adding-a-source), step 2). Ingest what is waiting before you remove someone. A new member's pull requests count from the newest pull request already ingested on.
+
+**Limits**
+
+- **What is worth keeping** is the agent's judgement, and the rule for it hasn't been calibrated on real comments yet. Read the first pages closely.
+- **Each pull request is read once.** Comments added later are missed.
+- **A lesson may be out of date** when a later change undid it. With a [`codebase`](#codebase) source for the same repository in the wiki, and `merged_before: none`, Claude checks each one against the code first.
+- **Reviews that are only a summary** give few lessons: a fix shows only near a comment on a line of code.
+- **The account's token can usually write.** The script only reads, and it warns when the token could push.
+- **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.
+- **Only github.com,** one repository per source.
+- **Not in a cloud session:** GitHub refuses the interface the script uses there.
+
 ### gmail
 
 **The wiki reads** the mail threads under the instance's `labels`, `senders` and `recipients`. It starts 7 days before the last ingest and skips a thread its sync log names, unless a message came on or after that run's date.
@@ -324,7 +376,7 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 - **A team's id:** take it from the `groupId=` part of a channel link. `Team.ReadBasic.All`, which would list the teams, is usually missing and not needed.
 - **Files through Work IQ:** nothing over 4 MB, and small files that come back inline are skipped.
-- **Folders through Work IQ** must be a listed channel's files folder or below it, or be given as an item id.
+- **Folders through Work IQ** must be a listed channel's files folder or below it, or be given as an item id. A whole library works only when it is a listed channel's files folder, as for some private channels.
 - **An expired Work IQ sign-in** stops the ingest. Reconnect with `/mcp auth workiq` and run it again.
 - **With the connector,** an edit to an older chat message goes unseen. So does a file edited without a change of size, unless a message links to it or you name it.
 

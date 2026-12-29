@@ -773,6 +773,7 @@ rc=0
 -- out
 Source types (platform: @HOST@):
 - codebase (standard, filesystem): Codebase (git clone, researched on demand)
+- github-prs (standard, script): GitHub pull requests (merged, with their reviews)
 - gmail (standard, tools): Gmail
 - google-drive (standard, tools): Google Drive
 - jira (standard, tools): Jira
@@ -786,6 +787,7 @@ Source types (platform: @HOST@):
 -- merged
 Source types (platform: @HOST@):
 - codebase (standard, filesystem): Codebase (git clone, researched on demand)
+- github-prs (standard, script): GitHub pull requests (merged, with their reviews)
 - gmail (standard, tools): Gmail
 - google-drive (standard, tools): Google Drive
 - jira (standard, tools): Jira
