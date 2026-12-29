@@ -1,6 +1,6 @@
 """wc_cli.py: wiki_context.py's commands, their options and output.
 
-serve, check and log-summary, each an op_*; wiki_context.py's docstring says
+serve, setup, check and log-summary, each an op_*; wiki_context.py's docstring says
 what they do and their exit codes.
 """
 
@@ -18,15 +18,19 @@ import wc_log
 import wc_mcp
 import wc_render
 import wc_serve
+import wc_setup
 import wc_summary
 from wc_pages import DEFAULT_REF, Config, ToolError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from wc_render import CheckReport
+
 NAME = wc_mcp.NAME
 USAGE = """\
 usage: wiki_context.py serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
+       wiki_context.py setup --wiki <folder> --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
        wiki_context.py check --wiki <folder> [--ref <ref>]
        wiki_context.py log-summary [--wiki <folder>] [--since <YYYY-MM-DD>] [--by-branch]
 """
@@ -35,10 +39,12 @@ HELP = ("-h", "--help")
 ONCE, REPEATED, FLAG = "once", "repeated", "flag"
 OPTIONS = {
     "serve": {"--wiki": ONCE, "--ref": ONCE, "--cite-key": ONCE, "--repo": REPEATED},
+    "setup": {"--wiki": ONCE, "--repo": REPEATED, "--ref": ONCE, "--cite-key": ONCE},
     "check": {"--wiki": ONCE, "--ref": ONCE},
     "log-summary": {"--wiki": ONCE, "--since": ONCE, "--by-branch": FLAG},
 }
-REQUIRED = {"check": ("--wiki",)}
+REQUIRED = {"setup": ("--wiki", "--repo"), "check": ("--wiki",)}
+SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), wc_setup.ENTRY).replace("\\", "/")
 
 LOG_OFF = f"the call log is off ({wc_log.ENV}={wc_log.OFF})\n"
 NO_LOG = "no call log: {why}\n"
@@ -130,6 +136,13 @@ def _to_null_device(stream: TextIO) -> None:
     os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
 
 
+def _setup(options: Options) -> wc_serve.Setup:
+    default = wc_serve.Setup()
+    return wc_serve.Setup(wiki=_folder(options), ref=_value(options, "--ref", default.ref),
+                          cite_key=_value(options, "--cite-key", default.cite_key),
+                          repos=options.get("--repo", ()))
+
+
 def op_serve(options: Options) -> int:
     def warn(text: str) -> None:
         try:
@@ -137,10 +150,7 @@ def op_serve(options: Options) -> int:
         except OSError:
             _to_null_device(sys.stderr)
 
-    default = wc_serve.Setup()
-    setup = wc_serve.Setup(wiki=_folder(options), ref=_value(options, "--ref", default.ref),
-                           cite_key=_value(options, "--cite-key", default.cite_key),
-                           repos=options.get("--repo", ()))
+    setup = _setup(options)
     world = wc_serve.real_world(setup, os.environ, _working_folder(), warn)
     server = wc_serve.Server(setup, wc_log.Session(secrets.token_hex(4), os.getpid()), world)
     try:
@@ -151,14 +161,40 @@ def op_serve(options: Options) -> int:
     return 0
 
 
-def op_check(options: Options) -> int:
-    config = Config(folder=_folder(options), ref=_value(options, "--ref", DEFAULT_REF))
+def _report(config: Config) -> CheckReport | ToolError:
     clone = wc_git.open_clone(config)
-    report = clone if isinstance(clone, ToolError) else wc_check.check(clone, config)
+    return clone if isinstance(clone, ToolError) else wc_check.check(clone, config)
+
+
+def op_setup(options: Options) -> int:
+    windows = sys.platform == "win32"
+    setup = _setup(options)
+    python = wc_setup.python(windows, wc_setup.usable, sys.executable)
+    if refusal := wc_setup.refusal(setup, SCRIPT, python, windows):
+        emit(sys.stderr, f"{NAME}: {refusal}\n")
+        return 2
+    report = _report(Config(folder=setup.wiki, ref=setup.ref))
     if isinstance(report, ToolError):
         emit(sys.stderr, error_text(report))
         return 1
-    emit(sys.stdout, wc_render.render_check(report))
+    emit(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, report.commit), windows))
+    return 0
+
+
+def _registrations(env: Mapping[str, str]) -> str:
+    configs = [(client, wc_setup.read_config(path))
+               for client, path in wc_setup.config_files(env, windows=sys.platform == "win32")]
+    return wc_setup.registrations(
+        [(client, None if data is None else wc_setup.found(client, data)) for client, data in configs],
+        there=os.path.exists, on_path=lambda name: wc_git.tool_path(name) is not None)
+
+
+def op_check(options: Options) -> int:
+    report = _report(Config(folder=_folder(options), ref=_value(options, "--ref", DEFAULT_REF)))
+    if isinstance(report, ToolError):
+        emit(sys.stderr, error_text(report))
+        return 1
+    emit(sys.stdout, wc_render.render_check(report) + _registrations(os.environ))
     return 0
 
 
@@ -191,7 +227,7 @@ def op_log_summary(options: Options) -> int:
     return 0
 
 
-OPERATIONS = {"serve": op_serve, "check": op_check, "log-summary": op_log_summary}
+OPERATIONS = {"serve": op_serve, "setup": op_setup, "check": op_check, "log-summary": op_log_summary}
 
 
 def main(argv: list[str]) -> int:
