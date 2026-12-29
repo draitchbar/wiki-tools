@@ -25,7 +25,17 @@ import wc_log
 import wc_repo
 import wc_tools
 from wc_mcp import NAME, Client, Reply
-from wc_pages import DEFAULT_REF, DRIVE, E_BAD_REF, Commit, Config, Source, ToolError, one_line
+from wc_pages import (
+    DEFAULT_REF,
+    DRIVE,
+    E_BAD_REF,
+    E_NOT_IN_CLONE,
+    Commit,
+    Config,
+    Source,
+    ToolError,
+    one_line,
+)
 from wc_queries import Ctx
 from wc_render import SERVER_VERSION
 from wc_repo import Head, Place
@@ -42,7 +52,7 @@ E_NO_NAME = f"{NAME}'s --repo names no repository; run setup again"
 E_OUTSIDE = f"{NAME} is set up for {{repos}}; not this folder"
 E_CITE_KEY = f"{NAME}'s --cite-key is refused: letters, digits, '.', '_' and '-' only; run setup again"
 E_NO_WIKI = f"{NAME} has no wiki: its registration needs --wiki <folder>; run setup again"
-E_REF = f"{E_BAD_REF}; correct --ref in {NAME}'s registration"
+REF_FIX = f"; correct --ref in {NAME}'s registration"
 E_INTERNAL = f"{NAME} hit an internal error ({{error}}); {DEBUG}=1 writes the details to its stderr"
 E_BY_KIND = {
     wc_git.NO_FOLDER: f"the wiki folder in {NAME}'s registration is not there; "
@@ -83,11 +93,30 @@ class World:
     debug: bool = False  # WIKI_CONTEXT_DEBUG
 
 
+def project_folder(env: Mapping[str, str], cwd: str, real_path: Callable[[str], str] = wc_git.real_path) -> str:
+    """The session's folder as the client spells it, so that an absolute path
+    below it is recognised: CLAUDE_PROJECT_DIR; without one (Copilot) PWD, when
+    it is the working folder, whose own links the system has resolved."""
+    if given := env.get(PROJECT):
+        return given
+    pwd = env.get("PWD", "")
+    return pwd if cwd and os.path.isabs(pwd) and real_path(pwd) == real_path(cwd) else cwd
+
+
 def real_world(setup: Setup, env: Mapping[str, str], cwd: str, warn: Callable[[str], None]) -> World:
+    """cwd: "" when the working folder is gone. It never reaches git, which
+    takes `-C ""` as the current folder."""
     log = wc_log.target(env, Config(folder=setup.wiki).name)
-    project = env.get(PROJECT) or cwd  # Copilot sets no such variable
+    project = project_folder(env, cwd)
+
+    def open_wiki(config: Config) -> Source | ToolError:
+        if not os.path.isabs(config.folder):  # a relative --wiki, and no working folder to put before it
+            return ToolError(wc_git.E_NO_FOLDER.format(folder=config.folder), wc_git.NO_FOLDER)
+        return wc_git.open_clone(config)
 
     def find() -> Place | ToolError | None:
+        if not cwd:
+            return None
         git = wc_git.git_path()
         return wc_repo.find(git, cwd) if git else ToolError(wc_git.E_NO_GIT, wc_git.NO_GIT)
 
@@ -102,7 +131,7 @@ def real_world(setup: Setup, env: Mapping[str, str], cwd: str, warn: Callable[[s
         return wc_log.append(log.folder, file, record, wait) if log.folder else log.why
 
     return World(
-        open_wiki=wc_git.open_clone,
+        open_wiki=open_wiki,
         wiki_there=lambda folder: os.path.isdir(folder) and os.path.exists(os.path.join(folder, ".git")),
         find=find, head=head, roots=roots, append=append,
         now=lambda: datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -265,16 +294,19 @@ class Server:
         result = wc_tools.run(Ctx(source, self._config, roots), tool.name, args)
         if not isinstance(result, ToolError):
             return result
-        return self._said(result, configured_ref="rev" not in args)
+        return self._said(result, REF_FIX if self._blames_ref(result, args) else "")
 
-    def _said(self, error: ToolError, *, configured_ref: bool = False) -> ToolError:
-        """error as a tool result says it."""
+    def _blames_ref(self, error: ToolError, args: Mapping[str, object]) -> bool:
+        """Whether error is about the configured ref, not a revision of the call's own."""
         ref = self._setup.ref
-        if error.kind in E_BY_KIND:
-            return ToolError(E_BY_KIND[error.kind])
-        if configured_ref and error.message in (E_BAD_REF.format(ref=ref), one_line(E_BAD_REF.format(ref=ref))):
-            return ToolError(one_line(E_REF.format(ref=ref)))
-        return ToolError(one_line(error.message))
+        if "rev" in args:
+            return False
+        return error.message == E_BAD_REF.format(ref=ref) or (
+            "at" not in args and error.message == E_NOT_IN_CLONE.format(x=ref))
+
+    def _said(self, error: ToolError, fix: str = "") -> ToolError:
+        """error as a tool result says it."""
+        return ToolError(E_BY_KIND.get(error.kind) or one_line(error.message) + fix)
 
     # --- the log ---
 

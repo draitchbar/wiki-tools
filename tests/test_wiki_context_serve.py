@@ -16,7 +16,7 @@ import pytest
 from conftest import IS_WIN, boundary_run, call_main, git, posix, write
 from wiki_context_story import WC, built_wiki  # noqa: F401  (a fixture)
 
-wc_cli, wc_log, wiki_context = map(importlib.import_module, ("wc_cli", "wc_log", "wiki_context"))
+wc_cli, wc_git, wc_log, wiki_context = map(importlib.import_module, ("wc_cli", "wc_git", "wc_log", "wiki_context"))
 
 ENTRY = posix(WC / "wiki_context.py")
 BILLING = "wiki/components/billing.md"
@@ -150,6 +150,31 @@ def test_serve_unconfigured(tmp_path, home):
     assert [r["event"] for r in logged(home, "unconfigured")] == ["start", "call", "end"]
 
 
+@pytest.mark.parametrize("repo,want", [
+    p("serve-no-folder", [], "the wiki folder in wiki-context's registration is not there; "
+                             "run setup again with the wiki's folder"),
+    p("serve-no-folder-repo", ["--repo", "example/shop"], "wiki-context is set up for example/shop; not this folder"),
+])
+def test_serve_without_a_working_folder(tmp_path, home, repo, want):
+    """Deleted under the server, as Linux allows: it stays up, and no git
+    runs, which would take an empty folder as the current one."""
+    absolute = os.path.abspath
+
+    def gone():
+        raise FileNotFoundError(2, "No such file or directory")
+
+    def main(argv):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(os, "getcwd", gone)
+            patch.setattr(os.path, "abspath", lambda path: absolute(path) if os.path.isabs(path) else gone())
+            patch.setattr(wc_git, "run", lambda argv, data=None: pytest.fail(f"ran {argv}"))
+            return wiki_context.main(argv)
+
+    r = call_main(main, ["serve", "--wiki", "../team-wiki", *repo], cwd=tmp_path, input=messages(("wiki_info", {})))
+    assert texts(r) == [(want, True)]
+    assert [r.get("folder", "outside") for r in logged(home, "team-wiki")[:2]] == (["outside"] * 2 if repo else ["", ""])
+
+
 @pytest.mark.checks("wiki-context/serve-ctrl-c")
 def test_serve_ctrl_c(monkeypatch):
     def stopped(*_):
@@ -197,6 +222,21 @@ def test_broken_pipe(base_env, tmp_path, home):
         proc.stdin.flush()
         code = proc.wait(timeout=30)
         assert (code, proc.stderr.read()) == (0, b"")
+
+
+@pytest.mark.e2e_only("a real stderr nobody reads, written to")
+@pytest.mark.checks("wiki-context/broken-stderr")
+def test_broken_stderr(base_env, tmp_path, home):
+    """The line about the log is lost; the calls and the exit code are not."""
+    argv = [sys.executable, "-I", "-S", "-X", "utf8", ENTRY, "serve"]
+    env = {**base_env, **home_env(home), "WIKI_CONTEXT_LOG": "not-absolute"}
+    with subprocess.Popen(argv, cwd=tmp_path, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as proc:
+        proc.stderr.close()
+        proc.stdin.write(messages(("wiki_info", {})))
+        proc.stdin.close()
+        replies = proc.stdout.read().splitlines()
+        assert (proc.wait(timeout=30), len(replies)) == (0, 4)
 
 
 @pytest.mark.skipif(IS_WIN, reason="making a link needs a right on Windows")

@@ -107,22 +107,45 @@ def _value(options: Options, name: str, default: str = "") -> str:
 
 
 def _folder(options: Options) -> str:
-    """--wiki as an absolute folder, "" without it."""
+    """--wiki as an absolute folder, "" without it; a relative one as given
+    when the working folder is gone."""
     given = _value(options, "--wiki")
-    return os.path.abspath(given).replace("\\", "/") if given else ""
+    try:
+        return os.path.abspath(given).replace("\\", "/") if given else ""
+    except OSError:
+        return given
+
+
+def _working_folder() -> str:
+    """"" when it is gone."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
+def _to_null_device(stream: TextIO) -> None:
+    """For a stream whose reader is gone: Python's own flush at exit would
+    fail too, with exit code 120."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
 
 
 def op_serve(options: Options) -> int:
+    def warn(text: str) -> None:
+        try:
+            emit(sys.stderr, f"{text}\n")
+        except OSError:
+            _to_null_device(sys.stderr)
+
     default = wc_serve.Setup()
     setup = wc_serve.Setup(wiki=_folder(options), ref=_value(options, "--ref", default.ref),
                            cite_key=_value(options, "--cite-key", default.cite_key),
                            repos=options.get("--repo", ()))
-    world = wc_serve.real_world(setup, os.environ, os.getcwd(), lambda line: emit(sys.stderr, f"{line}\n"))
+    world = wc_serve.real_world(setup, os.environ, _working_folder(), warn)
     server = wc_serve.Server(setup, wc_log.Session(secrets.token_hex(4), os.getpid()), world)
     try:
         if not wc_mcp.serve(sys.stdin.buffer, sys.stdout.buffer, server):
-            # The client is gone: Python's own flush at exit would fail too.
-            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+            _to_null_device(sys.stdout)
     except KeyboardInterrupt:
         return 0
     return 0

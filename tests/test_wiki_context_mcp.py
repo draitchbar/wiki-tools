@@ -6,6 +6,7 @@ what comes back is compared as JSON."""
 import importlib
 import io
 import json
+import os
 
 import pytest
 
@@ -475,12 +476,23 @@ def test_opening_error(kind, message, want):
       "ref nope is not a commit in this clone; correct --ref in wiki-context's registration"),
     p("bad-ref-two-lines", {"ref": "no\npe"}, {},
       "ref no\\x0ape is not a commit in this clone; correct --ref in wiki-context's registration"),
+    p("bad-ref-hex", {"ref": "deadbeef"}, {},
+      "commit deadbeef not in this clone; correct --ref in wiki-context's registration"),
+    p("bad-rev-hex", {"ref": "deadbeef"}, {"rev": "deadbeef"}, "commit deadbeef not in this clone"),
     p("bad-rev", {}, {"rev": "nope"}, "ref nope is not a commit in this clone"),
     p("no-wiki-folder", {"ref": "no-wiki"}, {}, f"no wiki/ folder at no-wiki ({'d4' * 6}) in team-wiki"),
 ])
 def test_configuration_error(setup, given, want):
     outside = Outside(wiki=fake_wiki(wc_pages.Config(folder=FOLDER, ref=setup.get("ref", "HEAD"))))
     assert refusal(outside.server(**setup), "wiki_info", given) == want
+
+
+@pytest.mark.parametrize("ref", [p("bad-at", "HEAD"), p("bad-at-and-ref", "deadbeef")])
+def test_bad_at(ref):
+    """A call's own `at` is not the registration's fault."""
+    outside = Outside(wiki=fake_wiki(wc_pages.Config(folder=FOLDER, ref=ref)))
+    given = {"path": BILLING, "at": "deadbeef"}
+    assert refusal(outside.server(ref=ref), "read_page", given) == "commit deadbeef not in this clone"
 
 
 @pytest.mark.checks("wc-mcp/wiki-fixed-and-moved")
@@ -596,6 +608,40 @@ def test_source_client():
     assert set(outside.files) == {"source-calls.jsonl"} and len(outside.files) == 3
     assert outside.count("place") == outside.count("head") == outside.count("roots") == 0
     assert outside.calls()[0]["folder"] == ""
+
+
+# --- the real World's folders ---
+
+HERE, LINK, ELSEWHERE = (os.path.abspath(name) for name in ("/srv/real/shop", "/srv/link/shop", "/srv/other"))
+
+
+@pytest.mark.parametrize("env,cwd,want", [
+    p("project-variable", {"CLAUDE_PROJECT_DIR": ELSEWHERE, "PWD": LINK}, HERE, ELSEWHERE),
+    p("project-pwd-link", {"PWD": LINK}, HERE, LINK),
+    p("project-pwd-elsewhere", {"PWD": ELSEWHERE}, HERE, HERE),
+    p("project-pwd-relative", {"PWD": "shop"}, HERE, HERE),
+    p("project-neither", {}, HERE, HERE),
+    p("project-no-folder", {"PWD": LINK}, "", ""),
+])
+def test_project(env, cwd, want, monkeypatch):
+    """The folder a client spells through a link; and real_world's roots get it."""
+    def real_path(path):
+        return HERE if path in (LINK, "shop") else path
+
+    assert wc_serve.project_folder(env, cwd, real_path) == want
+    monkeypatch.setattr(wc_serve, "project_folder", lambda *given: f"the project of {given}")
+    monkeypatch.setattr(wc_repo, "roots", lambda git, place, project: (place, project))
+    world = wc_serve.real_world(wc_serve.Setup(), env, cwd, print)
+    assert world.roots(SHOP) == (SHOP, f"the project of {(env, cwd)}")
+
+
+@pytest.mark.checks("wc-mcp/relative-wiki")
+def test_relative_wiki(tmp_path, monkeypatch):
+    """Not looked for below whatever folder the process is in."""
+    (tmp_path / "team-wiki").mkdir()
+    monkeypatch.chdir(tmp_path)
+    world = wc_serve.real_world(wc_serve.Setup(), {}, "", print)
+    assert world.open_wiki(wc_pages.Config(folder="team-wiki")).kind == wc_git.NO_FOLDER
 
 
 # --- the log -------------------------------------------------------------------------------
