@@ -21,12 +21,13 @@ import wc_git
 import wc_log
 import wc_repo
 from wc_mcp import NAME
-from wc_pages import Commit, one_line
+from wc_pages import Commit, one_line, with_slashes
 from wc_serve import Setup, cite_key_ok
 
 CLAUDE, COPILOT = "Claude Code", "Copilot CLI"
 USER, ONE_FOLDER = "user", "one folder"
 ENTRY = "wiki_context.py"
+Parse = Callable[[Sequence[str]], tuple[str, Mapping[str, tuple[str, ...]]] | None]  # wc_cli.parse
 FLAGS = ("-I", "-S", "-X", "utf8")
 
 E_NO_NAME = '--repo "{value}" names no repository'
@@ -56,11 +57,6 @@ class Registration:
     scope: str  # USER or ONE_FOLDER
     command: str
     args: tuple[str, ...]
-
-
-def with_slashes(path: str, windows: bool) -> str:
-    """path with forward slashes; elsewhere a backslash is part of a name."""
-    return path.replace("\\", "/") if windows else path
 
 
 # --- setup ---------------------------------------------------------------------------------
@@ -236,11 +232,12 @@ def _shown(value: str) -> str:
     return one_line(value.encode("utf-8", "replace").decode("utf-8"))
 
 
-def problem(reg: Registration, there: Callable[[str], bool], on_path: Callable[[str], bool]) -> str:
+def problem(reg: Registration, there: Callable[[str], bool], on_path: Callable[[str], bool], parse: Parse) -> str:
     """What keeps a registration from working, "" when nothing does."""
-    script = next((arg for arg in reg.args if re.split(r"[/\\]", arg)[-1] == ENTRY), "")
-    if not script:
+    at = next((n for n, arg in enumerate(reg.args) if re.split(r"[/\\]", arg)[-1] == ENTRY), None)
+    if at is None:
         return f"it starts no {ENTRY}"
+    script, words = reg.args[at], reg.args[at + 1:]
     is_path = "/" in reg.command or "\\" in reg.command
     if not (there if is_path else on_path)(reg.command):
         return f"{_shown(reg.command)} is not there"
@@ -249,14 +246,17 @@ def problem(reg: Registration, there: Callable[[str], bool], on_path: Callable[[
     after = reg.args[reg.args.index("--wiki") + 1:] if "--wiki" in reg.args else ()
     if not after:
         return "it names no --wiki"
-    return "" if there(after[0]) else f"{_shown(after[0])} is not there"
+    if not there(after[0]):
+        return f"{_shown(after[0])} is not there"
+    parsed = parse(words)
+    return "" if parsed and parsed[0] == "serve" else "it doesn't start serve with options it knows"
 
 
 def registrations(files: Sequence[tuple[str, tuple[Registration, ...] | None]], there: Callable[[str], bool],
-                  on_path: Callable[[str], bool]) -> str:
+                  on_path: Callable[[str], bool], parse: Parse) -> str:
     """check's last lines; files: each client and what found gave for it."""
     regs = [reg for _, in_file in files for reg in in_file or ()]
-    problems = [problem(reg, there, on_path) for reg in regs]
+    problems = [problem(reg, there, on_path, parse) for reg in regs]
     return "".join(f"{row}\n" for row in (
         f"registrations: {len(regs) or 'none'}",
         *(f"  {reg.client} ({reg.scope}): {f'stale: {why}; run setup again' if why else 'ok'}"

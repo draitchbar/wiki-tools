@@ -395,8 +395,16 @@ def test_served_order():
 @pytest.mark.checks("wc-pages/config-name")
 def test_config():
     assert wc_pages.Config(folder="/srv/wikis/team-wiki/").name == "team-wiki"
-    assert wc_pages.Config(folder="C:\\code\\wiki\\").name == "wiki"
+    assert wc_pages.Config(folder="C:/code/wiki").name == "wiki"
+    assert wc_pages.Config(folder="/srv/a\\b").name == "a\\b"
     assert (wc_pages.Config(folder="/srv/w").ref, wc_pages.Config(folder="/srv/w").cite_key) == ("HEAD", "team")
+
+
+@pytest.mark.checks("wc-pages/with-slashes")
+def test_with_slashes():
+    """Elsewhere a backslash is part of a folder's name."""
+    assert wc_pages.with_slashes("C:\\wikis\\team", windows=True) == "C:/wikis/team"
+    assert wc_pages.with_slashes("/srv/a\\b", windows=False) == "/srv/a\\b"
 
 
 # --- FakeSource ---------------------------------------------------------------------

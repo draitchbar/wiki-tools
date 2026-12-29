@@ -14,8 +14,8 @@ import pytest
 from conftest import IS_WIN, call_main, posix, write
 from wiki_context_story import WC, WIKI_NAME, built_wiki  # noqa: F401  (a fixture)
 
-wc_git, wc_pages, wc_serve, wc_setup, wiki_context = map(importlib.import_module, (
-    "wc_git", "wc_pages", "wc_serve", "wc_setup", "wiki_context"))
+wc_cli, wc_git, wc_pages, wc_serve, wc_setup, wiki_context = map(importlib.import_module, (
+    "wc_cli", "wc_git", "wc_pages", "wc_serve", "wc_setup", "wiki_context"))
 
 SCRIPT = "C:/src/wiki-tools/wiki_context.py"
 COMMIT = wc_pages.Commit("0123456789abcdef0123456789abcdef01234567", "2026-02-20")
@@ -34,13 +34,6 @@ def home(tmp_path, monkeypatch):
     for name in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(folder))
     return folder
-
-
-@pytest.mark.checks("wiki-context/with-slashes")
-def test_with_slashes():
-    """Elsewhere a backslash is part of a folder's name."""
-    assert wc_setup.with_slashes("C:\\wikis\\team", windows=True) == "C:/wikis/team"
-    assert wc_setup.with_slashes("/srv/a\\b", windows=False) == "/srv/a\\b"
 
 
 # --- the lines -----------------------------------------------------------------------------
@@ -434,6 +427,7 @@ def test_found(client, data, want):
 
 
 SERVE = ("-I", "/clone/wiki_context.py", "serve")
+NOT_SERVE = "it doesn't start serve with options it knows"
 
 
 @pytest.mark.parametrize("command,want", [
@@ -447,11 +441,19 @@ SERVE = ("-I", "/clone/wiki_context.py", "serve")
     p("problem-wiki", ("py", *SERVE, "--wiki", "/wikis/old", "--repo", "a/b"), "/wikis/old is not there"),
     p("problem-no-wiki", ("py", *SERVE), "it names no --wiki"),
     p("problem-wiki-no-value", ("py", *SERVE, "--wiki"), "it names no --wiki"),
+    p("problem-every-option", ("py", *SERVE, "--wiki", "/wikis/team", "--repo", "a/b", "--repo", "c", "--ref", "main",
+                               "--cite-key", "x"), ""),
+    p("problem-no-serve", ("py", *SERVE[:-1], "--wiki", "/wikis/team"), NOT_SERVE),
+    p("problem-other-command", ("py", *SERVE[:-1], "check", "--wiki", "/wikis/team"), NOT_SERVE),
+    p("problem-repeated-option", ("py", *SERVE, "--wiki", "/wikis/team", "--wiki", "/wikis/team"), NOT_SERVE),
+    p("problem-unknown-option", ("py", *SERVE, "--wiki", "/wikis/team", "--key", "x"), NOT_SERVE),
+    p("problem-missing-value", ("py", *SERVE, "--wiki", "/wikis/team", "--repo"), NOT_SERVE),
+    p("problem-missing-first", ("py", *SERVE, "--wiki", "/wikis/old", "--key", "x"), "/wikis/old is not there"),
     p("problem-one-line", ("py", *SERVE, "--wiki", "/a\nb\ud800"), "/a\\x0ab? is not there"),
 ])
 def test_problem(command, want):
     there = {"/bin/python3", "/clone/wiki_context.py", "/wikis/team"}
-    assert wc_setup.problem(reg(*command), there.__contains__, {"py"}.__contains__) == want
+    assert wc_setup.problem(reg(*command), there.__contains__, {"py"}.__contains__, wc_cli.parse) == want
 
 
 @pytest.mark.checks("wiki-context/registrations-real-lookups")
@@ -461,8 +463,8 @@ def test_registrations_real_lookups():
     for odd in ("a\0b", "a\ud800b", "x" * 40000):
         regs = (reg(odd, script, "--wiki", posix(WC)), reg(f"/{odd}", script, "--wiki", posix(WC)),
                 reg(python, f"/{odd}/wiki_context.py", "--wiki", posix(WC)), reg(python, script, "--wiki", f"/{odd}"),
-                reg(python, script, "--wiki", posix(WC)))
-        lines = wc_setup.registrations([("Claude Code", regs)], wc_setup.there, wc_setup.on_path).splitlines()
+                reg(python, script, "serve", "--wiki", posix(WC)))
+        lines = wc_setup.registrations([("Claude Code", regs)], wc_setup.there, wc_setup.on_path, wc_cli.parse).splitlines()
         assert [ln.endswith(" is not there; run setup again") for ln in lines[1:]] == [True] * 4 + [False]
         assert lines[-1] == "  Claude Code (user): ok"
 
@@ -474,7 +476,7 @@ def test_registrations():
     in_folder = reg("", scope="one folder")
 
     def said(*files):
-        return wc_setup.registrations(files, lambda path: "old" not in path, lambda name: name == "py")
+        return wc_setup.registrations(files, lambda path: "old" not in path, lambda name: name == "py", wc_cli.parse)
 
     assert said(("Claude Code", ()), ("Copilot CLI", ())) == "registrations: none\n"
     assert said(("Claude Code", (good, in_folder)), ("Copilot CLI", (old,))) == (

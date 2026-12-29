@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from urllib.parse import unquote
 
 import wc_git
-from wc_pages import ToolError
+from wc_pages import ToolError, with_slashes
 
 _SCP = re.compile(r"(?:[^/@]+@)?([^/:]{2,}):(?!//)(.*)", re.DOTALL)  # user@host:path; C:/x is a path
 _PORT = re.compile(r":[0-9]+\Z")
@@ -65,10 +65,10 @@ def matches(wanted: Sequence[str], place: Place) -> bool:
     return any(named(want) for want in map(segments, wanted) if want)
 
 
-def folder_name(common_dir: str) -> str:
+def folder_name(common_dir: str, windows: bool) -> str:
     """The repository's folder name from its common .git folder: shop for
     /srv/shop/.git, lib for a submodule's /srv/shop/.git/modules/libs/lib."""
-    parent, _, name = common_dir.replace("\\", "/").rstrip("/").rpartition("/")
+    parent, _, name = with_slashes(common_dir, windows).rstrip("/").rpartition("/")
     return (parent.rpartition("/")[2] if name == ".git" else name).removesuffix(".git")
 
 
@@ -93,9 +93,9 @@ def find(git: str, cwd: str) -> Place | ToolError | None:
     if origin.code in (wc_git.TIMED_OUT, wc_git.NOT_STARTED):
         return wc_git.git_error("config", origin)
     url = _text(origin).partition("\n")[0] if origin.code == 0 else ""  # of several, git fetches from the first
-    # git prints the common folder relative to cwd, with its links resolved.
+    # git prints every folder with forward slashes, and the common folder relative to cwd, with its links resolved.
     common_dir = os.path.normpath(os.path.join(os.path.realpath(cwd), common))
-    return Place(top.replace("\\", "/"), folder_name(common_dir), segments(url))
+    return Place(top, folder_name(common_dir, wc_git.WINDOWS), segments(url))
 
 
 def head(git: str, top: str) -> Head:
@@ -112,10 +112,9 @@ def roots(git: str, place: Place | None, project: str) -> tuple[str, ...]:
     worktree may lie inside the main checkout): the repository's work trees;
     project (CLAUDE_PROJECT_DIR or "") too when it is another spelling of one,
     not when it is a subfolder; alone outside git."""
-    given = project.replace("\\", "/")
     if place is None:
-        return (given,) if given else ()
+        return (project,) if project else ()
     listed = _text(_git(git, place.top, "worktree", "list", "--porcelain")).split("\n")
     tops = (place.top, *(line.removeprefix(_WORKTREE) for line in listed if line.startswith(_WORKTREE)))
-    also = (given,) if given and wc_git.real_path(given) in map(wc_git.real_path, tops) else ()
+    also = (project,) if project and wc_git.real_path(project) in map(wc_git.real_path, tops) else ()
     return tuple(sorted(dict.fromkeys((*tops, *also)), key=len, reverse=True))

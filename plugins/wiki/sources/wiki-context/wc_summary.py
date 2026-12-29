@@ -36,9 +36,14 @@ def _text(record: Mapping[str, object], key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _path(page: str) -> str:
+    """A served page's path, without the section's slug, which holds no dot."""
+    return page if page.endswith(".md") else page.rpartition("#")[0] or page
+
+
 def _pages(records: Iterable[Mapping[str, object]]) -> Counter[str]:
     lists = [pages for r in records if isinstance(pages := r.get("pages"), list)]
-    return Counter(page for pages in lists for page in pages if isinstance(page, str))
+    return Counter(_path(page) for pages in lists for page in pages if isinstance(page, str))
 
 
 def _outside(record: Mapping[str, object]) -> bool:

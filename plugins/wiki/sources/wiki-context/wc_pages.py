@@ -43,6 +43,11 @@ class ToolError:
     detail: str = ""  # git's first stderr line, for check's stderr only
 
 
+def with_slashes(path: str, windows: bool) -> str:
+    """path with forward slashes; elsewhere a backslash is part of a name."""
+    return path.replace("\\", "/") if windows else path
+
+
 @dataclass(frozen=True)
 class Config:
     folder: str  # the wiki clone's top, absolute, forward slashes
@@ -51,7 +56,7 @@ class Config:
 
     @property
     def name(self) -> str:
-        return self.folder.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        return self.folder.rstrip("/").rsplit("/", 1)[-1]
 
 
 @dataclass(frozen=True)

@@ -14,9 +14,10 @@ import sys
 import pytest
 
 from conftest import IS_WIN, boundary_run, call_main, git, posix, write
-from wiki_context_story import WC, built_wiki  # noqa: F401  (a fixture)
+from wiki_context_story import FOLDER, WC, built_wiki, fake_wiki  # noqa: F401  (a fixture)
 
-wc_cli, wc_git, wc_log, wiki_context = map(importlib.import_module, ("wc_cli", "wc_git", "wc_log", "wiki_context"))
+wc_cli, wc_git, wc_log, wc_setup, wiki_context = map(
+    importlib.import_module, ("wc_cli", "wc_git", "wc_log", "wc_setup", "wiki_context"))
 
 ENTRY = posix(WC / "wiki_context.py")
 BILLING = "wiki/components/billing.md"
@@ -319,6 +320,59 @@ def test_log_summary_no_logs(home):
 
 
 # --- the edges -----------------------------------------------------------------------------
+
+@pytest.mark.checks("wiki-context/log-summary-unlisted")
+def test_log_summary_unlisted(logs, monkeypatch):
+    """The folder of the logs can't be listed: why, without its path."""
+    def refused(path):
+        raise PermissionError(13, "Permission denied", path)
+
+    monkeypatch.setattr(os, "listdir", refused)
+    assert log_summary() == "no call log: Permission denied\n"
+
+
+def gone_stdout():
+    """A pipe's writing end whose reader is gone."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    return writer
+
+
+@pytest.mark.checks("wiki-context/stdout-gone")
+def test_stdout_gone(monkeypatch):
+    """Exit 0 and no word for each command that prints; an OSError from
+    elsewhere is still an unexpected error."""
+    monkeypatch.setattr(wc_git, "open_clone", lambda config: fake_wiki())
+    monkeypatch.setattr(wc_setup, "usable", lambda words: True)
+    wiki = ["--wiki", FOLDER]
+    for argv in (["-h"], ["log-summary"], ["check", *wiki], ["setup", *wiki, "--repo", "example/shop"]):
+        with open(gone_stdout(), "w", encoding="utf-8") as out:
+            def main(argv, out=out):
+                sys.stdout = out  # call_main puts it back
+                return wiki_context.main(argv)
+
+            r = call_main(main, argv)
+        assert (r.rc, r.err) == (0, b""), (argv, r)
+
+    def broken(config):
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(wc_git, "open_clone", broken)
+    r = call_main(wiki_context.main, ["check", *wiki])
+    assert (r.rc, r.out, r.err.count(b"\n")) == (3, b"", 1)
+
+
+@pytest.mark.e2e_only("a real stdout nobody reads, and Python's own flush at exit")
+@pytest.mark.checks("wiki-context/stdout-gone-exit")
+def test_stdout_gone_exit(base_env, home):
+    out = gone_stdout()
+    try:
+        r = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", ENTRY, "-h"], env={**base_env, **home_env(home)},
+                           stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, check=False)
+    finally:
+        os.close(out)
+    assert (r.returncode, r.stderr) == (0, b"")
+
 
 @pytest.mark.checks("wiki-context/unexpected-error")
 def test_unexpected_error(monkeypatch):

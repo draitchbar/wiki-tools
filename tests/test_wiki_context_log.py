@@ -458,6 +458,14 @@ def test_summary():
     assert said(*STORY, by_branch=True) == TOTALS + BRANCHES
 
 
+@pytest.mark.checks("wc-log/summary-sections")
+def test_summary_sections():
+    """A page and its sections are one page; a # in a file's name stays."""
+    text = said(call("s1", "a", BILLING, f"{BILLING}#pitfalls", "wiki/c#.md", "wiki/c#.md#x"), by_branch=True)
+    assert "  pages: 4 served, 2 different\n" in text
+    assert text.endswith(f"; pages wiki/c#.md (2), {BILLING} (2)\n")
+
+
 @pytest.mark.checks("wc-log/summary-since")
 def test_summary_since():
     assert said(*STORY, since="2026-12-30") == """\
