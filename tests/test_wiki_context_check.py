@@ -24,11 +24,25 @@ sys.path.insert(0, str(WC))
 import wc_queries
 import wiki_context
 
-USAGE = "usage: wiki_context.py check --wiki <folder> [--ref <ref>]\n"
+USAGE = """\
+usage: wiki_context.py serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
+       wiki_context.py check --wiki <folder> [--ref <ref>]
+       wiki_context.py log-summary [--wiki <folder>] [--since <YYYY-MM-DD>] [--by-branch]
+"""
 
 
 def p(id_, *values):
     return pytest.param(*values, id="wiki-context/" + id_)
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path_factory, monkeypatch):
+    """The home of every run here: a temporary folder, never the user's."""
+    folder = str(tmp_path_factory.mktemp("home"))
+    env = {"HOME": folder, "USERPROFILE": folder}
+    for name in env:
+        monkeypatch.setenv(name, folder)
+    return env
 
 
 def check(*args, env=None):
@@ -96,9 +110,7 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
 
 @pytest.mark.parametrize("argv", [
     p("usage-none", []),
-    p("usage-serve", ["serve"]),
     p("usage-setup", ["setup"]),
-    p("usage-log-summary", ["log-summary"]),
     p("usage-unknown", ["chek", "--wiki", "w"]),
     p("usage-no-wiki", ["check"]),
     p("usage-ref-only", ["check", "--ref", "main"]),
@@ -113,6 +125,17 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-dash-value", ["check", "--wiki", "a", "--ref", "-x"]),
     p("usage-empty-wiki", ["check", "--wiki", ""]),
     p("usage-empty-ref", ["check", "--wiki", "a", "--ref", ""]),
+    p("usage-setup-help", ["setup", "-h"]),
+    p("usage-help-after-option", ["check", "--wiki", "-h"]),
+    p("usage-serve-repeated", ["serve", "--cite-key", "a", "--cite-key", "b"]),
+    p("usage-serve-empty-repo", ["serve", "--repo", "a", "--repo", ""]),
+    p("usage-serve-missing-value", ["serve", "--repo"]),
+    p("usage-serve-since", ["serve", "--since", "2026-12-01"]),
+    p("usage-flag-value", ["log-summary", "--by-branch", "yes"]),
+    p("usage-flag-repeated", ["log-summary", "--by-branch", "--by-branch"]),
+    p("usage-since-no-date", ["log-summary", "--since", "2026-02-30"]),
+    p("usage-since-week", ["log-summary", "--since", "2026-W01-1"]),
+    p("usage-since-short", ["log-summary", "--since", "20261201"]),
 ])
 def test_usage(argv):
     r = call_main(wiki_context.main, argv)
@@ -120,7 +143,8 @@ def test_usage(argv):
 
 
 @pytest.mark.parametrize("argv", [p("help-short", ["-h"]), p("help-long", ["--help"]),
-                                  p("help-check", ["check", "-h"])])
+                                  p("help-check", ["check", "-h"]), p("help-serve", ["serve", "--help"]),
+                                  p("help-log-summary", ["log-summary", "-h"])])
 def test_help(argv):
     r = call_main(wiki_context.main, argv)
     assert (r.rc, r.out, r.err) == (0, USAGE.encode(), b""), r
@@ -140,10 +164,11 @@ def test_old_python(argv, monkeypatch):
 
 @pytest.mark.boundary("wiki-context/boundary-check",
                       "the real command line: sys.path from HERE and the imports under -I -S")
-def test_command_line(built_wiki, run):  # noqa: F811
+def test_command_line(built_wiki, run, home):  # noqa: F811
     folder = posix(built_wiki.path)
     if boundary_run():
-        r = run([sys.executable, "-I", "-S", "-X", "utf8", posix(WC / "wiki_context.py"), "check", "--wiki", folder])
+        r = run([sys.executable, "-I", "-S", "-X", "utf8", posix(WC / "wiki_context.py"), "check", "--wiki", folder],
+                env=home)
     else:
         r = check("--wiki", folder)
     assert (r.rc, r.err) == (0, b""), r
