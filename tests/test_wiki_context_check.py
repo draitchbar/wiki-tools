@@ -1,15 +1,18 @@
 """wiki_context.py, the wiki-context server's entry point: `check`'s output
 and exit codes through main(argv) in-process (0 when the wiki reads, 1 when
 it can't, 2 for usage or an old Python), one run of the real command line
-(`python -I -S -X utf8 wiki_context.py check`), and one smoke test per
-tool through a real Clone of the story's repository (first lines and key
-lines; the exact texts are test_wiki_context_core.py's)."""
+(`python -I -S -X utf8 wiki_context.py check`), the registrations in made-up
+settings files, and one smoke test per tool through a real Clone of the
+story's repository (first lines and key lines; the exact texts are
+test_wiki_context_core.py's)."""
 
+import json
 import sys
+from pathlib import Path
 
 import pytest
 
-from conftest import boundary_run, call_main, norm, posix
+from conftest import boundary_run, call_main, norm, posix, write
 from wiki_context_story import (
     WC,
     WIKI_NAME,
@@ -26,6 +29,7 @@ import wiki_context
 
 USAGE = """\
 usage: wiki_context.py serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
+       wiki_context.py setup --wiki <folder> --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
        wiki_context.py check --wiki <folder> [--ref <ref>]
        wiki_context.py log-summary [--wiki <folder>] [--since <YYYY-MM-DD>] [--by-branch]
 """
@@ -63,6 +67,35 @@ def test_check_head(built_wiki):  # noqa: F811
     assert text(built_wiki, r.out).splitlines()[:4] == [
         "wiki: @WIKI@", "ref: HEAD at %s (2026-02-20)" % built_wiki.shas["C2"][:12],
         "pages: 24 (component 6, decision 11, topic 4, untyped 3)", "shape problems: 8"]
+    assert text(built_wiki, r.out).splitlines()[12:] == ["registrations: none"]
+
+
+@pytest.mark.checks("wiki-context/check-registrations")
+def test_check_registrations(built_wiki, home):  # noqa: F811
+    """The clients' settings, from the home and from COPILOT_HOME: a stale
+    registration is a warning, and nothing of another server, of `env` or of
+    a file that can't be read is shown."""
+    secret, folder = "s3cret", posix(built_wiki.path)
+    script = posix(WC / "wiki_context.py")
+
+    def server(*args):
+        return {"command": posix(sys.executable), "args": list(args), "env": {"TOKEN": secret}}
+
+    other = {"command": secret, "args": [secret], "headers": {"Authorization": secret}}
+    write(Path(home["HOME"], ".claude.json"), json.dumps({
+        "mcpServers": {"tickets": other, "wiki-context": server("-I", script, "serve", "--wiki", folder)},
+        "projects": {"/srv/" + secret: {"mcpServers": {
+            "wiki-context": server("-I", script, "serve", "--wiki", folder + "-old", "--cite-key", secret)}},
+            "/srv/odd": {"mcpServers": {"wiki-context": {"command": "p\0y", "args": [script]}}}}}))
+    write(Path(home["HOME"], "copilot", "mcp-config.json"), '{"mcpServers": {"%s"' % secret)
+    r = check("--wiki", folder, env={"COPILOT_HOME": posix(Path(home["HOME"], "copilot"))})
+    assert (r.rc, r.err) == (0, b""), r
+    assert text(built_wiki, r.out).splitlines()[12:] == [
+        "registrations: 3", "  Claude Code (user): ok",
+        "  Claude Code (one folder): stale: @WIKI@-old is not there; run setup again",
+        "  Claude Code (one folder): stale: p\\x00y is not there; run setup again",
+        "  Copilot CLI: its settings file can't be read"]
+    assert secret.encode() not in r.merged
 
 
 @pytest.mark.checks("wiki-context/check-ref")
@@ -125,7 +158,8 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-dash-value", ["check", "--wiki", "a", "--ref", "-x"]),
     p("usage-empty-wiki", ["check", "--wiki", ""]),
     p("usage-empty-ref", ["check", "--wiki", "a", "--ref", ""]),
-    p("usage-setup-help", ["setup", "-h"]),
+    p("usage-setup-no-repo", ["setup", "--wiki", "a"]),
+    p("usage-setup-no-wiki", ["setup", "--repo", "a"]),
     p("usage-help-after-option", ["check", "--wiki", "-h"]),
     p("usage-serve-repeated", ["serve", "--cite-key", "a", "--cite-key", "b"]),
     p("usage-serve-empty-repo", ["serve", "--repo", "a", "--repo", ""]),
@@ -144,6 +178,7 @@ def test_usage(argv):
 
 @pytest.mark.parametrize("argv", [p("help-short", ["-h"]), p("help-long", ["--help"]),
                                   p("help-check", ["check", "-h"]), p("help-serve", ["serve", "--help"]),
+                                  p("help-setup", ["setup", "-h"]),
                                   p("help-log-summary", ["log-summary", "-h"])])
 def test_help(argv):
     r = call_main(wiki_context.main, argv)
