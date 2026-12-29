@@ -108,16 +108,17 @@ def test_matches_without_origin(wanted, want):
     assert wc_repo.matches(wanted, wc_repo.Place("/srv/Shop", "Shop", ())) is want
 
 
-@pytest.mark.parametrize("common,want", [
-    p("folder-main", "/srv/Shop/.git", "Shop"),
-    p("folder-windows", "C:\\srv\\shop\\.git", "shop"),
-    p("folder-submodule", "/srv/shop/.git/modules/libs/lib", "lib"),
-    p("folder-bare", "/srv/shop.git", "shop"),
-    p("folder-named-git", "/srv/shop.git/.git", "shop"),
-    p("folder-root", "/.git", ""),
+@pytest.mark.parametrize("common,windows,want", [
+    p("folder-main", "/srv/Shop/.git", False, "Shop"),
+    p("folder-windows", "C:\\srv\\shop\\.git", True, "shop"),
+    p("folder-backslash", "/srv/a\\b/.git", False, "a\\b"),
+    p("folder-submodule", "/srv/shop/.git/modules/libs/lib", False, "lib"),
+    p("folder-bare", "/srv/shop.git", False, "shop"),
+    p("folder-named-git", "/srv/shop.git/.git", False, "shop"),
+    p("folder-root", "/.git", False, ""),
 ])
-def test_folder_name(common, want):
-    assert wc_repo.folder_name(common) == want
+def test_folder_name(common, windows, want):
+    assert wc_repo.folder_name(common, windows) == want
 
 
 # --- find -----------------------------------------------------------------------------
@@ -170,6 +171,24 @@ def test_find_git_failed(monkeypatch, sub, code, said):
         return wc_git.Ran(code, b"", b"") if sub in argv else wc_git.Ran(0, b"/srv/shop\n.git\n", b"")
     monkeypatch.setattr(wc_git, "run", answer)
     assert wc_repo.find("git", "/srv/shop") == wc_pages.ToolError(f"git {sub} {said}")
+
+
+@pytest.mark.checks("wc-repo/find-backslash")
+def test_backslash(monkeypatch):
+    """A folder's name can hold one on Linux: git's answer stays as it is, and
+    the later calls run in that folder."""
+    ran = []
+
+    def answer(argv, data=None):
+        ran.append(argv[2])
+        said = {"rev-parse": b"/srv/a\\b\n.git\n", "worktree": b"worktree /srv/a\\b\n"}
+        return wc_git.Ran(0, next((out for sub, out in said.items() if sub in argv), b"\n"), b"")
+
+    monkeypatch.setattr(wc_git, "run", answer)
+    place = wc_repo.find("git", "/srv/a\\b")
+    wc_repo.head("git", place.top)
+    assert wc_repo.roots("git", place, "") == ("/srv/a\\b",)
+    assert ran == ["/srv/a\\b"] * 4
 
 
 # --- head -----------------------------------------------------------------------------
@@ -227,5 +246,5 @@ def test_roots_submodule(shop):
 def test_roots_outside(monkeypatch):
     """No repository: the project folder alone, and no process."""
     monkeypatch.setattr(wc_git, "run", None)
-    assert wc_repo.roots("git", None, "C:\\notes") == ("C:/notes",)
+    assert wc_repo.roots("git", None, "C:\\notes") == ("C:\\notes",)
     assert wc_repo.roots("git", None, "") == ()

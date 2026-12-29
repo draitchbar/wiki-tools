@@ -189,7 +189,7 @@ def end_record(time: str, session: Session) -> dict[str, object]:
     return {"event": "end", "time": time, "session": session.id, "pid": session.pid}
 
 
-def _reason(error: OSError) -> str:
+def reason(error: OSError) -> str:
     """Why, without the path the exception's own text names."""
     return error.strerror or type(error).__name__
 
@@ -215,7 +215,7 @@ def _try_lock(fd: int) -> str:
     try:
         _lock_once(fd)
     except OSError as e:
-        return LOCKED if e.errno in _HELD else _reason(e)
+        return LOCKED if e.errno in _HELD else reason(e)
     return ""
 
 
@@ -233,7 +233,7 @@ def _open_lock(folder: str, create: int) -> tuple[int, str]:
     try:
         return os.open(os.path.join(folder, LOCK), os.O_RDWR | create, _PRIVATE_FILE), ""
     except OSError as e:
-        return -1, _reason(e)
+        return -1, reason(e)
 
 
 @contextmanager
@@ -293,7 +293,7 @@ def append(folder: str, file: str, record: Mapping[str, object], wait: float = L
         with _locked(folder, wait, os.O_CREAT) as why:
             return why or _write(os.path.join(folder, file), line)
     except OSError as e:
-        return _reason(e)
+        return reason(e)
 
 
 def _lines(path: str) -> tuple[list[bytes], int]:

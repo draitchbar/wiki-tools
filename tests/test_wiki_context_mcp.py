@@ -554,6 +554,21 @@ def test_repo_matches_later():
     assert outside.records[2]["commit"] == C2 and outside.records[-1] == {"event": "end", "time": TIME, **NAMED}
 
 
+@pytest.mark.checks("wc-mcp/branch-of-each-call")
+def test_branch_of_each_call():
+    """An agent makes its branch after the session began; a refused call has none."""
+    outside = Outside(place=OTHER)
+    server = outside.server(repos=("example/shop",))
+    refusal(server)
+    outside.place = SHOP
+    for branch, sha in (("main", "a1" * 20), ("feat/x", "b2" * 20)):
+        outside.head = wc_repo.Head(branch, sha)
+        served(server, "wiki_info")
+    refused, *calls = outside.calls()
+    assert refused == outside_call("wiki_info")
+    assert [(r["branch"], r["head"]) for r in calls] == [("main", "a1" * 20), ("feat/x", "b2" * 20)]
+
+
 @pytest.mark.checks("wc-mcp/end-only-after-a-start")
 def test_no_end_without_start():
     outside = Outside(place=OTHER)

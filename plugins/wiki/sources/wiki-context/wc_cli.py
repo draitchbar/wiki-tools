@@ -20,7 +20,8 @@ import wc_render
 import wc_serve
 import wc_setup
 import wc_summary
-from wc_pages import DEFAULT_REF, Config, ToolError
+from wc_git import WINDOWS
+from wc_pages import DEFAULT_REF, Config, ToolError, with_slashes
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -44,8 +45,7 @@ OPTIONS = {
     "log-summary": {"--wiki": ONCE, "--since": ONCE, "--by-branch": FLAG},
 }
 REQUIRED = {"setup": ("--wiki", "--repo"), "check": ("--wiki",)}
-WINDOWS = sys.platform == "win32"
-SCRIPT = wc_setup.with_slashes(os.path.join(os.path.dirname(os.path.realpath(__file__)), wc_setup.ENTRY), WINDOWS)
+SCRIPT = with_slashes(os.path.join(os.path.dirname(os.path.realpath(__file__)), wc_setup.ENTRY), WINDOWS)
 
 LOG_OFF = f"the call log is off ({wc_log.ENV}={wc_log.OFF})\n"
 NO_LOG = "no call log: {why}\n"
@@ -118,9 +118,9 @@ def _folder(options: Options) -> str:
     when the working folder is gone."""
     given = _value(options, "--wiki")
     try:
-        return wc_setup.with_slashes(os.path.abspath(given), WINDOWS) if given else ""
+        return with_slashes(os.path.abspath(given), WINDOWS) if given else ""
     except OSError:
-        return given
+        return with_slashes(given, WINDOWS)
 
 
 def _working_folder() -> str:
@@ -144,12 +144,18 @@ def _setup(options: Options) -> wc_serve.Setup:
                           repos=options.get("--repo", ()))
 
 
+def tell(stream: TextIO, text: str) -> None:
+    """emit to a reader who may be gone (`-h | true`): then nobody is left to
+    tell, and that is no error."""
+    try:
+        emit(stream, text)
+    except OSError:
+        _to_null_device(stream)
+
+
 def op_serve(options: Options) -> int:
     def warn(text: str) -> None:
-        try:
-            emit(sys.stderr, f"{text}\n")
-        except OSError:
-            _to_null_device(sys.stderr)
+        tell(sys.stderr, f"{text}\n")
 
     setup = _setup(options)
     world = wc_serve.real_world(setup, os.environ, _working_folder(), warn)
@@ -177,7 +183,7 @@ def op_setup(options: Options) -> int:
     if isinstance(report, ToolError):
         emit(sys.stderr, error_text(report))
         return 1
-    emit(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, report.commit), WINDOWS))
+    tell(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, report.commit), WINDOWS))
     return 0
 
 
@@ -186,7 +192,7 @@ def _registrations(env: Mapping[str, str]) -> str:
                for client, path in wc_setup.config_files(env, WINDOWS)]
     return wc_setup.registrations(
         [(client, None if data is None else wc_setup.found(client, data)) for client, data in configs],
-        wc_setup.there, wc_setup.on_path)
+        wc_setup.there, wc_setup.on_path, parse)
 
 
 def op_check(options: Options) -> int:
@@ -194,7 +200,7 @@ def op_check(options: Options) -> int:
     if isinstance(report, ToolError):
         emit(sys.stderr, error_text(report))
         return 1
-    emit(sys.stdout, wc_render.render_check(report) + _registrations(os.environ))
+    tell(sys.stdout, wc_render.render_check(report) + _registrations(os.environ))
     return 0
 
 
@@ -207,7 +213,10 @@ def _log_folders(env: Mapping[str, str], wiki: str) -> tuple[str, ...] | wc_log.
     if wiki or env.get(wc_log.ENV, "").strip():
         return (target.folder,)
     every = os.path.dirname(target.folder)
-    names = sorted(os.listdir(every)) if os.path.isdir(every) else []
+    try:
+        names = sorted(os.listdir(every)) if os.path.isdir(every) else []
+    except OSError as e:
+        return wc_log.Target("", wc_log.reason(e))
     return tuple(folder for name in names if os.path.isdir(folder := f"{every}/{name}"))
 
 
@@ -220,10 +229,10 @@ def _logs(folder: str) -> tuple[wc_summary.Log, ...]:
 def op_log_summary(options: Options) -> int:
     folders = _log_folders(os.environ, _folder(options))
     if isinstance(folders, wc_log.Target):
-        emit(sys.stdout, NO_LOG.format(why=folders.why) if folders.why else LOG_OFF)
+        tell(sys.stdout, NO_LOG.format(why=folders.why) if folders.why else LOG_OFF)
         return 0
     logs = [log for folder in folders for log in _logs(folder)]
-    emit(sys.stdout, wc_summary.summary(logs, _value(options, "--since"), by_branch="--by-branch" in options))
+    tell(sys.stdout, wc_summary.summary(logs, _value(options, "--since"), by_branch="--by-branch" in options))
     return 0
 
 
@@ -232,7 +241,7 @@ OPERATIONS = {"serve": op_serve, "setup": op_setup, "check": op_check, "log-summ
 
 def main(argv: list[str]) -> int:
     if _asks_help(argv):
-        emit(sys.stdout, USAGE)
+        tell(sys.stdout, USAGE)
         return 0
     parsed = parse(argv)
     if parsed is None:

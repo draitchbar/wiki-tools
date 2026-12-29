@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from collections import OrderedDict
 from typing import NamedTuple
@@ -33,6 +34,7 @@ from wc_pages import (
     served,
 )
 
+WINDOWS = sys.platform == "win32"
 GIT_TIMEOUT = 10
 SNAPSHOTS_KEPT = 4
 
@@ -288,5 +290,5 @@ def open_clone(config: Config) -> Clone | ToolError:
     if ran.code != 0 or not top:
         return ToolError(E_NOT_CLONE.format(folder=folder), NOT_CLONE, _first_line(ran.err))
     if real_path(top) != real_path(folder):
-        return ToolError(E_NOT_TOP.format(folder=folder, top=top.replace("\\", "/")), NOT_TOP)
+        return ToolError(E_NOT_TOP.format(folder=folder, top=top), NOT_TOP)
     return Clone(config, git)
