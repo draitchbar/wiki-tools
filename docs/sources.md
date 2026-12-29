@@ -376,7 +376,7 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
 
 - **A team's id:** take it from the `groupId=` part of a channel link. `Team.ReadBasic.All`, which would list the teams, is usually missing and not needed.
 - **Files through Work IQ:** nothing over 4 MB, and small files that come back inline are skipped.
-- **Folders through Work IQ** must be a listed channel's files folder or below it, or be given as an item id.
+- **Folders through Work IQ** must be a listed channel's files folder or below it, or be given as an item id. A whole library works only when it is a listed channel's files folder, as for some private channels.
 - **An expired Work IQ sign-in** stops the ingest. Reconnect with `/mcp auth workiq` and run it again.
 - **With the connector,** an edit to an older chat message goes unseen. So does a file edited without a change of size, unless a message links to it or you name it.
 
