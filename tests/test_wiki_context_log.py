@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -119,12 +120,14 @@ def test_long_client():
     p("name-ends", " .-team-. ", "team"),
     p("name-long", "a" * 90, "a" * 80),
     p("name-cut-at-a-dot", "a" * 79 + ".b", "a" * 79),
+    p("name-device-after-the-cut", "nul" + "-" * 80 + "x", "_nul"),
+    p("name-device-long", "nul." + "a" * 90, "_nul." + "a" * 75),
     p("name-device", "CON", "_CON"),
     p("name-device-ending", "nul.txt.md", "_nul.txt.md"),
     p("name-device-number", "lpt1", "_lpt1"),
     p("name-device-superscript", "com\u00b9", "_com\u00b9"),
     p("name-no-device", "console", "console"),
-    p("name-com0", "com10", "com10"),
+    p("name-com10", "com10", "com10"),
     p("name-empty", "", "unconfigured"),
     p("name-nothing-left", "../..", "unconfigured"),
 ])
@@ -144,17 +147,19 @@ def test_home(env, windows, folder):
 
 
 ABSOLUTE = "C:\\logs" if WINDOWS else "/logs"
-AT_HOME = {"HOME": "/home/user", "USERPROFILE": "/home/user"}
+HOME = "C:/Users/user" if WINDOWS else "/home/user"
+AT_HOME = {"HOME": HOME, "USERPROFILE": HOME}
 NOT_ABSOLUTE = "WIKI_CONTEXT_LOG is not an absolute folder"
 
 
 @pytest.mark.parametrize("env, folder, why", [
-    p("target-default", {}, "/home/user/.cache/wiki-context/team-wiki", ""),
-    p("target-empty", {"WIKI_CONTEXT_LOG": ""}, "/home/user/.cache/wiki-context/team-wiki", ""),
+    p("target-default", {}, HOME + "/.cache/wiki-context/team-wiki", ""),
+    p("target-empty", {"WIKI_CONTEXT_LOG": ""}, HOME + "/.cache/wiki-context/team-wiki", ""),
     p("target-override", {"WIKI_CONTEXT_LOG": ABSOLUTE}, ABSOLUTE, ""),
     p("target-off", {"WIKI_CONTEXT_LOG": "Off"}, "", ""),
     p("target-relative", {"WIKI_CONTEXT_LOG": "logs"}, "", NOT_ABSOLUTE),
     p("target-no-home", {"HOME": "", "USERPROFILE": ""}, "", "HOME is not set"),
+    p("target-relative-home", {"HOME": "rel", "USERPROFILE": "rel"}, "", "HOME is not set"),
 ])
 def test_target(env, folder, why):
     assert wc_log.target({**AT_HOME, **env}, "team wiki") == wc_log.Target(folder, why)
@@ -278,19 +283,22 @@ def tries(monkeypatch):
 
 
 @pytest.mark.checks("wc-log/lock-held")
-def test_lock_held(log, tries):
-    """Held by another: LOCKED after `wait`, after one try with wait 0, and
-    the line is lost; free again, the next is written."""
+def test_lock_held(log, tries, monkeypatch):
+    """Held by another: LOCKED after `wait` (on a clock only sleeping moves),
+    after one try with wait 0, and the line is lost; free again, the next is
+    written."""
+    slept = []
+    monkeypatch.setattr(wc_log, "time", SimpleNamespace(monotonic=lambda: sum(slept), sleep=slept.append))
     assert wc_log.append(log, wc_log.CALLS, line(1)) == ""
     with wc_log._locked(log, 0, 0) as why:
         assert why == ""
         tries.clear()
         assert wc_log.append(log, wc_log.CALLS, line(2), 0) == wc_log.LOCKED
-        assert len(tries) == 1
-        began = time.monotonic()
+        assert (len(tries), slept) == (1, [])
+        tries.clear()
         assert wc_log.append(log, wc_log.CALLS, line(3), 0.05) == wc_log.LOCKED
-        assert time.monotonic() - began >= 0.05
-        assert len(tries) > 2
+        assert 0.05 <= sum(slept) < 0.05 + 2 * wc_log.LOCK_RETRY
+        assert len(tries) == len(slept) + 1
     assert wc_log.append(log, wc_log.CALLS, line(4), 0) == ""
     assert numbers(wc_log.read(log, wc_log.CALLS)) == [1, 4]
 
@@ -313,7 +321,8 @@ def test_read(log):
     costs itself only: append starts a new one."""
     os.makedirs(log)
     good = [json.dumps(line(n)).encode() for n in range(3)]
-    odd = [b"[1]", b"{", b'{"event":"call"}', b'{"event":1,"time":"t"}', b"\xff", b"[" * 100_000]
+    odd = [b"[1]", b"{", b'{"event":"call"}', b'{"event":1,"time":"%s"}' % TIME.encode(), b"\xff", b"[" * 100_000,
+           *(json.dumps({"event": "end", "time": t}).encode() for t in ("", "zz", "2026-12-29", TIME + "\n", 5))]
     with open(os.path.join(log, "calls.jsonl.1"), "wb") as f:
         f.write(b"\n".join([good[0], *odd, b"", good[1]]) + b"\n")
     with open(os.path.join(log, "calls.jsonl"), "wb") as f:
@@ -336,6 +345,20 @@ def test_read_unreadable(log):
     """A log that is there but can't be read isn't an empty one."""
     in_the_way(os.path.join(log, "calls.jsonl"), folder=True)
     assert wc_log.read(log, wc_log.CALLS) == ((), 1)
+
+
+@pytest.mark.checks("wc-log/read-takes-the-lock")
+def test_read_takes_the_lock(log, monkeypatch):
+    """No writer can rotate between the reads of the two files."""
+    assert wc_log.append(log, wc_log.CALLS, line(1)) == ""
+    real, meanwhile = wc_log._lines, []
+
+    def lines_while_another_writes(path):
+        meanwhile.append(wc_log.append(log, wc_log.CALLS, line(2), wait=0))
+        return real(path)
+    monkeypatch.setattr(wc_log, "_lines", lines_while_another_writes)
+    assert numbers(wc_log.read(log, wc_log.CALLS)) == [1]
+    assert meanwhile == [wc_log.LOCKED] * 2
 
 
 @pytest.mark.checks("wc-log/read-lock-held")
@@ -364,7 +387,7 @@ while sum(name.startswith("ready-") for name in os.listdir(folder)) < writers:
         sys.exit("the other writers never came")
     time.sleep(0.001)
 for n in range(lines):
-    why = wc_log.append(folder, wc_log.CALLS, {"event": "call", "time": me, "n": n, "pad": "x" * (n % 7 * 20)}, 60)
+    why = wc_log.append(folder, wc_log.CALLS, {"event": "call", "time": "2026-12-29T10:11:12Z", "session": me, "n": n, "pad": "x" * (n % 7 * 20)}, 60)
     if why:
         sys.exit(why)
 """
@@ -383,7 +406,7 @@ def test_several_writers(log, tmp_path):
     assert unread == 0 and records
     assert os.path.exists(os.path.join(log, "calls.jsonl.1"))
     for me in range(WRITERS):
-        left = [r["n"] for r in records if r["time"] == str(me)]
+        left = [r["n"] for r in records if r["session"] == str(me)]
         assert left == list(range(LINES - len(left), LINES)), me
 
 
@@ -446,6 +469,24 @@ wiki: team-wiki
   first: 2026-12-30; last: 2026-12-30
 """
     assert said(*STORY, since="2026-12-31") == "no calls logged since 2026-12-31\n"
+
+
+@pytest.mark.checks("wc-log/summary-since-mid-session")
+def test_summary_since_mid_session():
+    """A session that started before the date counts by its calls after it."""
+    text = said(start("s1", "main", day="2026-12-20"), call("s1", "feat/a", day="2026-12-29"),
+                since="2026-12-21", by_branch=True)
+    assert "  sessions: 1; outside the repository: 0\n  calls: 1 (ok 1, empty 0, error 0);" in text
+    assert "  first: 2026-12-29; last: 2026-12-29\n" in text
+    assert text.endswith("  branch feat/a: sessions 1; calls 1 (ok 1, empty 0, error 0); pages none\n")
+    assert "branch main" not in text
+
+
+@pytest.mark.checks("wc-log/summary-branches-tied")
+def test_summary_branches_tied():
+    """Branches with equally many calls come in name order."""
+    text = said(call("s", "b"), call("s", "c"), call("s", "a"), call("s", "c"), by_branch=True)
+    assert re.findall(r"branch (\w+):", text) == ["c", "a", "b"]
 
 
 @pytest.mark.checks("wc-log/summary-several")

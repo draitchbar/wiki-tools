@@ -52,6 +52,7 @@ _BINARY = getattr(os, "O_BINARY", 0)  # only Windows has it, and needs it to kee
 _PRIVATE_FILE, _PRIVATE_FOLDER = 0o600, 0o700
 _HELD = (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK)
 _NOT_IN_NAME = re.compile(r"[^\w.-]+")
+_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _DEVICE = re.compile(r"(?:con|nul|aux|prn|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])(?:\..*)?", re.IGNORECASE)
 
 
@@ -98,11 +99,14 @@ def home(env: Mapping[str, str], windows: bool) -> str:
     return env.get("HOME", "")
 
 
+def _cut_name(name: str) -> str:
+    return name.strip(".- ")[:NAME_CHARS].rstrip(".- ")
+
+
 def safe_name(name: str) -> str:
     """name as a folder name every system takes."""
-    kept = _NOT_IN_NAME.sub("-", unicodedata.normalize("NFC", name)).strip(".- ")
-    usable = f"_{kept}" if _DEVICE.fullmatch(kept) else kept
-    return usable[:NAME_CHARS].rstrip(".- ") or UNCONFIGURED
+    kept = _cut_name(_NOT_IN_NAME.sub("-", unicodedata.normalize("NFC", name)))
+    return (_cut_name(f"_{kept}") if _DEVICE.fullmatch(kept) else kept) or UNCONFIGURED
 
 
 def _is_absolute(folder: str) -> bool:
@@ -119,7 +123,9 @@ def target(env: Mapping[str, str], name: str) -> Target:
     if given:
         return Target(given) if _is_absolute(given) else Target("", E_ENV)
     where = home(env, windows=sys.platform == "win32")
-    return Target(f"{where}/.cache/wiki-context/{safe_name(name)}") if where else Target("", E_NO_HOME)
+    if not _is_absolute(where):  # a relative one could put the log in the code repository
+        return Target("", E_NO_HOME)
+    return Target(f"{where}/.cache/wiki-context/{safe_name(name)}")
 
 
 def file_for(client: str) -> str:
@@ -302,12 +308,15 @@ def _lines(path: str) -> tuple[list[bytes], int]:
 
 
 def _record(line: bytes) -> dict[str, object] | None:
+    """The line's object, None when it isn't one with an event and a log's time."""
     try:
         found = json.loads(line)
     except (ValueError, RecursionError):
         return None
-    usable = isinstance(found, dict) and all(isinstance(found.get(key), str) for key in ("event", "time"))
-    return found if usable else None
+    if not isinstance(found, dict):
+        return None
+    event, when = found.get("event"), found.get("time")
+    return found if isinstance(event, str) and isinstance(when, str) and _TIME.fullmatch(when) else None
 
 
 def read(folder: str, file: str) -> tuple[tuple[dict[str, object], ...], int]:
