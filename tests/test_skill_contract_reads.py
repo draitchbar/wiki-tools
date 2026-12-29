@@ -58,8 +58,8 @@ NEEDS = {
                "--section Bind`", "if `show` lists **Bind**", "**Pointers.**"],
     "audit": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
     "clarify": [BY_SECTION, OWN, "--section 'Resolve citation'", "--section Caveats", "--section Bind`", "if `show` lists it"],
-    "bind-reader": ["`{wiki} sources contract <type> --section top --section Bind --section Caveats`",
-                    "read `Bind` in a call of its own", "`--section 'List new'`",
+    "bind-reader": ["`{wiki} sources contract <type> --section top --section Caveats`",
+                    "then `--section Bind` in a call of its own", "`--section 'List new'`",
                     "each other section that a `## Bind` step you will carry out points to"],
 }
 

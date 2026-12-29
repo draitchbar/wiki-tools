@@ -285,6 +285,18 @@ def test_skill_adds_state_field(tmp_path):
     assert ok, errs
 
 
+@pytest.mark.checks("bind-reader/skill-nothing-to-change")
+def test_skill_nothing_to_change():
+    """A bind whose draft would equal the installed file hands over no
+    install, and the user decides on the tests."""
+    text = SKILL.read_text(encoding="utf-8")
+    said = text.partition("**Nothing to change.**")[2].partition("\n")[0]
+    for part in ("hand over no draft and no install", "go on with step 5", "ask whether to run the tests again",
+                 "Give a commit line only if a file changed"):
+        assert part in said
+    assert text.index("**Nothing to change.**") < text.index("Wait until the user says the file is installed")
+
+
 @pytest.mark.checks("bind-reader/uneven-group")
 def test_skill_uneven_group_redraft():
     """Step 6: an `out:` line for a cursor group this bind changed means the

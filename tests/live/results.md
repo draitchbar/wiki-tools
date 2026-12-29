@@ -699,3 +699,17 @@ The P3 live runs of `docs/plans/wiki-ontology.md` in Copilot, the plugin at `a73
 - Copilot's file-creation tool wrote CRLF; git stores LF through `.gitattributes`, so nothing to do.
 
 **Not seen:** the P4 runs (review with a rename end to end, an unattended ingest with a misfit item).
+
+## `github-prs` on a private repository (2026-12-28 and 29, Windows, Claude Code; Copilot CLI 1.0.129)
+The source's first use on real data, the owner's, in a work wiki; the plugin at `5f8560d`, then with #441. Repository, names and content left out.
+
+| Run | Client | Result |
+|---|---|---|
+| First ingest, in batches, no hold-out | Claude Code | **Passed.** No login reached a page. Found: threads past the first 100 and the middle of long descriptions missing, and findings a later change had undone (fixed in #441). |
+| Fetch again with #441 | Claude Code | **Passed.** Over 100 threads in one pull request, each with its change; descriptions whole. |
+| "Still true?" on pages written before | Claude Code | **Passed.** Found statements that later changes had overtaken. |
+| `list '<time>'` for pull requests older than the cursor | Claude Code | **Passed.** Skipped as a group on the user's word; the cursor stayed. |
+| `check`; `fetch` of a short and a long pull request; one that doesn't exist; `resolve` against a page's citation | Copilot CLI | **Passed.** Roles only, every thread read, the refusal shown as written, the citation identical. |
+| `gh pr list` typed in the session | Copilot CLI | **Refused** by the guard, with its reason shown. |
+
+**Not seen:** an ingest of pull requests merged after the cursor; an ingest in Copilot; Danish letters in a record in Copilot; Linux.
