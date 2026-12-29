@@ -6,6 +6,7 @@ what they do and their exit codes.
 
 from __future__ import annotations
 
+import errno
 import os
 import secrets
 import sys
@@ -49,6 +50,7 @@ SCRIPT = with_slashes(os.path.join(os.path.dirname(os.path.realpath(__file__)), 
 
 LOG_OFF = f"the call log is off ({wc_log.ENV}={wc_log.OFF})\n"
 NO_LOG = "no call log: {why}\n"
+READER_GONE = (errno.EPIPE, errno.EINVAL)  # EINVAL: Windows' name for it
 
 Options = dict[str, tuple[str, ...]]
 
@@ -146,11 +148,13 @@ def _setup(options: Options) -> wc_serve.Setup:
 
 def tell(stream: TextIO, text: str) -> None:
     """emit to a reader who may be gone (`-h | true`): then nobody is left to
-    tell, and that is no error."""
+    tell, and that is no error. A full disk is one."""
     try:
         emit(stream, text)
-    except OSError:
+    except OSError as e:
         _to_null_device(stream)
+        if e.errno not in READER_GONE:
+            raise
 
 
 def op_serve(options: Options) -> int:

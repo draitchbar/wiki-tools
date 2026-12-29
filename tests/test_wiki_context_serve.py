@@ -362,6 +362,29 @@ def test_stdout_gone(monkeypatch):
     assert (r.rc, r.out, r.err.count(b"\n")) == (3, b"", 1)
 
 
+@pytest.mark.checks("wiki-context/stdout-full")
+def test_stdout_full(monkeypatch):
+    """Output that can't be written for another reason is no success."""
+    real, silenced = wc_cli.emit, []
+
+    def emit(stream, text):
+        if stream is sys.stdout:
+            raise OSError(28, "No space left on device")
+        real(stream, text)
+
+    monkeypatch.setattr(wc_cli, "emit", emit)
+    monkeypatch.setattr(wc_cli, "_to_null_device", silenced.append)
+    r = call_main(wiki_context.main, ["-h"])
+    assert (r.rc, r.out, r.err.count(b"\n"), len(silenced)) == (3, b"", 1, 1)
+
+
+@pytest.mark.skipif(not IS_WIN, reason="Windows' own spelling of a folder")
+@pytest.mark.checks("wiki-context/wiki-backslashes")
+def test_wiki_backslashes():
+    """The wiki's name and its log folder are cut from what this gives."""
+    assert wc_cli._folder({"--wiki": ("C:\\wikis\\team\\",)}) == "C:/wikis/team"
+
+
 @pytest.mark.e2e_only("a real stdout nobody reads, and Python's own flush at exit")
 @pytest.mark.checks("wiki-context/stdout-gone-exit")
 def test_stdout_gone_exit(base_env, home):
