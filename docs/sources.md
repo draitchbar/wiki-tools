@@ -480,9 +480,9 @@ scopes:
 
 - **Read-only rests on the deny rules,** by tool name. Notion can add a write tool that no rule names yet; the ingest warns about one it sees, and binding again adds it.
 - **The guard doesn't keep a read inside the root pages.** The contract tells Claude to stay there, but the connection can reach all you can see in the workspace.
-- **Databases:** on plans other than Business and Enterprise, listing rows uses a limited allowance that the whole workspace shares. When it is used up, or a database can't be listed in full, the report says so and the next ingest looks again.
+- **Databases:** on plans other than Business and Enterprise, listing rows uses a limited allowance that the whole workspace shares. When it is used up, or a database can't be listed in full, the report says so and the next ingest looks again. If the first ingest can't list a database in full, unattended runs skip the source until one can, or until a `skip` rule leaves the database out.
 - **A large root** costs many calls, since every run opens every page.
-- **An unattended ingest** reads no attached files. It only reports pages never read, and pages edited on the day they were last read.
+- **An unattended ingest** lists attached files without reading them, and they aren't raised again unless the page changes. It only reports pages never read, and pages edited on the day they were last read.
 - **Not in a cloud session yet:** the connector's cloud name isn't known.
 
 ### onenote

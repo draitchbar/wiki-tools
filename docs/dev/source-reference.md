@@ -62,7 +62,7 @@ What some of them keep as state, and how they stay inside their parameters:
 
 - **`google-drive`** keeps a date state beside its state in the repo (`raw/state/<key>.tsv`, `snapshot: repo`).
 - **`onenote`** has a cursor on the section modified time and a row per page (id, path, hash) in the wiki's `raw/state/<key>.tsv`. So edited pages come back, and local and cloud runs share what was seen. Page modified times from Graph can't be trusted.
-- **`notion`** has only the date state, which stays where it is after a failed or incomplete listing. The sync-log history names each page read or left, so a page edited on the day it was read, or never read at all, is found again.
+- **`notion`** has only the date state, which stays where it is after a failed or incomplete listing. The sync-log history names each page read or left, so a page edited on the day it was read, or never read at all, is found again. It keeps no page state in the repo, as `google-drive` does: that would find every move and edit, but costs more upkeep and a transition for instances already in use. Take it up if the date rules miss pages.
 - **`proton-files`:** the session passes the instance's `roots` to the reader on every call that takes them, and the file's root as download's base. This is a reader-side check, weaker than the wrapper that read them from the instance before 2026-11-07.
 
 ## Adding or promoting a standard type

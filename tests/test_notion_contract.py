@@ -221,7 +221,45 @@ def test_same_day_rule():
     assert unattended.startswith("not read: reported and left")
     assert "whatever its edited date" in row("the newest row naming it says left")[0]
     assert '`; left: "<…>"`' in section("Mark ingested") and '`; read: "' in section("Mark ingested")
-    assert "convert it first" in section("List new")
+
+
+@pytest.mark.checks("notion/day-boundary")
+def test_day_boundary():
+    """Both dates are the day the walk began, and an unsure time zone gives
+    the row's date and last_checked the same day of slack."""
+    assert "The row's date and `last_checked_<key>` are the day the run's walk **began**" in section("Mark ingested")
+    days = next(ln for ln in section("List new").splitlines() if ln.startswith("   - **Days:**"))
+    assert "convert it first" in days
+    assert "an edit the day before the row's date counts as on that day" in days
+    assert "one the day before `last_checked_<key>` as on or after it" in days
+
+
+@pytest.mark.checks("notion/walk-in-parts")
+def test_walk_in_parts():
+    """last_checked waits for the last part; one place says when it moves."""
+    mark = section("Mark ingested")
+    assert "stays where it is" in mark and "while a part of a walk in parts is still to come" in mark
+    assert "after the last part, it becomes the day the first part's walk began" in mark
+    parts = next(ln for ln in section("List new").splitlines() if ln.startswith("A large subtree"))
+    assert "those still to come" in parts and parts.endswith("When `last_checked_<key>` moves: **Mark ingested**.")
+
+
+@pytest.mark.checks("notion/same-path")
+def test_same_path():
+    """Two pages with one path are told apart by id, never by the name."""
+    several = next(ln for ln in section("List new").splitlines() if ln.startswith("   - **Several pages with one path**"))
+    assert "for an older row, one title" in several and "none is known by the name alone" in several
+    assert "only by its page id in a row" in several and "unattended, only report them" in several
+    assert '`"<root title> > <path>" (<page id>)`' in section("Mark ingested")
+
+
+@pytest.mark.checks("notion/unreadable-page")
+def test_unreadable_page():
+    """A known page that couldn't be read is left; a new one isn't recorded
+    as read, so the never-ingested report has it."""
+    mark = section("Mark ingested")
+    assert "a page that couldn't be read)" in mark
+    assert "A new page that couldn't be read is in neither, but named as not read" in mark
 
 
 @pytest.mark.checks("notion/never-ingested")
@@ -233,6 +271,7 @@ def test_never_ingested_rule():
     assert unattended.startswith("only reported")
     known = next(ln for ln in section("List new").splitlines() if ln.startswith("3. **Known pages.**"))
     assert "`raw/sync-log.md` history row" in known and "`sources:`" in known
+    assert "names it as read or `held back:`" in known  # ingest's Suspicious items
     assert "names it as left, skipped or not read yet doesn't make it known" in known
 
 
@@ -246,7 +285,8 @@ def test_listing_rules():
     assert "**not fully listed** if no split makes it complete" in rule
     assert "Never take one for empty or complete" in rule
     assert "`last_checked_<key>` stays where it is" in rule
-    assert "stays where it is" in section("Mark ingested")
+    assert "isn't a failed source, unattended either" in rule and "A root that can't be opened is a failed Check" in rule
+    assert "if anything was **not listed** or **not fully listed**" in section("Mark ingested")
     more = bullet("More rows:")
     assert "`has_more: true` without one means that the listing is incomplete" in more and "10,000" in more
 
