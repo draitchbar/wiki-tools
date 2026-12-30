@@ -164,6 +164,7 @@ Linux and Windows; no bash in this design, so Copilot's PowerShell hook runner d
 | `.../wc_repo.py`, `wc_setup.py` | the code repository; registration | built |
 | `.../wc_git.py`, `wc_pages.py` | git reads and confinement; page reader and slugs | 170 + 190 |
 | `.../wc_queries.py`, `wc_render.py` | four tools, drift; caps and text | 330 + 140 |
+| `.../wc_search.py` | a page's score and matching lines for a search | built |
 | `.../wc_check.py` | `check`'s shape problems | 90 |
 | `.../wc_names.py` | the data model's names for the fixed keys and types | 300 |
 | `.../wc_log.py`, `wc_summary.py` | log; `log-summary` | built |

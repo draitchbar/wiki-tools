@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 import wc_names
 import wc_render
+import wc_search
 from wc_names import Names
 from wc_pages import (
     DRIVE,
@@ -69,9 +70,6 @@ E_DRIFT_AT = "drift needs at: the commit the citation was made at"
 OUTSIDE_ROOTS = "outside the project roots"
 
 GONE_NOTES = {NOT_IN_CLONE: "commit not in this clone", NOT_IN_HISTORY: "commit not in the history of {ref}"}
-
-_TICKET = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]+-[0-9]+(?![\w-])")
-_WORD = re.compile(r"\w+")
 
 
 @dataclass(frozen=True)
@@ -325,56 +323,11 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
 
 # --- search_wiki ----------------------------------------------------------------------------
 
-def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text.casefold()))
-
-
-@dataclass(frozen=True)
-class Query:
-    text: str
-    keys: tuple[str, ...]  # its ticket keys, each once
-    words: set[str]  # those of the rest of it
-
-
-def asked(text: str) -> Query:
-    return Query(text, tuple(dict.fromkeys(_TICKET.findall(text))), _words(_TICKET.sub(" ", text)))
-
-
-def _held(text: str, keys: Iterable[str]) -> tuple[str, ...]:
-    """Those of the keys that are a ticket key of the text."""
-    there = set(_TICKET.findall(text))
-    return tuple(key for key in keys if key in there)
-
-
-def _page_keys(page: Page, keys: Iterable[str]) -> tuple[str, ...]:
-    """Those of the keys the page's title (its file name's too) or text holds."""
-    return _held("\n".join((page.title, *page.lines)), keys)
-
-
-def _holding(page: Page, words: set[str], keys: Sequence[str] = ()) -> tuple[tuple[int, str], ...]:
-    """(1-based line, text) of each body line holding one of the words or keys."""
-    body = enumerate(page.lines[page.body_start - 1:], page.body_start)
-    return tuple((n, ln) for n, ln in body if words & _words(ln) or _held(ln, keys))
-
-
-def score(page: Page, query: Query, held: Sequence[str]) -> int:
-    """Additive: title or alias 100, 60 for each key held (_page_keys); for the words
-    outside the keys: all in the title 50, each in the title or an alias 20,
-    in `paths` 15, 2 per body line holding one (at most 10)."""
-    words = query.words
-    title = _words(page.title)
-    named = title | {word for alias in page.aliases for word in _words(alias)}
-    in_paths = {word for item in values(page, PATHS) for word in _words(item)}
-    exact = any(name.strip().casefold() == query.text.strip().casefold() for name in (page.title, *page.aliases))
-    return (100 * exact + 60 * len(held) + 50 * bool(words and words <= title) + 20 * len(words & named)
-            + 15 * len(words & in_paths) + min(10, 2 * len(_holding(page, words))))
-
-
-def _hit(wiki: Wiki, page: Page, query: Query) -> wc_render.Hit:
+def _hit(wiki: Wiki, page: Page, query: wc_search.Query) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
-    lines = _holding(page, query.words, query.keys)
+    lines = wc_search.holding(page, query.words, query.keys)
     if len(lines) > wc_render.SEARCH_LINES:
-        lines = tuple(sorted(lines, key=lambda line: not _held(line[1], query.keys)))
+        lines = tuple(sorted(lines, key=lambda line: not wc_search.held(line[1], query.keys)))
     return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,
                          summary, lines)
 
@@ -387,10 +340,10 @@ def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | Too
         return ToolError(E_NO_QUERY)
     if len(query) > QUERY_CHARS:
         return ToolError(E_QUERY_LONG.format(n=len(query)))
-    q = asked(query.strip())
-    holders = [(page, _page_keys(page, q.keys)) for page in wiki.ordered()]
+    q = wc_search.asked(query.strip())
+    holders = [(page, wc_search.page_keys(page, q.keys)) for page in wiki.ordered()]
     missing = [key for key in q.keys if not any(key in held for _, held in holders)]
-    scored = [(len(held), score(page, q, held), page) for page, held in holders]
+    scored = [(len(held), wc_search.score(page, q, held), page) for page, held in holders]
     ranked = sorted((found for found in scored if found[1]), key=lambda found: (-found[0], -found[1]))
     best = [_hit(wiki, page, q) for _, _, page in ranked[:wc_render.hits_most(ctx.share)]]
     return wc_render.search(ctx.config, wiki.snapshot.commit, q.text, (best, len(ranked), missing), wiki.not_used())
