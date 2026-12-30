@@ -4,7 +4,7 @@ Pure: no I/O. The types every wc_* module shares (Config, Commit, Page,
 Snapshot, ToolError), the Source protocol that wc_git's Clone and the tests'
 FakeSource implement, the served set, path confinement, and the reader:
 frontmatter (the subset of `pagelib.props`, copied, because this server
-never imports the plugin's core), sections and their slugs, and links.
+never imports the wiki plugin), sections and their slugs, and links.
 
 A slug: the heading NFC-normalised and casefolded; letters, marks and
 digits of any script kept (but the invisible characters the guard refuses

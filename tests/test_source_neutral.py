@@ -13,8 +13,8 @@ from conftest import TESTS
 
 REPO = TESTS.parent
 PLUGIN = REPO / "plugins" / "wiki"
-# The standard types, and wiki-context, which another plugin serves (plugins/wiki-context-mcp/).
-TYPES = sorted({"wiki-context", *(p.name for p in (PLUGIN / "sources").iterdir()
+# The standard types, and the other plugin and its server.
+TYPES = sorted({"wiki-context", "wiki-context-mcp", *(p.name for p in (PLUGIN / "sources").iterdir()
                                   if (p / "SOURCE.md").is_file() or p.is_dir() and any(p.glob("*.py")))})
 SERVERS = ["claude_ai_", "Atlassian", "Microsoft_365", "workiq", "google_", "browser-use"]
 CORE = sorted([*(PLUGIN / "scripts").glob("*.py"), *(PLUGIN / "scripts").glob("*.sh"),

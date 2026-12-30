@@ -335,7 +335,7 @@ def up031():
 
 @pytest.mark.checks("structure/files-found")
 def test_scan_finds_the_modules(code):
-    assert {SCRIPTS + "wiki.py", SOURCES + "codebase/git.py", "scripts/pii_check.py"} <= set(code)
+    assert {SCRIPTS + "wiki.py", SOURCES + "codebase/git.py", SERVER + "wc_git.py", "scripts/pii_check.py"} <= set(code)
 
 
 @pytest.mark.checks("structure/layers")

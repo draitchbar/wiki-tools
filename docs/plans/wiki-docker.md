@@ -59,7 +59,7 @@ The commands, called `wiki-run` in the image: `loop`, `once`, `session`, `check`
 ## Image and updates
 - A slim Debian base with Node, Python 3.11 or later, `git`, `gh` (2.40 or later), `poppler-utils`, `tzdata`. A build argument adds OCR or LibreOffice.
 - Agent CLIs at exact versions, self-update off.
-- **The plugin is baked in,** owned by root; the services run as another user, so the agent can't change its own guard. The self-update (`docs/adr.md`, 19) acts only in cloud sessions.
+- **The plugins are baked in** (`wiki`, and `wiki-context-mcp` for `context`), owned by root; the services run as another user, so the agent can't change its own guard. The self-update (`docs/adr.md`, 19) acts only in cloud sessions.
 - Built from the owner's clone, published nowhere. Update: `git pull`, then `docker compose up -d --build`.
 - Both services: read-only root file system with a tmpfs `/tmp`, no capabilities, `no-new-privileges`, memory and process limits, `restart: unless-stopped`.
 
@@ -192,7 +192,7 @@ Docker Desktop must start at sign-in; after a restart nothing runs until then. E
 ## Tests
 - **Unit and functional, Linux and Windows:** scheduling, the guard check on recorded event streams (good, no plugin, hooks off, broken Python, a second `init` from a background subagent), each outcome with a fake agent and a scratch remote, `due --keys`, the HTTP checks over a real loopback socket.
 - **End to end, Linux:** the time limit, the lock, and a pull over each leftover: a stale `index.lock`, a merge in progress, loose edits, unsaved commits, a deleted holding branch.
-- **CI:** one Linux job, when `docker/` or the plugin changes: build, `wiki-run check --offline` (no login needed), one request to `context`. No Docker job on Windows.
+- **CI:** one Linux job, when `docker/` or a plugin changes: build, `wiki-run check --offline` (no login needed), one request to `context`. No Docker job on Windows.
 - **Live,** by hand: `tests/live/`.
 
 ## Delivery

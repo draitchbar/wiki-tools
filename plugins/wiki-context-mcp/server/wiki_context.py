@@ -11,7 +11,7 @@
 
 <py> is `py -3` on Windows, `python3` elsewhere. Started by an MCP client
 (serve) or by the user in a terminal, never by wiki.py and never imported by
-the plugin's core; its wc_*.py modules import only each other and the
+the wiki plugin; its wc_*.py modules import only each other and the
 standard library.
 
 serve: the MCP server on stdin and stdout, over the team wiki's clone at
