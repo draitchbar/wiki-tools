@@ -2,8 +2,6 @@
 
 `wiki-context` is a small server that runs on your machine. Claude Code and Copilot CLI start it, and a session in a code repository can then ask a team wiki about decisions, conventions and pitfalls before it changes code. It only reads the wiki: its committed pages, through git. There is no model in it and it sends nothing anywhere itself; what it returns goes to your session's model. You register it once per machine and client. Nothing is added to the code repository.
 
-Its code is a plugin of its own in wiki-tools, `wiki-context-mcp`. You don't install it: `setup` registers the server from your clone, and installing the plugin adds nothing yet.
-
 **TL;DR**
 - Run `setup` in a terminal, then the lines it prints for your client, then start a new session.
 - `--repo` names the code repositories it answers in.
@@ -12,6 +10,8 @@ Its code is a plugin of its own in wiki-tools, `wiki-context-mcp`. You don't ins
 ## Set it up
 
 You need Python 3.11 or later, git 2.25 or later, a clone of wiki-tools and a clone of the team wiki.
+
+The server is a plugin of its own in wiki-tools, `wiki-context-mcp`. You don't install it: `setup` registers the server from your clone, and installing the plugin adds nothing yet.
 
 1. In a terminal of your own (not in a wiki session), run `setup`. On Windows:
 

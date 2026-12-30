@@ -4,7 +4,7 @@ Status: design 2026-12-24, from three competing designs (graded below), distille
 
 **TL;DR**
 - A read-only MCP server gives agents a team wiki's pages, read through git at one commit, with four tools: `context_for_files`, `search_wiki`, `read_page` and `wiki_info`. There is no model in it.
-- The server is in a second plugin, `wiki-context-mcp`, which phase 2 gives two skills and a research agent for coding sessions. Nothing is committed to the code repository.
+- It is a second plugin, `wiki-context-mcp`; phase 2 adds two skills and a research agent. Nothing is committed to the code repository.
 - Other wikis cite the team wiki through a source type that starts the same server.
 - The guard is unchanged. A call log shows whether agents use the server.
 - Delivery: a spike (S1 to S5), the server (1a, 1b), then the plugin (2) and the source type (3), which can run in parallel. Phases 1a and 1b are built.
