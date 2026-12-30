@@ -22,7 +22,7 @@ import wc_serve
 import wc_setup
 import wc_summary
 from wc_git import WINDOWS
-from wc_pages import DEFAULT_REF, Config, ToolError, with_slashes
+from wc_pages import Config, ToolError, with_slashes
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -244,7 +244,11 @@ def _registrations(env: Mapping[str, str]) -> str:
 
 
 def op_check(options: Options) -> int:
-    reports, errors = _reports(_folders(options), _value(options, "--ref", DEFAULT_REF))
+    setup = _setup(options)
+    if fault := wc_serve.fault(setup):
+        emit(sys.stderr, f"{NAME}: {fault}\n")
+        return 2
+    reports, errors = _reports(setup.wikis, setup.ref)
     if errors:
         emit(sys.stderr, "".join(map(error_text, errors)))
     if reports:

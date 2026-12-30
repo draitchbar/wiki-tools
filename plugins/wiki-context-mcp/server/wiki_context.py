@@ -35,9 +35,10 @@ log-summary: the call log in numbers, of that wiki or of all.
 Exit 0 when serve's input ends or its client is gone, when setup or check
 can read every wiki (a shape problem or a stale registration is a warning) and
 always for log-summary; 1 when they can't read one (`wiki-context: <why>` on
-stderr, and what git said); 2 for bad usage, a value setup refuses or a Python
-older than FLOOR; 3 for an unexpected error (one line on stderr;
-WIKI_CONTEXT_DEBUG=1 adds the traceback).
+stderr, and what git said); 2 for bad usage, a value setup refuses, wikis
+that serve can't have together (check too) or a Python older than FLOOR; 3 for
+an unexpected error (one line on stderr; WIKI_CONTEXT_DEBUG=1 adds the
+traceback).
 
 The version check comes first in main, with nothing but sys and os
 imported before it; this file compiles on Python 3.7 (no __future__

@@ -186,15 +186,29 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
 def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
     """A report for each, then the registrations once; one that can't be read
     is said on stderr and makes the exit code 1; without any, no registrations."""
-    first, second, missing = posix(built_wiki.path), posix(wiki_copy.path), posix(tmp_path / "missing")
-    alone = check("--wiki", second).out.decode()
+    first, missing = posix(built_wiki.path), posix(tmp_path / "missing")
+    second = posix(wiki_copy.path.rename(tmp_path / "till-wiki"))
     r = check("--wiki", first, "--wiki", second, "--wiki", first)
     assert (r.rc, r.err) == (0, b""), r
-    assert r.out.decode() == alone.replace(second, first).replace("registrations: none\n", "\n") + alone
+    of_first, _, alone = r.out.decode().partition("\n\n")
+    assert of_first.startswith(f"wiki: {first}\nref: HEAD at ")
+    assert alone == of_first.replace(first, second) + "\nregistrations: none\n"
     r = check("--wiki", missing, "--wiki", second)
     assert (r.rc, r.out.decode(), r.err.decode()) == (1, alone, f"wiki-context: {missing} is not a folder\n")
     r = check("--wiki", missing, "--wiki", missing + "-too")
     assert (r.rc, r.out, r.err.count(b"is not a folder\n")) == (1, b"", 2)
+
+
+@pytest.mark.parametrize("folders,want", [
+    p("check-refused-clash", ["a/team-wiki", "b/Team-Wiki"],
+      "--wiki gives two wikis the cite key Team-Wiki: rename one of the folders"),
+    p("check-refused-too-many", [f"w{n}" for n in range(9)], "at most 8 wikis: this names 9"),
+])
+def test_check_refused(monkeypatch, folders, want):
+    """Wikis serve would refuse together: exit 2, as setup does, before one is opened."""
+    monkeypatch.setattr(wc_git, "open_clone", lambda config: pytest.fail("opened"))
+    r = check(*(word for folder in folders for word in ("--wiki", folder)))
+    assert (r.rc, r.out, r.err.decode()) == (2, b"", f"wiki-context: {want}\n"), r
 
 
 @pytest.mark.parametrize("argv", [
