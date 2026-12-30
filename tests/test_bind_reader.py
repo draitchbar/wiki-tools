@@ -27,7 +27,8 @@ def _section(text, name):
 
 @pytest.mark.checks("bind-reader/tool-neutral-types")
 def test_tool_neutral_types():
-    assert _tool_neutral() == ["gmail", "google-drive", "jira", "ms-teams", "onenote", "proton-files"]
+    assert _tool_neutral() == ["gmail", "google-drive", "jira", "ms-teams", "notion", "onenote",
+                               "proton-files"]
 
 
 @pytest.mark.parametrize("t", _tool_neutral(), ids=lambda t: "bind-reader/bind-section-" + t)
@@ -133,6 +134,7 @@ _READER_WORDS = {
     "google-drive": ("mcp__", "mcp:"),
     "jira": ("mcp__", "mcp:"),
     "ms-teams": ("mcp__", "mcp:"),
+    "notion": ("mcp__", "mcp:", "notion-", "has_more", "_cursor", "page_url", "data_source_url"),
     "onenote": ("onenote.sh", "section-export"),
     "proton-files": ("drive.sh", "drive.py", "proton:drive", "--root", "--to", "--base", "mcp__", "mcp:proton",
                      "`root`", "`base`", "`since`"),
@@ -326,7 +328,7 @@ def _check(t):
     return _section((SOURCES / t / "SOURCE.md").read_text(encoding="utf-8"), "Check")
 
 
-TOOL_NAMED = ["gmail", "jira", "ms-teams", "google-drive"]
+TOOL_NAMED = ["gmail", "jira", "ms-teams", "google-drive", "notion"]
 # What a contract or the skill quotes from `sources show`, with the contracts that quote it.
 QUOTED = {
     "this session: cloud": TOOL_NAMED,
@@ -391,8 +393,8 @@ def test_jira_denied_in_fetch():
     assert "cloud: denied" in _section(text, "Fetch") and "cloud: denied" in _section(text, "Check")
 
 
-# Google Drive's cloud name hasn't been seen, so it is not in connectors.md.
-UNPAIRED = {"claude_ai_Google_Drive"}
+# Google Drive's and Notion's cloud names haven't been seen, so they are not in connectors.md.
+UNPAIRED = {"claude_ai_Google_Drive", "claude_ai_Notion"}
 _SERVER = re.compile(r"mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__")
 
 
