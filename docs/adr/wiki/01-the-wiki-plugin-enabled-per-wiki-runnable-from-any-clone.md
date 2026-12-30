@@ -1,7 +1,7 @@
 # 1. The wiki plugin: enabled per wiki, runnable from any clone
 **Decision.** wiki-tools is a local-directory marketplace. Its plugin `wiki` maintains a wiki and is enabled in each wiki's `.claude/settings.json`, never at user scope; everything the wikis need lives under `plugins/wiki/`, and nothing names a fixed clone path. Using a wiki from another repository is a plugin of its own, `wiki-context-mcp`.
 
-**Why.** The guards must apply only in wiki sessions, and the clone must work wherever it lives, installed copies included.
+**Why.** The guards must apply only in wiki sessions, the clone must work wherever it lives, and Claude Code may run a copy of only the plugin folder.
 
 **Consequences.**
 - `wiki-context-mcp` holds the read-only MCP server (4), two skills and an agent; neither plugin imports the other.

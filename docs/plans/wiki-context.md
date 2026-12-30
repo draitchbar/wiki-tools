@@ -144,7 +144,7 @@ main_ops: [status, resolve, search, read, verify, drift]
 | Malformed frontmatter | Page served with what could be read; listed by `check` |
 | Pages not in the shape | Tier 1 empty, tier 2 works; `check` lists them |
 | A huge page | Cut, with a note |
-| A new worktree with no registration | No `start` line: "not connected" is ambiguous with "no session"; `setup` documents per-worktree or user scope; a live check covers it |
+| A new worktree with no registration | No `start` line: "not connected" is ambiguous with "no session"; user scope covers worktrees (`docs/wiki-context.md`); a live check covers it |
 | Researcher exceeds its budget | Answers with what is cited, lists gaps |
 
 ## 7. Platforms and clients

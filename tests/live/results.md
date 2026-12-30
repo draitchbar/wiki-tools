@@ -747,6 +747,7 @@ Made-up wikis and code repository, temporary profiles or a configuration for tha
 | L5, Copilot | the same, on a registration beside the plugin | **Passed:** the agent answered, valid citations from both, each wiki's commit pinned |
 | Server missing | the agent without its tools | Claude Code refuses to start it; Copilot starts it without tools. Neither gives it others |
 | L6 | `claude plugin disable … --scope local` in one wiki | **Passed:** off there only (in that folder's `.claude/settings.local.json`), still Connected elsewhere |
+| One wiki only | `claude plugin install … --scope project --config …` in another wiki | **Passed:** Connected there, not in the code repository; the values are in the user's settings |
 | L7 | another wiki, not in `repos`, then listed; a Claude Code session there with the `wiki` and `wiki-context-mcp` plugins on | **Passed:** `not this folder`; then answered. The session answered from both team pages with citations, wrote nothing, and said why it may not save it and how to keep it |
 
 **Not seen:** Linux; an install from GitHub; the `/plugin configure` dialog; Copilot in another wiki's session.

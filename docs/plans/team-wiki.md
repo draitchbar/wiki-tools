@@ -90,13 +90,12 @@ If the result is unclear, a stricter test: 5 to 10 finished tickets, each solved
 ## Later, only if step 5 shows value
 
 ### 6. The full `wiki-context`
-A second plugin in this marketplace, for *using* a wiki from a code repository; `wiki` stays for maintaining one.
+What is left for the plugin `wiki-context-mcp`, built in step 4, for *using* a wiki from another repository; `wiki` stays for maintaining one.
 
 - `report_gap(question)` queues an issue in the wiki's repository; never edits a page. Creating issues needs a further permission.
 - `read_page` also gives signals for stale or unreviewed content.
 - The container, HTTP and a clone kept current in the background: [Wiki instances on Docker](wiki-docker.md), which starts after step 5.
 - To keep a shared server possible: repository-relative paths, no state between calls, settings in environment variables. A shared server also needs sign-in.
-- Skills: `context` (look up before changing code) and `review` (check a change against the wiki only; every comment cites a page; advise, never approve or block; stop if the wiki can't be reached).
 
 ### 7. Automatic research
 A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `/wiki:research` has no unattended mode today. Start with every update as a pull request; later publish only cited facts about how the code works. A person decides on reasons for decisions, conflicts with a page, deletions and conventions. Research describes what the code does, never that it is right, or a wrong page can lead to wrong code that then confirms it.
