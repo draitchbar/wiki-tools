@@ -1,6 +1,6 @@
 # Repository layout
 
-What lives where in this repository. Everything the wikis need is under `plugins/wiki/`. How the parts work together: [architecture.md](architecture.md).
+What lives where in this repository. Everything the wikis need is under `plugins/wiki/`. The server for using a wiki from a code repository is in `plugins/wiki-context-mcp/`. How the parts work together: [architecture.md](architecture.md).
 
 **TL;DR**
 - In `plugins/wiki/`, `skills/`, `agents/` and `schema/` are what the model reads, `sources/` the standard source types, `hooks/hooks.json` the hooks and `templates/` the starting files.
@@ -43,7 +43,6 @@ plugins/wiki/
     local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
     codebase/{SOURCE.md,git.py,gh.py}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh; the call-form wrappers, on wrapperlib.py, with their sibling modules (gitrepo.py, gitcite.py, gitgrep.py)
     github-prs/{SOURCE.md,prs.py}  one GitHub repository's merged pull requests and reviews, by a team list and before a hold-out date; read-only through gh's GraphQL; the call-form wrapper, on wrapperlib.py, with its sibling modules (ghql.py, record.py, record_people.py, record_change.py, record_view.py)
-    wiki-context/                 the wiki-context MCP server's modules, no SOURCE.md yet (phase 1a: `check` only): wiki_context.py, its own entry point outside wiki.py (`<py> -I -S -X utf8 wiki_context.py check --wiki <folder> [--ref <ref>]`; a version gate first, compiles on Python 3.7; docs/adr.md, 4), wc_pages.py (page reader, section slugs, the shared types), wc_git.py (git reads at one commit), wc_names.py (what the wiki's ontology.md calls the keys, types and status words the server reads by fixed names), wc_queries.py (the four tools, verify, drift), wc_check.py (check's model) and wc_render.py (the result texts)
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
     run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
@@ -85,6 +84,8 @@ plugins/wiki/
     save.py                       `wiki.py save`: saves a wiki's commits to its own remote, at the URL and branch pinned in its committed .claude/settings.wiki.json (/wiki:save; the only push): the pin and URL checks, the merge (rule-shaped hunks resolved), the path tiers (a refusal lists the commits), the host's protection (gh api on GitHub), the push or the holding branch
     merge_rules.py                the pure rules that resolve conflict hunks in raw/sync-log.md, wiki/index.md and page frontmatter dates (docs/adr.md, 27)
     save_merge.py                 save.py's git glue for those rules (read, write, stage) and for the `commit:` lines of a permission refusal
+plugins/wiki-context-mcp/         the second plugin: using a wiki from a code repository (docs/adr.md, 1); no skills yet
+  server/                         the wiki-context MCP server (how to use it: docs/wiki-context.md): wiki_context.py, its entry point (`<py> -I -S -X utf8 wiki_context.py serve|setup|check|log-summary`; a version gate first, compiles on Python 3.7; docs/adr.md, 4); wc_cli.py (the commands), wc_mcp.py (the MCP protocol over stdio), wc_serve.py (one server process), wc_tools.py (the tool table and argument checks), wc_setup.py (the registration lines and check's registrations), wc_repo.py (the code repository it runs in), wc_log.py (the call log), wc_summary.py (log-summary's text), wc_pages.py (page reader, section slugs, the shared types), wc_git.py (running git, the wiki's reads at one commit), wc_names.py (what the wiki's ontology.md calls the keys, types and status words the server reads by fixed names), wc_queries.py (the four tools, verify, drift), wc_check.py (check's model) and wc_render.py (the result texts)
 scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/dev/development.md, "Personal data")
 scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock, and for WIKI_TOOLS_DEV_VENV=off finds Python 3.11 or later on PATH (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv

@@ -4,7 +4,7 @@ Pure: no I/O. The types every wc_* module shares (Config, Commit, Page,
 Snapshot, ToolError), the Source protocol that wc_git's Clone and the tests'
 FakeSource implement, the served set, path confinement, and the reader:
 frontmatter (the subset of `pagelib.props`, copied, because this server
-never imports the plugin's core), sections and their slugs, and links.
+never imports the wiki plugin), sections and their slugs, and links.
 
 A slug: the heading NFC-normalised and casefolded; letters, marks and
 digits of any script kept (but the invisible characters the guard refuses
@@ -39,8 +39,13 @@ PropValue = str | list[str]
 @dataclass(frozen=True)
 class ToolError:
     message: str  # one line, never an absolute folder; 1b sends it as the isError text
-    kind: str = ""  # "", NOT_IN_CLONE or NOT_IN_HISTORY
+    kind: str = ""  # "", NOT_IN_CLONE, NOT_IN_HISTORY or one of wc_git's for open_clone
     detail: str = ""  # git's first stderr line, for check's stderr only
+
+
+def with_slashes(path: str, windows: bool) -> str:
+    """path with forward slashes; elsewhere a backslash is part of a name."""
+    return path.replace("\\", "/") if windows else path
 
 
 @dataclass(frozen=True)
@@ -51,7 +56,7 @@ class Config:
 
     @property
     def name(self) -> str:
-        return self.folder.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        return self.folder.rstrip("/").rsplit("/", 1)[-1]
 
 
 @dataclass(frozen=True)

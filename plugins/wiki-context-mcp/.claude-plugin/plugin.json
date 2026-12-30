@@ -1,0 +1,7 @@
+{
+  "name": "wiki-context-mcp",
+  "description": "A read-only MCP server that gives coding agents a team wiki's decisions, conventions and pitfalls. Installing it registers nothing: run setup from a clone of wiki-tools (docs/wiki-context.md).",
+  "author": {
+    "name": "draitchbar"
+  }
+}

@@ -607,6 +607,8 @@ CLONE = [
     # A reader plugin beside it (<top>/plugins/teams-reader), inside the
     # protected clone in every spelling.
     ("clone-sibling-write", True, "Write", {"file_path": "@TOP@/" + SIBLING_MD, "content": "x"}, "deny"),
+    ("clone-sibling-server", True, "Write",
+     {"file_path": "@TOP@/plugins/wiki-context-mcp/server/wc_git.py", "content": "x"}, "deny"),
     ("clone-sibling-bash-rm", True, "Bash", {"command": "rm -rf @TOP@/plugins/teams-reader"}, "deny"),
     ("clone-sibling-gitbash-form", True, "Bash", {"command": "cat @TOP_BASH@/plugins/teams-reader/READER.md"}, "deny"),
     ("clone-sibling-windows-backslash", True, "Edit", {"file_path": "@TOP_WIN@\\plugins\\teams-reader\\READER.md",

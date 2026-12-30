@@ -3,12 +3,17 @@
   "owner": {
     "name": "draitchbar"
   },
-  "description": "A Claude Code plugin for LLM-maintained Markdown wikis.",
+  "description": "Plugins for LLM-maintained Markdown wikis: one to maintain a wiki, one to use it from a code repository.",
   "plugins": [
     {
       "name": "wiki",
       "source": "./plugins/wiki",
       "description": "Skills and guard hooks for Karpathy-style LLM wikis: init, ingest, sync status, lint, audit, themed commits, push block, and read-only access to pluggable sources."
+    },
+    {
+      "name": "wiki-context-mcp",
+      "source": "./plugins/wiki-context-mcp",
+      "description": "A read-only MCP server that gives coding agents a team wiki's decisions, conventions and pitfalls. Installing it registers nothing: run setup from a clone of wiki-tools (docs/wiki-context.md)."
     }
   ]
 }

@@ -1,4 +1,4 @@
-"""wc_git.py: the wiki-context server's git reads, its only I/O.
+"""wc_git.py: how the wiki-context server runs git, and its reads of the wiki.
 
 A Clone (wc_pages.Source) reads the team wiki's clone through git at one
 commit, never its work tree: a ref's commit, the served pages of a commit
@@ -15,6 +15,8 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
 from collections import OrderedDict
 from typing import NamedTuple
 
@@ -32,6 +34,7 @@ from wc_pages import (
     served,
 )
 
+WINDOWS = sys.platform == "win32"
 GIT_TIMEOUT = 10
 SNAPSHOTS_KEPT = 4
 
@@ -44,15 +47,20 @@ E_NO_WIKI_AT = "no wiki/ folder at {sha12} in {name}"  # a commit other than the
 E_GIT = "git {sub} failed (exit {code})"
 E_GIT_SLOW = "git {sub} took over {timeout} s"
 E_GIT_START = "git {sub} could not be started"
+E_GIT_OLD = "git 2.25 or later is needed: update git"
 E_GIT_ODD = "git {sub} gave output this server can't read"
 E_MISSING = "blob {obj12} of {path} is missing from this clone (a partial clone?)"
 
+# ToolError.kind from open_clone
+NO_FOLDER, NO_GIT, NOT_CLONE, NOT_TOP = "no-folder", "no-git", "not-clone", "not-top"
+
 TIMED_OUT = -1  # Ran.code when git ran past GIT_TIMEOUT
-NOT_STARTED = 127  # Ran.code when git could not be started
+NOT_STARTED = 127  # Ran.code when git could not be started, or its output not collected
 
 _REV = re.compile(r"[A-Za-z0-9._/@^~-]+")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_FIELD = "%H%x00%cs"
+_DATE = "%cs"  # since git 2.25; an older git prints it as it stands
+_FIELD = "%H%x00" + _DATE
 # A local copy of wiki_settings.clean_env's rule (this server never imports the core).
 _KEEP_GIT = ("GIT_SSL_CAINFO", "GIT_SSL_CAPATH")
 _DROP_ENV = ("MSYS2_ARG_CONV_EXCL",)
@@ -75,17 +83,34 @@ def clean_env() -> dict[str, str]:
             "GIT_NO_LAZY_FETCH": "1"}
 
 
-def _run(argv: list[str], data: bytes | None = None) -> Ran:
-    """argv with the clean environment; stdin data, else none."""
-    stdin = None if data is not None else subprocess.DEVNULL
+def run(argv: list[str], data: bytes | None = None) -> Ran:
+    """argv with the clean environment; stdin data, else none. Returns within
+    GIT_TIMEOUT whatever argv does: Windows' cmd\\git.exe is a wrapper, and
+    killing it leaves the real git holding the pipes, which subprocess.run
+    then waits for. Here a thread of its own waits for them."""
     try:
-        r = subprocess.run(argv, input=data, stdin=stdin, capture_output=True, env=clean_env(),
-                           timeout=GIT_TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return Ran(TIMED_OUT, b"", b"")
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=clean_env(),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError as e:
         return Ran(NOT_STARTED, b"", (e.strerror or str(e)).encode())
-    return Ran(r.returncode, r.stdout, r.stderr)
+    done: list[Ran] = []
+
+    def collect() -> None:
+        try:
+            out, err = proc.communicate(data)
+            done.append(Ran(proc.returncode, out, err))
+        except Exception as e:  # noqa: BLE001  (nobody above this thread sees it, and it would read as a timeout)
+            done.append(Ran(NOT_STARTED, b"", type(e).__name__.encode()))
+            proc.kill()
+
+    reader = threading.Thread(target=collect, daemon=True)
+    reader.start()
+    reader.join(GIT_TIMEOUT)
+    if done:
+        return done[0]
+    proc.kill()
+    return Ran(TIMED_OUT, b"", b"")
 
 
 def _first_line(b: bytes) -> str:
@@ -109,19 +134,23 @@ def no_wiki(config: Config, sha: str, ref_sha: str | None) -> ToolError:
     return ToolError(E_NO_WIKI_AT.format(sha12=sha[:12], name=config.name))
 
 
-def _same(path: str) -> str:
+def real_path(path: str) -> str:
     return os.path.normcase(os.path.realpath(path))
 
 
-def git_path() -> str | None:
-    """git on PATH, as its absolute path; None if missing or found only in
-    the current folder (which Windows searches before PATH)."""
-    exe = shutil.which("git")
+def tool_path(name: str) -> str | None:
+    """The program name on PATH, as its absolute path; None if missing or
+    found only in the current folder (which Windows searches before PATH)."""
+    exe = shutil.which(name)
     if not exe:
         return None
-    where = _same(os.path.dirname(os.path.abspath(exe)))
-    on_path = any(p and _same(p) == where for p in os.environ.get("PATH", "").split(os.pathsep))
-    return os.path.abspath(exe) if on_path or where != _same(os.getcwd()) else None
+    where = real_path(os.path.dirname(os.path.abspath(exe)))
+    on_path = any(p and real_path(p) == where for p in os.environ.get("PATH", "").split(os.pathsep))
+    return os.path.abspath(exe) if on_path or where != real_path(os.getcwd()) else None
+
+
+def git_path() -> str | None:
+    return tool_path("git")
 
 
 def _commit(out: bytes) -> Commit | None:
@@ -172,8 +201,8 @@ class Clone:
         self._snapshots: OrderedDict[str, Snapshot] = OrderedDict()
 
     def _git(self, *args: str, data: bytes | None = None) -> Ran:
-        return _run([self.git, "-C", self.config.folder, "--no-pager", "--literal-pathspecs",
-                     "-c", "core.quotepath=off", *args], data)
+        return run([self.git, "-C", self.config.folder, "--no-pager", "--literal-pathspecs",
+                    "-c", "core.quotepath=off", *args], data)
 
     def resolve(self, rev: str) -> Commit | ToolError:
         """rev's commit: one process; refused without one when rev could be
@@ -183,7 +212,7 @@ class Clone:
         ran = self._git("log", "-1", "--no-show-signature", f"--format={_FIELD}", f"{rev}^{{commit}}", "--")
         commit = _commit(ran.out) if ran.code == 0 else None
         if commit:
-            return commit
+            return ToolError(E_GIT_OLD) if commit.date == _DATE else commit
         if ran.code in (TIMED_OUT, NOT_STARTED):
             return git_error("log", ran)
         if HEX.fullmatch(rev):
@@ -250,16 +279,16 @@ def open_clone(config: Config) -> Clone | ToolError:
     """A Clone when config.folder is a git clone's top; one process."""
     folder = config.folder
     if not os.path.isdir(folder):
-        return ToolError(E_NO_FOLDER.format(folder=folder))
+        return ToolError(E_NO_FOLDER.format(folder=folder), NO_FOLDER)
     git = git_path()
     if git is None:
-        return ToolError(E_NO_GIT)
-    ran = _run([git, "-C", folder, "--no-pager", "rev-parse", "--show-toplevel"])
+        return ToolError(E_NO_GIT, NO_GIT)
+    ran = run([git, "-C", folder, "--no-pager", "rev-parse", "--show-toplevel"])
     if ran.code in (TIMED_OUT, NOT_STARTED):
         return git_error("rev-parse", ran)
     top = ran.out.decode("utf-8", "replace").strip()
     if ran.code != 0 or not top:
-        return ToolError(E_NOT_CLONE.format(folder=folder), detail=_first_line(ran.err))
-    if _same(top) != _same(folder):
-        return ToolError(E_NOT_TOP.format(folder=folder, top=top.replace("\\", "/")))
+        return ToolError(E_NOT_CLONE.format(folder=folder), NOT_CLONE, _first_line(ran.err))
+    if real_path(top) != real_path(folder):
+        return ToolError(E_NOT_TOP.format(folder=folder, top=top), NOT_TOP)
     return Clone(config, git)

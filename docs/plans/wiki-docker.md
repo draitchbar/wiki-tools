@@ -47,7 +47,7 @@ The owner's answers, 2026-12-30:
 | `docker/Dockerfile`, `compose.yaml`, `example/` | 130 | image, two services, the settings with comments |
 | `docker/run.py`, `run_model.py`, `run_claude.py` | 450 | commands and loop; what to do and how it went (pure); starting Claude Code and reading its events |
 | `docker/run_copilot.py` (phase 4) | 200 | the same for Copilot, over ACP |
-| `plugins/wiki/sources/wiki-context/wc_http.py` | 150 | the HTTP edge |
+| `plugins/wiki-context-mcp/server/wc_http.py` | 150 | the HTTP edge |
 | `wc_mcp.py`, `wc_cli.py`, `wc_setup.py` | +60 | `serve --http`, `setup --url`, URL registrations in `check` |
 | `plugins/wiki/scripts/sources.py` | +30 | `due --keys <date>`: due and skipped keys, one a line, with the reason |
 | `plugins/wiki/docker/SETUP.md` | 220 | the guided setup, for the agent and the owner |
@@ -59,7 +59,7 @@ The commands, called `wiki-run` in the image: `loop`, `once`, `session`, `check`
 ## Image and updates
 - A slim Debian base with Node, Python 3.11 or later, `git`, `gh` (2.40 or later), `poppler-utils`, `tzdata`. A build argument adds OCR or LibreOffice.
 - Agent CLIs at exact versions, self-update off.
-- **The plugin is baked in,** owned by root; the services run as another user, so the agent can't change its own guard. The self-update (`docs/adr.md`, 19) acts only in cloud sessions.
+- **The plugins are baked in** (`wiki`, and `wiki-context-mcp` for `context`), owned by root; the services run as another user, so the agent can't change its own guard. The self-update (`docs/adr.md`, 19) acts only in cloud sessions.
 - Built from the owner's clone, published nowhere. Update: `git pull`, then `docker compose up -d --build`.
 - Both services: read-only root file system with a tmpfs `/tmp`, no capabilities, `no-new-privileges`, memory and process limits, `restart: unless-stopped`.
 
@@ -192,7 +192,7 @@ Docker Desktop must start at sign-in; after a restart nothing runs until then. E
 ## Tests
 - **Unit and functional, Linux and Windows:** scheduling, the guard check on recorded event streams (good, no plugin, hooks off, broken Python, a second `init` from a background subagent), each outcome with a fake agent and a scratch remote, `due --keys`, the HTTP checks over a real loopback socket.
 - **End to end, Linux:** the time limit, the lock, and a pull over each leftover: a stale `index.lock`, a merge in progress, loose edits, unsaved commits, a deleted holding branch.
-- **CI:** one Linux job, when `docker/` or the plugin changes: build, `wiki-run check --offline` (no login needed), one request to `context`. No Docker job on Windows.
+- **CI:** one Linux job, when `docker/` or a plugin changes: build, `wiki-run check --offline` (no login needed), one request to `context`. No Docker job on Windows.
 - **Live,** by hand: `tests/live/`.
 
 ## Delivery

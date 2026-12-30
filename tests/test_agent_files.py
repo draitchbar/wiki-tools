@@ -5,6 +5,7 @@ one agent reads; skills in .claude/skills/ have the frontmatter both need,
 and a manual-only skill carries the guard line Copilot needs; the wiki
 plugin's skills have a name and a description, no Claude-only patterns (`!` lines, `${CLAUDE_PLUGIN_ROOT}`, script allow rules) and the guard line when manual-only."""
 
+import json
 import re
 import subprocess
 
@@ -143,6 +144,21 @@ def split_md(path):
     return "\n".join(ln for ln in head.split("\n") if not ln.startswith("  - ")), body
 
 
+@pytest.mark.checks("agents/marketplace-lists-plugins")
+def test_marketplace_lists_every_plugin():
+    """Each folder in plugins/ is a plugin, listed under its own name with
+    the description its manifest has."""
+    def shown(entry):
+        return entry["name"], entry["description"]
+
+    listed = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))["plugins"]
+    manifests = {p.parts[-3]: json.loads(p.read_text(encoding="utf-8"))
+                 for p in REPO.glob("plugins/*/.claude-plugin/plugin.json")}
+    assert set(manifests) == {"wiki", "wiki-context-mcp"}
+    assert {e["source"]: shown(e) for e in listed} == {"./plugins/" + f: shown(m) for f, m in manifests.items()}
+    assert all(m["name"] == f for f, m in manifests.items())
+
+
 @pytest.mark.checks("agents/plugin-skills")
 def test_plugin_skills():
     """The wiki plugin's skills have the frontmatter both agents need (a
@@ -238,7 +254,7 @@ def test_no_model_names():
     paths = SKILLS + sorted((REPO / ".claude" / "skills").glob("*/**/*.md")) + \
         [REPO / "docs" / "dev" / "agent-pr-flow.md", REPO / "docs" / "adr.md"] + \
         sorted((REPO / "docs" / "adr").glob("**/*.md")) + \
-        sorted((REPO / "plugins" / "wiki").glob("**/*.md"))
+        sorted(REPO.glob("plugins/*/**/*.md"))
     assert {p.parent.name for p in paths} >= {"general", "wiki"}
     bad = ["%s:%d: %s" % (path.relative_to(REPO).as_posix(), n, m.group(0))
            for path in sorted(set(paths))

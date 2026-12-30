@@ -27,9 +27,9 @@ The plugin, `wiki`, gives each wiki:
 
 ## Quick start
 
-Pick your agent and follow its section: [Claude Code](#claude-code) or [Copilot CLI](#copilot-cli). Then [use it](#use-it): add sources, ingest, commit.
+Follow your agent's section: [Claude Code](#claude-code) or [Copilot CLI](#copilot-cli). Then [use it](#use-it): add sources, ingest, commit.
 
-The plugin is never active outside a wiki. Each wiki turns it on for itself.
+The plugin is active only in wikis that turn it on.
 
 ## Claude Code
 
@@ -144,7 +144,7 @@ A wiki can have several sources of one type, each with its own key, e.g. `work-m
 
 ## Use it
 
-Start `claude` or `copilot` in the wiki's folder. The commands are the same in both:
+Start `claude` or `copilot` in the wiki's folder. Same commands:
 
 | Command | What it does |
 |---|---|
@@ -176,6 +176,7 @@ Good to know:
 | [`docs/skills.md`](docs/skills.md) | Every skill in detail |
 | [`docs/sources.md`](docs/sources.md) | Adding a source and setting up each kind |
 | [`docs/guard.md`](docs/guard.md) | What keeps a wiki safe, what gets refused and what to do then |
+| [`docs/wiki-context.md`](docs/wiki-context.md) | A team wiki for coding agents |
 
 **Changing wiki-tools**
 

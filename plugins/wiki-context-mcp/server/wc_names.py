@@ -43,7 +43,7 @@ WINS = (REJECTED, SUPERSEDED, OWN, CURRENT)  # of a decision's several statuses,
 CONFLICT = "it holds a merge conflict"
 NOT_ONE_BLOCK = "it must hold exactly one json block"
 NOT_JSON = "its json block can't be read"
-NEWER = "its format is newer than this server reads; update the wiki plugin"
+NEWER = "its format is newer than this server reads; update wiki-tools"
 MALFORMED = "its {part} is malformed"
 CYCLE = "its replacements form a cycle"
 

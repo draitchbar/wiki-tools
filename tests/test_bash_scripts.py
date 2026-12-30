@@ -12,8 +12,8 @@ from conftest import PLUGIN, posix
 
 @pytest.mark.checks("plugin/no-conflict-markers")
 def test_no_conflict_markers():
-    """The schema and skills reach every wiki session as they are."""
+    """The schema and skills reach a session as they are, in every plugin."""
     rx = re.compile(rb"^(<<<<<<< |=======$|>>>>>>> )", re.M)
-    bad = [posix(p) for p in PLUGIN.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    bad = [posix(p) for p in PLUGIN.parent.rglob("*") if p.is_file() and "__pycache__" not in p.parts
            and rx.search(p.read_bytes())]
     assert bad == []

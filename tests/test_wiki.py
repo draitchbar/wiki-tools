@@ -546,7 +546,7 @@ def test_wiki_context_parses_on_37():
     """wiki_context.py, the wiki-context server's own entry point, too: its
     version check is in main, so everything outside the gate's imports runs
     on the old Python."""
-    assert_parses_on_37(PLUGIN / "sources" / "wiki-context" / "wiki_context.py", whole=True)
+    assert_parses_on_37(PLUGIN.parent / "wiki-context-mcp" / "server" / "wiki_context.py", whole=True)
 
 
 @pytest.mark.skipif(not IS_WIN, reason="the py launcher: Windows")
