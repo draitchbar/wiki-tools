@@ -246,6 +246,8 @@ Everything else is dropped. Pages name no authors or reviewers.
 
 **To change the team,** ask Claude for a new version of the instance file and install it ([Adding a source](#adding-a-source), step 2). Ingest what is waiting before you remove someone. A new member's pull requests count from the newest pull request already ingested on. Raising `backfill` later brings in nothing older.
 
+**An older instance file** may have a `merged_before` line, which no longer does anything. Delete it the same way; with a date in it, the source refuses to run until you do.
+
 **Limits**
 
 - **What is worth keeping** is the agent's judgement, and the rule for it hasn't been calibrated on real comments yet. Read the first pages closely.
