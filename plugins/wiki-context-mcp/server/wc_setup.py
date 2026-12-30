@@ -167,6 +167,11 @@ def _install(plan: Plan) -> tuple[str, ...]:
             *(word for name, value in settings.items() for word in ("--config", f"{name}={value}")))
 
 
+def _remove_claude(scope: str) -> tuple[str, ...]:
+    """Claude Code's command that removes a registration made in scope."""
+    return ("claude", "mcp", "remove", "--scope", "local" if scope == ONE_FOLDER else "user", NAME)
+
+
 def _claude_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]) -> tuple[str, ...]:
     setup = plan.setup
     if any("," in value for value in (*setup.wikis, *setup.repos)):
@@ -178,7 +183,7 @@ def _claude_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]
         shown(_install(plan)),
         *([NO_SETTING] if left_out else []),
         "If you once registered the server with `claude mcp add`, remove that, or it runs twice:",
-        shown(("claude", "mcp", "remove", "--scope", USER, NAME)))
+        shown(_remove_claude(USER)))
 
 
 def _copilot_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]) -> tuple[str, ...]:
@@ -377,10 +382,10 @@ def _state(why: str, again: str) -> str:
 def _twice(regs: Sequence[Registration]) -> Iterator[str]:
     """A line for each scope with a registration beside a plugin that works."""
     scopes = {reg.scope for reg in regs if reg.client == CLAUDE}
-    for scope, option, where in ((USER, "user", ""), (ONE_FOLDER, "local", " in that folder")):
+    for scope, where in ((USER, ""), (ONE_FOLDER, " in that folder")):
         if scope in scopes:
             yield (f"  {CLAUDE} has the server twice: keep the plugin and run "
-                   f"`claude mcp remove --scope {option} {NAME}`{where}")
+                   f"`{' '.join(_remove_claude(scope))}`{where}")
 
 
 def registrations(files: Sequence[tuple[str, tuple[Registration, ...] | None]], plugin: tuple[Installed, ...] | None,

@@ -55,7 +55,7 @@ WIKIS_MOST = 8
 KEY_REFUSED = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
 KEY_FOR_ONE = "--cite-key is for one wiki: with several, each wiki's key is its folder's name"
 KEY_TWICE = "--wiki gives two wikis the cite key {key}: rename one of the folders"
-TOO_MANY = f"at most {WIKIS_MOST} wikis: this names {{n}}"
+TOO_MANY = f"--wiki names {{n}} wikis: at most {WIKIS_MOST}"
 E_NO_NAME = f"{NAME}'s --repo names no repository; {{again}}"
 E_OUTSIDE = f"{NAME} is set up for {{repos}}; not this folder"
 E_NO_WIKI = f"{NAME} has no wiki: its registration needs --wiki <folder>; {{again}}"
@@ -126,7 +126,8 @@ def configs(setup: Setup) -> tuple[Config, ...]:
 
 
 def fault(setup: Setup) -> str:
-    """What keeps these values from working whatever the folders hold, "" for nothing."""
+    """What keeps these values from working whatever the folders hold, from
+    the option's name on; "" for nothing."""
     if len(setup.wikis) < 2:
         return "" if cite_key_ok(setup.cite_key) else KEY_REFUSED
     if len(setup.wikis) > WIKIS_MOST:
@@ -320,8 +321,7 @@ class Server:
 
     def _checked(self, tool: Tool, arguments: object) -> dict[str, object] | ToolError:
         if wrong := fault(self._setup):
-            of_option = "'s" if wrong.startswith("--") else ":"
-            return ToolError(f"{NAME}{of_option} {wrong}; {self._setup.again}")
+            return ToolError(f"{NAME}'s {wrong}; {self._setup.again}")
         return wc_tools.arguments(tool, arguments)
 
     def _from_each(self, error: ToolError) -> list[Answer]:

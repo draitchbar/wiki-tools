@@ -212,7 +212,7 @@ def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
 @pytest.mark.parametrize("folders,want", [
     p("check-refused-clash", ["a/team-wiki", "b/Team-Wiki"],
       "--wiki gives two wikis the cite key Team-Wiki: rename one of the folders"),
-    p("check-refused-too-many", [f"w{n}" for n in range(9)], "at most 8 wikis: this names 9"),
+    p("check-refused-too-many", [f"w{n}" for n in range(9)], "--wiki names 9 wikis: at most 8"),
 ])
 def test_check_refused(monkeypatch, folders, want):
     """Wikis serve would refuse together: exit 2, as setup does, before one is opened."""

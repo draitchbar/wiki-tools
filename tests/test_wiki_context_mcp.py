@@ -860,7 +860,7 @@ KEY_REFUSED = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
     p("fault-clash", {"wikis": ("/w/Shop docs", "/w/b", "/v/shop-docs")},
       "--wiki gives two wikis the cite key shop-docs: rename one of the folders"),
     p("fault-eight", {"wikis": tuple(f"/w/{n}" for n in range(8))}, ""),
-    p("fault-nine", {"wikis": tuple(f"/w/{n}" for n in range(9))}, "at most 8 wikis: this names 9"),
+    p("fault-nine", {"wikis": tuple(f"/w/{n}" for n in range(9))}, "--wiki names 9 wikis: at most 8"),
 ])
 def test_fault(setup, want):
     assert wc_serve.fault(wc_serve.Setup(**setup)) == want
@@ -869,7 +869,7 @@ def test_fault(setup, want):
 @pytest.mark.parametrize("wikis,want", [
     p("fault-said-clash", ("/v/a", "/w/a"),
       f"wiki-context's --wiki gives two wikis the cite key a: rename one of the folders; {AGAIN}"),
-    p("fault-said-many", tuple(f"/w/{n}" for n in range(9)), f"wiki-context: at most 8 wikis: this names 9; {AGAIN}"),
+    p("fault-said-many", tuple(f"/w/{n}" for n in range(9)), f"wiki-context's --wiki names 9 wikis: at most 8; {AGAIN}"),
 ])
 def test_fault_said(wikis, want):
     """Once, whatever the tool; the tools stay listed, each key once."""
