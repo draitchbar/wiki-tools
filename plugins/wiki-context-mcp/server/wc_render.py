@@ -12,7 +12,6 @@ starts with `| `, which no line of the server's does.
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import TYPE_CHECKING
@@ -20,7 +19,6 @@ from typing import TYPE_CHECKING
 from wc_pages import ToolError, one_line
 
 if TYPE_CHECKING:
-    import re
     from collections.abc import Iterable, Sequence
 
     from wc_pages import Change, Commit, Config, Section
@@ -266,19 +264,6 @@ def _text(lines: Iterable[str]) -> str:
 
 def _size(lines: Iterable[str]) -> int:
     return sum(len(ln) + 1 for ln in lines)
-
-
-def word_span(line: str, word: re.Pattern[str], words: set[str]) -> tuple[int, int]:
-    """Where the first of the words stands in line as written: they are
-    compared case folded, which can lengthen a character."""
-    folded = line.casefold()
-    found = next((m for m in word.finditer(folded) if m.group() in words), None)
-    if found is None:
-        return 0, 0
-    if len(folded) == len(line):  # no character got longer: the places are the same
-        return found.span()
-    ends = list(accumulate(len(char.casefold()) for char in line))
-    return bisect_right(ends, found.start()), bisect_right(ends, found.end() - 1) + 1
 
 
 def _window(text: str, span: tuple[int, int]) -> str:

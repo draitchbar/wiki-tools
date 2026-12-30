@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass, replace
+from itertools import accumulate
 from typing import TYPE_CHECKING, Literal
 
 import wc_names
@@ -324,10 +326,21 @@ def _whole_word(key: str) -> re.Pattern[str]:
     return re.compile(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])")
 
 
+def _word_span(line: str, words: set[str]) -> tuple[int, int] | None:
+    """Where the first of the words stands in line as written; None without
+    one. They are compared case folded, which can lengthen a character."""
+    folded = line.casefold()
+    span = next((m.span() for m in _WORD.finditer(folded) if m.group() in words), None)
+    if span is None or len(folded) == len(line):
+        return span
+    ends = list(accumulate(len(char.casefold()) for char in line))
+    return bisect_right(ends, span[0]), bisect_right(ends, span[1] - 1) + 1
+
+
 def _holding(page: Page, words: set[str]) -> tuple[wc_render.Line, ...]:
     """(1-based line, text, the first word's span) of each body line holding one of the words."""
     body = enumerate(page.lines[page.body_start - 1:], page.body_start)
-    return tuple((n, ln, wc_render.word_span(ln, _WORD, words)) for n, ln in body if words & _words(ln))
+    return tuple((n, ln, span) for n, ln in body if (span := _word_span(ln, words)))
 
 
 def score(page: Page, query: str) -> int:
