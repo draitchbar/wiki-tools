@@ -2,19 +2,19 @@
 Claude Code expands it, run by the real option parser; Copilot's manifest,
 which declares no server; and the tools the researcher may use."""
 
+import importlib
 import json
 import os
 import re
 import sys
 
 import pytest
-import wc_cli
-import wc_tools
-import wiki_context
 
 from conftest import TESTS, boundary_run, call_main, posix
 from test_wiki_context_serve import BILLING, ENTRY, home_env, messages, shop, sizes, texts  # noqa: F401  (fixtures)
 from wiki_context_story import built_wiki, wiki_copy  # noqa: F401  (fixtures)
+
+wc_cli, wc_tools, wiki_context = map(importlib.import_module, ("wc_cli", "wc_tools", "wiki_context"))
 
 PLUGIN = TESTS.parent / "plugins" / "wiki-context-mcp"
 ROOT = posix(PLUGIN)
@@ -97,7 +97,7 @@ def test_one_wiki(tmp_path):
 
 @pytest.mark.checks("wc-plugin/settings-none")
 def test_nothing_set(tmp_path):
-    """The server starts and says how to fill the settings in."""
+    """Empty values: the server starts and says how to fill the settings in."""
     r = call_main(wiki_context.main, served_words({}), cwd=tmp_path, env=home_env(tmp_path),
                   input=messages(("wiki_info", {})))
     ((text, bad),) = texts(r)
@@ -127,7 +127,9 @@ def test_settings_declared():
     server = json.dumps(manifest()["mcpServers"])
     assert set(re.findall(r"\$\{user_config\.(\w+)\}", server)) == set(declared)
     assert all(setting["title"] and setting["description"] for setting in declared.values())
-    lists = {name for name, setting in declared.items() if setting.get("multiple") and setting.get("required")}
+    assert {setting["type"] for setting in declared.values()} == {"string"}
+    lists = {name for name, setting in declared.items()
+             if setting.get("multiple") is True and setting.get("required") is True}
     assert lists == {"wikis", "repos"}
 
 

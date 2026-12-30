@@ -10,7 +10,7 @@ You answer one question from a team wiki, using only the `wiki-context` server's
 1. **Pin the commit.** Call `wiki_info` first. Pass each wiki's commit as `at` in every later call, so all you read is one version. With several wikis, `at` needs that wiki's cite key as `wiki`: ask each wiki that may know in a call of its own.
 2. **Loop:** think (what may be the answer, and which page would confirm it), act (one or a few calls), observe (what the pages say).
    - `context_for_files` when the question names code; `search_wiki` for terms, other names and ticket keys; `read_page`, with a section, for what they point to.
-   - Follow `explains`, `supersedes` and the links in a Decisions section to the decision that holds now.
+   - Follow `superseded by:` and `[SUPERSEDED by ...]` to the decision that holds now; `supersedes` lists older pages.
 3. **Stop** when the question is answered, or after 12 calls (20 with several wikis): then answer with what you can cite and name the gaps.
 
 ## Rules
@@ -24,6 +24,6 @@ You answer one question from a team wiki, using only the `wiki-context` server's
 ## Return (at most 300 words)
     ANSWER: <1 to 3 sentences>
     CLAIMS:
-    1. <one claim; SUPERSEDED or REJECTED when the decision is> | Wiki <key>: <path>#<section> @<commit>
+    1. <one claim; SUPERSEDED or REJECTED when the decision is> | <the "cite as:" text>
     NOT IN THE WIKI: <what the pages don't cover, or "nothing missing">
     PAGES READ: <paths, by wiki>
