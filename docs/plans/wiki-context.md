@@ -246,7 +246,7 @@ A new decision goes under `docs/adr/` when the work is done: a team wiki served 
 4. **The researcher's guarantee rests on its `tools:` line** (S5); if a client ignores the line, it inherits every tool.
 5. **Protocol churn**: if clients drop the legacy handshake, the optional lines become required.
 6. **Two page readers** (this and `pagelib`) can drift; a shared fixture table once P1 lands.
-7. **Hold-out across sources**: the PR source holds out post-cut-off PRs, but `codebase`, `jira` or `ms-teams` can still bring later knowledge into the wiki; the trial protocol says which sources are frozen.
+7. **Later knowledge in a trial**: every source can bring in what came after the work being tested, and the PR source's hold-out date is to be removed ([plan](github-prs-cloud.md)); the trial protocol uses work not merged yet, or an older commit of the wiki.
 8. **`Wiki` cite prefix** also planned for the parked `wiki-agent` type (wiki-source.md); the instance key tells them apart.
 
 ## Rejected alternatives (graded: gate, then maintenance 50%, requirements 30%, setup 20%, out of 10)
