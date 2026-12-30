@@ -195,7 +195,8 @@ def test_text_no_setting(changed, options):
     lines = said(replace(SETUP, **changed))
     at = next(n for n, ln in enumerate(lines) if ln.startswith("  claude plugin install"))
     assert "origin/main" not in lines[at] and lines[at + 1] == (
-        "The plugin has no setting for --ref or --cite-key: Claude Code then reads HEAD, and cites one wiki as Wiki team.")
+        "The plugin has no setting for --ref or --cite-key: Claude Code then reads HEAD, and cites one wiki as Wiki team; "
+        'to set them, register the server by hand: docs/wiki-context.md, "By hand"')
     assert all(ln.endswith(options) for ln in lines if " mcp add wiki-context " in ln)
     assert lines[-1].endswith(" --ref origin/main") == ("ref" in changed)
 
@@ -207,8 +208,10 @@ def test_text_comma(changed):
     """Nor a value with a comma: no line for Claude Code, all for Copilot CLI."""
     lines = said(replace(SETUP, **changed, ref="main"))
     at = lines.index("Claude Code:")
-    assert lines[at + 1:at + 3] == [
-        "  not possible: the plugin's settings are split at commas, and a value has one", ""]
+    assert lines[at + 1] == (
+        "  not possible: the plugin's settings are split at commas, and a value has one; "
+        'instead, register the server by hand: docs/wiki-context.md, "By hand"')
+    assert lines[at + 2] == ""
     assert not [ln for ln in lines if ln.startswith("  claude ")]
     assert len([ln for ln in lines if ln.startswith(("  copilot ", "  gh "))]) == 7
 
@@ -653,8 +656,9 @@ def test_registrations_real_lookups():
                 reg(python, script, "serve", "--wiki", posix(WC)))
         lines = wc_setup.registrations([("Claude Code", regs)], (plugin(python=odd), plugin(python=python, wikis=(odd,))),
                                        wc_setup.there, wc_setup.on_path, wc_cli._served).splitlines()
-        assert [" is not there; run " in ln for ln in lines[1:]] == [True] * 6 + [False] * 2
-        assert lines[-2] == "  Claude Code (user): ok"
+        ends = [" is not there; run /plugin configure"] * 2 + [" is not there; run setup again"] * 4
+        assert [ln.endswith(end) for ln, end in zip(lines[1:-1], ends, strict=True)] == [True] * 6
+        assert lines[-1] == "  Claude Code (user): ok"
 
 
 @pytest.mark.checks("wiki-context/registrations")
@@ -685,17 +689,17 @@ def test_registrations():
 @pytest.mark.checks("wiki-context/registrations-twice")
 def test_registrations_twice():
     """Only Claude Code's own registrations, beside a plugin that is on for the
-    user; a line for each scope, however many folders."""
+    user and has no problem: else the advice would remove the one that works; a line for each scope, however many folders."""
     user = reg("py", *SERVE, "--wiki", "/wikis/team")
     folder, copilot = replace(user, scope="one folder"), replace(user, client="Copilot CLI")
-    of_user = ("  Claude Code starts the server twice: keep the plugin and run "
+    of_user = ("  Claude Code has the server twice: keep the plugin and run "
                "`claude mcp remove --scope user wiki-context`")
-    of_folder = ("  Claude Code starts the server twice: keep the plugin and run "
+    of_folder = ("  Claude Code has the server twice: keep the plugin and run "
                  "`claude mcp remove --scope local wiki-context` in that folder")
 
-    def shown(on, *regs):
-        lines = wc_setup.registrations([("Claude Code", regs)], (plugin(on),), lambda path: True, lambda name: True,
-                                       wc_cli._served).splitlines()
+    def shown(on, *regs, **changed):
+        lines = wc_setup.registrations([("Claude Code", regs)], (plugin(on, **changed),), lambda path: True,
+                                       lambda name: name == "py", wc_cli._served).splitlines()
         assert lines[0] == f"registrations: {len(regs) + 1}"
         return lines[1], lines[2 + len(regs):]
 
@@ -703,4 +707,8 @@ def test_registrations_twice():
     assert shown(True, folder, folder) == ("  Claude Code (plugin, user): ok", [of_folder])
     assert shown(True, user, folder)[1] == [of_user, of_folder]
     assert shown(True)[1] == shown(True, copilot)[1] == []
+    assert shown(True, user, folder, wikis=UNSET, repos=UNSET) == (
+        "  Claude Code (plugin, user): stale: its settings are not filled in; run /plugin configure", [])
+    assert shown(True, user, folder, python="python9") == (
+        "  Claude Code (plugin, user): stale: python9 is not there; run /plugin configure", [])
     assert shown(False, user, folder) == ("  Claude Code (plugin, not on for the user): ok", [])

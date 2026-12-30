@@ -38,8 +38,10 @@ FLAGS = ("-I", "-S", "-X", "utf8")
 
 E_NO_NAME = '--repo "{value}" names no repository'
 FIRST_LINE = "; the first line only when it doesn't know the marketplace wiki-tools yet:"
+BY_HAND = 'register the server by hand: docs/wiki-context.md, "By hand"'
+NOT_POSSIBLE = f"not possible: the plugin's settings are split at commas, and a value has one; instead, {BY_HAND}"
 NO_SETTING = ("The plugin has no setting for --ref or --cite-key: Claude Code then reads HEAD, "
-              "and cites one wiki as Wiki team.")
+              f"and cites one wiki as Wiki team; to set them, {BY_HAND}")
 E_CHARACTER = "{what} has the character {character}, which PowerShell, cmd and Git Bash don't read alike: {fix}"
 
 _NEW_ENOUGH = "import sys; sys.exit(sys.version_info < (3, 11))"
@@ -168,7 +170,7 @@ def _install(plan: Plan) -> tuple[str, ...]:
 def _claude_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]) -> tuple[str, ...]:
     setup = plan.setup
     if any("," in value for value in (*setup.wikis, *setup.repos)):
-        return (f"{CLAUDE}:", "  not possible: the plugin's settings are split at commas, and a value has one")
+        return (f"{CLAUDE}:", f"  {NOT_POSSIBLE}")
     left_out = (setup.ref, setup.cite_key) != (Setup.ref, Setup.cite_key)
     return (
         f"{CLAUDE}{shells}{FIRST_LINE}",
@@ -373,11 +375,11 @@ def _state(why: str, again: str) -> str:
 
 
 def _twice(regs: Sequence[Registration]) -> Iterator[str]:
-    """A line for each scope with a registration beside the plugin."""
+    """A line for each scope with a registration beside a plugin that works."""
     scopes = {reg.scope for reg in regs if reg.client == CLAUDE}
     for scope, option, where in ((USER, "user", ""), (ONE_FOLDER, "local", " in that folder")):
         if scope in scopes:
-            yield (f"  {CLAUDE} starts the server twice: keep the plugin and run "
+            yield (f"  {CLAUDE} has the server twice: keep the plugin and run "
                    f"`claude mcp remove --scope {option} {NAME}`{where}")
 
 
@@ -385,12 +387,12 @@ def registrations(files: Sequence[tuple[str, tuple[Registration, ...] | None]], 
                   there: Callable[[str], bool], on_path: Callable[[str], bool], serves: Serves) -> str:
     """check's last lines; files: each client and what found gave for it."""
     regs = [reg for _, in_file in files for reg in in_file or ()]
-    plugins = plugin or ()
+    plugins = [(one, plugin_problem(one, there, on_path, serves)) for one in plugin or ()]
     return "".join(f"{row}\n" for row in (
         f"registrations: {len(plugins) + len(regs) or 'none'}",
         *(f"  {CLAUDE} (plugin, {'user' if one.on else 'not on for the user'}): "
-          f"{_state(plugin_problem(one, there, on_path, serves), CONFIGURE)}" for one in plugins),
+          f"{_state(why, CONFIGURE)}" for one, why in plugins),
         *(f"  {reg.client} ({reg.scope}): {_state(problem(reg, there, on_path, serves), AGAIN)}" for reg in regs),
         *([f"  {CLAUDE}: its settings.json can't be read"] if plugin is None else []),
         *(f"  {client}: its settings file can't be read" for client, in_file in files if in_file is None),
-        *(_twice(regs) if any(one.on for one in plugins) else ())))
+        *(_twice(regs) if any(one.on and not why for one, why in plugins) else ())))
