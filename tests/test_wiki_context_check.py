@@ -24,7 +24,9 @@ from wiki_context_story import (
 
 sys.path.insert(0, str(WC))
 
+import wc_cli
 import wc_queries
+import wc_render
 import wiki_context
 
 USAGE = """\
@@ -99,6 +101,44 @@ def test_check_registrations(built_wiki, home):  # noqa: F811
     assert secret.encode() not in r.merged
 
 
+@pytest.mark.checks("wiki-context/check-plugin")
+def test_check_plugin(home, tmp_path, monkeypatch):
+    """The plugin in settings.json beside a registration in .claude.json, from
+    the home and from CLAUDE_CONFIG_DIR; nothing else in either is shown. The
+    wiki's own report is made up: no process."""
+    secret, folder = "s3cret", posix(tmp_path)
+    report = wc_render.CheckReport(folder, "HEAD", wc_pages.Commit("0" * 40, "2026-02-20"), (), ())
+    monkeypatch.setattr(wc_cli, "_report", lambda config: report)
+
+    def last_lines(env=None):
+        r = check("--wiki", folder, env=env)
+        assert (r.rc, r.err) == (0, b"") and secret not in r.out.decode(), r
+        lines = r.out.decode().splitlines()
+        return lines[next(n for n, ln in enumerate(lines) if ln.startswith("registrations:")):]
+
+    server = {"command": posix(sys.executable), "env": {"TOKEN": secret},
+              "args": [posix(WC / "wiki_context.py"), "serve", "--wiki", folder]}
+    options = {"python": posix(sys.executable), "wikis": [folder], "repos": ["example/shop"]}
+
+    def settings(**changed):
+        return json.dumps({"env": {"TOKEN": secret}, "enabledPlugins": {"wiki-context-mcp@wiki-tools": True},
+                           "pluginConfigs": {"tickets@x": {"options": {"token": secret}},
+                                             "wiki-context-mcp@wiki-tools": {"options": {**options, **changed}}}})
+
+    write(Path(home["HOME"], ".claude", "settings.json"), settings())
+    write(Path(home["HOME"], ".claude.json"), json.dumps({"mcpServers": {"wiki-context": server}}))
+    other = Path(home["HOME"], "other")
+    write(other / "settings.json", settings(wikis=f"{folder},{folder}-old", token=secret))
+    assert last_lines() == [
+        "registrations: 2", "  Claude Code (plugin, user): ok", "  Claude Code (user): ok",
+        "  Claude Code starts the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`"]
+    env = {"CLAUDE_CONFIG_DIR": posix(other)}
+    assert last_lines(env) == [
+        "registrations: 1", f"  Claude Code (plugin, user): stale: {folder}-old is not there; run /plugin configure"]
+    write(other / "settings.json", '{"env": "%s"' % secret)
+    assert last_lines(env) == ["registrations: none", "  Claude Code: its settings.json can't be read"]
+
+
 @pytest.mark.checks("wiki-context/check-ref")
 def test_check_ref(built_wiki):  # noqa: F811
     """--ref names C1, where the release notes still are; a relative
@@ -146,15 +186,29 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
 def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
     """A report for each, then the registrations once; one that can't be read
     is said on stderr and makes the exit code 1; without any, no registrations."""
-    first, second, missing = posix(built_wiki.path), posix(wiki_copy.path), posix(tmp_path / "missing")
-    alone = check("--wiki", second).out.decode()
+    first, missing = posix(built_wiki.path), posix(tmp_path / "missing")
+    second = posix(wiki_copy.path.rename(tmp_path / "till-wiki"))
     r = check("--wiki", first, "--wiki", second, "--wiki", first)
     assert (r.rc, r.err) == (0, b""), r
-    assert r.out.decode() == alone.replace(second, first).replace("registrations: none\n", "\n") + alone
+    of_first, _, alone = r.out.decode().partition("\n\n")
+    assert of_first.startswith(f"wiki: {first}\nref: HEAD at ")
+    assert alone == of_first.replace(first, second) + "\nregistrations: none\n"
     r = check("--wiki", missing, "--wiki", second)
     assert (r.rc, r.out.decode(), r.err.decode()) == (1, alone, f"wiki-context: {missing} is not a folder\n")
     r = check("--wiki", missing, "--wiki", missing + "-too")
     assert (r.rc, r.out, r.err.count(b"is not a folder\n")) == (1, b"", 2)
+
+
+@pytest.mark.parametrize("folders,want", [
+    p("check-refused-clash", ["a/team-wiki", "b/Team-Wiki"],
+      "--wiki gives two wikis the cite key Team-Wiki: rename one of the folders"),
+    p("check-refused-too-many", [f"w{n}" for n in range(9)], "at most 8 wikis: this names 9"),
+])
+def test_check_refused(monkeypatch, folders, want):
+    """Wikis serve would refuse together: exit 2, as setup does, before one is opened."""
+    monkeypatch.setattr(wc_git, "open_clone", lambda config: pytest.fail("opened"))
+    r = check(*(word for folder in folders for word in ("--wiki", folder)))
+    assert (r.rc, r.out, r.err.decode()) == (2, b"", f"wiki-context: {want}\n"), r
 
 
 @pytest.mark.parametrize("argv", [

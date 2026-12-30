@@ -22,7 +22,7 @@ import wc_serve
 import wc_setup
 import wc_summary
 from wc_git import WINDOWS
-from wc_pages import DEFAULT_REF, Config, ToolError, with_slashes
+from wc_pages import Config, ToolError, with_slashes
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -222,20 +222,33 @@ def op_setup(options: Options) -> int:
     if errors:
         emit(sys.stderr, "".join(map(error_text, errors)))
         return 1
-    tell(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, reports[0].commit), WINDOWS))
+    commits = tuple(report.commit for report in reports)
+    tell(sys.stdout, wc_setup.text(wc_setup.Plan(python, SCRIPT, setup, commits), WINDOWS))
     return 0
 
 
+def _served(words: Sequence[str]) -> wc_serve.Setup | None:
+    """What a serve command's words set; None when they aren't one."""
+    parsed = parse(words)
+    return _setup(parsed[1]) if parsed and parsed[0] == "serve" else None
+
+
 def _registrations(env: Mapping[str, str]) -> str:
+    settings = wc_setup.plugin_file(env, WINDOWS)
+    plugin = wc_setup.read_config(settings) if settings else b"{}"
     configs = [(client, wc_setup.read_config(path))
                for client, path in wc_setup.config_files(env, WINDOWS)]
     return wc_setup.registrations(
         [(client, None if data is None else wc_setup.found(client, data)) for client, data in configs],
-        wc_setup.there, wc_setup.on_path, parse)
+        None if plugin is None else wc_setup.installed(plugin), wc_setup.there, wc_setup.on_path, _served)
 
 
 def op_check(options: Options) -> int:
-    reports, errors = _reports(_folders(options), _value(options, "--ref", DEFAULT_REF))
+    setup = _setup(options)
+    if fault := wc_serve.fault(setup):
+        emit(sys.stderr, f"{NAME}: {fault}\n")
+        return 2
+    reports, errors = _reports(setup.wikis, setup.ref)
     if errors:
         emit(sys.stderr, "".join(map(error_text, errors)))
     if reports:

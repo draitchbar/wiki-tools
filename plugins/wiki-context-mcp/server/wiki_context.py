@@ -22,20 +22,23 @@ answers only in a clone of one of those repositories. --wikis and --repos are
 the same as lists, for a client's plugin settings. It stays up when its
 values are wrong: each call then says what to fix. It logs its calls below
 ~/.cache/wiki-context/ (WIKI_CONTEXT_LOG: another folder, or `off`).
-setup: the lines that register serve with these values in Claude Code and
-Copilot CLI, for the user to run; it changes nothing itself.
+setup: the lines that install the plugin in Claude Code with these values,
+and in Copilot CLI the plugin and serve as a server of the user's, for the
+user to run; it changes nothing itself.
 check: each wiki as serve would read it: the folder, the ref's commit and
 date, the pages by type and the shape problems that keep a page out of the
-tools' answers. Then the server's registrations in the two clients' settings,
-and what in a stale one is no longer there.
+tools' answers. Then the plugin in Claude Code's user settings and the
+server's registrations in the two clients', what in a stale one is no longer
+there, and whether Claude Code starts the server twice.
 log-summary: the call log in numbers, of that wiki or of all.
 
 Exit 0 when serve's input ends or its client is gone, when setup or check
 can read every wiki (a shape problem or a stale registration is a warning) and
 always for log-summary; 1 when they can't read one (`wiki-context: <why>` on
-stderr, and what git said); 2 for bad usage, a value setup refuses or a Python
-older than FLOOR; 3 for an unexpected error (one line on stderr;
-WIKI_CONTEXT_DEBUG=1 adds the traceback).
+stderr, and what git said); 2 for bad usage, a value setup refuses, wikis
+that serve can't have together (check too) or a Python older than FLOOR; 3 for
+an unexpected error (one line on stderr; WIKI_CONTEXT_DEBUG=1 adds the
+traceback).
 
 The version check comes first in main, with nothing but sys and os
 imported before it; this file compiles on Python 3.7 (no __future__
