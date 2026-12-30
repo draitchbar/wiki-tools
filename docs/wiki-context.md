@@ -53,7 +53,7 @@ On Windows it refuses a value or a path that PowerShell, cmd and Git Bash don't 
 
 A registration made with `claude mcp add` or `copilot mcp add` keeps working.
 
-- **Claude Code:** install the plugin, then `claude mcp remove --scope user wiki-context` (`--scope local`, in that folder, for a one-folder registration). Until then the server runs twice; `check` says so when the plugin itself is in order. Permission rules for `mcp__wiki-context__*` need the plugin's tool names ([below](#what-a-session-gets)).
+- **Claude Code:** if it already knows the marketplace, run `claude plugin marketplace update wiki-tools` first. Install the plugin, then `claude mcp remove --scope user wiki-context` (`--scope local`, in that folder, for a one-folder registration). Until then the server runs twice; `check` says so when the plugin itself is in order. Permission rules for `mcp__wiki-context__*` need the plugin's tool names ([below](#what-a-session-gets)).
 - **Copilot CLI:** keep the registration, and install the plugin to get the skills and the agent.
 
 The log stays where it was.
@@ -169,7 +169,7 @@ The plugin has no setting for `--ref` or `--cite-key`, and can't take a path wit
 claude mcp add --scope user wiki-context "--" <that command>
 ```
 
-Turn the plugin off then, or the server runs twice. Its skills and agent are off with it.
+For the skills and the agent, install the plugin without any `--config`: without its settings Claude Code doesn't start the plugin's own server. If the plugin already has settings, uninstall it first, or the server runs twice. `check` then says the plugin's settings are not filled in, which is right here.
 
 ## The call log
 
