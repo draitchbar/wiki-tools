@@ -238,7 +238,7 @@ Phases 2 and 3 both need only phase 1 (1a and 1b) and can run in parallel (revie
 ## 11. Removed or simplified
 
 - Not built: an index file, a hook, an instruction line in the code repository (team-wiki.md step 3's line is replaced by the skills, the researcher and server instructions), an `mcp:` reader binding, a copied core, a program-path parameter, a server inside the server plugin's own `.mcp.json`, an `ask` tool or a nested agent session, `fetch`, `verify-all`/`drift-all`, tier 3 (parent folders), `moved`/`renamed` drift, line-range citations, any guard change, a `tests/sources/` fake.
-- team-wiki.md step 6 shrinks: the second plugin, the skills, a research agent and git reads at a commit come forward; left there: own clone with background fetch, container and HTTP (the wrapper then gains `url`, contract and citations unchanged), `report_gap`, staleness signals.
+- team-wiki.md step 6 shrinks: the second plugin, the skills, a research agent and git reads at a commit come forward; left there: own clone with background fetch, container and HTTP, now in [Wiki instances on Docker](wiki-docker.md) (the wrapper then gains `url`, contract and citations unchanged), `report_gap`, staleness signals.
 - team-wiki.md open questions 1, 2 and 5 close: a source with a contract; wiki-source.md stays parked (its agent-in-the-other-wiki idea is replaced by the researcher in the caller's session); file matching is `paths` plus path mentions.
 
 **Later option, ontology lookups through `{wiki} query`** (owner, 2026-12-24): once ontology P2 has built `query` (`docs/plans/wiki-ontology.md`, P2), the server may run it as a separate process in the team wiki's clone, never importing it (ADR 4), for relation lookups over any type and relation of the wiki's own `ontology.md`, beyond the fixed names section 1 follows. Conditions before it replaces a constant: `query` can read a pinned commit (or the server checks the clone's HEAD is the served commit and its tree is clean for the pages read), it runs in the server's cleaned environment, and the `wiki` plugin it calls is the one beside the server (always true: same folder tree). The fixed names, followed through the model, stay as the fallback when `query` is missing or fails. Not in this plan's phases; decided from the trial.
@@ -267,7 +267,7 @@ A new decision goes under `docs/adr/` when the work is done: a team wiki served 
 4. **The researcher's guarantee rests on its `tools:` line** (S5); if a client ignores the line, it inherits every tool.
 5. **Protocol churn**: if clients drop the legacy handshake, the 2026-07-28 lines, which were not built, must be built.
 6. **Two page readers** (this and `pagelib`) can drift; a shared fixture table once P1 lands.
-7. **Hold-out across sources**: the PR source holds out post-cut-off PRs, but `codebase`, `jira` or `ms-teams` can still bring later knowledge into the wiki; the trial protocol says which sources are frozen.
+7. **Later knowledge in a trial**: every source can bring in what came after the work being tested, and the PR source's hold-out date is to be removed ([plan](github-prs-cloud.md)); the trial protocol uses work not merged yet, or an older commit of the wiki.
 8. **`Wiki` cite prefix** also planned for the parked `wiki-agent` type (wiki-source.md); the instance key tells them apart.
 
 ## Rejected alternatives (graded: gate, then maintenance 50%, requirements 30%, setup 20%, out of 10)

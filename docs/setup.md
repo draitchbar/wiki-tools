@@ -51,13 +51,8 @@ sudo apt install ocrmypdf tesseract-ocr-dan
 
 ### Install the marketplace
 
-| Client | Command |
-|---|---|
-| Claude Code | `claude plugin marketplace add draitchbar/wiki-tools` |
-| GitHub Copilot CLI | `copilot plugin marketplace add draitchbar/wiki-tools` |
-
-- **Claude Code:** stop here. You install the plugin in each wiki ([Setting up a wiki](#setting-up-a-wiki)).
-- **Copilot CLI:** install the plugin, then disable it for your user ([Copilot only](#copilot-only-no-claude-code), step 2).
+- **Claude Code:** run `claude plugin marketplace add draitchbar/wiki-tools`. You install the plugin in each wiki ([Setting up a wiki](#setting-up-a-wiki)).
+- **Copilot CLI:** nothing to run. It adds the marketplace and installs the plugin from the wiki's settings file, at the first start in a wiki ([Copilot only](#copilot-only-no-claude-code), step 3).
 
 To change the plugin itself, run it from a clone instead ([Running the plugin from a clone](dev/development.md#running-the-plugin-from-a-clone)).
 
@@ -256,14 +251,7 @@ It picks one of four modes:
 What was tested: [What was tested](#what-was-tested).
 
 1. **Install** git, Python 3.11 or later and Copilot CLI, and on Windows PowerShell 7.x ([Prerequisites](#prerequisites)). Then [set up git](#set-up-git).
-2. **Add the marketplace, install the plugin, then disable it for your user:**
-   ```bash
-   copilot plugin marketplace add draitchbar/wiki-tools
-   copilot plugin install wiki@wiki-tools
-   copilot plugin disable wiki@wiki-tools
-   ```
-   `copilot plugin list` then shows `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session, not only in wikis.
-3. **Create the wiki** with its settings file, which turns the plugin on there ([The settings file](#the-settings-file)):
+2. **Create the wiki** with its settings file, which installs the plugin and turns it on there ([The settings file](#the-settings-file)):
    ```bash
    mkdir -p <wiki-folder> &&
    cd <wiki-folder> &&
@@ -272,7 +260,11 @@ What was tested: [What was tested](#what-was-tested).
    curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-tools/main/plugins/wiki/templates/project-settings.json
    ```
    Keep the `&&`: they stop the commands when the folder can't be made, so the download never lands in another folder's `.claude/settings.json`.
-4. **Start `copilot` in the folder** and trust it with "remember". In a folder it doesn't trust, Copilot loads no plugin, so no guard. Then type these yourself; the model can't start `init` and `add-source`, which are manual-only:
+3. **Install the plugin,** once per machine ([The first start on a machine](#the-first-start-on-a-machine)):
+   - Start `copilot` in the folder and trust it with "remember". In a folder it doesn't trust, Copilot loads no plugin, so no guard.
+   - Send a plain `hello`, nothing else.
+   - Quit, start `copilot` there again, and check that the plugin loaded ([Which copy does a session run?](#update-the-plugin)).
+4. **Set up the wiki.** Type these yourself; the model can't start `init` and `add-source`, which are manual-only:
    - `/wiki:init <purpose>`
    - `/wiki:add-source`
 5. **Install the files `/wiki:add-source` drafts**, in a terminal outside the session ([Installing source files](#installing-source-files)). For a tool-neutral source, then type `/wiki:bind-reader <key>` and install the file it drafts the same way. Commit the settings and source files, and restart `copilot`.
@@ -287,13 +279,37 @@ What was tested: [What was tested](#what-was-tested).
    ```
 7. **Daily:** start `copilot` in the wiki's folder. Use it interactively, with its default prompts or in `assisted` mode ([Permission modes](#permission-modes)).
 
+#### The first start on a machine
+
+Also for a wiki you cloned to a new machine. When Copilot has no copy of the plugin, it installs it from the wiki's settings at the first message, and only partly uses it until a restart:
+
+| | Guard | Session context | `/wiki:` commands |
+|---|---|---|---|
+| First message | **off** | missing | unknown |
+| Later messages, same session | on | missing | restart first |
+| After a restart | on | there | work |
+
+- **Keep the first message harmless,** and Copilot in its default prompts: nothing is guarded yet.
+- **Don't start with a `/wiki:` command.** Copilot answers "Unknown command", sends no message and installs nothing. Send a plain message, then restart.
+- **Never make `copilot -p` the first start.** Whether the plugin is installed in time varies from run to run; when it isn't, the whole run is unguarded.
+- **It stays off elsewhere.** `copilot plugin list` shows `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session, not only in wikis.
+
+To have the guard on from the first message, install by command before you start `copilot`:
+
+```bash
+copilot plugin marketplace add draitchbar/wiki-tools
+copilot plugin install wiki@wiki-tools
+copilot plugin disable wiki@wiki-tools
+```
+
 #### The settings file
 
 `.claude/settings.json` in the wiki starts as a copy of the plugin's [settings template](../plugins/wiki/templates/project-settings.json).
 
-- **`enabledPlugins`** turns on Copilot's disabled install, in this wiki only. A repository's value overrides the user's for the same plugin.
-- **`extraKnownMarketplaces`** lets Claude Code on a fresh machine load the plugin from the wiki's settings alone. Copilot reads it too: with it, a wiki loaded the install from GitHub over a directory marketplace of the same name (2026-12-26, `tests/live/results.md`).
-- **The install in step 2 is still needed.** Without it, a fresh Copilot home doesn't load the plugin from the wiki's settings.
+- **`enabledPlugins`** turns the plugin on in this wiki only. In Copilot, a repository's value overrides the user's for the same plugin.
+- **`extraKnownMarketplaces`** says where the plugin comes from, so a machine without it can install it from the wiki's settings alone. In Copilot, a wiki with this entry loaded the install from GitHub over a directory marketplace of the same name (2026-12-26, `tests/live/results.md`).
+- **`permissions`** is Claude Code's. Copilot takes no allow or deny rules for tools from a repository's settings files, `.github/copilot/settings.json` included: the guard enforces the wiki's limits there, and step 6 saves the allows.
+- **Updates stay manual** ([Update the plugin](#update-the-plugin)).
 
 #### Installing source files
 
@@ -386,7 +402,7 @@ claude -p "/wiki:ingest all --unattended"
 
 #### Both clients
 
-Both clients can use the same wiki. Register the marketplace in each, and start `claude` or `copilot` in the wiki's folder. A source is bound once per client only when the clients use different readers.
+Both clients can use the same wiki. Install the plugin for each ([Install the marketplace](#install-the-marketplace)), and start `claude` or `copilot` in the wiki's folder. A source is bound once per client only when the clients use different readers.
 
 ## Settings
 

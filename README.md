@@ -81,15 +81,7 @@ Prerequisites ([downloads](docs/setup.md#prerequisites)):
 - **Windows, also:** PowerShell 7.x (Windows PowerShell 5.1 is not supported). Copilot CLI runs its shell and the plugin's hooks in PowerShell on Windows. Python from python.org or the Python install manager (either provides `py`).
 - **Linux:** no PowerShell needed; the hooks run in bash.
 
-Add the marketplace, install the plugin, then disable it for your user:
-
-```bash
-copilot plugin marketplace add draitchbar/wiki-tools
-copilot plugin install wiki@wiki-tools
-copilot plugin disable wiki@wiki-tools
-```
-
-`copilot plugin list` should show `wiki@wiki-tools [disabled]`. Never enable it for your user: its guards and skills would then run in every Copilot session.
+Copilot installs the plugin itself, from the wiki's settings file (next step).
 
 ### 2. Create a wiki
 
@@ -102,9 +94,15 @@ curl -o .claude/settings.json https://raw.githubusercontent.com/draitchbar/wiki-
 copilot
 ```
 
-**This settings file enables the plugin for this wiki.** Its `enabledPlugins` entry turns on `wiki@wiki-tools` in this folder only, though it stays disabled for your user. Don't run `copilot plugin enable`: that enables it everywhere.
+**This settings file installs the plugin, enabled in this wiki only.** Don't run `copilot plugin enable`: its guards and skills would then run in every Copilot session.
 
-When Copilot asks, trust the folder with "remember": in an untrusted folder it loads no plugin, so no guard. Check that the session context starts with `Wiki guard: active`. Then type `/wiki:init <what the wiki is for>`.
+The first time on a machine:
+
+1. Trust the folder with "remember". In an untrusted folder Copilot loads no plugin, so no guard.
+2. Send a plain `hello`, no `/wiki:` command. It installs the plugin; the guard is still off ([why](docs/setup.md#the-first-start-on-a-machine)).
+3. Restart `copilot` here, and check that the session context starts with `Wiki guard: active`.
+
+Then type `/wiki:init <what the wiki is for>`. A wiki cloned to a new machine needs steps 1 to 3 too.
 
 ### 3. Update
 
