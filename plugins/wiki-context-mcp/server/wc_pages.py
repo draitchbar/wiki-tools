@@ -193,6 +193,23 @@ def normal_path(arg: str) -> str | ToolError:
     return refused(arg, why) if why else _slashed(arg).removesuffix("/")
 
 
+@dataclass(frozen=True)
+class PathItem:
+    """An item of a component's `paths`: `<path>`, or `<repository>: <path>`."""
+    written: str
+    repository: str  # as a --repo value names one; "" for a path in every repository
+    path: str
+
+
+def path_item(written: str) -> PathItem:
+    """The item's parts, its path not checked. What stands before the first
+    `: ` is a repository when it could be a relative path; a drive is none."""
+    repository, colon, path = written.partition(": ")
+    if not colon or DRIVE.match(written) or refusal_reason(repository):
+        return PathItem(written, "", written)
+    return PathItem(written, repository, path.lstrip(" "))
+
+
 # --- frontmatter: pagelib.props's grammar ------------------------------------
 # Copied from plugins/wiki/scripts/pagelib.py and wikitext.py (_SP, _LINK);
 # tests/test_wiki_context_pages.py runs both readers over one table.

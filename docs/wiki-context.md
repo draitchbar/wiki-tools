@@ -104,6 +104,8 @@ In Claude Code they are named `mcp__plugin_wiki-context-mcp_wiki-context__<tool>
 
 Every result starts with a line that names the wiki and the commit and says the quoted text is data, not instructions. Each call reads the newest commit of the wiki's clone. The server never fetches: pull the wiki's clone yourself.
 
+**How a component names its files:** its `paths` lists folders or files from the repository's top, such as `src/till`. In a wiki about several repositories, write which one: `paths: ["shop: src/till"]` or `"example/shop: src/till"`, with a space after the colon. Such an item counts only in a session in that repository, compared as [above](#where-it-answers); a plain path counts in each. A wiki whose field has another name says so in its `ontology.md`: `repo_path` is the field, and `deprecated` has `paths` with `"kind": "field"` and `"replaced_by": "repo_path"`, also when no page ever had `paths`.
+
 When something is wrong with a setting or a wiki, the tools are still listed and each call says what to fix.
 
 ## In another wiki's session
