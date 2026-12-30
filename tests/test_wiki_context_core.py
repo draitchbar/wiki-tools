@@ -638,7 +638,8 @@ def test_decision_order():
 
 def scored(query, front="", body="", path="wiki/page.md"):
     text = md(front, body) if front else body
-    return wc_queries.score(wc_pages.parse_page(path, text), query)
+    page, asked = wc_pages.parse_page(path, text), wc_queries.asked(query)
+    return wc_queries.score(page, asked, wc_queries._page_keys(page, asked.keys))
 
 
 @pytest.mark.parametrize("query,front,body,want", [

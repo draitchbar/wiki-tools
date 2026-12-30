@@ -319,13 +319,21 @@ def _words(text: str) -> set[str]:
     return set(_WORD.findall(text.casefold()))
 
 
-def _asked(query: str) -> tuple[tuple[str, ...], set[str]]:
-    """The query's ticket keys, each once, and the words of the rest of it."""
-    return tuple(dict.fromkeys(_TICKET.findall(query))), _words(_TICKET.sub(" ", query))
+@dataclass(frozen=True)
+class Query:
+    text: str
+    keys: tuple[str, ...]  # its ticket keys, each once
+    words: set[str]  # those of the rest of it
+
+
+def asked(text: str) -> Query:
+    return Query(text, tuple(dict.fromkeys(_TICKET.findall(text))), _words(_TICKET.sub(" ", text)))
 
 
 def _held(text: str, keys: Iterable[str]) -> tuple[str, ...]:
-    return tuple(key for key in keys if re.search(rf"(?<![\w-]){key}(?![\w-])", text))
+    """Those of the keys that are a ticket key of the text."""
+    there = set(_TICKET.findall(text))
+    return tuple(key for key in keys if key in there)
 
 
 def _page_keys(page: Page, keys: Iterable[str]) -> tuple[str, ...]:
@@ -339,25 +347,24 @@ def _holding(page: Page, words: set[str], keys: Sequence[str] = ()) -> tuple[tup
     return tuple((n, ln) for n, ln in body if words & _words(ln) or _held(ln, keys))
 
 
-def score(page: Page, query: str) -> int:
-    """Additive: title or alias 100, a ticket key 60 each; for the words
+def score(page: Page, query: Query, held: Sequence[str]) -> int:
+    """Additive: title or alias 100, 60 for each key held (_page_keys); for the words
     outside the keys: all in the title 50, each in the title or an alias 20,
     in `paths` 15, 2 per body line holding one (at most 10)."""
-    keys, words = _asked(query)
+    words = query.words
     title = _words(page.title)
     named = title | {word for alias in page.aliases for word in _words(alias)}
     in_paths = {word for item in values(page, PATHS) for word in _words(item)}
-    exact = any(name.strip().casefold() == query.strip().casefold() for name in (page.title, *page.aliases))
-    return (100 * exact + 60 * len(_page_keys(page, keys)) + 50 * bool(words and words <= title) + 20 * len(words & named)
+    exact = any(name.strip().casefold() == query.text.strip().casefold() for name in (page.title, *page.aliases))
+    return (100 * exact + 60 * len(held) + 50 * bool(words and words <= title) + 20 * len(words & named)
             + 15 * len(words & in_paths) + min(10, 2 * len(_holding(page, words))))
 
 
-def _hit(wiki: Wiki, page: Page, query: str) -> wc_render.Hit:
+def _hit(wiki: Wiki, page: Page, query: Query) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
-    keys, words = _asked(query)
-    lines = _holding(page, words, keys)
+    lines = _holding(page, query.words, query.keys)
     if len(lines) > wc_render.SEARCH_LINES:
-        lines = tuple(sorted(lines, key=lambda line: not _held(line[1], keys)))
+        lines = tuple(sorted(lines, key=lambda line: not _held(line[1], query.keys)))
     return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,
                          summary, lines)
 
@@ -366,17 +373,17 @@ def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | Too
     wiki = _open(ctx, at)
     if isinstance(wiki, ToolError):
         return wiki
-    asked = query.strip()
-    if not asked:
+    if not query.strip():
         return ToolError(E_NO_QUERY)
     if len(query) > QUERY_CHARS:
         return ToolError(E_QUERY_LONG.format(n=len(query)))
-    keys, _ = _asked(asked)
-    scored = [(_page_keys(page, keys), score(page, asked), page) for page in wiki.ordered()]
-    missing = [key for key in keys if not any(key in held for held, _, _ in scored)]
-    ranked = sorted((found for found in scored if found[1]), key=lambda found: (-len(found[0]), -found[1]))
-    best = [_hit(wiki, page, asked) for _, _, page in ranked[:wc_render.hits_most(ctx.share)]]
-    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked), missing), wiki.not_used())
+    q = asked(query.strip())
+    holders = [(page, _page_keys(page, q.keys)) for page in wiki.ordered()]
+    missing = [key for key in q.keys if not any(key in held for _, held in holders)]
+    scored = [(len(held), score(page, q, held), page) for page, held in holders]
+    ranked = sorted((found for found in scored if found[1]), key=lambda found: (-found[0], -found[1]))
+    best = [_hit(wiki, page, q) for _, _, page in ranked[:wc_render.hits_most(ctx.share)]]
+    return wc_render.search(ctx.config, wiki.snapshot.commit, q.text, (best, len(ranked), missing), wiki.not_used())
 
 
 # --- read_page, verify, drift ---------------------------------------------------------------
