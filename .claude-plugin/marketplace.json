@@ -3,7 +3,7 @@
   "owner": {
     "name": "draitchbar"
   },
-  "description": "Plugins for LLM-maintained Markdown wikis: one to maintain a wiki, one to use it from a code repository.",
+  "description": "Plugins for LLM-maintained Markdown wikis: one to maintain a wiki, one to use it from another repository.",
   "plugins": [
     {
       "name": "wiki",
@@ -13,7 +13,7 @@
     {
       "name": "wiki-context-mcp",
       "source": "./plugins/wiki-context-mcp",
-      "description": "A read-only MCP server that gives coding agents a team wiki's decisions, conventions and pitfalls. Installing it registers nothing: run setup from a clone of wiki-tools (docs/wiki-context.md)."
+      "description": "Gives coding agents a team wiki's decisions, conventions and pitfalls: a read-only MCP server, two skills and a research agent. Needs a clone of the wiki (docs/wiki-context.md)."
     }
   ]
 }

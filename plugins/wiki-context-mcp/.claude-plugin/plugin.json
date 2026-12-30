@@ -1,7 +1,49 @@
 {
   "name": "wiki-context-mcp",
-  "description": "A read-only MCP server that gives coding agents a team wiki's decisions, conventions and pitfalls. Installing it registers nothing: run setup from a clone of wiki-tools (docs/wiki-context.md).",
+  "description": "Gives coding agents a team wiki's decisions, conventions and pitfalls: a read-only MCP server, two skills and a research agent. Needs a clone of the wiki (docs/wiki-context.md).",
   "author": {
     "name": "draitchbar"
+  },
+  "userConfig": {
+    "wikis": {
+      "type": "string",
+      "title": "Wiki folders",
+      "description": "The full path of each team wiki's git clone, such as C:/wikis/team-wiki. No comma in a path.",
+      "multiple": true,
+      "required": true
+    },
+    "repos": {
+      "type": "string",
+      "title": "Repositories",
+      "description": "Where the server answers, as owner/name of the repository's origin, such as example/shop: code repositories, or another wiki. It stays quiet everywhere else.",
+      "multiple": true,
+      "required": true
+    },
+    "python": {
+      "type": "string",
+      "title": "Python",
+      "description": "Python 3.11 or later: py on Windows, python3 on Linux, or a full path.",
+      "default": "py"
+    }
+  },
+  "mcpServers": {
+    "wiki-context": {
+      "command": "${user_config.python}",
+      "args": [
+        "-I",
+        "-S",
+        "-X",
+        "utf8",
+        "${CLAUDE_PLUGIN_ROOT}/server/wiki_context.py",
+        "serve",
+        "--wikis",
+        "${user_config.wikis}",
+        "--repos",
+        "${user_config.repos}"
+      ],
+      "env": {
+        "VIRTUAL_ENV": ""
+      }
+    }
   }
 }

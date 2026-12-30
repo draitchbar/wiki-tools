@@ -1,0 +1,8 @@
+{
+  "name": "wiki-context-mcp",
+  "description": "Gives coding agents a team wiki's decisions, conventions and pitfalls: a read-only MCP server, two skills and a research agent. Needs a clone of the wiki (docs/wiki-context.md).",
+  "author": {
+    "name": "draitchbar"
+  },
+  "mcpServers": {}
+}

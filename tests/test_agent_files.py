@@ -2,8 +2,8 @@
 written once for Claude Code and Copilot CLI. CLAUDE.md only imports
 AGENTS.md, which imports CONTRIBUTING.md; no instruction, skill or config files only
 one agent reads; skills in .claude/skills/ have the frontmatter both need,
-and a manual-only skill carries the guard line Copilot needs; the wiki
-plugin's skills have a name and a description, no Claude-only patterns (`!` lines, `${CLAUDE_PLUGIN_ROOT}`, script allow rules) and the guard line when manual-only."""
+and a manual-only skill carries the guard line Copilot needs; the plugins'
+skills have a name and a description, no Claude-only patterns (`!` lines, `${CLAUDE_PLUGIN_ROOT}`, script allow rules) and the guard line when manual-only."""
 
 import json
 import re
@@ -159,26 +159,30 @@ def test_marketplace_lists_every_plugin():
     assert all(m["name"] == f for f, m in manifests.items())
 
 
+# Each plugin's manual-only skills; its skills' guard line names it.
+MANUAL_ONLY = {"wiki": ["add-source", "audit", "clarify", "commit-themes", "ingest", "init", "lint"],
+               "wiki-context-mcp": []}
+
+
 @pytest.mark.checks("agents/plugin-skills")
 def test_plugin_skills():
-    """The wiki plugin's skills have the frontmatter both agents need (a
-    name equal to the folder, a description) and, when manual-only, a body
-    that starts with the guard line naming `/wiki:<name>` (AGENTS.md,
+    """Each plugin's skills have the frontmatter both agents need (a name
+    equal to the folder, a description) and, when manual-only, a body that
+    starts with the guard line naming `/<plugin>:<name>` (AGENTS.md,
     Agents)."""
-    paths = sorted(REPO.glob("plugins/*/skills/*/SKILL.md"))
-    assert {p.parts[-4] for p in paths} == {"wiki"}
-    manual = []
-    for path in paths:
+    manual = {}
+    for path in sorted(REPO.glob("plugins/*/skills/*/SKILL.md")):
         fm, body = frontmatter(path)
-        name = path.parent.name
+        plugin, name = path.parts[-4], path.parent.name
+        manual.setdefault(plugin, [])
         assert fm.get("name") == name, path
         assert fm.get("description"), path
         if fm.get("disable-model-invocation") == "true":
-            manual.append(name)
-            line = ("Run only when the user typed `/wiki:%s`; if you loaded this skill yourself, "
-                    "stop and ask whether to start it." % name)
+            manual[plugin].append(name)
+            line = ("Run only when the user typed `/%s:%s`; if you loaded this skill yourself, "
+                    "stop and ask whether to start it." % (plugin, name))
             assert body.lstrip("\n").startswith(line), "%s: manual-only, but the body doesn't start with the guard line" % path
-    assert manual == ["add-source", "audit", "clarify", "commit-themes", "ingest", "init", "lint"]
+    assert manual == MANUAL_ONLY
 
 
 @pytest.mark.checks("agents/plugin-skills-neutral")
