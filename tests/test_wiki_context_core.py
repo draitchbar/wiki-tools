@@ -126,7 +126,7 @@ search: billing
 PAGE_GOLDEN = HEAD2 + """\
 page: wiki/decisions/csv-export-v2.md
 title: CSV export v2
-type: decision; status: [SUPERSEDED by CSV export v3 (wiki/decisions/csv-export-v3.md)] superseded (2025-11-01); \
+type: decision; status: [SUPERSEDED by CSV export v3 (wiki/decisions/csv-export-v3.md)] (2025-11-01); \
 superseded by: CSV export v3 (wiki/decisions/csv-export-v3.md)
 explains: [[billing-export]] (wiki/components/billing-export.md)
 supersedes: [[wiki/decisions/csv-export-v1]] (wiki/decisions/csv-export-v1.md)
@@ -407,7 +407,7 @@ def test_tier2_not_listed_decisions():
         "wiki/other-decision.md": decision("Elsewhere", "status: current\n", "Names src/pay/a.py too.\n"),
     })
     result = ok(context(["src/pay/a.py"], source=source))
-    assert result.pages == ("wiki/pay.md", "wiki/not-a-decision.md", "wiki/other-decision.md")
+    assert result.pages == ("wiki/pay.md", "wiki/other-decision.md", "wiki/not-a-decision.md")
     assert result.tiers == (1, 2)
     assert [ln for ln in result.text.splitlines() if ln.startswith("- ")] == [
         "- [current] Explains it, no date, wiki/d1.md", "- [current] Linked only, no date, wiki/linked-only.md"]
@@ -415,6 +415,55 @@ def test_tier2_not_listed_decisions():
 
 def topics(n, text="About lib/a.py.\n"):
     return {"wiki/t%02d.md" % i: text for i in range(1, n + 1)}
+
+
+def mentions(result):
+    return [ln for ln in ok(result).text.splitlines() if ln.startswith("mentioned in: ")]
+
+
+@pytest.mark.checks("wiki-context/tier2-decisions-first")
+def test_mentions_decisions_first():
+    """Decisions come before the caps cut, by status as a component's are,
+    each with its mark; no other page has one."""
+    def named(title, status):
+        return decision(title, status, "On lib/a.py.\n")
+
+    source = local_wiki({
+        "ontology.md": ontology_md(), **topics(3),
+        "wiki/u-rejected.md": named("R", "status: rejected\n"),
+        "wiki/v-old.md": named("S", "status: current\n"),
+        "wiki/w-unknown.md": named("U", ""),
+        "wiki/x-own.md": named("O", "status: decided\n"),
+        "wiki/y-current.md": named("C", 'status: current\nsupersedes: ["[[v-old]]"]\n'),
+    })
+    result = context(["lib/a.py"], source=source)
+    assert mentions(result) == [
+        "mentioned in: C (wiki/y-current.md) [current]",
+        "mentioned in: O (wiki/x-own.md) [status: decided]",
+        "mentioned in: U (wiki/w-unknown.md) [STATUS UNKNOWN]",
+        "mentioned in: S (wiki/v-old.md) [SUPERSEDED by C (wiki/y-current.md)]",
+        "mentioned in: R (wiki/u-rejected.md) [REJECTED]"]
+    assert lines(result)[-1] == "left out: wiki/t01.md, wiki/t02.md, wiki/t03.md; read them with read_page"
+    assert mentions(context(["lib/a.py"], source=local_wiki(topics(1)))) == ["mentioned in: t01 (wiki/t01.md)"]
+
+
+@pytest.mark.checks("wiki-context/tier2-most-files-first")
+def test_mentions_most_files_first():
+    """In each group, the page naming more of the call's different files is
+    first, in `sources:` or the body, then by path; more lines on one file
+    count for nothing, and a status outranks the files."""
+    source = local_wiki({
+        "wiki/a-log.md": "- lib/a.py\n" * 9,
+        "wiki/b-one.md": "On lib/b.py.\n",
+        "wiki/c-two.md": md("type: topic\nsources:\n  - lib/a.py\n", "Also lib/b.py.\n"),
+        "wiki/d-three.md": "lib/a.py, lib/b.py and lib/c.py on one line.\n",
+        "wiki/e-current.md": decision("One", "status: current\n", "On lib/a.py.\n"),
+        "wiki/f-current.md": decision("Two", "status: current\n", "On lib/a.py and lib/b.py.\n"),
+        "wiki/g-rejected.md": decision("Three", "status: rejected\n", "On lib/a.py, lib/b.py and lib/c.py.\n"),
+    })
+    result = ok(context(["lib/a.py", "lib/b.py", "lib/c.py"], source=source))
+    assert result.pages == tuple("wiki/%s.md" % n for n in ("f-current", "e-current", "g-rejected", "d-three", "c-two"))
+    assert result.text.splitlines()[-1] == "left out: wiki/a-log.md, wiki/b-one.md; read them with read_page"
 
 
 @pytest.mark.checks("wiki-context/cap-five-pages")
@@ -822,9 +871,9 @@ def test_read_header():
         "last changed: 2026-03-01 e5e5e5e5e5e5", "sources: Ticket ABC-1; notes.txt", "sections: pay (Pay)"]
     assert lines(read("wiki/old.md", source=source))[3] == "type: decision; superseded by: D (wiki/d.md)"
     assert lines(read("wiki/decisions/csv-export-v1.md"))[3] == (
-        "type: decision; status: [SUPERSEDED by CSV export v3 (wiki/decisions/csv-export-v3.md)] superseded (2025-10-01); "
+        "type: decision; status: [SUPERSEDED by CSV export v3 (wiki/decisions/csv-export-v3.md)] (2025-10-01); "
         "superseded by: CSV export v3 (wiki/decisions/csv-export-v3.md)")
-    assert lines(read("wiki/decisions/old-status.md"))[3] == "type: decision; status: [SUPERSEDED] superseded (2025-06-01)"
+    assert lines(read("wiki/decisions/old-status.md"))[3] == "type: decision; status: [SUPERSEDED] (2025-06-01)"
     assert lines(read("ontology.md"))[1:4] == ["page: ontology.md", "title: Ontology", "type: untyped"]
 
 
@@ -1261,7 +1310,7 @@ def test_read_drift():
     superseded = lines(read("wiki/decisions/use-decimal-money.md", at=C1, drift=True))
     assert superseded[0] + "\n" == HEAD1
     assert superseded[3:] == [
-        "type: decision; status: [current] current (2026-01-08)", "explains: [[billing]] (wiki/components/billing.md)",
+        "type: decision; status: [current] (2026-01-08)", "explains: [[billing]] (wiki/components/billing.md)",
         "last changed: 2026-01-10 a1a1a1a1a1a1", "sources: none", "sections: none", "drift: unchanged",
         "note: superseded-by wiki/decisions/use-money-type.md", "", "| Money is stored as integer cents, never as floats.",
         "cite as: Wiki team: wiki/decisions/use-decimal-money.md @a1a1a1a1a1a1"]
@@ -1437,20 +1486,20 @@ def marks(pages):
 
 @pytest.mark.parametrize("which,front,mark,header", [
     p("model-split-migrated", "split", STANDING + ": declined\n", "[REJECTED]", "declined"),
-    p("model-split-not-migrated", "split", "status: rejected\n", "[REJECTED]", "rejected"),
+    p("model-split-not-migrated", "split", "status: rejected\n", "[REJECTED]", ""),
     p("model-split-new-word-old-key", "split", "status: declined\n", "[REJECTED]", "declined"),
     p("model-both-keys", "split", "status: current\n%s: declined\n" % STANDING, "[REJECTED]", "current, declined"),
     p("model-both-keys-other-order", "split", STANDING + ": declined\nstatus: current\n", "[REJECTED]", "declined, current"),
-    p("model-renamed", "renamed", "standing: rejected\n", "[REJECTED]", "rejected"),
-    p("model-renamed-not-migrated", "renamed", "status: rejected\n", "[REJECTED]", "rejected"),
-    p("model-chain-into-object", "chain-into-object", "phase: rejected\n", "[REJECTED]", "rejected"),
-    p("model-own-word", "split", STANDING + ": decided\n", "[status: decided]", "decided"),
-    p("model-own-word-control", "split", STANDING + ": de\x1bci\u2028ded\n", "[status: de\\x1bci\\u2028ded]", "de\\x1bci\\u2028ded"),
-    p("model-own-word-long", "split", "%s: %s\n" % (STANDING, "w" * 300), "[status: %s\u2026]" % ("w" * 200), "w" * 200 + "\u2026"),
+    p("model-renamed", "renamed", "standing: rejected\n", "[REJECTED]", ""),
+    p("model-renamed-not-migrated", "renamed", "status: rejected\n", "[REJECTED]", ""),
+    p("model-chain-into-object", "chain-into-object", "phase: rejected\n", "[REJECTED]", ""),
+    p("model-own-word", "split", STANDING + ": decided\n", "[status: decided]", ""),
+    p("model-own-word-control", "split", STANDING + ": de\x1bci\u2028ded\n", "[status: de\\x1bci\\u2028ded]", ""),
+    p("model-own-word-long", "split", "%s: %s\n" % (STANDING, "w" * 300), "[status: %s\u2026]" % ("w" * 200), ""),
     p("model-no-status", "split", "", "[STATUS UNKNOWN]", ""),
     p("model-other-types-key", "split", "task_status: rejected\n", "[STATUS UNKNOWN]", ""),
-    p("model-current", "split", STANDING + ": current\n", "[current]", "current"),
-    p("model-superseded", "split", STANDING + ": superseded\n", "[SUPERSEDED]", "superseded"),
+    p("model-current", "split", STANDING + ": current\n", "[current]", ""),
+    p("model-superseded", "split", STANDING + ": superseded\n", "[SUPERSEDED]", ""),
 ])
 def test_model_marks(which, front, mark, header):
     """What the decision's status is, by the model, wherever it is shown."""
@@ -1458,6 +1507,18 @@ def test_model_marks(which, front, mark, header):
     assert listed == "- %s D, no date, wiki/d.md" % mark
     assert hit == "1. wiki/d.md: D (decision) " + mark
     assert page == "type: decision; status: " + (mark + " " + header).strip()
+
+
+@pytest.mark.parametrize("front,shown", [
+    p("once-case-and-space", 'status: " Rejected "\n', "[REJECTED]"),
+    p("once-said-twice", "status: [current, Current]\n", "[current]"),
+    p("once-with-a-date", "status: current\nstatus_as_of: 2026-03-01\n", "[current] (2026-03-01)"),
+    p("once-replaced-value", STANDING + ": declined\n", "[REJECTED] declined"),
+    p("once-several-values", "status: rejected\n%s: decided\n" % STANDING, "[REJECTED] rejected, decided"),
+])
+def test_header_status_once(front, shown):
+    """A value that only repeats the mark's word is not shown again."""
+    assert marks(pay_wiki(ACCEPTED["split"], ABOUT + front))[2] == "type: decision; status: " + shown
 
 
 @pytest.mark.checks("wiki-context/model-header-date")
@@ -1531,7 +1592,7 @@ def test_model_types(which, written, marked):
     mark = " [REJECTED]" if marked else ""
     assert lines(search("D", source=source))[2] == "1. wiki/d.md: D (%s)%s" % (written, mark)
     assert ("- [REJECTED] D, no date, wiki/d.md" in lines(context(["src/pay/a.py"], source=source))) == marked
-    assert lines(read("wiki/d.md", source=source))[3] == "type: %s; status:%s rejected" % (written, mark)
+    assert lines(read("wiki/d.md", source=source))[3] == "type: %s; status:%s" % (written, mark or " rejected")
     assert lines(wc_queries.wiki_info(ctx(source)))[4] == "pages: 2 (%s)" % ", ".join(sorted(["component 1", written + " 1"]))
     lost = [ln for ln in wc_check.check(source, source.config).problems if ln.startswith("ontology.md")]
     assert lost == ([("ontology.md: type `decision` became `record`, the type of other pages too: "
@@ -1577,7 +1638,7 @@ def test_not_used(text, why):
              wc_queries.wiki_info(ctx(source))]
     assert [lines(r)[1] for r in found] == [line] * 4 and [ok(r).text.count("not used") for r in found] == [1] * 4
     assert "- [status: decided] D, no date, wiki/d.md" in lines(found[0])
-    assert "type: decision; status: [status: decided] decided" in lines(found[2])
+    assert "type: decision; status: [status: decided]" in lines(found[2])
     report = wc_render.render_check(wc_check.check(source, source.config)).splitlines()
     assert report[2:4] == [line, "pages: 2 (component 1, decision 1)"] and "ontology.md:" not in "".join(report)
 
