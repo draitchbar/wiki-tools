@@ -74,7 +74,7 @@ The install command refuses a binding that doesn't validate (an unknown or missi
 
 **Nothing to change.** If the draft would be the same as the installed file but for the date in `## Reader` (this session's items already do every operation with the item forms, fixed arguments, denies, cache rules and state fields the contract asks for now), say so and hand over no draft and no install: go on with step 5, and hand over only the settings lines it finds missing. Prove the selection as step 6 begins, then ask whether to run the tests again: recommend yes when a read failed or the reader changed since the date in `## Reader`, or that date is missing; otherwise no. On a no, go to step 8 and report the tests as "not run again, last bound <date>". Give a commit line only if a file changed.
 
-Wait until the user says the file is installed (and, in Claude Code, the settings lines are in). Give no commit command yet: the commit comes last (step 8).
+With a draft handed over, wait until the user says the file is installed (and, in Claude Code, the settings lines are in). Give no commit command yet: the commit comes last (step 8).
 
 ## 5. Verify the install
 Run `{wiki} sources show $ARGUMENTS`, then `{wiki} sources check-settings`, and `{wiki} sources settings <type> --key $ARGUMENTS` (now the installed binding: its allow and deny rules should match the settings lines you handed over; say what differs).
