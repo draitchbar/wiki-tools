@@ -12,6 +12,7 @@ starts with `| `, which no line of the server's does.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import accumulate
 from typing import TYPE_CHECKING
@@ -19,12 +20,13 @@ from typing import TYPE_CHECKING
 from wc_pages import ToolError, one_line
 
 if TYPE_CHECKING:
+    import re
     from collections.abc import Iterable, Sequence
 
     from wc_pages import Change, Commit, Config, Section
 
 SERVER_VERSION = "0.1"
-FORMAT_VERSION = "2"
+FORMAT_VERSION = "3"
 
 CONTEXT_PAGES = 5
 CONTEXT_CHARS = 12000
@@ -48,6 +50,9 @@ OWN, UNKNOWN = "own", "unknown"  # a word of the wiki's own, and no status
 UNTYPED = "untyped"
 # How a cited page or section stands at the served ref (drift).
 UNCHANGED, CHANGED_ELSEWHERE, CHANGED_OVERLAP, DELETED = "unchanged", "changed-elsewhere", "changed-overlap", "deleted"
+
+# A matching line: (1-based number, text, its first match's start and end).
+Line = tuple[int, str, tuple[int, int]]
 
 
 @dataclass(frozen=True)
@@ -99,7 +104,7 @@ class Mention:
     title: str
     path: str
     slug: str | None  # the section holding the first match in the body
-    lines: tuple[tuple[int, str], ...]  # (1-based line, text), every match
+    lines: tuple[Line, ...]  # every match
 
 
 @dataclass(frozen=True)
@@ -117,7 +122,7 @@ class Hit:
     type: str
     standing: Standing | None  # a decision's
     summary: str
-    lines: tuple[tuple[int, str], ...]  # body lines holding a word, the first SEARCH_LINES at least
+    lines: tuple[Line, ...]  # body lines holding a word, the first SEARCH_LINES at least
 
 
 @dataclass(frozen=True)
@@ -263,8 +268,30 @@ def _size(lines: Iterable[str]) -> int:
     return sum(len(ln) + 1 for ln in lines)
 
 
-def _numbered(lines: Sequence[tuple[int, str]], limit: int) -> list[str]:
-    return [f"| {number}: {one_line(text.strip())[:LINE_CHARS]}" for number, text in lines[:limit]]
+def word_span(line: str, word: re.Pattern[str], words: set[str]) -> tuple[int, int]:
+    """Where the first of the words stands in line as written: they are
+    compared case folded, which can lengthen a character."""
+    found = next((m for m in word.finditer(line.casefold()) if m.group() in words), None)
+    if found is None:
+        return 0, 0
+    ends = list(accumulate(len(char.casefold()) for char in line))
+    return bisect_right(ends, found.start()), bisect_right(ends, found.end() - 1) + 1
+
+
+def _window(text: str, span: tuple[int, int]) -> str:
+    """A matching line as shown: at most LINE_CHARS characters of it, a
+    quarter of them before the match where it and the line's end leave room,
+    and `\u2026` where text is left out."""
+    shown = one_line(text.strip())
+    start, end = (len(one_line(text[:i].lstrip())) for i in span)
+    before = max(0, min(LINE_CHARS // 4, LINE_CHARS - (end - start)))
+    first = max(0, min(start - before, len(shown) - LINE_CHARS))
+    last = first + LINE_CHARS
+    return f"{chr(0x2026) if first else ''}{shown[first:last]}{chr(0x2026) if last < len(shown) else ''}"
+
+
+def _numbered(lines: Sequence[Line], limit: int) -> list[str]:
+    return [f"| {number}: {_window(text, span)}" for number, text, span in lines[:limit]]
 
 
 def _pages_line(counts: Sequence[tuple[str, int]]) -> str:

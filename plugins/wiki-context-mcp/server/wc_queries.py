@@ -288,8 +288,9 @@ def _mention(page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
     cited = any(token.search(item) for item in page.sources)
     front = page.lines[:page.body_start - 1] if cited else ()
     body = page.lines[page.body_start - 1:]
-    lines = tuple((n, ln) for n, ln in (*enumerate(front, 1), *enumerate(body, page.body_start)) if token.search(ln))
-    first = next((n for n, _ in lines if n >= page.body_start), 0)
+    lines = tuple((n, ln, m.span()) for n, ln in (*enumerate(front, 1), *enumerate(body, page.body_start))
+                  if (m := token.search(ln)))
+    first = next((n for n, *_ in lines if n >= page.body_start), 0)
     inner = [s.slug for s in page.sections if s.start <= first <= s.end]
     return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines) if cited or lines else None
 
@@ -323,10 +324,10 @@ def _whole_word(key: str) -> re.Pattern[str]:
     return re.compile(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])")
 
 
-def _holding(page: Page, words: set[str]) -> tuple[tuple[int, str], ...]:
-    """(1-based line, text) of each body line holding one of the words."""
+def _holding(page: Page, words: set[str]) -> tuple[wc_render.Line, ...]:
+    """(1-based line, text, the first word's span) of each body line holding one of the words."""
     body = enumerate(page.lines[page.body_start - 1:], page.body_start)
-    return tuple((n, ln) for n, ln in body if words & _words(ln))
+    return tuple((n, ln, wc_render.word_span(ln, _WORD, words)) for n, ln in body if words & _words(ln))
 
 
 def score(page: Page, query: str) -> int:
