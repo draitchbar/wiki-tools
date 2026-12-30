@@ -24,7 +24,9 @@ from wiki_context_story import (
 
 sys.path.insert(0, str(WC))
 
+import wc_cli
 import wc_queries
+import wc_render
 import wiki_context
 
 USAGE = """\
@@ -97,6 +99,44 @@ def test_check_registrations(built_wiki, home):  # noqa: F811
         "  Claude Code (one folder): stale: p\\x00y is not there; run setup again",
         "  Copilot CLI: its settings file can't be read"]
     assert secret.encode() not in r.merged
+
+
+@pytest.mark.checks("wiki-context/check-plugin")
+def test_check_plugin(home, tmp_path, monkeypatch):
+    """The plugin in settings.json beside a registration in .claude.json, from
+    the home and from CLAUDE_CONFIG_DIR; nothing else in either is shown. The
+    wiki's own report is made up: no process."""
+    secret, folder = "s3cret", posix(tmp_path)
+    report = wc_render.CheckReport(folder, "HEAD", wc_pages.Commit("0" * 40, "2026-02-20"), (), ())
+    monkeypatch.setattr(wc_cli, "_report", lambda config: report)
+
+    def last_lines(env=None):
+        r = check("--wiki", folder, env=env)
+        assert (r.rc, r.err) == (0, b"") and secret not in r.out.decode(), r
+        lines = r.out.decode().splitlines()
+        return lines[next(n for n, ln in enumerate(lines) if ln.startswith("registrations:")):]
+
+    server = {"command": posix(sys.executable), "env": {"TOKEN": secret},
+              "args": [posix(WC / "wiki_context.py"), "serve", "--wiki", folder]}
+    options = {"python": posix(sys.executable), "wikis": [folder], "repos": ["example/shop"]}
+
+    def settings(**changed):
+        return json.dumps({"env": {"TOKEN": secret}, "enabledPlugins": {"wiki-context-mcp@wiki-tools": True},
+                           "pluginConfigs": {"tickets@x": {"options": {"token": secret}},
+                                             "wiki-context-mcp@wiki-tools": {"options": {**options, **changed}}}})
+
+    write(Path(home["HOME"], ".claude", "settings.json"), settings())
+    write(Path(home["HOME"], ".claude.json"), json.dumps({"mcpServers": {"wiki-context": server}}))
+    other = Path(home["HOME"], "other")
+    write(other / "settings.json", settings(wikis=f"{folder},{folder}-old", token=secret))
+    assert last_lines() == [
+        "registrations: 2", "  Claude Code (plugin, user): ok", "  Claude Code (user): ok",
+        "  Claude Code starts the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`"]
+    env = {"CLAUDE_CONFIG_DIR": posix(other)}
+    assert last_lines(env) == [
+        "registrations: 1", f"  Claude Code (plugin, user): stale: {folder}-old is not there; run /plugin configure"]
+    write(other / "settings.json", '{"env": "%s"' % secret)
+    assert last_lines(env) == ["registrations: none", "  Claude Code: its settings.json can't be read"]
 
 
 @pytest.mark.checks("wiki-context/check-ref")

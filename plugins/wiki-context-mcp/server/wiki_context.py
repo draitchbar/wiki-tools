@@ -22,12 +22,14 @@ answers only in a clone of one of those repositories. --wikis and --repos are
 the same as lists, for a client's plugin settings. It stays up when its
 values are wrong: each call then says what to fix. It logs its calls below
 ~/.cache/wiki-context/ (WIKI_CONTEXT_LOG: another folder, or `off`).
-setup: the lines that register serve with these values in Claude Code and
-Copilot CLI, for the user to run; it changes nothing itself.
+setup: the lines that install the plugin in Claude Code with these values,
+and in Copilot CLI the plugin and serve as a server of the user's, for the
+user to run; it changes nothing itself.
 check: each wiki as serve would read it: the folder, the ref's commit and
 date, the pages by type and the shape problems that keep a page out of the
-tools' answers. Then the server's registrations in the two clients' settings,
-and what in a stale one is no longer there.
+tools' answers. Then the plugin in Claude Code's user settings and the
+server's registrations in the two clients', what in a stale one is no longer
+there, and whether Claude Code starts the server twice.
 log-summary: the call log in numbers, of that wiki or of all.
 
 Exit 0 when serve's input ends or its client is gone, when setup or check

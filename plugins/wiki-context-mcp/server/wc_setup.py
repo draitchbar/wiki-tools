@@ -1,11 +1,12 @@
-"""wc_setup.py: how a user registers the wiki-context server in their clients.
+"""wc_setup.py: how a user puts the wiki-context server in their clients.
 
 setup's text: the lines to run in Claude Code and Copilot CLI, quoted so that
 PowerShell, cmd and Git Bash read them alike; it changes nothing itself. And
-the other way round, for check: the server's registrations in the clients'
-settings files, and what in each is no longer there. Those files hold private
-things, so only found sees their content, and it keeps no more than the
-command and arguments of the entry wiki-context.
+the other way round, for check: the plugin in Claude Code's settings, the
+server's registrations in both clients', and what in each is no longer there.
+Those files hold private things, so only found and installed see their
+content: found keeps no more than the command and arguments of the entry
+wiki-context, installed the plugin's own three settings and whether it is on.
 """
 
 from __future__ import annotations
@@ -16,21 +17,29 @@ import re
 import shlex
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 import wc_git
 import wc_log
 import wc_repo
 from wc_mcp import NAME
 from wc_pages import Commit, one_line, with_slashes
-from wc_serve import Setup, fault
+from wc_serve import AGAIN, CONFIGURE, Setup, configs, fault, items
 
 CLAUDE, COPILOT = "Claude Code", "Copilot CLI"
 USER, ONE_FOLDER = "user", "one folder"
 ENTRY = "wiki_context.py"
-Parse = Callable[[Sequence[str]], tuple[str, Mapping[str, tuple[str, ...]]] | None]  # wc_cli.parse
+TAIL = f"/plugins/wiki-context-mcp/server/{ENTRY}"  # the script in a clone of wiki-tools
+REPOSITORY = "draitchbar/wiki-tools"
+PLUGIN = "wiki-context-mcp@wiki-tools"
+Serves = Callable[[Sequence[str]], Setup | None]  # a serve line's words -> what they set, None for bad usage
+PY = ("py", "-3")  # py is also the plugin's own default
 FLAGS = ("-I", "-S", "-X", "utf8")
 
 E_NO_NAME = '--repo "{value}" names no repository'
+FIRST_LINE = "; the first line only when it doesn't know the marketplace wiki-tools yet:"
+NO_SETTING = ("The plugin has no setting for --ref or --cite-key: Claude Code then reads HEAD, "
+              "and cites one wiki as Wiki team.")
 E_CHARACTER = "{what} has the character {character}, which PowerShell, cmd and Git Bash don't read alike: {fix}"
 
 _NEW_ENOUGH = "import sys; sys.exit(sys.version_info < (3, 11))"
@@ -47,7 +56,7 @@ class Plan:
     python: tuple[str, ...]  # ("py", "-3"), ("python3",) or (absolute path,)
     script: str  # wiki_context.py's real path, forward slashes
     setup: Setup
-    commit: Commit
+    commits: tuple[Commit, ...]  # one for each wiki
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,17 @@ class Registration:
     scope: str  # USER or ONE_FOLDER
     command: str
     args: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Installed:
+    """The plugin in Claude Code's user settings, its values as the server gets
+    them; they are kept there in whatever scope the plugin is on."""
+
+    on: bool  # for the user, so in every folder
+    python: str
+    wikis: tuple[str, ...]  # ("",) when not filled in, like repos
+    repos: tuple[str, ...]
 
 
 # --- setup ---------------------------------------------------------------------------------
@@ -69,7 +89,7 @@ def usable(words: tuple[str, ...]) -> bool:
 def python(windows: bool, usable: Callable[[tuple[str, ...]], bool], executable: str) -> tuple[str, ...]:
     """The Python to register: by name, since its path moves with updates,
     else this one. Never python3 on Windows, where it can be the Store's alias."""
-    named = ("py", "-3") if windows else ("python3",)
+    named = PY if windows else ("python3",)
     if usable(named):
         return named
     return (with_slashes(executable, windows),)
@@ -130,38 +150,77 @@ def line(words: Sequence[str], windows: bool) -> str:
     return " ".join(word if _BARE.fullmatch(word) and word != "--" else f'"{word}"' for word in words)
 
 
+def marketplace(script: str) -> str:
+    """What a client adds to know the plugin: this clone, else (the script is
+    an installed copy) the repository."""
+    clone = script.removesuffix(TAIL)
+    return REPOSITORY if clone == script else clone
+
+
+def _install(plan: Plan) -> tuple[str, ...]:
+    """Claude Code's command that installs the plugin with its settings."""
+    settings = {"wikis": ",".join(plan.setup.wikis), "repos": ",".join(plan.setup.repos),
+                **({} if plan.python == PY else {"python": plan.python[0]})}
+    return ("claude", "plugin", "install", PLUGIN, "--scope", USER,
+            *(word for name, value in settings.items() for word in ("--config", f"{name}={value}")))
+
+
+def _claude_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]) -> tuple[str, ...]:
+    setup = plan.setup
+    if any("," in value for value in (*setup.wikis, *setup.repos)):
+        return (f"{CLAUDE}:", "  not possible: the plugin's settings are split at commas, and a value has one")
+    left_out = (setup.ref, setup.cite_key) != (Setup.ref, Setup.cite_key)
+    return (
+        f"{CLAUDE}{shells}{FIRST_LINE}",
+        shown(("claude", "plugin", "marketplace", "add", marketplace(plan.script))),
+        shown(_install(plan)),
+        *([NO_SETTING] if left_out else []),
+        "If you once registered the server with `claude mcp add`, remove that, or it runs twice:",
+        shown(("claude", "mcp", "remove", "--scope", USER, NAME)))
+
+
+def _copilot_lines(plan: Plan, shells: str, shown: Callable[[Sequence[str]], str]) -> tuple[str, ...]:
+    server = command(plan)
+    commands = (("plugin", "marketplace", "add", marketplace(plan.script)), ("plugin", "install", PLUGIN),
+                ("mcp", "add", NAME, "--", *server))
+    entry = {"type": "local", "command": server[0], "args": server[1:], "tools": ["*"]}
+    return (
+        f"{COPILOT}{shells}{FIRST_LINE}",
+        *(shown(("copilot", *words)) for words in commands),
+        "If you start it as `gh copilot`:",
+        *(shown(("gh", "copilot", "--", *words)) for words in commands),
+        "`mcp add` refuses a name that is already there. Remove it first:",
+        shown(("copilot", "mcp", "remove", NAME)),
+        f'{COPILOT}, for one session: save the next line as a file and start `copilot --additional-mcp-config "@<file>"`:',
+        f"  {json.dumps({'mcpServers': {NAME: entry}})}")
+
+
+def _wiki_lines(plan: Plan) -> tuple[str, ...]:
+    """Each wiki and its commit; of several also the name citations give it."""
+    several = len(plan.setup.wikis) > 1
+    return tuple(f"wiki: {one_line(config.folder)} at {commit.sha[:12]} ({commit.date})"
+                 + (f", cited as Wiki {config.cite_key}" if several else "")
+                 for config, commit in zip(configs(plan.setup), plan.commits, strict=True))
+
+
 def text(plan: Plan, windows: bool) -> str:
     """What setup prints."""
-    server = command(plan)
     shells = " (PowerShell, cmd or Git Bash)" if windows else ""
-    copilot = ("mcp", "add", NAME, "--", *server)
-    entry = {"type": "local", "command": server[0], "args": server[1:], "tools": ["*"]}
     check = line((*plan.python, *FLAGS, plan.script, "check", *_wiki_options(plan.setup),
                   *_ref_option(plan.setup)), windows)
 
-    def claude(scope: str) -> str:
-        return line(("claude", "mcp", "add", "--scope", scope, NAME, "--", *server), windows)
+    def shown(words: Sequence[str]) -> str:
+        return f"  {line(words, windows)}"
 
     return "\n".join((
         "Nothing was changed: run the lines you want yourself.",
-        f"wiki: {one_line(plan.setup.wikis[0])} at {plan.commit.sha[:12]} ({plan.commit.date})",
+        *_wiki_lines(plan),
         f"answers only in: {', '.join(map(one_line, plan.setup.repos))}",
         "",
-        f"Claude Code, in every folder{shells}:",
-        f"  {claude('user')}",
-        "Claude Code, in one folder only (run it there):",
-        f"  {claude('local')}",
+        *_claude_lines(plan, shells, shown),
         "",
-        f"Copilot CLI, in every folder{shells}:",
-        f"  {line(('copilot', *copilot), windows)}",
-        "  If you start it as `gh copilot`:",
-        f"  {line(('gh', 'copilot', '--', *copilot), windows)}",
-        'Copilot CLI, for one session: save the next line as a file and start `copilot --additional-mcp-config "@<file>"`:',
-        f"  {json.dumps({'mcpServers': {NAME: entry}})}",
+        *_copilot_lines(plan, shells, shown),
         "",
-        "A name that is already there is refused. Remove it first:",
-        f"  claude mcp remove --scope user {NAME}",
-        f"  copilot mcp remove {NAME}",
         "Then start a new session. To check the wiki and the registrations later:",
         f"  {check}",
         *(["  In PowerShell, put & and a space before it."] if check.startswith('"') else []),
@@ -178,9 +237,16 @@ def config_files(env: Mapping[str, str], windows: bool) -> tuple[tuple[str, str]
     return tuple((client, f"{folder}/{name}") for client, folder, name in folders if folder)
 
 
+def plugin_file(env: Mapping[str, str], windows: bool) -> str:
+    """The settings file Claude Code keeps the plugin's settings in, "" without a home."""
+    home = wc_log.home(env, windows)
+    folder = env.get("CLAUDE_CONFIG_DIR") or (home and f"{home}/.claude")
+    return folder and f"{folder}/settings.json"
+
+
 def read_config(path: str) -> bytes | None:
-    """A settings file's bytes: a missing one's are those of one without
-    servers; None when it can't be opened."""
+    """A settings file's bytes: a missing one's are those of an empty
+    one; None when it can't be opened."""
     try:
         with open(path, "rb") as f:
             return f.read()
@@ -218,17 +284,45 @@ def _registration(client: str, scope: str, entry: object) -> Registration:
     return Registration(client, scope, "", ())
 
 
+def _settings(data: bytes) -> Mapping[str, object] | None:
+    try:
+        return _object(json.loads(data.decode("utf-8-sig")))
+    except Exception:  # noqa: BLE001  (whatever the file holds, check goes on and quotes none of it)
+        return None
+
+
 def found(client: str, data: bytes) -> tuple[Registration, ...] | None:
     """The server's registrations in a client's settings file; None when it
     can't be read. Of Claude Code's folders not which one it is."""
-    try:
-        config = _object(json.loads(data.decode("utf-8-sig")))
-        projects = _object(config.get("projects")) if client == CLAUDE else {}
-        holders = ((USER, config), *((ONE_FOLDER, _object(project)) for project in projects.values()))
-        servers = ((scope, _object(holder.get("mcpServers"))) for scope, holder in holders)
-        return tuple(_registration(client, scope, named[NAME]) for scope, named in servers if NAME in named)
-    except Exception:  # noqa: BLE001  (whatever the file holds, check goes on and quotes none of it)
+    config = _settings(data)
+    if config is None:
         return None
+    projects = _object(config.get("projects")) if client == CLAUDE else {}
+    holders = ((USER, config), *((ONE_FOLDER, _object(project)) for project in projects.values()))
+    servers = ((scope, _object(holder.get("mcpServers"))) for scope, holder in holders)
+    return tuple(_registration(client, scope, named[NAME]) for scope, named in servers if NAME in named)
+
+
+def _list_setting(value: object) -> tuple[str, ...]:
+    """A list setting as the server gets it: Claude Code joins an array by commas."""
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return items(",".join(value))
+    return items(value if isinstance(value, str) else "")
+
+
+def installed(data: bytes) -> tuple[Installed, ...] | None:
+    """The plugin in Claude Code's user settings, () when they don't name it;
+    None when they can't be read."""
+    settings = _settings(data)
+    if settings is None:
+        return None
+    enabled, configured = (_object(settings.get(key)) for key in ("enabledPlugins", "pluginConfigs"))
+    if PLUGIN not in enabled and PLUGIN not in configured:
+        return ()
+    options = _object(_object(configured.get(PLUGIN)).get("options"))
+    python = options.get("python")
+    return (Installed(enabled.get(PLUGIN) is True, python if isinstance(python, str) and python else PY[0],
+                      _list_setting(options.get("wikis")), _list_setting(options.get("repos"))),)
 
 
 def _shown(value: str) -> str:
@@ -236,33 +330,67 @@ def _shown(value: str) -> str:
     return one_line(value.encode("utf-8", "replace").decode("utf-8"))
 
 
-def problem(reg: Registration, there: Callable[[str], bool], on_path: Callable[[str], bool], parse: Parse) -> str:
+def _program_there(command: str, there: Callable[[str], bool], on_path: Callable[[str], bool]) -> bool:
+    return (there if "/" in command or "\\" in command else on_path)(command)
+
+
+def problem(reg: Registration, there: Callable[[str], bool], on_path: Callable[[str], bool], serves: Serves) -> str:
     """What keeps a registration from working, "" when nothing does."""
     at = next((n for n, arg in enumerate(reg.args) if re.split(r"[/\\]", arg)[-1] == ENTRY), None)
     if at is None:
         return f"it starts no {ENTRY}"
     script, words = reg.args[at], reg.args[at + 1:]
-    is_path = "/" in reg.command or "\\" in reg.command
-    if not (there if is_path else on_path)(reg.command):
+    if not _program_there(reg.command, there, on_path):
         return f"{_shown(reg.command)} is not there"
     if not there(script):
         return f"{_shown(script)} is not there"
-    after = reg.args[reg.args.index("--wiki") + 1:] if "--wiki" in reg.args else ()
-    if not after:
+    wikis = [after for option, after in pairwise((*reg.args, "")) if option == "--wiki"]
+    if not all(wikis) or not wikis:
         return "it names no --wiki"
-    if not there(after[0]):
-        return f"{_shown(after[0])} is not there"
-    parsed = parse(words)
-    return "" if parsed and parsed[0] == "serve" else "it doesn't start serve with options it knows"
+    if missing := [wiki for wiki in wikis if not there(wiki)]:
+        return f"{_shown(missing[0])} is not there"
+    setup = serves(words)
+    return fault(setup) if setup else "it doesn't start serve with options it knows"
 
 
-def registrations(files: Sequence[tuple[str, tuple[Registration, ...] | None]], there: Callable[[str], bool],
-                  on_path: Callable[[str], bool], parse: Parse) -> str:
+def plugin_problem(plugin: Installed, there: Callable[[str], bool], on_path: Callable[[str], bool],
+                   serves: Serves) -> str:
+    """What keeps the plugin's server from working, "" when nothing does."""
+    if ("",) in (plugin.wikis, plugin.repos):
+        return "its settings are not filled in"
+    if not _program_there(plugin.python, there, on_path):
+        return f"{_shown(plugin.python)} is not there"
+    if missing := [wiki for wiki in plugin.wikis if not there(wiki)]:
+        return f"{_shown(missing[0])} is not there"
+    if nameless := [repo for repo in plugin.repos if not wc_repo.segments(repo)]:
+        return f'"{_shown(nameless[0])}" names no repository'
+    setup = serves(("serve", "--wikis", ",".join(plugin.wikis), "--repos", ",".join(plugin.repos)))
+    return fault(setup) if setup else ""
+
+
+def _state(why: str, again: str) -> str:
+    return f"stale: {why}; {again}" if why else "ok"
+
+
+def _twice(regs: Sequence[Registration]) -> Iterator[str]:
+    """A line for each scope with a registration beside the plugin."""
+    scopes = {reg.scope for reg in regs if reg.client == CLAUDE}
+    for scope, option, where in ((USER, "user", ""), (ONE_FOLDER, "local", " in that folder")):
+        if scope in scopes:
+            yield (f"  {CLAUDE} starts the server twice: keep the plugin and run "
+                   f"`claude mcp remove --scope {option} {NAME}`{where}")
+
+
+def registrations(files: Sequence[tuple[str, tuple[Registration, ...] | None]], plugin: tuple[Installed, ...] | None,
+                  there: Callable[[str], bool], on_path: Callable[[str], bool], serves: Serves) -> str:
     """check's last lines; files: each client and what found gave for it."""
     regs = [reg for _, in_file in files for reg in in_file or ()]
-    problems = [problem(reg, there, on_path, parse) for reg in regs]
+    plugins = plugin or ()
     return "".join(f"{row}\n" for row in (
-        f"registrations: {len(regs) or 'none'}",
-        *(f"  {reg.client} ({reg.scope}): {f'stale: {why}; run setup again' if why else 'ok'}"
-          for reg, why in zip(regs, problems, strict=True)),
-        *(f"  {client}: its settings file can't be read" for client, in_file in files if in_file is None)))
+        f"registrations: {len(plugins) + len(regs) or 'none'}",
+        *(f"  {CLAUDE} (plugin, {'user' if one.on else 'not on for the user'}): "
+          f"{_state(plugin_problem(one, there, on_path, serves), CONFIGURE)}" for one in plugins),
+        *(f"  {reg.client} ({reg.scope}): {_state(problem(reg, there, on_path, serves), AGAIN)}" for reg in regs),
+        *([f"  {CLAUDE}: its settings.json can't be read"] if plugin is None else []),
+        *(f"  {client}: its settings file can't be read" for client, in_file in files if in_file is None),
+        *(_twice(regs) if any(one.on for one in plugins) else ())))
