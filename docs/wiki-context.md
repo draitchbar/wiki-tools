@@ -95,7 +95,7 @@ claude plugin install wiki-context-mcp@wiki-tools --scope user --config "wikis=C
 
 | Tool | What it returns |
 |---|---|
-| `context_for_files` | For files you plan to change: their component's conventions and pitfalls, its decisions (superseded and rejected ones marked) and pages that mention the files |
+| `context_for_files` | For files you plan to change: their component's conventions and pitfalls, its decisions (superseded and rejected ones marked) and pages that mention the files, decisions first |
 | `search_wiki` | The best pages for words, a name or a ticket key, with matching lines |
 | `read_page` | A page or one section, with its status, sources and a `cite as:` line |
 | `wiki_info` | Which wiki, at which commit, and its page counts |
