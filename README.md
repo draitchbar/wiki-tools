@@ -12,7 +12,7 @@ An agent plugin for LLM-managed wikis. Your coding agent, **Claude Code** or **G
 
 - **Agents:** Claude Code and GitHub Copilot CLI, the same plugin and the same wiki in both
 - **Platforms:** Linux, and Windows
-- **Sources:** Gmail, Google Drive, Microsoft Teams, Jira, Proton Drive, OneNote, GitHub pull requests, local folders and git codebases, all read-only
+- **Sources:** Gmail, Google Drive, Microsoft Teams, Jira, Proton Drive, OneNote, Notion, GitHub pull requests, local folders and git codebases, all read-only
 
 ## What you get
 
@@ -137,6 +137,7 @@ The plugin comes with these source types:
 | `jira` | Jira issues |
 | `github-prs` | Merged GitHub pull requests with their reviews |
 | `onenote` | OneNote notebooks |
+| `notion` | Notion pages |
 | `proton-files` | Files in Proton Drive |
 | `codebase` | A git repository, researched per question (`/wiki:research`) instead of ingested |
 

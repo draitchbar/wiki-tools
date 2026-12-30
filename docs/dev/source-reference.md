@@ -23,7 +23,7 @@ How sources work in detail: contracts, instances, reader bindings, cloud names a
 - **Source type**: a `SOURCE.md` contract. The template, `plugins/wiki/templates/source-type/SOURCE.md`, explains each field.
   - **Frontmatter** (flat, bash-parseable): access kind, platforms, the parameters an instance must supply, the state it needs, `cite_prefix`, allowed read and bookkeeping tools, forbidden tools, guard words and wrapper scripts. A tool-neutral one may add `probe` (what a session tests first) and `cursor_groups` (operations that stand or fall together).
   - **Body:** one section per operation, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, **Resolve citation**, plus **Caveats**. Optional: **Data model**, page types, relations and competency questions that `/wiki:init` may offer; they are suggestions, not the wiki's model.
-- **Standard types** live in `plugins/wiki/sources/<type>/`: `gmail`, `google-drive`, `ms-teams`, `jira`, `proton-files`, `local-folder`, `codebase`, `onenote`, `github-prs`.
+- **Standard types** live in `plugins/wiki/sources/<type>/`: `gmail`, `google-drive`, `ms-teams`, `jira`, `proton-files`, `local-folder`, `codebase`, `onenote`, `notion`, `github-prs`.
 - **Local types** live in a wiki's `.claude/sources/types/<type>/`. They have no test harness, and can't reuse a standard type's name.
   - They may ship wrapper scripts. New ones are Python, stdlib only, using the shared checks of `wrapperlib.py`, and are run as `wiki.py run <type> <wrapper>.py`, as the standard `local-folder`'s `read.py` is.
   - A wiki's existing bash wrappers stay in their plain form. One that sources the plugin's old bash library (removed 2026-12-20) no longer runs, and `wiki-check` fails it until it is ported to Python.
@@ -47,7 +47,7 @@ A type with `mode: research`, e.g. `codebase`, is for a source too large or too 
 
 ### Tool-neutral types
 
-A type with `access: tools` (`onenote`, `proton-files`, `jira`, `google-drive`, `ms-teams`, `gmail`) names no tools. It lists the operations it needs (list sections, list pages, read a page, ...), and the session uses whatever this machine supplies for them: a CLI, a skill or an MCP server. The contract allows no tools (only its own cache folder may be allowed); the allow and deny rules come from each instance's binding ([Reader binding](#reader-binding)).
+A type with `access: tools` (`onenote`, `notion`, `proton-files`, `jira`, `google-drive`, `ms-teams`, `gmail`) names no tools. It lists the operations it needs (list sections, list pages, read a page, ...), and the session uses whatever this machine supplies for them: a CLI, a skill or an MCP server. The contract allows no tools (only its own cache folder may be allowed); the allow and deny rules come from each instance's binding ([Reader binding](#reader-binding)).
 
 How read-only is kept is in each contract's Caveats:
 
@@ -56,11 +56,13 @@ How read-only is kept is in each contract's Caveats:
 | `onenote` | **The connection's scope** (Graph `Notes.Read`). Check reports the scope and warns if it can write. |
 | `proton-files` | **The reader's read-only operations**, since Proton has no read-only sign-in: the `proton` plugin's MCP server, read commands only, and its own hook. The contract still denies and guards the `proton-drive` CLI itself (`forbidden_tools`, `guard_words`), so only the reader reaches it. |
 | `jira`, `google-drive`, `ms-teams`, `gmail` | **The connection's access or scope** (`drive.readonly` for Drive and `gmail.readonly` for Gmail, where the reader can have them; the Graph read permissions for Teams) **and the deny rules for the reader's write tools** (the instance's `reader_deny`). |
+| `notion` | **The deny rules for the reader's write tools** (`reader_deny`), by exact name: no read-only sign-in is known. Check, and each run that can show the scope, warns about a write tool no deny names. |
 
 What some of them keep as state, and how they stay inside their parameters:
 
 - **`google-drive`** keeps a date state beside its state in the repo (`raw/state/<key>.tsv`, `snapshot: repo`).
 - **`onenote`** has a cursor on the section modified time and a row per page (id, path, hash) in the wiki's `raw/state/<key>.tsv`. So edited pages come back, and local and cloud runs share what was seen. Page modified times from Graph can't be trusted.
+- **`notion`** has only the date state, which stays where it is after a failed or incomplete listing. The sync-log history names each page read or left, so a page edited on the day it was read, or never read at all, is found again.
 - **`proton-files`:** the session passes the instance's `roots` to the reader on every call that takes them, and the file's root as download's base. This is a reader-side check, weaker than the wrapper that read them from the instance before 2026-11-07.
 
 ## Adding or promoting a standard type

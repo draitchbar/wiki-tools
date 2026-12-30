@@ -1,5 +1,5 @@
 # 10. Tool-neutral source types
-**Decision.** A tool-neutral type (`access: tools`) names the operations it needs, such as "list pages" or "read a page", not the tools that do them. Each wiki's instance binds those operations to a reader the user has (11). The standard types `jira`, `google-drive`, `ms-teams`, `gmail`, `onenote` and `proton-files` are tool-neutral.
+**Decision.** A tool-neutral type (`access: tools`) names the operations it needs, such as "list pages" or "read a page", not the tools that do them. Each wiki's instance binds those operations to a reader the user has (11). The standard types `jira`, `google-drive`, `ms-teams`, `gmail`, `notion`, `onenote` and `proton-files` are tool-neutral.
 
 **Why.** The contracts used to name one connector's tools. When that connector was replaced, every wiki with the source stopped until the contract changed; another connector, server, CLI or reader plugin would each have needed a new type. What a type defines (scopes, cursor, citations) doesn't depend on the tool.
 

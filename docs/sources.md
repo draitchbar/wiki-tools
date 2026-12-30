@@ -16,6 +16,7 @@ What a source is, how to add one to your wiki, and how to set up each kind.
   - [google-drive](#google-drive)
   - [ms-teams](#ms-teams)
   - [jira](#jira)
+  - [notion](#notion)
   - [onenote](#onenote)
   - [proton-files](#proton-files)
 - [When a reader is missing](#when-a-reader-is-missing)
@@ -95,6 +96,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 | [`google-drive`](#google-drive) | files in Drive folders | Google's server or connector | not yet |
 | [`ms-teams`](#ms-teams) | channels, chats, files | connector or Work IQ | with the connector |
 | [`jira`](#jira) | issues | connector or Atlassian's server | with the connector |
+| [`notion`](#notion) | pages and databases below root pages | connector or Notion's server | not yet |
 | [`onenote`](#onenote) | sections of a notebook | `onenote` plugin | work account only |
 | [`proton-files`](#proton-files) | files in Proton Drive | `proton` plugin | no |
 
@@ -106,7 +108,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 
 ### Connect a claude.ai connector
 
-For `gmail`, `google-drive`, `ms-teams` and `jira` in Claude Code. You connect once in claude.ai; it then works on every platform.
+For `gmail`, `google-drive`, `ms-teams`, `jira` and `notion` in Claude Code. You connect once in claude.ai; it then works on every platform.
 
 1. Open claude.ai, Settings → Connectors, and connect the service ([Claude's guide](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities)). On a Team or Enterprise plan, an Owner enables the connector first.
 2. Go back to the type's section and bind it there.
@@ -119,6 +121,7 @@ The bind drafts settings lines for you to paste. They allow the read tools and d
 | `google-drive` | Google Drive | its write tools, `get_file_permissions` |
 | `ms-teams` | Microsoft 365 | its write, Outlook and people tools |
 | `jira` | Atlassian MCP | its write tools |
+| `notion` | Notion | its write tools, calendar and meeting writes included |
 
 ### Install a reader plugin
 
@@ -437,6 +440,50 @@ scopes:
 - **Comments and remote links** are read only when needed. Attachments aren't downloaded.
 - **In a cloud session,** finding a project and listing remote links are unavailable.
 - **If you leave out `site access`** from the binding, `search` is the first call of each run instead.
+
+### notion
+
+**The wiki reads** the pages below the root pages you name, the pages in their databases included. An edited page comes back at the next ingest, and pages that were never read are reported.
+
+| Reader | Agent harness | Windows | Linux | Cloud session |
+|---|---|---|---|---|
+| Notion (claude.ai connector) | Claude Code | not tested | not tested | not yet |
+| Notion's MCP server | Copilot CLI | not tested | not tested | no |
+
+**Not tested:** before it became a standard type, a wiki-local version ingested pages from a database through the connector. Reading attached files and comments, and finding a renamed page, have not been seen working.
+
+**Filters**
+
+- `pages`: the root pages, each as `<page title> (<page id>)`, such as `Garden notes (11111111-2222-3333-4444-555555555555)`. Without the id, the first ingest looks it up and proposes it.
+- `skip`: pages to leave out, in plain words, such as "everything in the database Recipes". Claude asks when a page is borderline.
+
+**Set up in Claude Code**
+
+1. Connect the Notion connector: [Connect a claude.ai connector](#connect-a-claudeai-connector).
+2. Type `/wiki:bind-reader <key>`.
+
+**Set up in Copilot CLI**
+
+1. Add Notion's own server to `~/.copilot/mcp-config.json`, inside `"mcpServers"` (not yet checked live):
+   ```json
+   "notion": {
+     "type": "http", "url": "https://mcp.notion.com/mcp",
+     "tools": ["*"]
+   }
+   ```
+2. Start `copilot` again and sign in: `/mcp auth notion`.
+3. Type `/wiki:bind-reader <key>`.
+
+**A stronger limit (not tested):** Notion's docs say that a connection owned by the workspace offers only the tools an admin selects. With only read tools selected, nothing can write. Such a connection can't read attached files.
+
+**Limits**
+
+- **Read-only rests on the deny rules,** by tool name. Notion can add a write tool that no rule names yet; the ingest warns about one it sees, and binding again adds it.
+- **The guard doesn't keep a read inside the root pages.** The contract tells Claude to stay there, but the connection can reach all you can see in the workspace.
+- **Databases:** on plans other than Business and Enterprise, listing rows uses a limited allowance that the whole workspace shares. When it is used up, or a database can't be listed in full, the report says so and the next ingest looks again.
+- **A large root** costs many calls, since every run opens every page.
+- **An unattended ingest** reads no attached files. It only reports pages never read, and pages edited on the day they were last read.
+- **Not in a cloud session yet:** the connector's cloud name isn't known.
 
 ### onenote
 

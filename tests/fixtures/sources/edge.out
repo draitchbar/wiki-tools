@@ -779,6 +779,7 @@ Source types (platform: @HOST@):
 - jira (standard, tools): Jira
 - local-folder (standard, filesystem): Local folder
 - ms-teams (standard, tools): Microsoft Teams
+- notion (standard, tools): Notion
 - onenote (standard, tools): OneNote
 - proton-files (standard, tools): Proton Drive
 - bookish (local, script, not available on @HOST@): Bookish (local test type)
@@ -793,6 +794,7 @@ Source types (platform: @HOST@):
 - jira (standard, tools): Jira
 - local-folder (standard, filesystem): Local folder
 - ms-teams (standard, tools): Microsoft Teams
+- notion (standard, tools): Notion
 - onenote (standard, tools): OneNote
 - proton-files (standard, tools): Proton Drive
 - bookish (local, script, not available on @HOST@): Bookish (local test type)
