@@ -337,7 +337,8 @@ class Server:
             source = self._wiki(config)
             if isinstance(source, ToolError):
                 return source
-            ctx = Ctx(source, config, roots, share=len(asked), keyed=len(self._configs) > 1)
+            ctx = Ctx(source, config, roots, share=len(asked), keyed=len(self._configs) > 1,
+                      is_here=lambda repository: place is not None and wc_repo.matches([repository], place))
             result = wc_tools.run(ctx, tool.name, args)
             if not isinstance(result, ToolError):
                 return result

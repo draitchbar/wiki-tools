@@ -88,7 +88,7 @@ class SectionText:
 class ComponentBlock:
     title: str
     path: str
-    match: str  # the `paths` item that matched
+    match: str  # the `paths` item that matched, with its repository if it names one
     folded: bool  # matched only with case folded
     sections: tuple[SectionText, ...]
     decisions: tuple[DecisionLine, ...]  # all of them, in order

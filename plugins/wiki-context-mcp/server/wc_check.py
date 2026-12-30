@@ -21,6 +21,7 @@ from wc_pages import (
     byte_order,
     link_target,
     one_line,
+    path_item,
     refusal_reason,
     stem,
     values,
@@ -39,7 +40,8 @@ def _component_problems(page: Page) -> list[str]:
         return []
     items = values(page, wc_queries.PATHS)
     return [*([] if items else ["component without paths"]),
-            *(f'paths item "{one_line(item)}" refused: {why}' for item in items if (why := refusal_reason(item))),
+            *(f'paths item "{one_line(item)}" refused: {why}' for item in items
+              if (why := refusal_reason(path_item(item).path))),
             *(f"component without ## {name}" for name in wc_queries.COMPONENT_SECTIONS
               if not wc_queries.named_section(page, name))]
 
