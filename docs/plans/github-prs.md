@@ -1,6 +1,6 @@
 # Plan: `github-prs`, merged pull requests and their reviews as a source
 
-Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 and 2 are built** (the shared `gh` helpers and the type, 2026-12-28); left are 3, calibration, and 4, the team wiki's first ingest.
+Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 and 2 are built** (the shared `gh` helpers and the type, 2026-12-28); left are 3, calibration, and 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removes the hold-out (`merged_before`) and replaces the GraphQL reader; until its phases are built, what stands here is what runs.
 
 **TL;DR**
 - A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
@@ -277,7 +277,7 @@ S3 to S5 (where review findings land, the length of the walk, the host and sign-
 
 Phase 2 fixed the parameters, state lines, the Cite form and the output; no later phase changes them.
 
-**Later: the GitHub MCP route** (owner, 2026-12-24: "MCP later"). If cloud ingest is wanted, design C (below) comes back as its own plan: three named read tools of a `github` server opened in the guard (an ADR 3 loosening) and a cloud spike. It costs the code-enforced hold-out, team filter and no-names rule, and the change near a comment; a tool-neutral contract can't also list this wrapper (`sourcelib.py`, `validate_contract`).
+**Later: cloud ingest** has its own plan, [`github-prs` on a schedule in the cloud](github-prs-cloud.md) (2026-12-30). It replaces the GitHub MCP route once kept here: one REST reader for local and cloud use, the hold-out removed.
 
 ## 13. Removed or simplified
 
@@ -314,7 +314,7 @@ A new decision goes under `docs/adr/` when the work is done: pull requests as an
 |---|---|---|---|---|---|---|
 | A. REST plus one GraphQL query, copied account code | passes only with its GraphQL query | 7 | 8 | 9 | 7.7 | Two call paths (REST and GraphQL), a copy of the account code. Its listing walk is kept |
 | B. One GraphQL path, shared account code | passes (local only) | 7 | 9 | 8 | 7.8 | The backbone; its search-based listing replaced by A's walk |
-| C. GitHub MCP reader, guard opened for three read tools | passes only with two challenges (no wrapper; filters by prose) | 7 | 5 | 5 | 6.0 | Hold-out and team filter unenforced, fewer signals, more setup; the later cloud route (section 12) |
+| C. GitHub MCP reader, guard opened for three read tools | passes only with two challenges (no wrapper; filters by prose) | 7 | 5 | 5 | 6.0 | Hold-out and team filter unenforced, fewer signals, more setup; once kept as the later cloud route |
 
 ## Review outcomes
 
