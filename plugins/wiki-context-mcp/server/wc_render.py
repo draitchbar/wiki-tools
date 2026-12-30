@@ -100,6 +100,8 @@ class Mention:
     path: str
     slug: str | None  # the section holding the first match in the body
     lines: tuple[tuple[int, str], ...]  # (1-based line, text), every match
+    files: int  # how many of the call's files it names
+    standing: Standing | None  # a decision's
 
 
 @dataclass(frozen=True)
@@ -309,7 +311,8 @@ def _component_block(block: ComponentBlock) -> _Block:
 def _mention_block(mention: Mention) -> _Block:
     page = _anchored(mention.path, mention.slug)
     shown = _anchored(mention.path, None if mention.slug is None else field(mention.slug))
-    return _Block(page, mention.path, (one_line(f"mentioned in: {field(mention.title)} ({shown})"),
+    standing = f" {mark(mention.standing)}" if mention.standing else ""
+    return _Block(page, mention.path, (one_line(f"mentioned in: {field(mention.title)} ({shown}){standing}"),
                                        *_numbered(mention.lines, TIER2_LINES)))
 
 
