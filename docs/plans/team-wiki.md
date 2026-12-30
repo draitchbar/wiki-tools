@@ -90,8 +90,7 @@ A second plugin in this marketplace, for *using* a wiki from a code repository; 
 
 - `report_gap(question)` queues an issue in the wiki's repository; never edits a page. Creating issues needs a further permission.
 - `read_page` also gives signals for stale or unreviewed content.
-- The server keeps its own clone, fetches in the background and reads from git at `origin/main` (`git show`, `git grep`), so no worktree is needed. A local path still works.
-- A Dockerfile. Always on through Compose, HTTP on `127.0.0.1` only, `Origin` checked, the clone in a volume, a read-only token outside git.
+- The container, HTTP and a clone kept current in the background: [Wiki instances on Docker](wiki-docker.md), which starts after step 5.
 - To keep a shared server possible: repository-relative paths, no state between calls, settings in environment variables. A shared server also needs sign-in.
 - Skills: `context` (look up before changing code) and `review` (check a change against the wiki only; every comment cites a page; advise, never approve or block; stop if the wiki can't be reached).
 

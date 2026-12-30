@@ -18,7 +18,7 @@ Status: design 2026-12-30, reviewed in two rounds, approved by the owner with bo
 6. Local use keeps working: Linux, Windows with Git Bash; Claude Code, Copilot CLI.
 7. Failures are loud; no pull request is lost silently.
 
-Owner's decisions (2026-12-30): the hold-out is over-designed and goes, locally too. Docker-hosted wikis are designed elsewhere and are the fallback. The reader starts without the thread flags and the sidebar-only issue links, and the implementation tries to get the flags back (phase 3).
+Owner's decisions (2026-12-30): the hold-out is over-designed and goes, locally too. Docker-hosted wikis have [their own plan](wiki-docker.md) and are the fallback. The reader starts without the thread flags and the sidebar-only issue links, and the implementation tries to get the flags back (phase 3).
 
 ## What was checked (cloud sessions, 2026-12-30)
 | Check | Result |
