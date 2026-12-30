@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from wc_pages import Change, Commit, Config, Section
 
 SERVER_VERSION = "0.1"
-FORMAT_VERSION = "2"
+FORMAT_VERSION = "3"
 
 CONTEXT_PAGES = 5
 CONTEXT_CHARS = 12000

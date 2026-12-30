@@ -469,10 +469,13 @@ def _page_view(ctx: Ctx, wiki: Wiki, cited: tuple[Page, Section | None], drift: 
     text = _span(page, section) if section else page.lines[page.body_start - 1:]
     marked = wiki.names is not None and kind(page) == DECISION
     every = marked or (wiki.names is not None and not wiki.names.not_used)
-    statuses = values(page, STATUS)
+    statuses, held = values(page, STATUS), standing(wiki, page)
+    word = held.word if held.status == wc_render.OWN else held.status  # the mark's
+    if marked and {*map(wc_names.folded, statuses)} == {wc_names.folded(word)}:
+        statuses = ()  # they only repeat it
     return wc_render.PageView(
         path=page.path, title=page.title, type=page.type, statuses=statuses if every else statuses[:1],
-        as_of=value(page, STATUS_AS_OF), standing=standing(wiki, page), marked=marked, relations=_relations(wiki, page),
+        as_of=value(page, STATUS_AS_OF), standing=held, marked=marked, relations=_relations(wiki, page),
         changed=ctx.source.last_changed(wiki.snapshot.commit.sha, page.path), sources=page.sources,
         sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text),
         not_used=drift.not_used if drift else wiki.not_used())
