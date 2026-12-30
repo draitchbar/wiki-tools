@@ -8,6 +8,7 @@ How the two clients differ, what was tested, and the routes rejected. For changi
 - [Copilot CLI's hooks](#copilot-clis-hooks)
 - [The plugin in both clients](#the-plugin-in-both-clients)
   - [On Windows](#on-windows)
+- [The `wiki-context-mcp` plugin](#the-wiki-context-mcp-plugin)
 - [Checked live per source](#checked-live-per-source)
 - [At each client upgrade](#at-each-client-upgrade)
 - [Why `copilot-allows` works as it does](#why-copilot-allows-works-as-it-does)
@@ -91,6 +92,20 @@ With Copilot CLI 1.0.113, started from PowerShell, 2026-11-17: the agent's shell
 
 Also seen: a claude.ai login applies its organization's synced plugins and settings even to a fresh configuration folder; Copilot connects its GitHub MCP server by default, whose tool calls the spike didn't exercise.
 
+## The `wiki-context-mcp` plugin
+
+Claude Code 2.1.358 and Copilot CLI 1.0.129 on Windows 11, 2026-12-30, throwaway plugins and temporary profiles (`tests/live/results.md`).
+
+| | Claude Code | Copilot CLI |
+|---|---|---|
+| A server declared in the plugin's manifest | `mcpServers` inline with `userConfig`; `${user_config.KEY}` is filled in in `command`, `args` and `env`, `${CLAUDE_PLUGIN_ROOT}` in `args` | reads `.claude-plugin/plugin.json` too, and starts the server with the `${user_config…}` text unfilled, ahead of the user's own server of that name |
+| Settings | per user, in `settings.json` (`pluginConfigs`), whatever scope enables the plugin. A list arrives as one argument joined by commas; an unset optional one as an empty argument; with a required one unset the server is silently not listed | none for plugins, and no command per operating system: the user registers the server (`setup`) |
+| Tool names | `mcp__plugin_<plugin>_<server>__<tool>`; a server the user added: `mcp__<server>__<tool>`. Both run, so the tools are there twice | `<server>-<tool>` in hooks, `<server>/<tool>` in agent files |
+| The agent's `tools:` line | only the listed tools it has; with none of them it doesn't start | the same tools; with none of them it starts without any |
+
+- **`plugins/wiki-context-mcp/.plugin/plugin.json`** is Copilot's manifest. Its `"mcpServers": {}` hides the server; without the field Copilot falls through to the other manifest's. It is a file of the shipped plugin, not instructions for developing this repo, so it is not one of the one-agent files `AGENTS.md` forbids. A test keeps the two manifests' name, description and author equal.
+- The manifest sets `VIRTUAL_ENV` to empty for the server: `py` would otherwise run an activated virtual environment's Python.
+
 ## Checked live per source
 
 Where each source ran (`tests/live/results.md`; the dates are there):
@@ -105,7 +120,7 @@ Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small
 
 ## At each client upgrade
 
-Claude Code or Copilot CLI, when the live tests run (`tests/live/`). The guard lets every tool it doesn't classify pass to the client's own policy, which may not ask (`docs/dev/guard-internals.md`, "Built-in tools"), so list the new version's built-in tools as hooks see them (a live session's PreToolUse payloads; Copilot's tool list) and compare them with `docs/dev/guard-internals.md`, "Built-in tools". Check that Copilot still sends Claude's names (`Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`) for its bash, powershell, view, create, edit, apply_patch, grep and glob tools: the guard refuses their own names (`DENIED`, other spellings), so a release that stops renaming them is refused, not passed; record the new payloads. A new one that runs commands, writes files, pushes, or starts an unguarded session or delegation goes on `hookjson.DENIED` with its reason, a recorded payload in `tests/fixtures/clients/` and a refused guard fixture; one that reads files is named under "Known gaps" (it bypasses `agent_only`) until the guard classifies it.
+Claude Code or Copilot CLI, when the live tests run (`tests/live/`). The guard lets every tool it doesn't classify pass to the client's own policy, which may not ask (`docs/dev/guard-internals.md`, "Built-in tools"), so list the new version's built-in tools as hooks see them (a live session's PreToolUse payloads; Copilot's tool list) and compare them with `docs/dev/guard-internals.md`, "Built-in tools". Check that Copilot still sends Claude's names (`Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`) for its bash, powershell, view, create, edit, apply_patch, grep and glob tools: the guard refuses their own names (`DENIED`, other spellings), so a release that stops renaming them is refused, not passed; record the new payloads. For `wiki-context-mcp`, check that Claude Code still fills in `${user_config…}` and that Copilot still reads `.plugin/plugin.json` first. A new one that runs commands, writes files, pushes, or starts an unguarded session or delegation goes on `hookjson.DENIED` with its reason, a recorded payload in `tests/fixtures/clients/` and a refused guard fixture; one that reads files is named under "Known gaps" (it bypasses `agent_only`) until the guard classifies it.
 
 ## Why `copilot-allows` works as it does
 

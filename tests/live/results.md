@@ -732,3 +732,21 @@ Run by an agent on Linux and Windows 11: the npm package's binary, an isolated `
 - **Permissions in `.github/copilot/settings.json`** (Linux): `permissions.deny` for `git push` and `permissions.allow` for `touch` both ignored; `--deny-tool` and `--allow-tool` as controls worked.
 
 **Not seen:** a signed-in Copilot session with a real model; Copilot's cloud agent.
+
+## `wiki-context` phase 2: the plugin, several wikis, the research agent (2026-12-30, Windows 11, Claude Code 2.1.358, Copilot CLI 1.0.129)
+Made-up wikis and code repository, temporary profiles or a configuration for that session only.
+
+| Run | What | Result |
+|---|---|---|
+| Spike, throwaway plugins | what each client does with a plugin's server, settings, skill and agent | in `docs/dev/clients.md`, "The `wiki-context-mcp` plugin" |
+| L1 | `setup`'s printed Claude Code lines in PowerShell 7, two wikis, one folder with a space | **Passed:** installed, both saved, `claude mcp list` Connected, `check`: `Claude Code (plugin, user): ok`. The install says "1 userConfig option not yet set": `python`, whose default is used |
+| L2 | a `claude mcp add` registration beside it; then a wiki folder moved | **Passed:** the "starts the server twice" line; `stale: <folder> is not there; run /plugin configure` |
+| L3 | `claude plugin install … --config` again over the install | the new values are saved |
+| L4 | Copilot, `setup`'s `gh copilot` lines | **Passed:** plugin installed (2 skills), `mcp get wiki-context` says `Source: User`, `check`: `Copilot CLI (user): ok` |
+| L5, Claude Code | a question that needs two wikis, the plugin's own server | **Passed:** `wiki-researcher` answered, valid citations from both, each wiki's commit pinned. Asked for a risky edit, it called `context_for_files` and `read_page` unprompted and used both |
+| L5, Copilot | the same, on a registration beside the plugin | **Passed:** the agent answered, valid citations from both, each wiki's commit pinned |
+| Server missing | the agent without its tools | Claude Code refuses to start it; Copilot starts it without tools. Neither gives it others |
+| L6 | `claude plugin disable … --scope local` in one wiki | **Passed:** off there only (in that folder's `.claude/settings.local.json`), still Connected elsewhere |
+| L7 | another wiki, not in `repos`, then listed; a Claude Code session there with the `wiki` and `wiki-context-mcp` plugins on | **Passed:** `not this folder`; then answered. The session answered from both team pages with citations, wrote nothing, and said why it may not save it and how to keep it |
+
+**Not seen:** Linux; an install from GitHub; the `/plugin configure` dialog; Copilot in another wiki's session.

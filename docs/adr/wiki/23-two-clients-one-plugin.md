@@ -7,4 +7,5 @@
 - Copilot reads none of Claude's settings rules. Source denies and the wiki's shell and MCP denies hold there only through the guard (3); its other denies don't.
 - The wiki's allows reach Copilot as saved approvals, none wider than its rule, by a command the user runs in a terminal.
 - Accepted: Copilot lets a call through when the guard hook times out; unattended Copilot runs are out of scope (21); Teams files over 4 MB can't be read in Copilot.
+- `wiki-context-mcp` follows the same rule: one set of skills and one agent, which names each tool as both clients spell it. One file is Copilot's alone, `.plugin/plugin.json`: it hides the server the other manifest declares, which Copilot would start with its settings unfilled, ahead of the user's own registration.
 - Details and what was checked per client: `docs/dev/clients.md`; reader bindings: 11.
