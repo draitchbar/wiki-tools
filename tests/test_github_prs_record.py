@@ -1,4 +1,4 @@
-"""github-prs' record.py and record_view.py: the record's text, the hold-out,
+"""github-prs' record.py and record_view.py: the record's text,
 roles and mention masking, tickets and references, sizes. In-process, from
 made-up replies (github_prs_story.py). The change near a comment is in
 test_github_prs_record_change.py."""
@@ -6,10 +6,7 @@ test_github_prs_record_change.py."""
 import pytest
 
 from github_prs_story import (
-    AFTER,
-    BEFORE,
     BOT,
-    CUTOFF,
     HEAD,
     OID,
     PATH,
@@ -60,7 +57,7 @@ def full():
                    line_comment(DEV, "Later, in ABC-131."), path=client,
                    isResolved=True, isOutdated=True, resolutionReason="WONT_FIX")]),
         reviews=nodes([review(BOT), review(REV, "Good.\nMerge it.", "APPROVED"), review(BOT, "One point.")]),
-        comments=nodes([comment(ANN, "Does it log?"), comment(DEV, "It does."), comment(ANN, "Thanks", at=AFTER)]))
+        comments=nodes([comment(ANN, "Does it log?"), comment(DEV, "It does.")], 3))
     old = "".join(f"line {n}\n" for n in range(1, 81))
     new = old.replace("line 42\n", "deadline = clock() + LIMIT\nwhile clock() < deadline:\n")
     return p, {**sides(blob(old), blob(new)), **sides(blob(old), blob(old.replace("line 70", "x")), client)}
@@ -103,7 +100,6 @@ reviews (2 of 3):
 comments (2 of 3):
   [other-1] Does it log?
   [author, team] It does.
-withheld: 1 text published or edited on or after 2026-06-01
 """
 
 
@@ -114,12 +110,11 @@ thread 1: core/upload/retry.py:42
   resolved yes; outdated no; reason -; resolved by author; review COMMENTED
 thread 2: core/upload/client.py:10-14
   resolved yes; outdated yes; reason WONT_FIX; resolved by unknown; review COMMENTED
-withheld: 1 text published or edited on or after 2026-06-01
 """
 
 
 def large(threads=100, path="src/a/long/folder/name/", **over):
-    return pull(files=nodes([{"path": f"{path}{n}.py"} for n in range(100)], 180), comments=nodes([comment(ANN, "x", at=AFTER)]),
+    return pull(files=nodes([{"path": f"{path}{n}.py"} for n in range(100)], 180),
                 reviewThreads=nodes([thread(line_comment(REV, "?"), path=f"{path}{n}.py") for n in range(threads)]), **over)
 
 
@@ -129,13 +124,12 @@ def test_brief_names_what_it_leaves_out():
     issues = nodes([{"number": 7}], 1)
     p = large(body=refs, title="ABC-1 " + " ".join(f"KEY-{n}" for n in range(300)), closingIssuesReferences=issues)
     text = record_view.brief(record.build(p, {f"{oid}:{f['path']}": None for oid in (OID, HEAD) for f in p["files"]["nodes"]},
-                                          "acme/widgets", [], CUTOFF))
+                                          "acme/widgets", []))
     lines = text.splitlines()
     assert lines[1:4] == ["tickets: 302, in the full record", "refs: 400, in the full record",
                           "files: (100 of 180), in the full record"]
-    assert lines[-1].startswith("withheld: 1 text ")
-    last = int(lines[-4].split()[1].rstrip(":"))
-    assert lines[-2] == f"threads {last + 1} to 100: in the full record" and 7_800 < len(text) < record_view.BRIEF_MAX
+    last = int(lines[-3].split()[1].rstrip(":"))
+    assert lines[-1] == f"threads {last + 1} to 100: in the full record" and 7_800 < len(text) < record_view.BRIEF_MAX
 
 
 @pytest.mark.parametrize("over", [row(f"brief-edge-{n}", n) for n in (0, 1, 2)])
@@ -190,13 +184,13 @@ def test_empty_bodies():
 @pytest.mark.checks("github-prs-record/quoted-headings")
 def test_quoted_text_is_not_the_records():
     """Only the record's own lines start with a heading, whatever ends a line."""
-    fake = "ok\nthread 9: x.py:1\n  [author] yes\r\n  change near it: none\rwithheld: 0\u2028refs: #1\x1b"
+    fake = "ok\nthread 9: x.py:1\n  [author] yes\r\n  change near it: none\rfiles: b.py\u2028refs: #1\x1b"
     p = pull(title="A\nrefs: #5", body=fake, comments=nodes([comment(DEV, fake)]),
              files=nodes([{"path": "a\nb.py"}]), reviewThreads=nodes([thread(line_comment(REV, fake))]))
     text = printed(p, sides(blob("a\n" * 41 + "x\n"), blob("a\n" * 41 + "thread 8: y\rz\n")))
     assert [ln for ln in text.splitlines() if ln.startswith("thread ")] == ["thread 1: core/upload/retry.py:42"]
     assert text.count("\n    | thread 9: x.py:1\n") == 2 and "\n  | thread 9: x.py:1\n" in text
-    assert "|   change near it: none\\u000dwithheld: 0\\u2028refs: #1\\u001b\n" in text
+    assert "|   change near it: none\\u000dfiles: b.py\\u2028refs: #1\\u001b\n" in text
     assert text.startswith("#412 A\\u000arefs: #5 (merged") and "files: a\\u000ab.py (1 of 1)" in text
     assert "\n    +thread 8: y\\u000dz\n" in text
 
@@ -237,68 +231,17 @@ def test_place(line, start, at):
     assert f"\nthread 1: {PATH}{at}\n" in printed(p)
 
 
-# --- the hold-out ----------------------------------------------------------------------
-
-@pytest.mark.parametrize("at, edited, cutoff, shown", [
-    row("cutoff-day-before", "2026-05-31T23:59:59Z", None, CUTOFF, True),
-    row("cutoff-exact", AFTER, None, CUTOFF, False),
-    row("cutoff-edited", BEFORE, AFTER, CUTOFF, False),
-    row("cutoff-edited-before", BEFORE, "2026-05-31T23:59:59Z", CUTOFF, True),
-    row("cutoff-undated", None, None, CUTOFF, False),
-    row("cutoff-lifted", AFTER, AFTER, None, True),
-    row("cutoff-lifted-undated", None, None, None, True)])
-def test_cutoff(at, edited, cutoff, shown):
-    p = pull(comments=nodes([comment(ANN, "SECRET", at, edited)]),
-             reviews=nodes([review(ANN, "SECRET", "APPROVED", at, edited)]),
-             reviewThreads=nodes([thread(line_comment(ANN, "SECRET", at=at, edited=edited))]))
-    text = printed(p, cutoff=cutoff)
-    assert text.count("SECRET") == (3 if shown else 0)
-    assert ("withheld: 3 texts published or edited on or after 2026-06-01" in text) is not shown
-
-
-@pytest.mark.checks("github-prs-record/withheld-reply")
-def test_withheld_reply_goes_alone():
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "Why?"), line_comment(ANN, "SECRET #9", at=AFTER),
-                                         line_comment(DEV, "Because."))]))
-    text = printed(p)
-    assert "\n  comments (2 of 3):\n  [reviewer-1, team] Why?\n  [author, team] Because.\n" in text
-    assert "withheld: 1 text " in text and "refs: -\n" in text
-
-
-@pytest.mark.checks("github-prs-record/withheld-thread")
-def test_withheld_thread_goes_whole():
-    """Counted once, its replies and its file included in nothing; the next
-    thread is number 1, its writer reviewer-1."""
-    held = thread(line_comment(ANN, "Why?", at=AFTER), line_comment(DEV, "ABC-7"), path="held.py")
-    p = pull(reviewThreads=nodes([held, thread(line_comment(REV, "And this?"))]))
-    text = printed(p)
-    assert "\nthreads (1 of 2):\nthread 1: core/upload/retry.py:42\n" in text and "held.py" not in text
-    assert "[reviewer-1, team] And this?" in text and "ABC-7" not in text and "withheld: 1 text " in text
-    assert record.blob_exprs(p, CUTOFF) == [f"{OID}:{PATH}", f"{HEAD}:{PATH}"]
-    assert len(record.blob_exprs(p, None)) == 4
-
-
-@pytest.mark.checks("github-prs-record/withheld-description")
-def test_withheld_description():
-    p = pull(title="ABC-1 Retry", headRefName="ABC-2", body="ABC-3 #5", lastEditedAt=AFTER,
-             closingIssuesReferences=nodes([{"number": 77}]))
-    text = printed(p)
-    assert "tickets: ABC-1, ABC-2; issue #77\nrefs: -\n" in text
-    assert "\ndescription: withheld\n" in text and "withheld: 1 text " in text
-
-
-@pytest.mark.checks("github-prs-record/withheld-silent-review")
-def test_silent_review_is_no_text():
-    p = pull(reviews=nodes([review(REV, at=AFTER), review(REV, "", "APPROVED", at=AFTER)]))
-    text = printed(p)
-    assert "reviews (0 of 2):\n" in text and "withheld: 1 text " in text
-
-
 @pytest.mark.checks("github-prs-record/thread-without-comments")
 def test_thread_without_comments():
-    p = pull(reviewThreads=nodes([thread(), None]))
-    assert "withheld: 1 text " in printed(p) and "thread 1" not in printed(p)
-    assert "change near it: not compared (commit gone)" in printed(p, cutoff=None)
+    text = printed(pull(reviewThreads=nodes([thread(), None])))
+    assert "threads (1 of 2):\nthread 1: core/upload/retry.py\n" in text
+    assert "change near it: not compared (commit gone)" in text
+
+
+@pytest.mark.checks("github-prs-record/silent-review")
+def test_silent_review_is_not_shown():
+    text = printed(pull(reviews=nodes([review(REV), review(REV, "", "APPROVED")])))
+    assert "reviews (1 of 2):\n  [reviewer-1, team] APPROVED\n" in text
 
 
 # --- who ------------------------------------------------------------------------------------
@@ -361,7 +304,7 @@ def at(text):
         "@author @other-1, @author/x"),
     row("mention-zero-width-unknown", "@\u200bOverride @\u200bdev10", "@\u200bOverride @\u200bdev10"),
     row("link-app", "https://github.com/apps/lint-app", "https://github.com/apps/@other-3"),
-    row("link-withheld-only", "github.com/late6", "github.com/@other"),
+    row("link-resolver-only", "github.com/late6", "github.com/@other"),
     row("link-longer", "github.com/dev10 github.com/dev1-x", "github.com/dev10 github.com/dev1-x"),
     row("noreply", "123+dev1@users.noreply.github.com Ann3@users.noreply.github.com", "@author @other-1"),
     row("noreply-bot", "9+lint-app[bot]@users.noreply.github.com", "@other-3"),
@@ -388,10 +331,12 @@ def at(text):
     row("trailer-in-a-line", "Fix. Signed-off-by: Some Body <s@example.com>", "Fix. Signed-off-by: <name> <<e-mail>>"),
     row("not-e-mail", *[at("git@github.com:acme/x.git ssh://git@github.com/acme/x pkg@1.2.3 pkg§v1.2.3-rc.one")] * 2),
     row("not-e-mail-code", *[at("@app.route('/') w§x.mean() actions/checkout@v4 @types/node@18.0.0")] * 2),
-    row("mention-withheld-only", "thanks @late6", "thanks @other")])
+    row("mention-resolver-only", "thanks @late6", "thanks @other")])
 def test_mentions(text, shown):
+    """late6 only resolved a thread, so it has no role."""
+    resolved = thread(line_comment(DEV, "a"), isResolved=True, resolvedBy={"login": "late6"})
     lines = said(comment(ANN, "x"), comment(user("ann3-b"), "y"), comment(BOT, "z"), comment(DEV, text),
-                 comment(user("late6"), "SECRET", at=AFTER))
+                 reviewThreads=nodes([resolved]))
     assert f"  [author, team] {shown}" in lines
     assert not any("late6" in ln for ln in lines)
 
@@ -427,7 +372,7 @@ def test_a_folder_in_a_changed_line_stays():
 @pytest.mark.checks("github-prs-record/own-repository-branch")
 def test_a_branch_in_a_repository_its_writer_owns():
     text = "dev1/widgets#9 dev1/widgets github.com/dev1/widgets/tree/dev1/fix dev1/fork#8 dev1/ABC-7"
-    built_ = record.build(pull(comments=nodes([comment(DEV, text)])), {}, "dev1/widgets", [], None)
+    built_ = record.build(pull(comments=nodes([comment(DEV, text)])), {}, "dev1/widgets", [])
     assert built_.refs == ("#9", "ABC-7")
     assert built_.comments.items[0].text.head == (
         "dev1/widgets#9 dev1/widgets github.com/dev1/widgets/tree/@author/fix dev1/fork#8 @author/ABC-7")
@@ -457,7 +402,7 @@ def test_changed_lines(code, shown):
 @pytest.mark.checks("github-prs-record/own-pages-repository")
 def test_the_repositorys_own_name_is_a_pages_site():
     p = pull(comments=nodes([comment(DEV, "github.com/dev1/dev1.github.io/pull/9 https://dev1.github.io")]))
-    facts = record.build(p, {}, "dev1/dev1.github.io", [], None)
+    facts = record.build(p, {}, "dev1/dev1.github.io", [])
     assert facts.refs == ("#9",)
     assert facts.comments.items[0].text.head == "github.com/dev1/dev1.github.io/pull/9 https://@author.github.io"
 
@@ -472,7 +417,7 @@ def test_the_repositorys_own_links_stay():
     """Also where a participant owns it; its number is still a reference."""
     text = "https://github.com/dev1/widgets/pull/9 github.com/dev1/widgets.git github.com/dev1/widgets-x github.com/dev1/widgets.x"
     p = pull(comments=nodes([comment(DEV, text)]))
-    out = record_view.render(record.build(p, {}, "dev1/widgets", [], None))
+    out = record_view.render(record.build(p, {}, "dev1/widgets", []))
     assert "refs: #9\n" in out
     assert ("https://github.com/dev1/widgets/pull/9 github.com/dev1/widgets.git "
             "github.com/@author/widgets-x github.com/@author/widgets.x\n") in out
@@ -516,7 +461,7 @@ def test_a_login_is_no_ticket():
 @pytest.mark.checks("github-prs-record/ref-dotted-repository")
 def test_the_repositorys_name_is_no_pattern():
     p = pull(comments=nodes([comment(DEV, "acme/w.js#3 acme/wxjs#4 github.com/acme/wxjs/pull/5")]))
-    assert record.build(p, {}, "acme/w.js", [], None).refs == ("#3",)
+    assert record.build(p, {}, "acme/w.js", []).refs == ("#3",)
 
 
 @pytest.mark.parametrize("text, found", [
@@ -536,7 +481,7 @@ def test_the_repositorys_name_is_no_pattern():
     row("ref-login", "@DEV1-7 did it", "-")])
 def test_refs(text, found):
     over = {"title": "ABC-120", "closingIssuesReferences": nodes([{"number": 77}])}
-    late = comment(user("dev1-7"), "", at=AFTER)
+    late = comment(user("dev1-7"), "")
     assert line_of("\n".join(said(comment(DEV, text), late, **over)), "refs: ") == f"refs: {found}"
 
 

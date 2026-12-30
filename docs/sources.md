@@ -232,11 +232,8 @@ Everything else is dropped. Pages name no authors or reviewers.
 |---|---|
 | `repo` | the repository, as `owner/name` |
 | `team` | pull requests written by these GitHub logins, and no others |
-| `merged_before` | only what was merged, and written, before this date (UTC); `none` for no limit |
 | `base` | the branch merged into. Default: the repository's default branch |
 | `backfill` | how many pull requests the first ingest takes. Default: 30, at most 100 |
-
-`merged_before` holds back newer pull requests, so that you can test whether the wiki helps on work it hasn't seen. If you don't want that, write `none`.
 
 **Set up**
 
@@ -245,15 +242,15 @@ Everything else is dropped. Pages name no authors or reviewers.
    gh auth login
    ```
 2. Add the source ([Adding a source](#adding-a-source)). Claude asks for the parameters above and for `gh_user`, the account from step 1. For several machines or people, list several; the first that is signed in is used.
-3. Type `/wiki:ingest <key>`. The first time, stay with it: Claude shows the list of pull requests, and settles with you which parts of the code get a page.
+3. Type `/wiki:ingest <key>`. The first time, stay with it: Claude shows the list of pull requests, and settles with you which parts of the code get a page. Finish this first round in one go: until it is done, each newly merged pull request pushes out the oldest on the list.
 
-**To change the team or lift the hold-out,** ask Claude for a new version of the instance file and install it ([Adding a source](#adding-a-source), step 2). Ingest what is waiting before you remove someone. A new member's pull requests count from the newest pull request already ingested on.
+**To change the team,** ask Claude for a new version of the instance file and install it ([Adding a source](#adding-a-source), step 2). Ingest what is waiting before you remove someone. A new member's pull requests count from the newest pull request already ingested on. Raising `backfill` later brings in nothing older.
 
 **Limits**
 
 - **What is worth keeping** is the agent's judgement, and the rule for it hasn't been calibrated on real comments yet. Read the first pages closely.
 - **Each pull request is read once.** Comments added later are missed.
-- **A lesson may be out of date** when a later change undid it. With a [`codebase`](#codebase) source for the same repository in the wiki, and `merged_before: none`, Claude checks each one against the code first.
+- **A lesson may be out of date** when a later change undid it. With a [`codebase`](#codebase) source for the same repository in the wiki, Claude checks each one against the code first.
 - **Reviews that are only a summary** give few lessons: a fix shows only near a comment on a line of code.
 - **The account's token can usually write.** The script only reads, and it warns when the token could push.
 - **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.

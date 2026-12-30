@@ -29,8 +29,7 @@ CODEBASE = posix(PLUGIN / "sources" / "codebase" / "SOURCE.md")
 SECTIONS = {name: "\n".join(lines) for name, lines in contract.sections(SOURCE)}
 CALL = "{wiki} run github-prs prs.py <key> "
 INSTANCE = {
-    "repo": "acme/widgets", "gh_user": ["dev1", "dev2"], "team": ["dev1", "rev1", "helper[bot]"],
-    "merged_before": "2026-06-01"}
+    "repo": "acme/widgets", "gh_user": ["dev1", "dev2"], "team": ["dev1", "rev1", "helper[bot]"]}
 
 
 def check(name, *values):
@@ -70,7 +69,7 @@ def test_contract_validates():
 @pytest.mark.checks("github-prs/contract-parameters")
 def test_parameters_and_state():
     assert named("parameters") == {
-        "repo": "required", "gh_user": "required", "team": "required", "merged_before": "required",
+        "repo": "required", "gh_user": "required", "team": "required",
         "backfill": "optional", "base": "optional"}
     assert list(named("state")) == ["last_checked", "cursor"]
 
@@ -80,8 +79,9 @@ def test_instance_validates(tmp_path):
     assert valid_instance(tmp_path, INSTANCE)
 
 
-@pytest.mark.checks("github-prs/contract-no-hold-out")
-def test_none_lifts_the_hold_out(tmp_path):
+@pytest.mark.checks("github-prs/contract-old-hold-out")
+def test_an_instance_with_the_old_hold_out_line_validates(tmp_path):
+    """A line the contract no longer names; the wrapper refuses a date."""
     assert valid_instance(tmp_path, {**INSTANCE, "merged_before": "none"})
 
 
@@ -121,8 +121,8 @@ def test_calls():
     check("no-names", "top", "name no author, reviewer or commenter"),
     check("suspicious", "top", "**What is suspicious here.**"),
     check("no-other-way", "top", "never look for it another way"),
-    check("confirm-hold-out", "Check", "confirm it before a first ingest"),
     check("cloud", "Check", "`not available in this session`"),
+    check("check-first", "List new", "whether the repository can be reached from this session"),
     check("backfill-first", "List new", "while `cursor` is empty: `list backfill`"),
     check("history", "List new", "drop the numbers this instance's history rows"),
     check("batches", "List new", "oldest merge first, about 10 PRs each, one commit per batch"),
@@ -134,7 +134,6 @@ def test_calls():
     check("longest-prefix", "Pages", "`paths` has the longest item"),
     check("nothing-found", "Pages", "A PR that gives nothing appears only in the history row"),
     check("still-true", "Pages", "check each finding against the code at that instance's ref"),
-    check("no-check-past-the-hold-out", "Pages", "With a hold-out date, don't check"),
     check("outside-the-code", "Pages", "do something outside the code"),
     check("row-names-all", "Mark ingested", "names every PR number of the batch"),
     check("cursor-not-past", "Mark ingested", "never past a listed PR that isn't handled yet"),
@@ -143,6 +142,7 @@ def test_calls():
     check("cite-inline", "Cite", "`(GitHub PR <key> #<n>, <path>)`"),
     check("departed", "Resolve citation", "`resolve` doesn't check the team list"),
     check("token-writes", "Caveats", "can usually write"),
+    check("backfill-in-one-go", "Caveats", "each newly merged PR pushes out the oldest"),
     check("read-once", "Caveats", "comments added after the ingest are missed"),
     check("gh-runs-on", "Caveats", "On Windows the `gh.exe` it started may run on"),
 ])
