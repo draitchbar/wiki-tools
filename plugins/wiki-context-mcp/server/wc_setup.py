@@ -22,7 +22,7 @@ import wc_log
 import wc_repo
 from wc_mcp import NAME
 from wc_pages import Commit, one_line, with_slashes
-from wc_serve import Setup, cite_key_ok
+from wc_serve import Setup, fault
 
 CLAUDE, COPILOT = "Claude Code", "Copilot CLI"
 USER, ONE_FOLDER = "user", "one folder"
@@ -31,7 +31,6 @@ Parse = Callable[[Sequence[str]], tuple[str, Mapping[str, tuple[str, ...]]] | No
 FLAGS = ("-I", "-S", "-X", "utf8")
 
 E_NO_NAME = '--repo "{value}" names no repository'
-E_CITE_KEY = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
 E_CHARACTER = "{what} has the character {character}, which PowerShell, cmd and Git Bash don't read alike: {fix}"
 
 _NEW_ENOUGH = "import sys; sys.exit(sys.version_info < (3, 11))"
@@ -80,10 +79,14 @@ def _ref_option(setup: Setup) -> tuple[str, ...]:
     return () if setup.ref == Setup.ref else ("--ref", setup.ref)
 
 
+def _wiki_options(setup: Setup) -> tuple[str, ...]:
+    return tuple(word for wiki in setup.wikis for word in ("--wiki", wiki))
+
+
 def command(plan: Plan) -> tuple[str, ...]:
     """The server's whole command line."""
     setup = plan.setup
-    return (*plan.python, *FLAGS, plan.script, "serve", "--wiki", setup.wiki,
+    return (*plan.python, *FLAGS, plan.script, "serve", *_wiki_options(setup),
             *(word for repo in setup.repos for word in ("--repo", repo)), *_ref_option(setup),
             *(() if setup.cite_key == Setup.cite_key else ("--cite-key", setup.cite_key)))
 
@@ -103,14 +106,15 @@ def refusal(setup: Setup, script: str, python: Sequence[str], windows: bool) -> 
 
     def every() -> Iterator[str]:
         other_value = "use a value without it"
-        yield from character("--wiki", setup.wiki, other_value)
+        for wiki in setup.wikis:
+            yield from character("--wiki", wiki, other_value)
         for repo in setup.repos:
             if not wc_repo.segments(repo):
                 yield E_NO_NAME.format(value=one_line(repo))
             yield from character("--repo", repo, other_value)
         yield from character("--ref", setup.ref, other_value)
-        if not cite_key_ok(setup.cite_key):
-            yield E_CITE_KEY
+        if wrong := fault(setup):
+            yield wrong
         yield from character(f"the path of {ENTRY}", script, "use a clone in another folder")
         yield from character("the path of Python", python[0], "use another Python")
 
@@ -132,15 +136,15 @@ def text(plan: Plan, windows: bool) -> str:
     shells = " (PowerShell, cmd or Git Bash)" if windows else ""
     copilot = ("mcp", "add", NAME, "--", *server)
     entry = {"type": "local", "command": server[0], "args": server[1:], "tools": ["*"]}
-    check = line((*plan.python, *FLAGS, plan.script, "check", "--wiki", plan.setup.wiki, *_ref_option(plan.setup)),
-                 windows)
+    check = line((*plan.python, *FLAGS, plan.script, "check", *_wiki_options(plan.setup),
+                  *_ref_option(plan.setup)), windows)
 
     def claude(scope: str) -> str:
         return line(("claude", "mcp", "add", "--scope", scope, NAME, "--", *server), windows)
 
     return "\n".join((
         "Nothing was changed: run the lines you want yourself.",
-        f"wiki: {one_line(plan.setup.wiki)} at {plan.commit.sha[:12]} ({plan.commit.date})",
+        f"wiki: {one_line(plan.setup.wikis[0])} at {plan.commit.sha[:12]} ({plan.commit.date})",
         f"answers only in: {', '.join(map(one_line, plan.setup.repos))}",
         "",
         f"Claude Code, in every folder{shells}:",

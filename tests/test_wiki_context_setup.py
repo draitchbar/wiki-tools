@@ -19,7 +19,7 @@ wc_cli, wc_git, wc_pages, wc_serve, wc_setup, wiki_context = map(importlib.impor
 
 SCRIPT = "C:/src/wiki-tools/wiki_context.py"
 COMMIT = wc_pages.Commit("0123456789abcdef0123456789abcdef01234567", "2026-02-20")
-SETUP = wc_serve.Setup(wiki="C:/wikis/team wiki", repos=("example/shop",))
+SETUP = wc_serve.Setup(wikis=("C:/wikis/team wiki",), repos=("example/shop",))
 SECRET = "s3cret-of-another-server"
 
 
@@ -162,7 +162,7 @@ def test_text_windows():
 
 @pytest.mark.checks("wiki-context/setup-text-elsewhere")
 def test_text_elsewhere():
-    setup = wc_serve.Setup("/srv/team wiki", "origin/main", "shop", ("example/shop", "till"))
+    setup = wc_serve.Setup(("/srv/team wiki",), "origin/main", "shop", ("example/shop", "till"))
     assert wc_setup.text(wc_setup.Plan(("python3",), "/opt/wiki_context.py", setup, COMMIT), windows=False) == ELSEWHERE
 
 
@@ -183,11 +183,12 @@ def unlike(what, character, fix="use a value without it"):
 
 NO_NAME = '--repo "/" names no repository'
 CITE_KEY = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
+CLASH = "--wiki gives two wikis the cite key A: rename one of the folders"
 
 
 @pytest.mark.parametrize("changed,windows,elsewhere", [
     p("refusal-none", {}, "", ""),
-    p("refusal-wiki", {"wiki": "C:/a$b"}, unlike("--wiki", "$"), ""),
+    p("refusal-wiki", {"wikis": ("C:/a$b",)}, unlike("--wiki", "$"), ""),
     p("refusal-repo", {"repos": ("a/b", "a/%b")}, unlike("--repo", "%"), ""),
     p("refusal-repo-no-name", {"repos": ("a/b", "/")}, NO_NAME, NO_NAME),
     p("refusal-repo-no-name-one-line", {"repos": ("\n",)}, '--repo "\\x0a" names no repository',
@@ -195,6 +196,8 @@ CITE_KEY = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
     p("refusal-ref", {"ref": "a\tb"}, unlike("--ref", "\\x09"), ""),
     p("refusal-ref-caret", {"ref": "HEAD~1^2"}, unlike("--ref", "^"), ""),
     p("refusal-cite-key", {"cite_key": "a b"}, CITE_KEY, CITE_KEY),
+    p("refusal-second-wiki", {"wikis": ("C:/a", "C:/a$b")}, unlike("--wiki", "$"), ""),
+    p("refusal-wikis-clash", {"wikis": ("C:/a", "C:/b/A")}, CLASH, CLASH),
     p("refusal-script", {"script": "C:/50%/wiki_context.py"},
       unlike("the path of wiki_context.py", "%", "use a clone in another folder"), ""),
     p("refusal-python", {"python": ("C:/a`b/python.exe",)}, unlike("the path of Python", "`", "use another Python"), ""),
@@ -204,7 +207,7 @@ CITE_KEY = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
       unlike("the path of wiki_context.py", "%", "use a clone in another folder"), ""),
 ])
 def test_refusal(changed, windows, elsewhere):
-    given = {"wiki": SETUP.wiki, "ref": "HEAD", "cite_key": "team", "repos": SETUP.repos, "script": SCRIPT,
+    given = {"wikis": SETUP.wikis, "ref": "HEAD", "cite_key": "team", "repos": SETUP.repos, "script": SCRIPT,
              "python": ("py", "-3"), **changed}
     script, python = given.pop("script"), given.pop("python")
     setup = wc_serve.Setup(**given)
@@ -269,7 +272,7 @@ def test_setup_unreadable(built_wiki, monkeypatch, ref, want):  # noqa: F811
 CLIENTS = ("claude", "copilot", "gh")
 NAMED = ("py", "-3") if IS_WIN else ("python3",)
 AWKWARD = wc_serve.Setup(
-    "C:/wikis/a (b) & c's, d;e/team wiki æ" if IS_WIN else "/srv/a$b `c` \"d\" 'e' %f! \\g/team wiki æ",
+    ("C:/wikis/a (b) & c's, d;e/team wiki æ" if IS_WIN else "/srv/a$b `c` \"d\" 'e' %f! \\g/team wiki æ",),
     "v1.10~1", "team-2", ("example/shop", "git@git.example.com:example/shop.git", "my project/_git/shop", "@x"))
 
 
@@ -336,11 +339,12 @@ def on_windows(*marks):
 def test_lines_in_shells(shell, run, base_env, stand_ins, tmp_path):
     """Every line setup prints, run as printed, brings the clients the words meant.
     cmd reads what is typed in the machine's code page, which may lack æ."""
-    given = replace(AWKWARD, wiki=AWKWARD.wiki.replace("æ", "ae")) if shell == "cmd" else AWKWARD
+    wiki = AWKWARD.wikis[0].replace("æ", "ae") if shell == "cmd" else AWKWARD.wikis[0]
+    given = replace(AWKWARD, wikis=(wiki,))
     said = wc_setup.text(wc_setup.Plan(NAMED, SCRIPT, given, COMMIT), windows=IS_WIN)
     names = (*CLIENTS, NAMED[0])
     lines = [ln.strip() for ln in said.splitlines() if ln.startswith("  ") and ln.split()[0] in names]
-    assert len(lines) == len(meant(given.wiki))
+    assert len(lines) == len(meant(wiki))
     started = _start(shell, tmp_path / ("lines.sh" if shell == "bash" else "lines.ps1"), "\n".join(lines) + "\n")
     if started is None:
         pytest.skip(f"{shell} is not installed")
@@ -349,7 +353,7 @@ def test_lines_in_shells(shell, run, base_env, stand_ins, tmp_path):
     path = f"{stand_ins}{';' if IS_WIN else ':'}{base_env['PATH']}"
     r = run(argv, env={"ARGV_FILE": str(arrived), "PATH": path}, input=typed)
     assert arrived.exists(), r
-    assert [json.loads(ln) for ln in arrived.read_text(encoding="utf-8").splitlines()] == meant(given.wiki), r
+    assert [json.loads(ln) for ln in arrived.read_text(encoding="utf-8").splitlines()] == meant(wiki), r
 
 
 # --- check's registrations -----------------------------------------------------------------
@@ -445,7 +449,7 @@ NOT_SERVE = "it doesn't start serve with options it knows"
                                "--cite-key", "x"), ""),
     p("problem-no-serve", ("py", *SERVE[:-1], "--wiki", "/wikis/team"), NOT_SERVE),
     p("problem-other-command", ("py", *SERVE[:-1], "check", "--wiki", "/wikis/team"), NOT_SERVE),
-    p("problem-repeated-option", ("py", *SERVE, "--wiki", "/wikis/team", "--wiki", "/wikis/team"), NOT_SERVE),
+    p("problem-repeated-option", ("py", *SERVE, "--wiki", "/wikis/team", "--ref", "a", "--ref", "b"), NOT_SERVE),
     p("problem-unknown-option", ("py", *SERVE, "--wiki", "/wikis/team", "--key", "x"), NOT_SERVE),
     p("problem-missing-value", ("py", *SERVE, "--wiki", "/wikis/team", "--repo"), NOT_SERVE),
     p("problem-missing-first", ("py", *SERVE, "--wiki", "/wikis/old", "--key", "x"), "/wikis/old is not there"),

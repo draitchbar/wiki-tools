@@ -10,7 +10,17 @@ import os
 
 import pytest
 
-from wiki_context_story import FAKE_SHAS, FOLDER, fake_wiki, wc_git, wc_pages
+from wiki_context_story import (
+    FAKE_SHAS,
+    FOLDER,
+    REGULAR,
+    FakeCommit,
+    FakeSource,
+    component,
+    fake_wiki,
+    wc_git,
+    wc_pages,
+)
 
 wc_log, wc_mcp, wc_repo, wc_serve, wc_tools = map(
     importlib.import_module, ("wc_log", "wc_mcp", "wc_repo", "wc_serve", "wc_tools"))
@@ -47,21 +57,25 @@ class Outside:
         self.place, self.head = SHOP, wc_repo.Head("feat/invoices", SHOP_HEAD)
         self.wiki, self.there, self.roots = fake_wiki(), True, ("/srv/shop",)
         self.log_says, self.seconds, self.debug = "", 0.0, False
-        self.records, self.files, self.waits, self.warned, self.asked = [], [], [], [], []
+        self.records, self.folders, self.files, self.waits, self.warned, self.asked = [], [], [], [], [], []
         vars(self).update(changed)
 
     def say(self, name, *args):
-        """The attribute's value now; an exception is raised."""
+        """The attribute's value now, of a dict the one for the wiki's folder;
+        an exception is raised."""
         self.asked.append((name, *args))
         value = getattr(self, name)
+        if isinstance(value, dict):
+            value = value[getattr(args[0], "folder", args[0])]
         if isinstance(value, Exception):
             raise value
         return value
 
-    def append(self, file, record, wait):
+    def append(self, folder, file, record, wait):
         self.waits.append(wait)
         why = self.say("log_says")
         if not why:
+            self.folders.append(folder)
             self.files.append(file)
             self.records.append(json.loads(json.dumps(record)))
         return why
@@ -75,7 +89,8 @@ class Outside:
             find=lambda: self.say("place"), head=lambda place: self.say("head", place),
             roots=lambda place: self.say("roots", place), append=self.append, now=lambda: TIME,
             clock=lambda: self.seconds, warn=self.warned.append, debug=self.debug)
-        return wc_serve.Server(wc_serve.Setup(wiki=wiki, **setup), wc_log.Session("a1b2c3d4", 4711), world)
+        setup = {"wikis": (wiki,) if wiki else (), **setup}
+        return wc_serve.Server(wc_serve.Setup(**setup), wc_log.Session("a1b2c3d4", 4711), world)
 
     def calls(self):
         return [r for r in self.records if r["event"] == "call"]
@@ -210,7 +225,8 @@ def test_initialize(params, protocol, client):
         "serverInfo": {"name": "wiki-context", "version": "0.1"},
         "instructions": "wiki-context serves a team wiki's decisions, conventions and pitfalls about the code in this "
                         "repository, read-only. Before changing code, call context_for_files with the files you plan "
-                        "to change."}}]
+                        "to change. Give a question that needs several pages to the wiki-researcher agent, if there "
+                        "is one."}}]
     start = {"event": "start", "time": TIME, **NAMED, "client": client[0], "client_version": client[1],
              "protocol": protocol, **FROM, "commit": C2}
     assert outside.records == [start, {"event": "end", "time": TIME, **NAMED}]
@@ -765,7 +781,7 @@ def test_log_off(tmp_path):
     for value, why in (("off", ""), ("logs", "WIKI_CONTEXT_LOG is not an absolute folder")):
         env = {"WIKI_CONTEXT_LOG": value, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
         world = wc_serve.real_world(wc_serve.Setup(), env, str(tmp_path), print)
-        assert world.append("calls.jsonl", {}, 0.0) == why
+        assert world.append("", "calls.jsonl", {}, 0.0) == why
     assert not list(tmp_path.iterdir())
 
 
@@ -780,3 +796,314 @@ def test_lock_rest():
         served(server, "wiki_info")
     assert outside.waits == [1.0, 0.0, 0.0, 1.0, 0.0, 1.0]
     assert outside.warned == ["wiki-context: no call log: the log is locked"]
+
+
+# --- several wikis ---------------------------------------------------------------------------
+
+SHOP_WIKI, TILL_WIKI = "/srv/wikis/shop-wiki", "/srv/wikis/till-wiki"
+T1 = "e5" * 20
+GONE = "the wiki folder in wiki-context's registration is not there; run setup again with the wiki's folder"
+NOT_A_CLONE = "the wiki folder in wiki-context's registration is not a git clone; run setup again with the wiki's clone"
+
+
+def till_wiki():
+    """One component, on the story's billing files too, at its only commit."""
+    page = component("Till", ["src/billing"], "# Till\n\n## Pitfalls\n\n- Rounding is per receipt.\n")
+    commit = FakeCommit("2026-03-01", (), ((REGULAR, "blob", "wiki/till.md", page),))
+    return FakeSource({T1: commit}, {"HEAD": T1}, [], wc_pages.Config(folder=TILL_WIKI))
+
+
+def two(**changed):
+    """(Outside, its server) with two wikis."""
+    wikis = {SHOP_WIKI: fake_wiki(wc_pages.Config(folder=SHOP_WIKI)), TILL_WIKI: till_wiki()}
+    outside = Outside(wiki=wikis, there=dict.fromkeys(wikis, True))
+    return outside, outside.server(wikis=(SHOP_WIKI, TILL_WIKI), **changed)
+
+
+def head_of(name, sha, day):
+    return head_line(sha, day).replace("team-wiki", name)
+
+
+SHOP_HEAD_LINE, TILL_HEAD_LINE = head_of("shop-wiki", C2, "2026-02-20"), head_of("till-wiki", T1, "2026-03-01")
+
+
+def no_answer(name, why):
+    return f'[wiki-context: team wiki "{name}" gave no answer: {why}]\n'
+
+
+def logged_in(outside, folder):
+    return [record for where, record in zip(outside.folders, outside.records, strict=True) if where == folder]
+
+
+@pytest.mark.parametrize("name,want", [
+    p("folder-key-same", "team-wiki", "team-wiki"), p("folder-key-space", "shop docs", "shop-docs"),
+    p("folder-key-dot", ".wiki", "wiki"), p("folder-key-not-ascii", "Størrelser", "St-rrelser"),
+    p("folder-key-nothing-left", "尺寸", "wiki"), p("folder-key-empty", "", "wiki"),
+    p("folder-key-kept", "9.b_c-D", "9.b_c-D"), p("folder-key-ends", "_a!b (2)", "a-b-2"),
+])
+def test_folder_key(name, want):
+    assert wc_serve.folder_key(name) == want and wc_serve.cite_key_ok(want)
+
+
+KEY_REFUSED = "--cite-key is refused: letters, digits, '.', '_' and '-' only"
+
+
+@pytest.mark.parametrize("setup,want", [
+    p("fault-none", {}, ""),
+    p("fault-one", {"wikis": ("/w/a",), "cite_key": "shop"}, ""),
+    p("fault-one-key", {"wikis": ("/w/a",), "cite_key": "a b"}, KEY_REFUSED),
+    p("fault-no-wiki-key", {"cite_key": ""}, KEY_REFUSED),
+    p("fault-two", {"wikis": ("/w/a", "/w/b")}, ""),
+    p("fault-two-default-key", {"wikis": ("/w/a", "/w/b"), "cite_key": "team"}, ""),
+    p("fault-two-key", {"wikis": ("/w/a", "/w/b"), "cite_key": "shop"},
+      "--cite-key is for one wiki: with several, each wiki's key is its folder's name"),
+    p("fault-clash", {"wikis": ("/w/Shop docs", "/w/b", "/v/shop-docs")},
+      "--wiki gives two wikis the cite key shop-docs: rename one of the folders"),
+    p("fault-eight", {"wikis": tuple(f"/w/{n}" for n in range(8))}, ""),
+    p("fault-nine", {"wikis": tuple(f"/w/{n}" for n in range(9))}, "at most 8 wikis: this names 9"),
+])
+def test_fault(setup, want):
+    assert wc_serve.fault(wc_serve.Setup(**setup)) == want
+
+
+@pytest.mark.parametrize("wikis,want", [
+    p("fault-said-clash", ("/v/a", "/w/a"),
+      f"wiki-context's --wiki gives two wikis the cite key a: rename one of the folders; {AGAIN}"),
+    p("fault-said-many", tuple(f"/w/{n}" for n in range(9)), f"wiki-context: at most 8 wikis: this names 9; {AGAIN}"),
+])
+def test_fault_said(wikis, want):
+    """Once, whatever the tool; the tools stay listed, each key once."""
+    outside = Outside()
+    server = outside.server(wikis=wikis)
+    assert refusal(server, "context_for_files", {"x": 1}) == want
+    assert outside.count("wiki") == 0 and [record["error"] for record in outside.records] == [
+        want.partition(";")[0]] * len(wikis)
+    for tool in server.tools:
+        keys = tool["inputSchema"]["properties"].get("wiki", {"enum": []})["enum"]
+        assert len(set(keys)) == len(keys)
+
+
+@pytest.mark.parametrize("text,want", [
+    p("items-one", "C:/w/a", ("C:/w/a",)), p("items-two", "C:/w/a,C:/w/b", ("C:/w/a", "C:/w/b")),
+    p("items-spaces", " C:/w/a b , C:/w/b,", ("C:/w/a b", "C:/w/b")),
+    p("items-empty", "", ("",)), p("items-commas", " , ", ("",)),
+])
+def test_items(text, want):
+    assert wc_serve.items(text) == want
+
+
+@pytest.mark.checks("wc-mcp/two-tools-list")
+def test_two_tools_list():
+    """Each tool gets `wiki` last, required on read_page only; nothing else changes."""
+    _, server = two()
+    keys = {"type": "string", "enum": ["shop-wiki", "till-wiki"]}
+    narrows = {**keys, "description": "one wiki only, by its cite key; without it every wiki"}
+    names = {**keys, "description": "the cite key of the wiki that has the page"}
+    want = json.loads(json.dumps(LISTED))
+    for tool in want:
+        tool["inputSchema"]["properties"]["wiki"] = names if tool["name"] == "read_page" else narrows
+    want[2]["inputSchema"]["required"] = ["path", "wiki"]
+    assert talk(server, request("tools/list")) == [{"jsonrpc": "2.0", "id": 1, "result": {"tools": want}}]
+    assert all(list(tool["inputSchema"]["properties"])[-1] == "wiki" for tool in server.tools)
+
+
+@pytest.mark.parametrize("name,given,shop,till", [
+    p("two-context", "context_for_files", {"paths": ["src/billing/invoice.py"]},
+      "component: Billing (wiki/components/billing.md), matches src/billing",
+      "component: Till (wiki/till.md), matches src/billing"),
+    p("two-search", "search_wiki", {"query": "rounding"}, "1. wiki/components/billing.md: Billing (component)",
+      "1. wiki/till.md: Till (component)"),
+    p("two-info", "wiki_info", {}, "cite key: shop-wiki", "cite key: till-wiki"),
+])
+def test_two_blocks(name, given, shop, till):
+    """A block for each wiki, in the order given; `wiki` leaves one of them."""
+    outside, server = two()
+    text = served(server, name, given)
+    first, second = text.split("\n\n")
+    assert first.splitlines()[0] == SHOP_HEAD_LINE and shop in first.splitlines()
+    assert second.splitlines()[0] == TILL_HEAD_LINE and till in second.splitlines()
+    assert served(server, name, {**given, "wiki": "till-wiki"}) == second
+    assert served(server, name, {**given, "wiki": "shop-wiki"}) == first + "\n"
+    calls = [(where, record["commit"], record["arguments"].get("wiki"))
+             for where, record in zip(outside.folders, outside.records, strict=True)]
+    assert calls == [(SHOP_WIKI, C2, None), (TILL_WIKI, T1, None), (TILL_WIKI, T1, "till-wiki"),
+                     (SHOP_WIKI, C2, "shop-wiki")]
+
+
+@pytest.mark.checks("wc-mcp/two-info-last-line")
+def test_two_info_last_line():
+    """The key comes after the lines one wiki's answer has."""
+    _, server = two()
+    one = served(Outside().server(), "wiki_info").replace("team-wiki", "shop-wiki")
+    assert served(server, "wiki_info", {"wiki": "shop-wiki"}) == one + "cite key: shop-wiki\n"
+
+
+@pytest.mark.checks("wc-mcp/two-read")
+def test_two_read():
+    _, server = two()
+    text = served(server, "read_page", {"path": BILLING, "wiki": "shop-wiki", "at": C1[:12]})
+    assert text.endswith(f"cite as: Wiki shop-wiki: {BILLING} @{C1[:12]}\n")
+    assert served(server, "read_page", {"path": "wiki/till.md", "wiki": "till-wiki"}).endswith(
+        f"cite as: Wiki till-wiki: wiki/till.md @{T1[:12]}\n")
+    assert refusal(server, "read_page", {"path": BILLING, "wiki": "till-wiki"}).startswith(f'no page "{BILLING}"')
+
+
+ONE_OF = "one of shop-wiki, till-wiki"
+
+
+@pytest.mark.parametrize("name,given,want", [
+    p("two-read-no-wiki", "read_page", {"path": BILLING}, f"read_page needs wiki, {ONE_OF}"),
+    p("two-read-null-wiki", "read_page", {"path": BILLING, "wiki": None}, f"read_page needs wiki, {ONE_OF}"),
+    p("two-read-nothing", "read_page", {}, "read_page needs path"),
+    p("two-unknown-key", "search_wiki", {"query": "x", "wiki": "Shop-wiki"}, f"wiki must be {ONE_OF}"),
+    p("two-key-no-string", "wiki_info", {"wiki": ["shop-wiki"]}, "wiki must be a string"),
+    p("two-at", "context_for_files", {"paths": ["x"], "at": C1}, f"context_for_files needs wiki, {ONE_OF}"),
+    p("two-at-search", "search_wiki", {"query": "x", "at": C1, "wiki": None}, f"search_wiki needs wiki, {ONE_OF}"),
+    p("two-rev", "wiki_info", {"rev": "main"}, f"wiki_info needs wiki, {ONE_OF}"),
+    p("two-unknown-argument", "wiki_info", {"key": "x"}, 'unknown argument "key"; wiki_info takes rev, wiki'),
+])
+def test_two_refused(name, given, want):
+    """Before a wiki is chosen: said once, logged in both."""
+    outside, server = two()
+    assert refusal(server, name, given) == want
+    assert outside.folders == [SHOP_WIKI, TILL_WIKI] and outside.records[0] == outside.records[1]
+    assert outside.records[0]["error"] == want.partition(";")[0] and outside.count("wiki") == 0
+
+
+@pytest.mark.checks("wc-mcp/one-wiki-named")
+def test_one_wiki_named():
+    """One wiki's list has no `wiki`; its own key is taken all the same."""
+    server = Outside().server(cite_key="shop")
+    assert served(server, "read_page", {"path": BILLING, "at": C1, "wiki": "shop"}) == served(
+        server, "read_page", {"path": BILLING, "at": C1})
+    assert "cite key" not in served(server, "wiki_info", {"wiki": "shop"})
+    assert refusal(server, "wiki_info", {"wiki": "team-wiki"}) == "wiki must be one of shop"
+
+
+@pytest.mark.checks("wc-mcp/two-one-gone")
+def test_two_one_gone():
+    """The others answer; a folder put right works at the next call."""
+    outside, server = two()
+    wikis = dict(outside.wiki)
+    outside.wiki[SHOP_WIKI] = ToolError("x", wc_git.NO_FOLDER)
+    text = served(server, "wiki_info")
+    assert text.startswith(no_answer("shop-wiki", GONE) + "\n" + TILL_HEAD_LINE)
+    assert [(r["outcome"], r["commit"]) for r in outside.records] == [("error", ""), ("ok", T1)]
+    assert refusal(server, "wiki_info", {"wiki": "shop-wiki"}) == GONE
+    outside.wiki = wikis
+    assert served(server, "wiki_info").startswith(SHOP_HEAD_LINE)
+    outside.there[TILL_WIKI], outside.wiki[TILL_WIKI] = False, ToolError("x", wc_git.NOT_CLONE)
+    assert served(server, "wiki_info").endswith("cite key: shop-wiki\n\n" + no_answer("till-wiki", NOT_A_CLONE))
+
+
+@pytest.mark.checks("wc-mcp/two-both-gone")
+def test_two_both_gone():
+    """One cause is said once, two are a line each."""
+    outside, server = two()
+    outside.wiki = dict.fromkeys(outside.wiki, ToolError("x", wc_git.NO_FOLDER))
+    assert refusal(server, "wiki_info") == GONE
+    outside.wiki[TILL_WIKI] = ToolError("x", wc_git.NOT_CLONE)
+    reply = server.call("wiki_info", {})
+    assert reply == wc_mcp.Reply(no_answer("shop-wiki", GONE) + "\n" + no_answer("till-wiki", NOT_A_CLONE), is_error=True)
+
+
+@pytest.mark.checks("wc-mcp/two-bad-ref")
+def test_two_bad_ref():
+    """--ref is every wiki's; the one without it says so."""
+    _, server = two(ref="origin/main")
+    text = served(server, "wiki_info")
+    assert text.startswith(head_of("shop-wiki", C1, "2026-01-10"))
+    assert text.endswith(no_answer("till-wiki", "ref origin/main is not a commit in this clone; "
+                                                "correct --ref in wiki-context's registration"))
+
+
+@pytest.mark.checks("wc-mcp/two-roots-once")
+def test_two_roots_once():
+    outside, server = two()
+    text = served(server, "context_for_files", {"paths": ["/srv/shop/src/billing/x"]})
+    assert text.splitlines().count("files: src/billing/x") == 2 and outside.count("roots") == 1
+
+
+@pytest.mark.checks("wc-mcp/two-log")
+def test_two_log():
+    """A session is in each wiki's log, with that wiki's commit."""
+    outside, server = two()
+    talk(server, INITIALIZE, tool_call("search_wiki", {"query": "receipt", "wiki": "till-wiki"}))
+    shop, till = logged_in(outside, SHOP_WIKI), logged_in(outside, TILL_WIKI)
+    assert [(r["event"], r.get("commit")) for r in shop] == [("start", C2), ("end", None)]
+    assert [(r["event"], r.get("commit")) for r in till] == [("start", T1), ("call", T1), ("end", None)]
+    assert till[1]["pages"] == ["wiki/till.md"] and {**shop[0], "commit": T1} == till[0]
+
+
+@pytest.mark.checks("wc-mcp/two-log-outside")
+def test_two_log_outside():
+    """Outside, a line each that says no more; the start lines come with the first call inside."""
+    outside, server = two(repos=("example/shop",))
+    outside.place = OTHER
+    server.start(wc_mcp.Client("claude-code", "2.1.358", "2025-11-25"))
+    assert refusal(server) == REFUSED
+    server.end()
+    for folder in (SHOP_WIKI, TILL_WIKI):
+        assert logged_in(outside, folder) == [OUTSIDE_START, outside_call("wiki_info")]
+    outside.place = SHOP
+    served(server, "wiki_info", {"wiki": "till-wiki"})
+    server.end()
+    assert [r["event"] for r in logged_in(outside, SHOP_WIKI)[2:]] == ["start", "end"]
+    assert [r["event"] for r in logged_in(outside, TILL_WIKI)[2:]] == ["start", "call", "end"]
+
+
+@pytest.mark.checks("wc-mcp/two-log-start-fails")
+def test_two_start_fails_in_one():
+    """The other's start line is written, and only its end line."""
+    outside, server = two()
+    working = outside.wiki[SHOP_WIKI]
+    outside.wiki[SHOP_WIKI] = None  # no Source: an unexpected error
+    server.start(wc_mcp.Client("claude-code", "", ""))
+    outside.wiki[SHOP_WIKI] = working
+    served(server, "wiki_info", {"wiki": "shop-wiki"})
+    server.end()
+    assert [r["event"] for r in logged_in(outside, SHOP_WIKI)] == ["call"]
+    assert [r["event"] for r in logged_in(outside, TILL_WIKI)] == ["start", "end"]
+
+
+@pytest.mark.checks("wc-mcp/two-internal")
+def test_two_internal():
+    outside, server = two()
+    outside.wiki[TILL_WIKI] = None
+    assert refusal(server) == INTERNAL.replace("KeyError", "AttributeError")
+    assert [r["outcome"] for r in outside.records] == ["error", "error"]
+
+
+CONFIGURE = "run /plugin configure"
+
+
+@pytest.mark.parametrize("wiki,repos,want", [
+    p("configure-no-wiki", None, (), f"wiki-context has no wiki: its registration needs --wiki <folder>; {CONFIGURE}"),
+    p("configure-no-repo", FOLDER, ("",), f"wiki-context's --repo names no repository; {CONFIGURE}"),
+    p("configure-no-folder", wc_git.NO_FOLDER, (), GONE.replace(AGAIN, CONFIGURE)),
+    p("configure-not-clone", wc_git.NOT_CLONE, (), NOT_A_CLONE.replace(AGAIN, CONFIGURE)),
+    p("configure-not-top", wc_git.NOT_TOP, (),
+      f"the wiki folder in wiki-context's registration is inside a git clone; {CONFIGURE} with the clone's top folder"),
+])
+def test_configure(wiki, repos, want):
+    """A plugin's user is sent to its settings."""
+    outside = Outside(wiki=ToolError("x", wiki or ""))
+    server = outside.server(wiki=wiki and FOLDER, repos=repos, again=CONFIGURE)
+    assert refusal(server) == want
+
+
+@pytest.mark.checks("wc-mcp/configure-fault")
+def test_configure_fault():
+    server = Outside().server(wikis=("/v/a", "/w/a"), again=CONFIGURE)
+    assert refusal(server).endswith(f"rename one of the folders; {CONFIGURE}")
+
+
+@pytest.mark.checks("wc-mcp/two-log-folders")
+def test_two_log_folders(tmp_path):
+    """real_world: each wiki's lines go to the log of its name."""
+    env = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    world = wc_serve.real_world(wc_serve.Setup((SHOP_WIKI, TILL_WIKI)), env, str(tmp_path), print)
+    for folder in (SHOP_WIKI, TILL_WIKI):
+        assert world.append(folder, "calls.jsonl", {"in": folder}, 0.0) == ""
+        log = tmp_path / ".cache/wiki-context" / folder.rpartition("/")[2] / "calls.jsonl"
+        assert json.loads(log.read_text(encoding="ascii")) == {"in": folder}

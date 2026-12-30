@@ -433,6 +433,35 @@ def test_context_first_block_cut():
     assert text[-3] == "| " + "p" * 199 and text[2].startswith("component: Big")
 
 
+@pytest.mark.parametrize("share,room,hits", [
+    p("share-one", 1, 12000, 8), p("share-two", 2, 12000, 8), p("share-three", 3, 8000, 5),
+    p("share-eight", 8, 3000, 2), p("share-hundred", 100, 240, 1),
+])
+def test_shares(share, room, hits):
+    assert (wc_render.context_room(share), wc_render.hits_most(share)) == (room, hits)
+
+
+@pytest.mark.checks("wiki-context/share-of-a-context")
+def test_context_share():
+    """A third of a call: whole blocks within its room, the rest named."""
+    source = local_wiki({"wiki/a.md": wide("A", "src"), "wiki/b.md": wide("B", "src/x"), **topics(9, "invoice\n")})
+    third = wc_queries.Ctx(source, source.config, share=3)
+    result = ok(wc_queries.context_for_files(third, ["src/x/y.py"]))
+    assert (result.pages, result.cut) == (("wiki/b.md",), True)
+    assert 3 * len(result.text) + 2 <= 24000 and result.text.endswith("left out: wiki/a.md; read them with read_page\n")
+    found = ok(wc_queries.search_wiki(third, "invoice"))
+    assert (len(found.pages), found.cut) == (5, True) and "\u2026 4 more pages match\n" in found.text
+
+
+@pytest.mark.checks("wiki-context/share-always-shown")
+def test_context_share_always_shown():
+    """However small the room, the block's first line and what was left are said."""
+    source = local_wiki({"wiki/a.md": wide("A", "src")})
+    result = ok(wc_queries.context_for_files(wc_queries.Ctx(source, source.config, share=1000), ["src/x.py"]))
+    assert result.text.splitlines()[2:] == ["component: A (wiki/a.md), matches src",
+                                            "\u2026 41 more lines: read_page wiki/a.md"]
+
+
 @pytest.mark.checks("wiki-context/cap-40-section-lines")
 def test_section_lines():
     source = local_wiki({"wiki/a.md": wide("A", "src", n=45, width=10), "wiki/b.md": wide("B", "lib", n=40, width=10)})

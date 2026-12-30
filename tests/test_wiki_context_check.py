@@ -28,9 +28,10 @@ import wc_queries
 import wiki_context
 
 USAGE = """\
-usage: wiki_context.py serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
-       wiki_context.py setup --wiki <folder> --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
-       wiki_context.py check --wiki <folder> [--ref <ref>]
+usage: wiki_context.py serve [--wiki <folder>]... [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
+       wiki_context.py serve --wikis <folder>,... --repos <owner/name>,...
+       wiki_context.py setup --wiki <folder>... --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
+       wiki_context.py check --wiki <folder>... [--ref <ref>]
        wiki_context.py log-summary [--wiki <folder>] [--since <YYYY-MM-DD>] [--by-branch]
 """
 
@@ -141,6 +142,21 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     assert not said or lines[1].startswith("wiki-context: git said: ") and len(lines[1]) > 24, r
 
 
+@pytest.mark.checks("wiki-context/check-two")
+def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
+    """A report for each, then the registrations once; one that can't be read
+    is said on stderr and makes the exit code 1; without any, no registrations."""
+    first, second, missing = posix(built_wiki.path), posix(wiki_copy.path), posix(tmp_path / "missing")
+    alone = check("--wiki", second).out.decode()
+    r = check("--wiki", first, "--wiki", second, "--wiki", first)
+    assert (r.rc, r.err) == (0, b""), r
+    assert r.out.decode() == alone.replace(second, first).replace("registrations: none\n", "\n") + alone
+    r = check("--wiki", missing, "--wiki", second)
+    assert (r.rc, r.out.decode(), r.err.decode()) == (1, alone, f"wiki-context: {missing} is not a folder\n")
+    r = check("--wiki", missing, "--wiki", missing + "-too")
+    assert (r.rc, r.out, r.err.count(b"is not a folder\n")) == (1, b"", 2)
+
+
 @pytest.mark.parametrize("argv", [
     p("usage-none", []),
     p("usage-setup", ["setup"]),
@@ -148,7 +164,7 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-no-wiki", ["check"]),
     p("usage-ref-only", ["check", "--ref", "main"]),
     p("usage-missing-value", ["check", "--wiki"]),
-    p("usage-repeated", ["check", "--wiki", "a", "--wiki", "b"]),
+    p("usage-repeated", ["check", "--wiki", "a", "--ref", "b", "--ref", "c"]),
     p("usage-unknown-option", ["check", "--wiki", "a", "--repo", "b"]),
     p("usage-joined-option", ["check", "--wiki=a"]),
     p("usage-operand", ["check", "--wiki", "a", "extra"]),
@@ -164,6 +180,11 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-serve-repeated", ["serve", "--cite-key", "a", "--cite-key", "b"]),
     p("usage-serve-empty-repo", ["serve", "--repo", "a", "--repo", ""]),
     p("usage-serve-missing-value", ["serve", "--repo"]),
+    p("usage-serve-wikis-repeated", ["serve", "--wikis", "a", "--wikis", "b"]),
+    p("usage-serve-repos-missing-value", ["serve", "--wikis", "a", "--repos"]),
+    p("usage-check-wikis", ["check", "--wikis", "a"]),
+    p("usage-setup-repos", ["setup", "--wiki", "a", "--repos", "b"]),
+    p("usage-log-summary-wikis", ["log-summary", "--wiki", "a", "--wiki", "b"]),
     p("usage-serve-since", ["serve", "--since", "2026-12-01"]),
     p("usage-flag-value", ["log-summary", "--by-branch", "yes"]),
     p("usage-flag-repeated", ["log-summary", "--by-branch", "--by-branch"]),
