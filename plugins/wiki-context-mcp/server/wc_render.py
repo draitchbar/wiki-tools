@@ -91,7 +91,7 @@ class SectionText:
 class ComponentBlock:
     title: str
     path: str
-    match: str  # the `paths` item that matched
+    match: str  # the `paths` item that matched, with its repository if it names one
     folded: bool  # matched only with case folded
     sections: tuple[SectionText, ...]
     decisions: tuple[DecisionLine, ...]  # all of them, in order
@@ -103,6 +103,8 @@ class Mention:
     path: str
     slug: str | None  # the section holding the first match in the body
     lines: tuple[Line, ...]  # every match
+    files: int  # how many of the call's files it names
+    standing: Standing | None  # a decision's
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ class Hit:
     type: str
     standing: Standing | None  # a decision's
     summary: str
-    lines: tuple[Line, ...]  # body lines holding a word, the first SEARCH_LINES at least
+    lines: tuple[Line, ...]  # body lines holding a word or a ticket key, those to show first
 
 
 @dataclass(frozen=True)
@@ -324,7 +326,8 @@ def _component_block(block: ComponentBlock) -> _Block:
 def _mention_block(mention: Mention) -> _Block:
     page = _anchored(mention.path, mention.slug)
     shown = _anchored(mention.path, None if mention.slug is None else field(mention.slug))
-    return _Block(page, mention.path, (one_line(f"mentioned in: {field(mention.title)} ({shown})"),
+    standing = f" {mark(mention.standing)}" if mention.standing else ""
+    return _Block(page, mention.path, (one_line(f"mentioned in: {field(mention.title)} ({shown}){standing}"),
                                        *_numbered(mention.lines, TIER2_LINES)))
 
 
@@ -382,13 +385,14 @@ def _hit_lines(rank: int, hit: Hit) -> list[str]:
             *_numbered(hit.lines, SEARCH_LINES)]
 
 
-def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit], int],
+def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit], int, Sequence[str]],
            unused: Sequence[str] = ()) -> ToolResult:
-    """found: the best pages in rank order, and how many scored;
-    unused: not_used's line."""
-    hits, total = found
+    """found: the best pages in rank order, how many scored, and
+    the query's ticket keys no page has; unused: not_used's line."""
+    hits, total, missing = found
     more = total - len(hits)
     lines = [first_line(config, commit), *unused, f"search: {query}",
+             *([f"no page has {listed(missing)}"] if missing else []),
              *(ln for rank, hit in enumerate(hits, 1) for ln in _hit_lines(rank, hit)),
              *(["\u2026 1 more page matches" if more == 1 else f"\u2026 {more} more pages match"] if more > 0 else []), *([] if hits else ["no page matches"])]
     pages = tuple(hit.path for hit in hits)

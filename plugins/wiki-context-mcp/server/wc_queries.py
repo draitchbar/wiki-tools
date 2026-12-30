@@ -15,13 +15,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from bisect import bisect_right
 from dataclasses import dataclass, replace
-from itertools import accumulate
 from typing import TYPE_CHECKING, Literal
 
 import wc_names
 import wc_render
+import wc_search
 from wc_names import Names
 from wc_pages import (
     DRIVE,
@@ -32,6 +31,7 @@ from wc_pages import (
     Commit,
     Config,
     Page,
+    PathItem,
     Section,
     Snapshot,
     Source,
@@ -40,6 +40,7 @@ from wc_pages import (
     link_target,
     normal_path,
     one_line,
+    path_item,
     refusal_reason,
     refused,
     resolver,
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 COMPONENT, DECISION = wc_names.KINDS
 PATHS, EXPLAINS, SUPERSEDES, STATUS, STATUS_AS_OF = wc_names.KEYS
 REJECTED, SUPERSEDED = "rejected", "superseded"  # `status` values; without an ontology.md any other is current
+STATUS_ORDER = (wc_render.CURRENT, wc_render.OWN, wc_render.UNKNOWN, wc_render.SUPERSEDED, wc_render.REJECTED)
 COMPONENT_SECTIONS = ("Decisions", "Conventions", "Pitfalls")
 
 PATHS_MOST = 20
@@ -71,9 +73,6 @@ OUTSIDE_ROOTS = "outside the project roots"
 
 GONE_NOTES = {NOT_IN_CLONE: "commit not in this clone", NOT_IN_HISTORY: "commit not in the history of {ref}"}
 
-_TICKET = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]+-[0-9]+(?![\w-])")
-_WORD = re.compile(r"\w+")
-
 
 @dataclass(frozen=True)
 class Ctx:
@@ -82,6 +81,7 @@ class Ctx:
     roots: tuple[str, ...] = ()  # the session's project folders, absolute
     share: int = 1  # how many wikis answer the call
     keyed: bool = False  # whether the server has several wikis
+    is_here: Callable[[str], bool] = lambda _: False  # whether a repository's name is the session's; none is known
 
 
 @dataclass(frozen=True)
@@ -199,9 +199,8 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
              if kind(wiki.pages[path]) == DECISION]
     lines = [wc_render.DecisionLine(standing(wiki, page), page.title, value(page, STATUS_AS_OF), page.path)
              for page in sorted(found, key=lambda p: (p.title, p.path))]
-    rank = (wc_render.CURRENT, wc_render.OWN, wc_render.UNKNOWN, wc_render.SUPERSEDED, wc_render.REJECTED)
     newest_first = sorted(lines, key=lambda d: d.as_of, reverse=True)
-    return tuple(sorted(newest_first, key=lambda d: rank.index(d.standing.status)))
+    return tuple(sorted(newest_first, key=lambda d: STATUS_ORDER.index(d.standing.status)))
 
 
 # --- context_for_files ------------------------------------------------------------------
@@ -236,30 +235,35 @@ def _files(roots: Sequence[str], paths: Sequence[str]) -> tuple[str, ...] | Tool
     return refused or tuple(dict.fromkeys(f for f in found if isinstance(f, str)))
 
 
-def prefixes(page: Page) -> tuple[str, ...]:
-    """A component's `paths` items, normalised; a refused one is left out."""
-    return tuple(q for item in values(page, PATHS) if isinstance(q := normal_path(item), str))
+def prefixes(page: Page) -> tuple[PathItem, ...]:
+    """A component's `paths` items, their paths normalised; a refused one is left out."""
+    return tuple(replace(item, path=q) for item in map(path_item, values(page, PATHS))
+                 if isinstance(q := normal_path(item.path), str))
 
 
 def _under(prefix: str, file: str) -> bool:
     return file == prefix or file.startswith(prefix + "/")
 
 
-def _longest(items: Iterable[str], files: Sequence[str], fold: Callable[[str], str]) -> str:
-    """The longest of a component's items that one of the files is at or under."""
-    return max((q for q in items if any(_under(fold(q), fold(f)) for f in files)), key=len, default="")
+def _longest(items: Iterable[PathItem], files: Sequence[str], fold: Callable[[str], str]) -> PathItem | None:
+    """Of a component's items that one of the files is at or under, the one with the longest path."""
+    return max((q for q in items if any(_under(fold(q.path), fold(f)) for f in files)),
+               key=lambda q: len(q.path), default=None)
 
 
-def _tier1(wiki: Wiki, files: Sequence[str]) -> list[tuple[Page, str, bool]]:
+def _tier1(wiki: Wiki, files: Sequence[str], is_here: Callable[[str], bool]) -> list[tuple[Page, str, bool]]:
     """(component, its matching item, case folded?): exact matches, then
     case-folded ones for the files no component matches exactly; in each,
-    the longest item first, then by path."""
-    components = [(page, prefixes(page)) for page in wiki.ordered() if kind(page) == COMPONENT]
+    the longest item first, then by path. An item in another repository
+    than the session's doesn't count."""
+    components = [(page, [q for q in prefixes(page) if not q.repository or is_here(q.repository)])
+                  for page in wiki.ordered() if kind(page) == COMPONENT]
     exact = [(page, q, False) for page, items in components if (q := _longest(items, files, str))]
-    unmatched = [f for f in files if not any(_under(q, f) for _, items in components for q in items)]
+    unmatched = [f for f in files if not any(_under(q.path, f) for _, items in components for q in items)]
     folded = [(page, q, True) for page, items in components
               if not _longest(items, files, str) and (q := _longest(items, unmatched, str.casefold))]
-    return [*sorted(exact, key=lambda m: -len(m[1])), *sorted(folded, key=lambda m: -len(m[1]))]
+    ranked = (*sorted(exact, key=lambda m: -len(m[1].path)), *sorted(folded, key=lambda m: -len(m[1].path)))
+    return [(page, q.written if q.repository else q.path, fold) for page, q, fold in ranked]
 
 
 def _below_heading(page: Page, section: Section) -> tuple[str, ...]:
@@ -284,7 +288,7 @@ def _path_token(files: Sequence[str]) -> re.Pattern[str]:
     return re.compile(r"(?<![\w./-])(?:" + "|".join(map(re.escape, files)) + r")(?![\w/-]|\.\w)")
 
 
-def _mention(page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
+def _mention(wiki: Wiki, page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
     """Where a page names one of the files: body lines, and its frontmatter's
     lines when a `sources` item does."""
     cited = any(token.search(item) for item in page.sources)
@@ -294,7 +298,16 @@ def _mention(page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
                   if (m := token.search(ln)))
     first = next((n for n, *_ in lines if n >= page.body_start), 0)
     inner = [s.slug for s in page.sections if s.start <= first <= s.end]
-    return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines) if cited or lines else None
+    named = {file for text in (*page.sources, *body) for file in token.findall(text)}
+    return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines, len(named),
+                             standing(wiki, page) if kind(page) == DECISION else None) if named else None
+
+
+def _mention_rank(mention: wc_render.Mention) -> tuple[int, int]:
+    """Decisions first, by status; then the page naming more of the files.
+    Not by matching lines: logs and indexes would win."""
+    status = STATUS_ORDER.index(mention.standing.status) if mention.standing else len(STATUS_ORDER)
+    return status, -mention.files
 
 
 def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> ToolResult | ToolError:
@@ -305,78 +318,44 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
     if isinstance(files, ToolError):
         return files
     # Only the first CONTEXT_PAGES blocks can be shown: the rest are named, so not filled.
-    matches = _tier1(wiki, files)
+    matches = _tier1(wiki, files, ctx.is_here)
     components = (*(_component(wiki, *match) for match in matches[:wc_render.CONTEXT_PAGES]),
                   *(wc_render.ComponentBlock(page.title, page.path, match, folded, (), ())
                     for page, match, folded in matches[wc_render.CONTEXT_PAGES:]))
     listed = {c.path for c in components} | {d.path for c in components for d in c.decisions}
     token = _path_token(files)
-    mentions = tuple(m for page in wiki.ordered() if page.path not in listed and (m := _mention(page, token)))
+    found = (_mention(wiki, page, token) for page in wiki.ordered() if page.path not in listed)
+    mentions = tuple(sorted(filter(None, found), key=_mention_rank))
     view = wc_render.ContextView(files, components, mentions, wiki.not_used())
     return wc_render.context(ctx.config, wiki.snapshot.commit, view, ctx.share)
 
 
 # --- search_wiki ----------------------------------------------------------------------------
 
-def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text.casefold()))
-
-
-def _whole_word(key: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])")
-
-
-def _word_span(line: str, words: set[str]) -> tuple[int, int] | None:
-    """Where the first of the words stands in line as written; None without
-    one. They are compared case folded, which can lengthen a character."""
-    folded = line.casefold()
-    span = next((m.span() for m in _WORD.finditer(folded) if m.group() in words), None)
-    if span is None or len(folded) == len(line):
-        return span
-    ends = list(accumulate(len(char.casefold()) for char in line))
-    return bisect_right(ends, span[0]), bisect_right(ends, span[1] - 1) + 1
-
-
-def _holding(page: Page, words: set[str]) -> tuple[wc_render.Line, ...]:
-    """(1-based line, text, the first word's span) of each body line holding one of the words."""
-    body = enumerate(page.lines[page.body_start - 1:], page.body_start)
-    return tuple((n, ln, span) for n, ln in body if (span := _word_span(ln, words)))
-
-
-def score(page: Page, query: str) -> int:
-    """Additive: title or alias 100, a ticket key 60 each, all words in the
-    title 50, each word in the title or an alias 20, in `paths` 15, 2 per
-    body line holding a word (at most 10)."""
-    words = _words(query)
-    title = _words(page.title)
-    named = title | {word for alias in page.aliases for word in _words(alias)}
-    in_paths = {word for item in values(page, PATHS) for word in _words(item)}
-    text = "\n".join(page.lines)
-    keys = sum(1 for key in dict.fromkeys(_TICKET.findall(query)) if _whole_word(key).search(text))
-    exact = any(name.strip().casefold() == query.strip().casefold() for name in (page.title, *page.aliases))
-    return (100 * exact + 60 * keys + 50 * bool(words and words <= title) + 20 * len(words & named)
-            + 15 * len(words & in_paths) + min(10, 2 * len(_holding(page, words))))
-
-
-def _hit(wiki: Wiki, page: Page, query: str) -> wc_render.Hit:
+def _hit(wiki: Wiki, page: Page, query: wc_search.Query) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
+    lines = wc_search.holding(page, query.words, query.keys)
+    if len(lines) > wc_render.SEARCH_LINES:
+        lines = tuple(sorted(lines, key=lambda line: not wc_search.held(line[1], query.keys)))
     return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,
-                         summary, _holding(page, _words(query)))
+                         summary, lines)
 
 
 def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | ToolError:
     wiki = _open(ctx, at)
     if isinstance(wiki, ToolError):
         return wiki
-    asked = query.strip()
-    if not asked:
+    if not query.strip():
         return ToolError(E_NO_QUERY)
     if len(query) > QUERY_CHARS:
         return ToolError(E_QUERY_LONG.format(n=len(query)))
-    scored = [(score(page, asked), page) for page in wiki.ordered()]
-    ranked = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])
-    best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.hits_most(ctx.share)]]
-    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)), wiki.not_used())
+    q = wc_search.asked(query.strip())
+    holders = [(page, wc_search.page_keys(page, q.keys)) for page in wiki.ordered()]
+    missing = [key for key in q.keys if not any(key in held for _, held in holders)]
+    scored = [(len(held), wc_search.score(page, q, held), page) for page, held in holders]
+    ranked = sorted((found for found in scored if found[1]), key=lambda found: (-found[0], -found[1]))
+    best = [_hit(wiki, page, q) for _, _, page in ranked[:wc_render.hits_most(ctx.share)]]
+    return wc_render.search(ctx.config, wiki.snapshot.commit, q.text, (best, len(ranked), missing), wiki.not_used())
 
 
 # --- read_page, verify, drift ---------------------------------------------------------------
@@ -483,10 +462,13 @@ def _page_view(ctx: Ctx, wiki: Wiki, cited: tuple[Page, Section | None], drift: 
     text = _span(page, section) if section else page.lines[page.body_start - 1:]
     marked = wiki.names is not None and kind(page) == DECISION
     every = marked or (wiki.names is not None and not wiki.names.not_used)
-    statuses = values(page, STATUS)
+    statuses, held = values(page, STATUS), standing(wiki, page)
+    word = held.word if held.status == wc_render.OWN else held.status  # the mark's
+    if marked and {*map(wc_names.folded, statuses)} == {wc_names.folded(word)}:
+        statuses = ()  # they only repeat it
     return wc_render.PageView(
         path=page.path, title=page.title, type=page.type, statuses=statuses if every else statuses[:1],
-        as_of=value(page, STATUS_AS_OF), standing=standing(wiki, page), marked=marked, relations=_relations(wiki, page),
+        as_of=value(page, STATUS_AS_OF), standing=held, marked=marked, relations=_relations(wiki, page),
         changed=ctx.source.last_changed(wiki.snapshot.commit.sha, page.path), sources=page.sources,
         sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text),
         not_used=drift.not_used if drift else wiki.not_used())

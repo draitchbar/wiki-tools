@@ -552,6 +552,27 @@ def test_outside(repos, place, want):
     assert outside.count("head") == outside.count("wiki") == 0
 
 
+@pytest.mark.parametrize("repos,place,client,want", [
+    p("item-origin", (), SHOP, "claude-code", ["Owner", "Name"]),
+    p("item-with-repo", ("example/shop",), SHOP, "claude-code", ["Owner", "Name"]),
+    p("item-folder", (), wc_repo.Place("/srv/Shop", "Shop", ()), "claude-code", ["Owner", "Name"]),
+    p("item-fork", (), wc_repo.Place("/srv/shop", "shop", ("git.example.com", "fork", "shop")), "claude-code", ["Name"]),
+    p("item-other-repository", (), OTHER, "claude-code", []),
+    p("item-no-repository", (), None, "claude-code", []),
+    p("item-source-client", (), SHOP, "wiki-context-source", []),
+])
+def test_repository_items(repos, place, client, want):
+    """A `paths` item that names a repository counts there, compared as --repo is."""
+    text = {"Owner": "Example/Shop: src", "Name": "shop: src", "Till": "example/till: src"}
+    tree = tuple((REGULAR, "blob", f"wiki/{n}.md", component(title, [item], f"# {title}\n"))
+                 for n, (title, item) in enumerate(text.items()))
+    wiki = FakeSource({C1: FakeCommit("2026-03-01", (), tree)}, {"HEAD": C1}, [], wc_pages.Config(folder=FOLDER))
+    server = Outside(place=place, wiki=wiki).server(repos=repos)
+    server.start(wc_mcp.Client(client, "1", "2025-11-25"))
+    said = served(server, "context_for_files", {"paths": ["src/a.py"]}).splitlines()
+    assert [line.split()[1] for line in said if line.startswith("component:")] == want
+
+
 @pytest.mark.checks("wc-mcp/repo-matches-later")
 def test_repo_matches_later():
     """A refusal isn't remembered, a match is; the session's start line comes
