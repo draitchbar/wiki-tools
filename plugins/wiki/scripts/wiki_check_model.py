@@ -206,8 +206,8 @@ def plugin_enabled(settings: str) -> Finding:
 
 
 def marketplace(settings: str) -> list[Finding]:
-    """Without the template's marketplace entry, Claude Code on a machine
-    without the marketplace can't find the plugin from the wiki."""
+    """Without the template's marketplace entry, a machine without the
+    marketplace can't find the plugin from the wiki."""
     try:
         data = json.loads(settings)
     except ValueError:
@@ -216,8 +216,8 @@ def marketplace(settings: str) -> list[Finding]:
     if isinstance(known, dict) and "wiki-tools" in known:
         return []
     return [Finding(
-        "INFO", "`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so Claude Code on a machine "
-        "that hasn't added the marketplace can't find the plugin from the wiki (Copilot CLI ignores the entry); add "
+        "INFO", "`.claude/settings.json` has no `extraKnownMarketplaces.wiki-tools`, so a machine that hasn't "
+        "added the marketplace can't find the plugin from the wiki, in Claude Code or Copilot CLI; add "
         f"`\"extraKnownMarketplaces\": {json.dumps(MARKETPLACE)}` at its top level, as the settings template has it, "
         "and commit it (you, not Claude)")]
 
