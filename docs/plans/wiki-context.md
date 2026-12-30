@@ -88,7 +88,7 @@ Built (phase 2). What a user does: [`wiki-context`](../wiki-context.md).
 - **Registration**, server key fixed as `wiki-context` (the agent's tool list needs known names; review minor 5).
   - **Claude Code:** `claude plugin install wiki-context-mcp@wiki-tools --config …`, user scope recommended: `repos` keeps the server quiet elsewhere and worktrees are covered. The design said a plugin couldn't carry the server (one `command` per system, a path per machine): wrong for Claude Code, whose `userConfig` supplies the interpreter and the paths.
   - **Copilot CLI:** fills in no plugin settings, so `setup` prints `copilot plugin install` (skills and agent) and `copilot mcp add` with the server command (`py -3` or `python3`, else the absolute path; quoted so PowerShell, cmd and Git Bash read it alike). `--` is quoted on Windows.
-  - `setup`, `check` and `log-summary` are the user's, in a terminal. `check` also reads the plugin's settings and warns when Claude Code starts the server twice.
+  - `setup`, `check` and `log-summary` are the user's, in a terminal. `check` also reads the plugin's settings and warns when Claude Code has the server twice.
   - Cost accepted: Copilot's registration points into a clone of wiki-tools; `check` reports a stale one. A `--ref`, a `--cite-key` or a comma in a path needs registering by hand in Claude Code.
 - **Several wikis** are one server, not one per wiki: the agent's guarantee is a fixed list of tool names.
 - **Skills** (model-invocable): `wiki-context` asks before code is changed, hands a question over several pages to the agent, and ends with "wiki pages used:"; `wiki-review` comments only where a page applies to a changed line. In another wiki's session both say to answer the user and save and cite nothing.

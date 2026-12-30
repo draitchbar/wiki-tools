@@ -53,7 +53,7 @@ On Windows it refuses a value or a path that PowerShell, cmd and Git Bash don't 
 
 A registration made with `claude mcp add` or `copilot mcp add` keeps working.
 
-- **Claude Code:** install the plugin, then `claude mcp remove --scope user wiki-context` (`--scope local`, in that folder, for a one-folder registration). Until then the server runs twice; `check` says so. Permission rules for `mcp__wiki-context__*` need the plugin's tool names ([below](#what-a-session-gets)).
+- **Claude Code:** install the plugin, then `claude mcp remove --scope user wiki-context` (`--scope local`, in that folder, for a one-folder registration). Until then the server runs twice; `check` says so when the plugin itself is in order. Permission rules for `mcp__wiki-context__*` need the plugin's tool names ([below](#what-a-session-gets)).
 - **Copilot CLI:** keep the registration, and install the plugin to get the skills and the agent.
 
 The log stays where it was.
@@ -129,7 +129,7 @@ registrations: 3
   Claude Code (plugin, user): ok
   Claude Code (user): ok
   Copilot CLI (user): stale: C:/old/wiki_context.py is not there; run setup again
-  Claude Code starts the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`
+  Claude Code has the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`
 ```
 
 - Repeat `--wiki` to check several.
@@ -153,7 +153,7 @@ registrations: 3
 
   The log folder (`~/.cache/wiki-context/`, or the folder `WIKI_CONTEXT_LOG` names) stays until you delete it.
 
-## Register it by hand
+## By hand
 
 The plugin has no setting for `--ref` or `--cite-key`, and can't take a path with a comma. For those, register the server yourself with the command after `"--"` in `setup`'s Copilot line:
 

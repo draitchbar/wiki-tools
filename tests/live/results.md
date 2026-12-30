@@ -740,7 +740,7 @@ Made-up wikis and code repository, temporary profiles or a configuration for tha
 |---|---|---|
 | Spike, throwaway plugins | what each client does with a plugin's server, settings, skill and agent | in `docs/dev/clients.md`, "The `wiki-context-mcp` plugin" |
 | L1 | `setup`'s printed Claude Code lines in PowerShell 7, two wikis, one folder with a space | **Passed:** installed, both saved, `claude mcp list` Connected, `check`: `Claude Code (plugin, user): ok`. The install says "1 userConfig option not yet set": `python`, whose default is used |
-| L2 | a `claude mcp add` registration beside it; then a wiki folder moved | **Passed:** the "starts the server twice" line; `stale: <folder> is not there; run /plugin configure` |
+| L2 | a `claude mcp add` registration beside it; then a wiki folder moved | **Passed:** the line about the server being there twice; `stale: <folder> is not there; run /plugin configure` |
 | L3 | `claude plugin install … --config` again over the install | the new values are saved |
 | L4 | Copilot, `setup`'s `gh copilot` lines | **Passed:** plugin installed (2 skills), `mcp get wiki-context` says `Source: User`, `check`: `Copilot CLI (user): ok` |
 | L5, Claude Code | a question that needs two wikis, the plugin's own server | **Passed:** `wiki-researcher` answered, valid citations from both, each wiki's commit pinned. Asked for a risky edit, it called `context_for_files` and `read_page` unprompted and used both |
