@@ -31,17 +31,17 @@ _SHOWN_MAX = 300  # characters of gh's message
 
 _THREADS_READ = """{totalCount pageInfo{hasNextPage endCursor}
   nodes{isResolved isOutdated resolutionReason path diffSide resolvedBy{login}
-   comments(first:50){totalCount nodes{body publishedAt lastEditedAt originalCommit{oid} originalLine originalStartLine
+   comments(first:50){totalCount nodes{body originalCommit{oid} originalLine originalStartLine
      pullRequestReview{state} author{login __typename}}}}}
 }}}
 """
 PULL = """\
 query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
- number title body lastEditedAt mergedAt baseRefName headRefName headRefOid author{login __typename}
+ number title body mergedAt baseRefName headRefName headRefOid author{login __typename}
  closingIssuesReferences(first:10){totalCount nodes{number}}
  files(first:100){totalCount nodes{path changeType}}
- reviews(last:50){totalCount nodes{state body submittedAt lastEditedAt author{login __typename}}}
- comments(last:50){totalCount nodes{body createdAt lastEditedAt author{login __typename}}}
+ reviews(last:50){totalCount nodes{state body author{login __typename}}}
+ comments(last:50){totalCount nodes{body author{login __typename}}}
  reviewThreads(first:100)""" + _THREADS_READ
 THREADS = """\
 query($o:String!,$r:String!,$n:Int!,$a:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
@@ -91,8 +91,8 @@ def _connection(node: Node) -> Node:
 
 
 _AUTHOR = Maybe({"login": str, "__typename": Maybe(str)})
-_SAID = {"body": Maybe(str), "lastEditedAt": Maybe(str), "author": _AUTHOR}
-_LINE_COMMENT = {**_SAID, "publishedAt": Maybe(str), "originalCommit": Maybe({"oid": str}), "originalLine": Maybe(int),
+_SAID = {"body": Maybe(str), "author": _AUTHOR}
+_LINE_COMMENT = {**_SAID, "originalCommit": Maybe({"oid": str}), "originalLine": Maybe(int),
                  "originalStartLine": Maybe(int), "pullRequestReview": Maybe({"state": Maybe(str)})}
 _THREAD = {"isResolved": bool, "isOutdated": bool, "resolutionReason": Maybe(str), "path": str, "diffSide": Maybe(str),
            "resolvedBy": Maybe({"login": str}), "comments": _connection(_LINE_COMMENT)}
@@ -103,8 +103,8 @@ _PULL_FORM = {"pullRequest": Maybe({
     **_SAID, "number": int, "title": str, "mergedAt": Maybe(str), "baseRefName": str, "headRefName": Maybe(str),
     "headRefOid": str, "closingIssuesReferences": Maybe(_connection({"number": int})),
     "files": Maybe(_connection({"path": str})),
-    "reviews": Maybe(_connection({**_SAID, "state": Maybe(str), "submittedAt": Maybe(str)})),
-    "comments": Maybe(_connection({**_SAID, "createdAt": Maybe(str)})),
+    "reviews": Maybe(_connection({**_SAID, "state": Maybe(str)})),
+    "comments": Maybe(_connection(_SAID)),
     "reviewThreads": Maybe(_THREADS)})}
 _BLOB = Maybe({"text": Maybe(str), "isTruncated": Maybe(bool)})
 _LIST_FORM = {"pullRequests": {

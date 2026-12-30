@@ -9,7 +9,6 @@ parameters:
   - repo (required): the code repository on github.com, as owner/name; one repository per instance
   - gh_user (required): the gh account that can read the repository's pull requests and contents, or several as alternatives (one per machine or person; the first that gh has a token for is used; the user runs `! gh auth status` to list them; no need to switch accounts, the wrapper names it per call)
   - team (required): GitHub logins, one item each; only pull requests written by one of them are listed or fetched; a bot or app login (name[bot]) may be listed, so a coding agent's own pull requests can be included
-  - merged_before (required): the hold-out, YYYY-MM-DD in UTC; nothing merged on or after that day is listed or fetched, and no text written or edited on or after it is printed; the value none lifts it
   - backfill (optional): how many team pull requests the first ingest takes; default 30, at most 100
   - base (optional): one base branch name; only pull requests merged into it count; default the repository's default branch
 state:
@@ -66,33 +65,32 @@ An **item** is one merged pull request (PR) of the instance's `repo`, with its r
 {wiki} run github-prs prs.py <key> resolve <number>
 ```
 
-`<number>` is the PR's number without `#`. The wrapper only reads. It enforces `team`, `base` and the hold-out itself, in `list` and again in `fetch`: a PR it refuses is out of this wiki's reach, so never look for it another way. It prints roles (`author`, `reviewer-1`, `other-1`), never logins.
+`<number>` is the PR's number without `#`. The wrapper only reads. It enforces `team` and `base` itself, in `list` and again in `fetch`: a PR it refuses is out of this wiki's reach, so never look for it another way. It prints roles (`author`, `reviewer-1`, `other-1`), never logins.
 
 **No names.** Pages, the log, the history row, questions and reports name no author, reviewer or commenter, by login or by name, and never say who made a mistake. Free text can still hold a name (`@someone` in a comment, a signature): leave it out.
 
 ## Check
 Run `check`. Report what it prints:
 - the gh account it uses on this machine, the repository, whether it is private or public, its default branch, and `base`;
-- the hold-out date, or that there is none (`none`): ask the user to confirm it before a first ingest, since what is ingested can't be un-learned;
 - how many logins `team` lists: `check` can't tell a misspelt login from one without PRs;
 - a warning that the account can push, if there is one: read-only then rests on the wrapper, which only sends fixed queries. Say so and go on.
 
 When it refuses, stop with nothing changed and show the message. No token for any `gh_user`: the user signs in with `gh auth login` in a terminal. `not available in this session`: a cloud session, where this source can't run; ingest it on the user's machine. If a parameter is wrong, propose the corrected instance file.
 
-At a first ingest, then run `list backfill`: its PRs are the material to report and the starting point to recommend. If it is empty, `team`, `base` or `merged_before` is probably wrong: ask.
+At a first ingest, then run `list backfill`: its PRs are the material to report and the starting point to recommend. If it is empty, `team` or `base` is probably wrong: ask.
 
 ## List new
-Unless **Check** already ran in this ingest, run `check` first: it prints the hold-out date, which every run's report names.
+Unless **Check** already ran in this ingest, run `check` first: it shows whether the repository can be reached from this session.
 
-1. **Backfill,** while `cursor` is empty: `list backfill` prints the newest `backfill` team PRs merged into `base` before the hold-out. Show the user the list and its length before fetching anything (unattended: put the length in the report). The user may take fewer; those left out are skipped deliberately (**Mark ingested**). If an earlier run stopped partway, the same call gives the list again.
-2. **Changes,** once `cursor` is set: `list '<cursor>'`, the value as it stands in the state line, prints every team PR merged at or after it and before the hold-out, oldest first.
+1. **Backfill,** while `cursor` is empty: `list backfill` prints the newest `backfill` team PRs merged into `base`. Show the user the list and its length before fetching anything (unattended: put the length in the report). The user may take fewer; those left out are skipped deliberately (**Mark ingested**). If an earlier run stopped partway, the same call gives the list again, with what was merged since in place of the oldest.
+2. **Changes,** once `cursor` is set: `list '<cursor>'`, the value as it stands in the state line, prints every team PR merged at or after it, oldest first.
 3. In both, drop the numbers this instance's history rows in `raw/sync-log.md` name as handled. The cursor's own PR always comes back and is dropped here.
 4. A filter from the user (PR numbers, dates, words in the title) narrows the list.
 5. **Batches:** oldest merge first, about 10 PRs each, one commit per batch. A first ingest's first batch is done with the user, not unattended.
 
 A line reads `#<n> <merge time> <title>`; every other `@name` in a title than the author's and the team's shows as `@other`, a code word like `@Override` too. The wrapper never prints part of a list: if either form refuses because it reached its page limit (30), run it again with a higher `--max-pages=<n>`.
 
-Nothing listed after the drop is a run with nothing new: leave `cursor` as it is. While the hold-out stands, that is what to expect once the backfill is complete.
+Nothing listed after the drop is a run with nothing new: leave `cursor` as it is.
 
 ## Fetch
 `fetch <number>`, one call per PR, also for a PR that looks trivial or has no reviews: its tickets, follow-ups and a decision in its description count too. It prints one record:
@@ -119,21 +117,19 @@ reviews (2 of 3):
   [reviewer-2, team] APPROVED: ...
 comments (2 of 2):
   [other-1] ...
-withheld: 1 text published or edited on or after 2026-06-01
 ```
 
 - **tickets** are the issues it closes and the ticket keys in its title, branch and description; **refs** every other ticket key, issue or PR its texts mention.
-- **Quoted text:** every line of the description, and every line of another text after its first, starts with `|`, so that a text can't pass for the record's own lines. `\uXXXX` stands for a character that could break or reorder a line.
+- **Quoted text:** every line of the description, and every line of another text after its first, starts with `|`, so that a text can't pass for the record's own lines. `description: -` is an empty one. `\uXXXX` stands for a character that could break or reorder a line.
 - **Masks:** a known login shows as its role, also in a link (`github.com/@<role>`) or before a branch name (`@<role>/branch`): `@team-member` is one on the team list who wrote nothing here, `@other` another without a role, and in the title everyone but the author and the team; any other e-mail address as `<e-mail>`, the name in a trailer such as `Reviewed-by:` as `<name>`.
 - **A thread** is one review comment on a line, with its replies. Its second line is GitHub's flags, which are facts, not an outcome; an unresolved thread says `resolved by -`, a resolver GitHub doesn't name (an app) is `unknown`. `(no text)` is an empty comment.
 - **change near it** compares the commented file as the comment saw it with the file as it was merged, within 10 lines of the comment. `none (file unchanged)` and `none near (the file changed elsewhere)` say that nothing changed there; `not compared (<why>)` that it couldn't tell (`binary or too large` also covers files too repetitive to compare). A merge from the base branch shows as a change too. With `(roughly compared)`, for a long file of many equal lines, blocks may include unchanged lines. A block cut short says so in its header (`@@ … @@ 40 of 200 changed lines`), and `[N more changed lines near it]` counts all that were left out.
 - **Roles:** `bot` marks a bot or app account, `team` a login on the team list, the author's too (`[author, team]`); `ghost` is a deleted account.
-- **`(x of y)`** means that only x of y are shown. For `reviews`, y also counts those that only carry line comments, without a text of their own: a lower x there needs no search. `threads (x of y):` and a thread's `comments (x of y):` stand only where x is lower, also through the hold-out. A long review or comment is cut in the middle, where `[N characters cut]` stands; the description never is.
-- **withheld** counts texts from on or after the hold-out date, `description: withheld` too; `description: -` is an empty one. Don't look for them elsewhere.
+- **`(x of y)`** means that only x of y are shown. For `reviews`, y also counts those that only carry line comments, without a text of their own: a lower x there needs no search. `threads (x of y):` and a thread's `comments (x of y):` stand only where x is lower. A long review or comment is cut in the middle, where `[N characters cut]` stands; the description never is.
 
 **A long record** isn't printed whole: `fetch` prints `full record: <path>` first, then an outline, its header and thread lines without their texts. Read that file to its end with the file-reading tool (Claude Code: Read; Copilot CLI: the file-view tool), in parts if need be, before judging the PR.
 
-If `fetch` refuses, show the message and don't try another route. A refusal that names a rule (no such pull request, not merged, another base, not on the team, held out) is about that PR: leave it out and go on, reporting it. Any other (gh's own error, a rate limit, no access) fails the run: stop there, and leave the cursor before that PR.
+If `fetch` refuses, show the message and don't try another route. A refusal that names a rule (no such pull request, not merged, another base, not on the team) is about that PR: leave it out and go on, reporting it. Any other (gh's own error, a rate limit, no access) fails the run: stop there, and leave the cursor before that PR.
 
 Judge each record by **Evidence**, and write by **Pages**.
 
@@ -178,7 +174,7 @@ If the wiki's data model lacks these types or fields, propose them in the first 
 
 **Which component.** Take the finding's path (a thread's file; without one, the PR's files) and the component whose `paths` has the longest item that is that file or a folder above it. None matches: propose a component with its `paths` to the user; unattended, use the closest existing page and raise a `filing` question. In a wiki without component pages, settle a first set with the user from the first batch's files.
 
-**Still true?** If the wiki also has a `codebase` instance of this repository and `merged_before` is `none`, check each finding against the code at that instance's ref, by its contract, before writing it as current: a later change may have undone it. Then correct it from the code, citing both sources, or drop it, as you drop a follow-up already done. With a hold-out date, don't check: today's code shows what the date holds back.
+**Still true?** If the wiki also has a `codebase` instance of this repository, check each finding against the code at that instance's ref, by its contract, before writing it as current: a later change may have undone it. Then correct it from the code, citing both sources, or drop it, as you drop a follow-up already done.
 
 **The lines.** One line per convention or pitfall, starting with the rule or the trap itself, since a search shows only the start of a long line:
 ```
@@ -208,7 +204,7 @@ Inline, `(GitHub PR <key> #<n>, <path>)`, e.g. `(GitHub PR widgets #412, core/up
 ## Resolve citation
 `resolve <n>` prints the `sources:` line as GitHub has it now. The same number and merge date confirm the PR; a title edited after the merge shows as a difference, and the page keeps the title it cited. Then `fetch <n>` and compare the claim with the record.
 
-`resolve` doesn't check the team list or `base`, but `fetch` does: for a PR by someone who has left `team`, the PR is confirmed and its claims are `source-missing` ("author no longer on the team list"). Both refuse a PR on or after the hold-out date. For an "Open when PR … merged" line, check that the follow-up was agreed there; whether it is still open isn't something the PR can say.
+`resolve` doesn't check the team list or `base`, but `fetch` does: for a PR by someone who has left `team`, the PR is confirmed and its claims are `source-missing` ("author no longer on the team list"). For an "Open when PR … merged" line, check that the follow-up was agreed there; whether it is still open isn't something the PR can say.
 
 ## Caveats
 - **Prerequisite, per machine:** the GitHub CLI (`gh`) on PATH, signed in once with `gh auth login` to an account in `gh_user` that can read the repository's pull requests **and** contents. With a token that reads only pull requests, `check` passes and `fetch` refuses every PR with comments on lines. An organisation may also ask the user to authorise the token for its single sign-on; gh's message says so.
@@ -217,10 +213,10 @@ Inline, `(GitHub PR <key> #<n>, <path>)`, e.g. `(GitHub PR widgets #412, core/up
 - **Not in a cloud session:** GitHub's GraphQL interface is refused there, and `check` says so.
 - **Only github.com:** no GitHub Enterprise Server or `ghe.com`. One repository per instance, with no filter on folders.
 - **The team list applies to new listings only.** A new member's PRs come from the cursor on; earlier ones aren't fetched. Ingest what is pending before a login is removed: afterwards that person's PRs are refused, and those already ingested stay. A misspelt or renamed login gives no PRs and no error: look at the list when a member's PRs are missing.
-- **Changing the team, the hold-out or another parameter:** you draft the instance file, the user installs it. When the hold-out is lifted (`none`), the next run lists everything since the cursor. Finish the backfill first: with a later date or `none`, `list backfill` gives a newer set of PRs. With `none` from the start, finish it in one go, since each newly merged PR pushes out the oldest. Once the cursor is set, raising `backfill` or changing `base` brings in nothing older.
+- **Changing the team or another parameter:** you draft the instance file, the user installs it.
+- **Finish the backfill in one go:** until the cursor is set, each newly merged PR pushes out the oldest. Once the cursor is set, raising `backfill` or changing `base` brings in nothing older.
 - **A renamed default branch:** GitHub keeps the old name on the PRs merged before, so they count only with `base` set to that name.
-- **The hold-out covers this source only.** Codebase research, tickets or chats can still bring in what came later. A title edited later and the resolved flag carry no date, so they pass. A gh command typed outside the wrapper isn't covered by the hold-out.
-- **Read once:** comments added after the ingest are missed, and so are texts the hold-out withheld, once it is lifted.
+- **Read once:** comments added after the ingest are missed.
 - **Line comments only** can show a fix. A review summary or general comment has no commented line, so only its agreements and refusals count.
 - **A fix made only in another file** shows as `none near`, and a file renamed, deleted, binary or very large as `not compared`: such a point is dropped.
 - **Agents write from people's accounts** too, and GitHub doesn't show it: such a comment counts as that person's.

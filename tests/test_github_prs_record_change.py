@@ -313,7 +313,7 @@ def test_longest_file_compared():
                                row("exprs-removed-line", one(diffSide="LEFT"))])
 def test_no_text_needed(p):
     """No blob is read for a thread that can't be compared anyway."""
-    assert record.blob_exprs(p, None) == [] and built(p, {}).threads.items
+    assert record.blob_exprs(p) == [] and built(p, {}).threads.items
 
 
 @pytest.mark.checks("github-prs-change/unanswered-expression")
@@ -329,7 +329,7 @@ def test_each_pair_compared_once(monkeypatch):
     p = pull(reviewThreads=nodes([thread(line_comment(REV, "a", line=50)), thread(line_comment(REV, "b", line=51)),
                                   thread(line_comment(REV, "c", line=50, oid=other))]))
     exprs = [f"{OID}:{PATH}", f"{HEAD}:{PATH}", f"{other}:{PATH}"]
-    assert record.blob_exprs(p, None) == exprs
+    assert record.blob_exprs(p) == exprs
     new = edited((50, ["new"]))
     text = record_view.render(built(p, dict(zip(exprs, (blob(BASE), blob(new), blob("other\n")), strict=True))))
     assert calls == [False] * 2 and text.count("    @@ -50,1 +50,1 @@") == 2

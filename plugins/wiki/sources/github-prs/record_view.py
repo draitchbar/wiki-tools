@@ -68,8 +68,6 @@ def _header(record: Record) -> list[str]:
 
 
 def _description(record: Record) -> list[str]:
-    if record.description is None:
-        return ["description: withheld"]
     return ["description:", *_quoted(record.description, "  ")] if record.description.head else ["description: -"]
 
 
@@ -118,16 +116,11 @@ def _section(name: str, shown: Shown[Said]) -> list[str]:
     return [f"{name} {_of(shown)}:", *(line for s in shown.items for line in _said_lines(s))]
 
 
-def _withheld(record: Record) -> list[str]:
-    texts = "text" if record.withheld == 1 else "texts"
-    return [f"withheld: {record.withheld} {texts} published or edited on or after {record.cutoff}"] * bool(record.withheld)
-
-
 def render(record: Record) -> str:
     """The whole record: lines, each ending in a newline."""
     lines = [*_header(record), *_description(record), *_threads_total(record.threads),
              *(line for n, t in enumerate(record.threads.items, 1) for line in _thread_lines(n, t)),
-             *_section("reviews", record.reviews), *_section("comments", record.comments), *_withheld(record)]
+             *_section("reviews", record.reviews), *_section("comments", record.comments)]
     return "\n".join(lines) + "\n"
 
 
@@ -157,6 +150,5 @@ def brief(record: Record) -> str:
     a change, for a record the caller writes to a file: under BRIEF_MAX
     characters, what is left out named."""
     before = [*_brief_header(record), *_threads_total(record.threads)]
-    after = _withheld(record)
-    room = BRIEF_MAX - 1 - sum(len(line) + 1 for line in before + after)
-    return "\n".join([*before, *_brief_threads(record.threads.items, room), *after]) + "\n"
+    room = BRIEF_MAX - 1 - sum(len(line) + 1 for line in before)
+    return "\n".join([*before, *_brief_threads(record.threads.items, room)]) + "\n"
