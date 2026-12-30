@@ -292,6 +292,67 @@ def test_exact_before_folded():
     assert ok(context(["Src/X/y"], source=source)).pages == ("wiki/c.md", "wiki/b.md")  # both folded: longest first
 
 
+# --- context_for_files: a `paths` item that names its repository ----------------------------
+
+def in_shop(repository):
+    return repository in ("shop", "example/shop")
+
+
+def matched(source, *files, is_here=in_shop):
+    """The component lines of a call from the repository example/shop."""
+    asked = wc_queries.Ctx(source, source.config, is_here=is_here)
+    return [ln for ln in lines(wc_queries.context_for_files(asked, files)) if ln.startswith("component:")]
+
+
+@pytest.mark.parametrize("item,match", [
+    p("repository-name", "shop: src/till", "shop: src/till"),
+    p("repository-owner", "example/shop: src/till", "example/shop: src/till"),
+    p("repository-quoted", '"shop: src/till"', "shop: src/till"),
+    p("repository-as-written", "shop:  .\\src\\till/", "shop:  .\\src\\till/"),
+    p("repository-file", "shop: src/till/a.py", "shop: src/till/a.py"),
+    p("repository-folded-path", "shop: SRC/till", "shop: SRC/till (case-folded match)"),
+    p("repository-plain-item", "./src/till/", "src/till"),
+    p("repository-other", "till: src/till", None),
+    p("repository-other-folder", "shop: src/til", None),
+    p("repository-its-root", "shop: .", None),
+    p("repository-refused-path", "shop: ../src/till", None),
+    p("repository-no-space", "shop:src/till", None),
+])
+def test_repository_item(item, match):
+    source = local_wiki({"wiki/till.md": component("Till", [item], "# Till\n")})
+    assert matched(source, "src/till/a.py") == ([f"component: Till (wiki/till.md), matches {match}"] if match else [])
+
+
+@pytest.mark.checks("wiki-context/repository-unknown")
+def test_repository_unknown():
+    """Where no repository is known only a plain item counts, and nothing says so."""
+    source = local_wiki({"wiki/till.md": component("Till", ["shop: src/till"], "# Till\n"),
+                         "wiki/all.md": component("All", ["shop: src/till", "src"], "# All\n")})
+    assert lines(context(["src/till/a.py"], source=source))[2:] == ["component: All (wiki/all.md), matches src"]
+
+
+@pytest.mark.checks("wiki-context/repository-longest-path")
+def test_repository_longest_path():
+    """The path alone is measured, on a page and between pages; an item in
+    another repository keeps no file from the case-folded pass."""
+    source = local_wiki({
+        "wiki/a.md": component("A", ["example/shop: src", "src/till", "till: src/till/deep"], "# A\n"),
+        "wiki/b.md": component("B", ["shop: src/till/deep"], "# B\n"),
+        "wiki/c.md": component("C", ["till: lib"], "# C\n"),
+        "wiki/d.md": component("D", ["shop: LIB"], "# D\n")})
+    assert matched(source, "src/till/deep/a.py") == [
+        "component: B (wiki/b.md), matches shop: src/till/deep", "component: A (wiki/a.md), matches src/till"]
+    assert matched(source, "lib/a.py") == ["component: D (wiki/d.md), matches shop: LIB (case-folded match)"]
+
+
+@pytest.mark.checks("wiki-context/repository-other-tools")
+def test_repository_other_tools():
+    """read_page shows the item as written; search counts the repository's name as a word of `paths`."""
+    source = local_wiki({"wiki/a.md": component("A", ["shop: src/till", "lib"], "# A\n")})
+    assert "paths: shop: src/till; lib" in lines(read("wiki/a.md", source=source))
+    assert lines(search("shop", source=source))[2] == "1. wiki/a.md: A (component)"
+
+
 # --- context_for_files: tiers and caps ----------------------------------------------------
 
 @pytest.mark.checks("wiki-context/tier2-whole-path-token")
@@ -1313,6 +1374,20 @@ def test_check_problems(problem):
     assert problem in wc_check.check(source, source.config).problems
 
 
+@pytest.mark.checks("wiki-context/check-repository-items")
+def test_check_repository_items():
+    """`<repository>: <path>` is no problem, wherever it is; its path has a
+    plain item's refusals, and a drive is no repository."""
+    items = ["till: src", "example/shop: lib/a.py", "shop: ../up", "shop: /abs", "shop: .", "shop: C:/x", "shop: src/a:b",
+             "C: x", "../shop: x", "shop:src"]
+    source = local_wiki({"wiki/a.md": component("A", items, "# A\n\n## Decisions\n\n## Conventions\n\n## Pitfalls\n")})
+    dots = "has a '.' or '..' segment"
+    assert wc_check.check(source, source.config).problems == tuple(
+        f'wiki/a.md: paths item "{item}" refused: {why}' for item, why in (
+            ("shop: ../up", dots), ("shop: /abs", "absolute"), ("shop: .", dots), ("shop: C:/x", "a drive"),
+            ("shop: src/a:b", "has ':'"), ("C: x", "a drive"), ("../shop: x", "has ':'"), ("shop:src", "has ':'")))
+
+
 @pytest.mark.checks("wiki-context/check-problem-order")
 def test_check_order():
     """Pages by path, a page's problems in the report's order, the
@@ -1488,6 +1563,20 @@ def test_old_relation_names():
     assert "paths: src/pay" in lines(read("wiki/pay.md", source=source))
     assert wc_check.check(source, source.config).problems == (
         "wiki/e.md: decision without explains", *("wiki/pay.md: component without ## " + n for n in wc_queries.COMPONENT_SECTIONS))
+
+
+@pytest.mark.checks("wiki-context/model-own-paths-field")
+def test_own_paths_field():
+    """A wiki whose field is `repo_path` says so by deprecating `paths`,
+    though no page ever had `paths`."""
+    pages = pay_wiki(ACCEPTED["own-paths"], ABOUT + "status: current\n",
+                     'type: component\nrepo_path: ["shop: src/pay", "till: src/pos"]\n')
+    source = local_wiki(pages)
+    assert matched(source, "src/pay/a.py") == ["component: Pay (wiki/pay.md), matches shop: src/pay"]
+    assert matched(source, "src/pos/a.py") == []
+    assert "paths: shop: src/pay; till: src/pos" in lines(read("wiki/pay.md", source=source))
+    assert wc_check.check(source, source.config).problems == tuple(
+        "wiki/pay.md: component without ## " + n for n in wc_queries.COMPONENT_SECTIONS)
 
 
 @pytest.mark.parametrize("which,written,marked", [

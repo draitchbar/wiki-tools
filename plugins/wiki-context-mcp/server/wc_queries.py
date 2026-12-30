@@ -30,6 +30,7 @@ from wc_pages import (
     Commit,
     Config,
     Page,
+    PathItem,
     Section,
     Snapshot,
     Source,
@@ -38,6 +39,7 @@ from wc_pages import (
     link_target,
     normal_path,
     one_line,
+    path_item,
     refusal_reason,
     refused,
     resolver,
@@ -81,6 +83,7 @@ class Ctx:
     roots: tuple[str, ...] = ()  # the session's project folders, absolute
     share: int = 1  # how many wikis answer the call
     keyed: bool = False  # whether the server has several wikis
+    is_here: Callable[[str], bool] = lambda _: False  # whether a repository's name is the session's; none is known
 
 
 @dataclass(frozen=True)
@@ -234,30 +237,35 @@ def _files(roots: Sequence[str], paths: Sequence[str]) -> tuple[str, ...] | Tool
     return refused or tuple(dict.fromkeys(f for f in found if isinstance(f, str)))
 
 
-def prefixes(page: Page) -> tuple[str, ...]:
-    """A component's `paths` items, normalised; a refused one is left out."""
-    return tuple(q for item in values(page, PATHS) if isinstance(q := normal_path(item), str))
+def prefixes(page: Page) -> tuple[PathItem, ...]:
+    """A component's `paths` items, their paths normalised; a refused one is left out."""
+    return tuple(replace(item, path=q) for item in map(path_item, values(page, PATHS))
+                 if isinstance(q := normal_path(item.path), str))
 
 
 def _under(prefix: str, file: str) -> bool:
     return file == prefix or file.startswith(prefix + "/")
 
 
-def _longest(items: Iterable[str], files: Sequence[str], fold: Callable[[str], str]) -> str:
-    """The longest of a component's items that one of the files is at or under."""
-    return max((q for q in items if any(_under(fold(q), fold(f)) for f in files)), key=len, default="")
+def _longest(items: Iterable[PathItem], files: Sequence[str], fold: Callable[[str], str]) -> PathItem | None:
+    """Of a component's items that one of the files is at or under, the one with the longest path."""
+    return max((q for q in items if any(_under(fold(q.path), fold(f)) for f in files)),
+               key=lambda q: len(q.path), default=None)
 
 
-def _tier1(wiki: Wiki, files: Sequence[str]) -> list[tuple[Page, str, bool]]:
+def _tier1(wiki: Wiki, files: Sequence[str], is_here: Callable[[str], bool]) -> list[tuple[Page, str, bool]]:
     """(component, its matching item, case folded?): exact matches, then
     case-folded ones for the files no component matches exactly; in each,
-    the longest item first, then by path."""
-    components = [(page, prefixes(page)) for page in wiki.ordered() if kind(page) == COMPONENT]
+    the longest item first, then by path. An item in another repository
+    than the session's doesn't count."""
+    components = [(page, [q for q in prefixes(page) if not q.repository or is_here(q.repository)])
+                  for page in wiki.ordered() if kind(page) == COMPONENT]
     exact = [(page, q, False) for page, items in components if (q := _longest(items, files, str))]
-    unmatched = [f for f in files if not any(_under(q, f) for _, items in components for q in items)]
+    unmatched = [f for f in files if not any(_under(q.path, f) for _, items in components for q in items)]
     folded = [(page, q, True) for page, items in components
               if not _longest(items, files, str) and (q := _longest(items, unmatched, str.casefold))]
-    return [*sorted(exact, key=lambda m: -len(m[1])), *sorted(folded, key=lambda m: -len(m[1]))]
+    ranked = (*sorted(exact, key=lambda m: -len(m[1].path)), *sorted(folded, key=lambda m: -len(m[1].path)))
+    return [(page, q.written if q.repository else q.path, fold) for page, q, fold in ranked]
 
 
 def _below_heading(page: Page, section: Section) -> tuple[str, ...]:
@@ -311,7 +319,7 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
     if isinstance(files, ToolError):
         return files
     # Only the first CONTEXT_PAGES blocks can be shown: the rest are named, so not filled.
-    matches = _tier1(wiki, files)
+    matches = _tier1(wiki, files, ctx.is_here)
     components = (*(_component(wiki, *match) for match in matches[:wc_render.CONTEXT_PAGES]),
                   *(wc_render.ComponentBlock(page.title, page.path, match, folded, (), ())
                     for page, match, folded in matches[wc_render.CONTEXT_PAGES:]))

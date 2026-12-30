@@ -68,6 +68,8 @@ ACCEPTED = {
     "no-entry": model(("deprecated.status",), of=SPLIT),
     "old-names": model(("deprecated.replaces", old("relation", "supersedes")), ("deprecated.about", old("relation", "explains")),
                        ("deprecated.Files", old(by="paths")), ("deprecated.date", old(by="status_as_of"))),
+    "own-paths": model(("fields.paths",), ("fields.repo_path", {"kind": "list"}), ("types.component.optional", ["repo_path"]),
+                       ("deprecated.paths", old(by="repo_path"))),
     "every-key": model(
         ("fields.paths",), ("fields.status_as_of",), ("relations.explains",), ("fields.files", {"kind": "list"}),
         ("fields.decided_on", {"kind": "date"}),
