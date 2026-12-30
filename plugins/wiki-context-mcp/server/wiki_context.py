@@ -1,10 +1,11 @@
 """wiki_context.py: the wiki-context server's entry point (docs/adr.md, 4).
 
-  <py> -I -S -X utf8 <this folder>/wiki_context.py serve [--wiki <folder>] [--ref <ref>]
+  <py> -I -S -X utf8 <this folder>/wiki_context.py serve [--wiki <folder>]... [--ref <ref>]
                                                          [--cite-key <key>] [--repo <owner/name>]...
-  <py> -I -S -X utf8 <this folder>/wiki_context.py setup --wiki <folder> --repo <owner/name>...
+  <py> -I -S -X utf8 <this folder>/wiki_context.py serve --wikis <folder>,... --repos <owner/name>,...
+  <py> -I -S -X utf8 <this folder>/wiki_context.py setup --wiki <folder>... --repo <owner/name>...
                                                          [--ref <ref>] [--cite-key <key>]
-  <py> -I -S -X utf8 <this folder>/wiki_context.py check --wiki <folder> [--ref <ref>]
+  <py> -I -S -X utf8 <this folder>/wiki_context.py check --wiki <folder>... [--ref <ref>]
   <py> -I -S -X utf8 <this folder>/wiki_context.py log-summary [--wiki <folder>]
                                                          [--since <YYYY-MM-DD>] [--by-branch]
   <py> -I -S -X utf8 <this folder>/wiki_context.py -h
@@ -15,24 +16,29 @@ the wiki plugin; its wc_*.py modules import only each other and the
 standard library.
 
 serve: the MCP server on stdin and stdout, over the team wiki's clone at
-<folder> (its top), read through git at <ref> (default HEAD). With --repo it
-answers only in a clone of one of those repositories. It stays up when its
+<folder> (its top), read through git at <ref> (default HEAD). With several
+wikis each answers for itself, cited by its folder's name. With --repo it
+answers only in a clone of one of those repositories. --wikis and --repos are
+the same as lists, for a client's plugin settings. It stays up when its
 values are wrong: each call then says what to fix. It logs its calls below
 ~/.cache/wiki-context/ (WIKI_CONTEXT_LOG: another folder, or `off`).
-setup: the lines that register serve with these values in Claude Code and
-Copilot CLI, for the user to run; it changes nothing itself.
-check: the wiki as serve would read it: the folder, the ref's commit and
+setup: the lines that install the plugin in Claude Code with these values,
+and in Copilot CLI the plugin and serve as a server of the user's, for the
+user to run; it changes nothing itself.
+check: each wiki as serve would read it: the folder, the ref's commit and
 date, the pages by type and the shape problems that keep a page out of the
-tools' answers. Then the server's registrations in the two clients' settings,
-and what in a stale one is no longer there.
+tools' answers. Then the plugin in Claude Code's user settings and the
+server's registrations in the two clients', what in a stale one is no longer
+there, and whether Claude Code has the server twice.
 log-summary: the call log in numbers, of that wiki or of all.
 
 Exit 0 when serve's input ends or its client is gone, when setup or check
-can read the wiki (a shape problem or a stale registration is a warning) and
-always for log-summary; 1 when they can't read it (`wiki-context: <why>` on
-stderr, and what git said); 2 for bad usage, a value setup refuses or a Python
-older than FLOOR; 3 for an unexpected error (one line on stderr;
-WIKI_CONTEXT_DEBUG=1 adds the traceback).
+can read every wiki (a shape problem or a stale registration is a warning) and
+always for log-summary; 1 when they can't read one (`wiki-context: <why>` on
+stderr, and what git said); 2 for bad usage, a value setup refuses, wikis
+that serve can't have together (check too) or a Python older than FLOOR; 3 for
+an unexpected error (one line on stderr; WIKI_CONTEXT_DEBUG=1 adds the
+traceback).
 
 The version check comes first in main, with nothing but sys and os
 imported before it; this file compiles on Python 3.7 (no __future__

@@ -24,13 +24,16 @@ from wiki_context_story import (
 
 sys.path.insert(0, str(WC))
 
+import wc_cli
 import wc_queries
+import wc_render
 import wiki_context
 
 USAGE = """\
-usage: wiki_context.py serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
-       wiki_context.py setup --wiki <folder> --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
-       wiki_context.py check --wiki <folder> [--ref <ref>]
+usage: wiki_context.py serve [--wiki <folder>]... [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...
+       wiki_context.py serve --wikis <folder>,... --repos <owner/name>,...
+       wiki_context.py setup --wiki <folder>... --repo <owner/name>... [--ref <ref>] [--cite-key <key>]
+       wiki_context.py check --wiki <folder>... [--ref <ref>]
        wiki_context.py log-summary [--wiki <folder>] [--since <YYYY-MM-DD>] [--by-branch]
 """
 
@@ -70,12 +73,27 @@ def test_check_head(built_wiki):  # noqa: F811
     assert text(built_wiki, r.out).splitlines()[12:] == ["registrations: none"]
 
 
+@pytest.fixture
+def made_up_report(tmp_path, monkeypatch):
+    """A folder whose own report is made up, so that a check of the
+    registrations starts no process; test_check_head has both for real."""
+    folder = posix(tmp_path)
+    report = wc_render.CheckReport(folder, "HEAD", wc_pages.Commit("0" * 40, "2026-02-20"), (), ())
+    monkeypatch.setattr(wc_cli, "_report", lambda config: report)
+    return folder
+
+
+def from_registrations(r):
+    lines = r.out.decode().splitlines()
+    return lines[next(n for n, ln in enumerate(lines) if ln.startswith("registrations:")):]
+
+
 @pytest.mark.checks("wiki-context/check-registrations")
-def test_check_registrations(built_wiki, home):  # noqa: F811
+def test_check_registrations(home, made_up_report):
     """The clients' settings, from the home and from COPILOT_HOME: a stale
     registration is a warning, and nothing of another server, of `env` or of
     a file that can't be read is shown."""
-    secret, folder = "s3cret", posix(built_wiki.path)
+    secret, folder = "s3cret", made_up_report
     script = posix(WC / "wiki_context.py")
 
     def server(*args):
@@ -90,12 +108,46 @@ def test_check_registrations(built_wiki, home):  # noqa: F811
     write(Path(home["HOME"], "copilot", "mcp-config.json"), '{"mcpServers": {"%s"' % secret)
     r = check("--wiki", folder, env={"COPILOT_HOME": posix(Path(home["HOME"], "copilot"))})
     assert (r.rc, r.err) == (0, b""), r
-    assert text(built_wiki, r.out).splitlines()[12:] == [
+    assert from_registrations(r) == [
         "registrations: 3", "  Claude Code (user): ok",
-        "  Claude Code (one folder): stale: @WIKI@-old is not there; run setup again",
+        f"  Claude Code (one folder): stale: {folder}-old is not there; run setup again",
         "  Claude Code (one folder): stale: p\\x00y is not there; run setup again",
         "  Copilot CLI: its settings file can't be read"]
     assert secret.encode() not in r.merged
+
+
+@pytest.mark.checks("wiki-context/check-plugin")
+def test_check_plugin(home, made_up_report):
+    """The plugin in settings.json beside a registration in .claude.json, from
+    the home and from CLAUDE_CONFIG_DIR; nothing else in either is shown."""
+    secret, folder = "s3cret", made_up_report
+
+    def last_lines(env=None):
+        r = check("--wiki", folder, env=env)
+        assert (r.rc, r.err) == (0, b"") and secret not in r.out.decode(), r
+        return from_registrations(r)
+
+    server = {"command": posix(sys.executable), "env": {"TOKEN": secret},
+              "args": [posix(WC / "wiki_context.py"), "serve", "--wiki", folder]}
+    options = {"python": posix(sys.executable), "wikis": [folder], "repos": ["example/shop"]}
+
+    def settings(**changed):
+        return json.dumps({"env": {"TOKEN": secret}, "enabledPlugins": {"wiki-context-mcp@wiki-tools": True},
+                           "pluginConfigs": {"tickets@x": {"options": {"token": secret}},
+                                             "wiki-context-mcp@wiki-tools": {"options": {**options, **changed}}}})
+
+    write(Path(home["HOME"], ".claude", "settings.json"), settings())
+    write(Path(home["HOME"], ".claude.json"), json.dumps({"mcpServers": {"wiki-context": server}}))
+    other = Path(home["HOME"], "other")
+    write(other / "settings.json", settings(wikis=f"{folder},{folder}-old", token=secret))
+    assert last_lines() == [
+        "registrations: 2", "  Claude Code (plugin, user): ok", "  Claude Code (user): ok",
+        "  Claude Code has the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`"]
+    env = {"CLAUDE_CONFIG_DIR": posix(other)}
+    assert last_lines(env) == [
+        "registrations: 1", f"  Claude Code (plugin, user): stale: {folder}-old is not there; run /plugin configure"]
+    write(other / "settings.json", '{"env": "%s"' % secret)
+    assert last_lines(env) == ["registrations: none", "  Claude Code: its settings.json can't be read"]
 
 
 @pytest.mark.checks("wiki-context/check-ref")
@@ -141,6 +193,34 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     assert not said or lines[1].startswith("wiki-context: git said: ") and len(lines[1]) > 24, r
 
 
+@pytest.mark.checks("wiki-context/check-two")
+def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
+    """A report for each, then the registrations once; one that can't be read
+    is said on stderr and makes the exit code 1; without any, no registrations."""
+    first, missing = posix(built_wiki.path), posix(tmp_path / "missing")
+    second = posix(wiki_copy.path.rename(tmp_path / "till-wiki"))
+    alone = check("--wiki", second).out.decode()
+    r = check("--wiki", first, "--wiki", second, "--wiki", first)
+    assert (r.rc, r.err) == (0, b""), r
+    assert r.out.decode() == alone.replace(second, first).replace("registrations: none\n", "\n") + alone
+    r = check("--wiki", missing, "--wiki", second)
+    assert (r.rc, r.out.decode(), r.err.decode()) == (1, alone, f"wiki-context: {missing} is not a folder\n")
+    r = check("--wiki", missing, "--wiki", missing + "-too")
+    assert (r.rc, r.out, r.err.count(b"is not a folder\n")) == (1, b"", 2)
+
+
+@pytest.mark.parametrize("folders,want", [
+    p("check-refused-clash", ["a/team-wiki", "b/Team-Wiki"],
+      "--wiki gives two wikis the cite key Team-Wiki: rename one of the folders"),
+    p("check-refused-too-many", [f"w{n}" for n in range(9)], "--wiki names 9 wikis: at most 8"),
+])
+def test_check_refused(monkeypatch, folders, want):
+    """Wikis serve would refuse together: exit 2, as setup does, before one is opened."""
+    monkeypatch.setattr(wc_git, "open_clone", lambda config: pytest.fail("opened"))
+    r = check(*(word for folder in folders for word in ("--wiki", folder)))
+    assert (r.rc, r.out, r.err.decode()) == (2, b"", f"wiki-context: {want}\n"), r
+
+
 @pytest.mark.parametrize("argv", [
     p("usage-none", []),
     p("usage-setup", ["setup"]),
@@ -148,7 +228,7 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-no-wiki", ["check"]),
     p("usage-ref-only", ["check", "--ref", "main"]),
     p("usage-missing-value", ["check", "--wiki"]),
-    p("usage-repeated", ["check", "--wiki", "a", "--wiki", "b"]),
+    p("usage-repeated", ["check", "--wiki", "a", "--ref", "b", "--ref", "c"]),
     p("usage-unknown-option", ["check", "--wiki", "a", "--repo", "b"]),
     p("usage-joined-option", ["check", "--wiki=a"]),
     p("usage-operand", ["check", "--wiki", "a", "extra"]),
@@ -164,6 +244,11 @@ def test_check_unreadable(wiki_copy, tmp_path, case):  # noqa: F811
     p("usage-serve-repeated", ["serve", "--cite-key", "a", "--cite-key", "b"]),
     p("usage-serve-empty-repo", ["serve", "--repo", "a", "--repo", ""]),
     p("usage-serve-missing-value", ["serve", "--repo"]),
+    p("usage-serve-wikis-repeated", ["serve", "--wikis", "a", "--wikis", "b"]),
+    p("usage-serve-repos-missing-value", ["serve", "--wikis", "a", "--repos"]),
+    p("usage-check-wikis", ["check", "--wikis", "a"]),
+    p("usage-setup-repos", ["setup", "--wiki", "a", "--repos", "b"]),
+    p("usage-log-summary-wikis", ["log-summary", "--wiki", "a", "--wiki", "b"]),
     p("usage-serve-since", ["serve", "--since", "2026-12-01"]),
     p("usage-flag-value", ["log-summary", "--by-branch", "yes"]),
     p("usage-flag-repeated", ["log-summary", "--by-branch", "--by-branch"]),

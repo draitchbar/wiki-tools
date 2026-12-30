@@ -14,10 +14,10 @@ import sys
 import pytest
 
 from conftest import IS_WIN, boundary_run, call_main, git, posix, write
-from wiki_context_story import FOLDER, WC, built_wiki, fake_wiki  # noqa: F401  (a fixture)
+from wiki_context_story import FOLDER, WC, built_wiki, fake_wiki, wiki_copy  # noqa: F401  (fixtures)
 
-wc_cli, wc_git, wc_log, wc_setup, wiki_context = map(
-    importlib.import_module, ("wc_cli", "wc_git", "wc_log", "wc_setup", "wiki_context"))
+wc_cli, wc_git, wc_log, wc_repo, wc_serve, wc_setup, wiki_context = map(
+    importlib.import_module, ("wc_cli", "wc_git", "wc_log", "wc_repo", "wc_serve", "wc_setup", "wiki_context"))
 
 ENTRY = posix(WC / "wiki_context.py")
 BILLING = "wiki/components/billing.md"
@@ -126,6 +126,79 @@ def test_serve(built_wiki, shop, home):  # noqa: F811
         ("context_for_files", "ok", sha), ("read_page", "ok", sha), ("wiki_info", "error", "")]
     assert {c["session"] for c in (*calls, end)} == {start["session"]} and end["event"] == "end"
     assert "s3cret" not in json.dumps([start, calls]) and b"s3cret" not in r.out
+
+
+@pytest.mark.checks("wiki-context/serve-two")
+def test_serve_two(wiki_copy, sizes, shop, home):  # noqa: F811
+    """Two real clones by the plugin's lists: a block and a log for each."""
+    docs = wiki_copy.path.rename(wiki_copy.path.with_name("shop docs"))
+    r = call_main(wiki_context.main,
+                  ["serve", "--wikis", f"{posix(docs)}, {posix(sizes)}", "--repos", "example/till,example/shop"],
+                  cwd=shop, input=messages(
+                      ("search_wiki", {"query": "rounding"}), ("search_wiki", {"query": "rounding", "wiki": "shop-docs"})))
+    (both, bad), (narrowed, _) = texts(r)
+    sha = wiki_copy.shas["C2"]
+    first, second = both.split("\n\n")
+    assert not bad and first + "\n" == narrowed
+    assert first.startswith(f'[wiki-context: team wiki "shop docs" at {sha[:12]} ') and BILLING in first
+    assert second.startswith('[wiki-context: team wiki "sizes-wiki" at ') and second.endswith("no page matches\n")
+    first, second = logged(home, "shop-docs"), logged(home, "sizes-wiki")
+    assert [r.get("tool", r["event"]) for r in first] == ["start", "search_wiki", "search_wiki", "end"]
+    assert [r.get("tool", r["event"]) for r in second] == ["start", "search_wiki", "end"]
+    assert {r["commit"] for r in first[:-1]} == {sha} and sha not in json.dumps(second)
+
+
+def setup_of(*words):
+    parsed = wc_cli.parse(["serve", *words])
+    assert parsed, words
+    return wc_cli._setup(parsed[1])
+
+
+def root(name):
+    """An absolute folder as serve spells it."""
+    return posix(os.path.abspath(f"/w/{name}"))
+
+
+@pytest.mark.parametrize("words,wikis,repos,from_plugin", [
+    p("words-none", [], [], (), False),
+    p("words-one", ["--wiki", "/w/a, b", "--repo", "x/y"], ["a, b"], ("x/y",), False),
+    p("words-two", ["--wiki", "/w/b", "--repo", "x/y", "--wiki", "/w/a", "--repo", "z"], ["b", "a"], ("x/y", "z"), False),
+    p("words-same-twice", ["--wiki", "/w/a", "--wiki", "/w/x/../a/"], ["a"], (), False),
+    p("words-lists", ["--wikis", " /w/a , /w/b,", "--repos", "x/y,z"], ["a", "b"], ("x/y", "z"), True),
+    p("words-both", ["--wikis", "/w/b,/w/a", "--wiki", "/w/a", "--repos", "z", "--repo", "x/y"], ["a", "b"],
+      ("x/y", "z"), True),
+    p("words-empty-wikis", ["--wikis", ""], [], (), True),
+    p("words-commas", ["--wikis", ","], [], (), True),
+    p("words-empty-repos", ["--wiki", "/w/a", "--repos", ""], ["a"], ("",), True),
+    p("words-dash", ["--repos", "-x"], [], ("-x",), True),
+])
+def test_setup_of_serve(words, wikis, repos, from_plugin):
+    again = "run /plugin configure" if from_plugin else "run setup again"
+    assert setup_of(*words) == wc_serve.Setup(tuple(map(root, wikis)), repos=repos, again=again)
+
+
+@pytest.mark.checks("wiki-context/once")
+def test_once():
+    """Windows doesn't tell /w/A from /w/a; elsewhere they are two folders."""
+    assert wc_cli._once(["/w/A", "/w/b", "/w/a"], windows=True) == ("/w/A", "/w/b")
+    assert wc_cli._once(["/w/A", "/w/b", "/w/a", "/w/b"], windows=False) == ("/w/A", "/w/b", "/w/a")
+
+
+@pytest.mark.parametrize("given,want", [
+    p("serve-empty-repos", ["--wikis", "/w/a", "--repos", ""], "wiki-context's --repo names no repository; run /plugin configure"),
+    p("serve-empty-settings", ["--wikis", "", "--repos", "example/shop"],
+      "wiki-context has no wiki: its registration needs --wiki <folder>; run /plugin configure"),
+    p("serve-json-wikis", ["--wikis", '["/w/a","/w/b"]', "--repos", "example/shop"],
+      "the wiki folder in wiki-context's registration is not there; run /plugin configure with the wiki's folder"),
+])
+def test_serve_unfilled_settings(tmp_path, monkeypatch, given, want):
+    """Empty repos answer nowhere, never everywhere. No git is needed to say so."""
+    place = wc_repo.Place("/srv/shop", "shop", ("git.example.com", "example", "shop"))
+    monkeypatch.setattr(wc_repo, "find", lambda git, folder: place)
+    monkeypatch.setattr(wc_repo, "head", lambda git, top: wc_repo.Head())
+    monkeypatch.setattr(wc_git, "run", lambda argv, data=None: pytest.fail(f"ran {argv}"))
+    r = call_main(wiki_context.main, ["serve", *given], cwd=tmp_path, input=messages(("wiki_info", {})))
+    assert texts(r) == [(want, True)]
 
 
 @pytest.mark.checks("wiki-context/serve-outside")

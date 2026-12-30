@@ -78,6 +78,8 @@ class Ctx:
     source: Source
     config: Config
     roots: tuple[str, ...] = ()  # the session's project folders, absolute
+    share: int = 1  # how many wikis answer the call
+    keyed: bool = False  # whether the server has several wikis
 
 
 @dataclass(frozen=True)
@@ -308,7 +310,7 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
     token = _path_token(files)
     mentions = tuple(m for page in wiki.ordered() if page.path not in listed and (m := _mention(page, token)))
     view = wc_render.ContextView(files, components, mentions, wiki.not_used())
-    return wc_render.context(ctx.config, wiki.snapshot.commit, view)
+    return wc_render.context(ctx.config, wiki.snapshot.commit, view, ctx.share)
 
 
 # --- search_wiki ----------------------------------------------------------------------------
@@ -359,7 +361,7 @@ def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | Too
         return ToolError(E_QUERY_LONG.format(n=len(query)))
     scored = [(score(page, asked), page) for page in wiki.ordered()]
     ranked = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])
-    best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.SEARCH_HITS]]
+    best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.hits_most(ctx.share)]]
     return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)), wiki.not_used())
 
 
@@ -570,4 +572,4 @@ def wiki_info(ctx: Ctx, rev: str | None = None) -> ToolResult | ToolError:
     names = wc_names.of(snapshot)
     not_used = wc_render.not_used(names.not_used if names else "")
     view = wc_render.InfoView(rev, ctx.source.pushed(commit.sha), counts(snapshot), not_used)
-    return wc_render.info(ctx.config, commit, view)
+    return wc_render.info(ctx.config, commit, view, keyed=ctx.keyed)

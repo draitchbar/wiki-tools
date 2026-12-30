@@ -1,6 +1,6 @@
 # Plan: a team wiki for coding agents
 
-Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Built: `wiki-context`'s phase 1 (1a, its page reader and `check`; 1b, the server, 2026-12-29) and the `github-prs` source type (its phases 1 and 2, 2026-12-28), not yet used on a real repository; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
+Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Built: `wiki-context`'s phases 1 (1a, its page reader and `check`; 1b, the server, 2026-12-29) and 2 (the plugin's skills and research agent, several wikis, 2026-12-30) and the `github-prs` source type (its phases 1 and 2, 2026-12-28), not yet used on a real repository; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
 
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?
@@ -58,7 +58,7 @@ Design: [`wiki-context`](wiki-context.md), which supersedes the sketch below whe
 
 Built before a longer trial (owner's decision, 2026-12-24): with `--add-dir` the agent must remember to look and then pick the right page, so a poor result wouldn't say whether the wiki or the lookup failed. The server also gives no write access to the wiki, and one server can serve Claude Code and Copilot.
 
-The server is built ([how to use it](../wiki-context.md)). On 2026-12-29 the owner moved it (phase 1b) ahead of the calibration and first ingest of step 2 and the quick check of step 3.
+The server, the plugin's two skills and its research agent are built ([how to use it](../wiki-context.md)); one server can serve several wikis. On 2026-12-29 the owner moved it (phase 1b) ahead of the calibration and first ingest of step 2 and the quick check of step 3.
 
 Named `wiki-context` because "reader" (`/wiki:bind-reader`) and `wiki-query` (`docs/plans/wiki-source.md`) are taken. Connections are named after the wiki.
 
@@ -90,13 +90,12 @@ If the result is unclear, a stricter test: 5 to 10 finished tickets, each solved
 ## Later, only if step 5 shows value
 
 ### 6. The full `wiki-context`
-A second plugin in this marketplace, for *using* a wiki from a code repository; `wiki` stays for maintaining one.
+What is left for the plugin `wiki-context-mcp`, built in step 4, for *using* a wiki from another repository; `wiki` stays for maintaining one.
 
 - `report_gap(question)` queues an issue in the wiki's repository; never edits a page. Creating issues needs a further permission.
 - `read_page` also gives signals for stale or unreviewed content.
 - The container, HTTP and a clone kept current in the background: [Wiki instances on Docker](wiki-docker.md), which starts after step 5.
 - To keep a shared server possible: repository-relative paths, no state between calls, settings in environment variables. A shared server also needs sign-in.
-- Skills: `context` (look up before changing code) and `review` (check a change against the wiki only; every comment cites a page; advise, never approve or block; stop if the wiki can't be reached).
 
 ### 7. Automatic research
 A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `/wiki:research` has no unattended mode today. Start with every update as a pull request; later publish only cited facts about how the code works. A person decides on reasons for decisions, conflicts with a page, deletions and conventions. Research describes what the code does, never that it is right, or a wrong page can lead to wrong code that then confirms it.

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from itertools import accumulate
 from typing import TYPE_CHECKING
 
-from wc_pages import one_line
+from wc_pages import ToolError, one_line
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -39,6 +39,8 @@ PAGE_CHARS = 24000
 LEFT_OUT_NAMED = 5
 LISTED = 20  # items of a header line or a list of sections
 LIST_CHARS = 2000  # and their characters
+
+E_NO_ANSWER = '[wiki-context: team wiki "{name}" gave no answer: {why}]'
 
 # A decision's effective status, in the results' words.
 CURRENT, REJECTED, SUPERSEDED = "current", "rejected", "superseded"
@@ -169,6 +171,32 @@ class CheckReport:
     counts: tuple[tuple[str, int], ...]
     problems: tuple[str, ...]  # one line each, in report order
     not_used: tuple[str, ...] = ()  # not_used's line
+
+
+Answer = tuple["Config", ToolResult | ToolError]  # what one wiki says to a call
+
+
+def context_room(share: int) -> int:
+    """The characters of context_for_files' text when it is one of share."""
+    return min(CONTEXT_CHARS, 2 * CONTEXT_CHARS // share)
+
+
+def hits_most(share: int) -> int:
+    """The pages of search_wiki's text when it is one of share."""
+    return max(1, min(SEARCH_HITS, 2 * SEARCH_HITS // share))
+
+
+def answer(answers: Sequence[Answer]) -> tuple[str, bool]:
+    """A call's text over the wikis asked, a blank line between two, and
+    whether it is an error: only when none answered. An error they all share
+    is said once."""
+    errors = [result.message for _, result in answers if isinstance(result, ToolError)]
+    failed = len(errors) == len(answers)
+    if failed and len(set(errors)) == 1:
+        return errors[0], True
+    texts = (f"{E_NO_ANSWER.format(name=one_line(config.name), why=result.message)}\n"
+             if isinstance(result, ToolError) else result.text for config, result in answers)
+    return "\n".join(texts), failed
 
 
 def first_line(config: Config, commit: Commit) -> str:
@@ -315,12 +343,13 @@ def _fitting(blocks: Sequence[_Block], room: int) -> list[_Block]:
     return [_first_cut(blocks[0], room - _size(_left_out(blocks[1:])))]
 
 
-def context(config: Config, commit: Commit, view: ContextView) -> ToolResult:
-    """The text is at most CONTEXT_CHARS characters, but for a first block
-    whose first line alone is longer."""
+def context(config: Config, commit: Commit, view: ContextView, share: int = 1) -> ToolResult:
+    """The text, one of share, is at most context_room(share) characters, but
+    for what is always there: the lines before the first block, that block's
+    first line, and the lines naming what was left out."""
     head = [first_line(config, commit), *view.not_used, f"files: {listed([*map(field, view.files)])}"]
     blocks = [*map(_component_block, view.components), *map(_mention_block, view.mentions)]
-    shown = _fitting(blocks, CONTEXT_CHARS - _size(head))
+    shown = _fitting(blocks, context_room(share) - _size(head))
     left = _left_out(blocks[len(shown):])
     tail = left if blocks else ["nothing in the wiki names these files"]
     tier1 = min(len(shown), len(view.components))
@@ -340,7 +369,7 @@ def _hit_lines(rank: int, hit: Hit) -> list[str]:
 
 def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit], int],
            unused: Sequence[str] = ()) -> ToolResult:
-    """found: the best SEARCH_HITS pages in rank order, and how many scored;
+    """found: the best pages in rank order, and how many scored;
     unused: not_used's line."""
     hits, total = found
     more = total - len(hits)
@@ -415,11 +444,13 @@ def gone(config: Config, ref: Commit, cited: str, drift: Drift) -> ToolResult:
 
 # --- wiki_info and check ----------------------------------------------------------------
 
-def info(config: Config, commit: Commit, view: InfoView) -> ToolResult:
+def info(config: Config, commit: Commit, view: InfoView, *, keyed: bool = False) -> ToolResult:
+    """keyed: with the wiki's cite key, for a server that has several."""
     name, rev = ("ref", config.ref) if view.rev is None else ("rev", view.rev)
     lines = [first_line(config, commit), *view.not_used, f"wiki: {config.name}",
              f"{name}: {rev} at {commit.sha} ({commit.date})", f"pushed: {'yes' if view.pushed else 'no'}",
-             _pages_line(view.counts), f"server: {SERVER_VERSION}; format: {FORMAT_VERSION}"]
+             _pages_line(view.counts), f"server: {SERVER_VERSION}; format: {FORMAT_VERSION}",
+             *([f"cite key: {config.cite_key}"] if keyed else [])]
     return ToolResult(_text(lines), commit.sha, (), (), cut=False)
 
 
