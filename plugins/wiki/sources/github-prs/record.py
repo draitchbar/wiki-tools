@@ -6,10 +6,6 @@ The wrapper calls `blob_exprs` (which file texts to read), then `build`;
 record_view.py makes the result text. record_people.py holds the roles and
 the masking, record_change.py the comparison of a commented file. Nothing is
 judged here: the contract's `## Evidence` section does that.
-
-`build` applies the hold-out first, so that no role, reference or size shows
-a withheld text. An account known from a withheld text alone gets no role,
-but its login is still masked where another text mentions it, as `@other`.
 """
 
 from __future__ import annotations
@@ -17,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Generic, NamedTuple, TypeVar
+from typing import Any, Generic, TypeVar
 
 from record_change import Change, change_near, compare_all, file_lines
 from record_people import (
@@ -55,7 +51,7 @@ _TICKET = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-[0-9]+")
 @dataclass(frozen=True)
 class Shown(Generic[T]):
     items: tuple[T, ...]
-    total: int  # GitHub's count, what was withheld or not fetched included
+    total: int  # GitHub's count, what was not fetched included
 
 
 @dataclass(frozen=True)
@@ -94,32 +90,28 @@ class Record:
     issues: Shown[int]
     refs: tuple[str, ...]
     files: Shown[str]
-    description: Text | None  # None: withheld
+    description: Text
     threads: Shown[Thread]
     reviews: Shown[Said]
     comments: Shown[Said]
-    withheld: int
-    cutoff: str | None
 
 
-# --- the hold-out ----------------------------------------------------------------
-
-class RawThread(NamedTuple):
-    node: Node
-    comments: list[Node]
-
-
-class Kept(NamedTuple):
-    """The pull request's texts that may be shown."""
-    body: str | None  # None: withheld
-    threads: list[RawThread]
-    reviews: list[Node]
-    comments: list[Node]
-    withheld: int
-
+# --- the reply ---------------------------------------------------------------------
 
 def _nodes(connection: Node | None) -> list[Node]:
     return [n for n in (connection or {}).get("nodes") or [] if n]
+
+
+def _threads(pull: Node) -> list[Node]:
+    return _nodes(pull.get("reviewThreads"))
+
+
+def _line_comments(pull: Node) -> list[Node]:
+    return [c for t in _threads(pull) for c in _nodes(t.get("comments"))]
+
+
+def _first(thread: Node) -> Node:
+    return next(iter(_nodes(thread.get("comments"))), {})
 
 
 def _body(node: Node) -> str:
@@ -129,32 +121,6 @@ def _body(node: Node) -> str:
 def _is_silent(review: Node) -> bool:
     """A review that only carries line comments, which their threads show."""
     return review.get("state") == "COMMENTED" and not _body(review)
-
-
-def _may_show(node: Node, published: str, cutoff: str | None) -> bool:
-    """Both dates before the cut-off. A text without a date (a draft of the
-    account that reads) can't be shown to be older, so it is held out."""
-    at: str = node.get(published) or ""
-    edited: str = node.get("lastEditedAt") or ""
-    return cutoff is None or (bool(at) and max(at, edited) < cutoff)
-
-
-def _kept(pull: Node, cutoff: str | None) -> Kept:
-    def shown(nodes: list[Node], published: str) -> list[Node]:
-        return [n for n in nodes if _may_show(n, published, cutoff)]
-
-    raw = [RawThread(n, _nodes(n.get("comments"))) for n in _nodes(pull.get("reviewThreads"))]
-    threads = [RawThread(t.node, shown(t.comments, "publishedAt")) for t in raw
-               if _may_show(t.comments[0] if t.comments else {}, "publishedAt", cutoff)]
-    replies = sum(len(_nodes(t.node.get("comments"))) - len(t.comments) for t in threads)
-    all_reviews, all_comments = _nodes(pull.get("reviews")), _nodes(pull.get("comments"))
-    reviews = shown(all_reviews, "submittedAt")
-    comments = shown(all_comments, "createdAt")
-    held_reviews = sum(not _is_silent(r) and not _may_show(r, "submittedAt", cutoff) for r in all_reviews)
-    body = _body(pull) if _may_show(pull, "mergedAt", cutoff) else None
-    withheld = (len(raw) - len(threads) + replies + held_reviews
-                + len(all_comments) - len(comments) + (body is None))
-    return Kept(body, threads, reviews, comments, withheld)
 
 
 # --- who -------------------------------------------------------------------------
@@ -168,26 +134,23 @@ def _numbered(role: str, accounts: Iterable[Account], known: Iterable[Account]) 
             enumerate((who for who in dict.fromkeys(accounts) if who not in set(known)), 1)}
 
 
-def _roles(pull: Node, kept: Kept) -> dict[Account, str]:
+def _roles(pull: Node) -> dict[Account, str]:
     """Numbered in the order the record shows them."""
     author = dict.fromkeys(_authors([pull]), AUTHOR)
-    reviewers = _numbered(REVIEWER, _authors([c for t in kept.threads for c in t.comments]
-                                               + sorted(kept.reviews, key=_is_silent)), author)
-    others = _numbered(OTHER, _authors(kept.comments), author | reviewers)
+    reviewers = _numbered(REVIEWER, _authors(_line_comments(pull) + sorted(_nodes(pull.get("reviews")), key=_is_silent)), author)
+    others = _numbered(OTHER, _authors(_nodes(pull.get("comments"))), author | reviewers)
     return author | reviewers | others
 
 
 def _everyone(pull: Node) -> list[Account]:
-    """Every account in the reply, those of withheld texts included."""
-    threads = _nodes(pull.get("reviewThreads"))
-    said = [c for t in threads for c in _nodes(t.get("comments"))]
-    resolvers = [who for who in (account(t.get("resolvedBy")) for t in threads) if who]
-    return _authors(said + _nodes(pull.get("reviews")) + _nodes(pull.get("comments"))) + resolvers
+    """Every account that wrote or resolved something, the author's apart."""
+    resolvers = [who for who in (account(t.get("resolvedBy")) for t in _threads(pull)) if who]
+    return _authors(_line_comments(pull) + _nodes(pull.get("reviews")) + _nodes(pull.get("comments"))) + resolvers
 
 
-def _people(pull: Node, kept: Kept, team: Iterable[str]) -> People:
+def _people(pull: Node, team: Iterable[str]) -> People:
     listed = frozenset(who for who in (named(t, bot=False) for t in team) if who.name)
-    roles = _roles(pull, kept)
+    roles = _roles(pull)
     masks = dict.fromkeys(_everyone(pull), OTHER) | dict.fromkeys(listed, TEAM_MEMBER) | roles
     return People(roles, listed, masks_of(masks))
 
@@ -211,23 +174,23 @@ def _lines_of(first: Node) -> tuple[int, int] | None:
     return min(start, end), max(start, end)
 
 
-def _exprs(pull: Node, thread: RawThread) -> tuple[str, str]:
+def _exprs(pull: Node, thread: Node) -> tuple[str, str]:
     """The file at the first comment's commit and at the head."""
-    path = thread.node["path"]
-    return f"{thread.comments[0]['originalCommit']['oid']}:{path}", f"{pull['headRefOid']}:{path}"
+    path = thread["path"]
+    return f"{_first(thread)['originalCommit']['oid']}:{path}", f"{pull['headRefOid']}:{path}"
 
 
-def _unplaced(thread: RawThread) -> str:
+def _unplaced(thread: Node) -> str:
     """Why the comment has no line to compare at, else ""."""
-    first = thread.comments[0] if thread.comments else {}
+    first = _first(thread)
     if not (first.get("originalCommit") or {}).get("oid"):
         return COMMIT_GONE
     if _lines_of(first) is None:
         return WHOLE_FILE
-    return REMOVED_LINE if thread.node.get("diffSide") == "LEFT" else ""
+    return REMOVED_LINE if thread.get("diffSide") == "LEFT" else ""
 
 
-def _texts(pull: Node, thread: RawThread, blobs: Blobs) -> tuple[str, str] | str:
+def _texts(pull: Node, thread: Node, blobs: Blobs) -> tuple[str, str] | str:
     """The two texts to compare, or why they can't be."""
     if why := _unplaced(thread):
         return why
@@ -242,14 +205,15 @@ def _texts(pull: Node, thread: RawThread, blobs: Blobs) -> tuple[str, str] | str
     return old["text"], new["text"]
 
 
-def _changes(pull: Node, threads: list[RawThread], blobs: Blobs, mask: Callable[[str], str]) -> list[Change]:
+def _changes(pull: Node, blobs: Blobs, mask: Callable[[str], str]) -> list[Change]:
+    threads = _threads(pull)
     texts = [_texts(pull, t, blobs) for t in threads]
     compared = compare_all(t for t in texts if isinstance(t, tuple))
 
-    def change(thread: RawThread, pair: tuple[str, str] | str) -> Change:
+    def change(thread: Node, pair: tuple[str, str] | str) -> Change:
         if isinstance(pair, str):
             return Change(f"not compared ({pair})")
-        found, lines = compared[pair], _lines_of(thread.comments[0])
+        found, lines = compared[pair], _lines_of(_first(thread))
         if found is None or lines is None:
             return Change(f"not compared ({WHOLE_FILE if found else UNREADABLE})")
         return change_near(found, lines, mask)
@@ -278,9 +242,9 @@ def _references(texts: Iterable[str], repo: str) -> list[str]:
 
 # --- the record ------------------------------------------------------------------------
 
-def blob_exprs(pull: Node, cutoff: str | None) -> list[str]:
+def blob_exprs(pull: Node) -> list[str]:
     """The distinct `<oid>:<path>` texts `build` needs."""
-    return list(dict.fromkeys(e for t in _kept(pull, cutoff).threads if not _unplaced(t) for e in _exprs(pull, t)))
+    return list(dict.fromkeys(e for t in _threads(pull) if not _unplaced(t) for e in _exprs(pull, t)))
 
 
 def _shortened(text: str) -> Text:
@@ -293,23 +257,22 @@ def _shown(items: Iterable[T], connection: Node | None) -> Shown[T]:
     return Shown(found, (connection or {}).get("totalCount", len(found)))
 
 
-def _thread(raw: RawThread, change: Change, people: People, said: Callable[[Node], Said]) -> Thread:
-    node, first = raw.node, raw.comments[0] if raw.comments else {}
+def _thread(node: Node, change: Change, people: People, said: Callable[[Node], Said]) -> Thread:
+    first = _first(node)
     resolved = bool(node.get("isResolved"))
     return Thread(
         path=node["path"], lines=_lines_of(first), resolved=resolved, outdated=bool(node.get("isOutdated")),
         reason=node.get("resolutionReason") or "-",
         resolver=people.resolver(node.get("resolvedBy")) if resolved else "-",
         review=(first.get("pullRequestReview") or {}).get("state") or "-",
-        comments=_shown(map(said, raw.comments), node.get("comments")), change=change)
+        comments=_shown(map(said, _nodes(node.get("comments"))), node.get("comments")), change=change)
 
 
-def build(pull: Node, blobs: Blobs, repo: str, team: Iterable[str], cutoff: str | None) -> Record:
+def build(pull: Node, blobs: Blobs, repo: str, team: Iterable[str]) -> Record:
     """The record's facts. `blobs` answers every expression of `blob_exprs`,
-    null for one GitHub doesn't have; `repo` is `owner/name`; `cutoff` is
-    `YYYY-MM-DD`, None without a hold-out."""
-    kept = _kept(pull, cutoff)
-    people = _people(pull, kept, team)
+    null for one GitHub doesn't have; `repo` is `owner/name`."""
+    reviews, comments = _nodes(pull.get("reviews")), _nodes(pull.get("comments"))
+    people = _people(pull, team)
     mask = people.masker(repo)
 
     def said(node: Node) -> Said:
@@ -319,23 +282,21 @@ def build(pull: Node, blobs: Blobs, repo: str, team: Iterable[str], cutoff: str 
         spoken = said(node)
         return Said(spoken.who, spoken.text, node.get("state") or "-")
 
-    title, body = _title(pull, people.team, repo), mask(kept.body or "")
+    title, body = _title(pull, people.team, repo), mask(_body(pull))
     branch = people.mask_branch(pull.get("headRefName") or "")
     logins = [name.removesuffix("[bot]") for name in people.masks]
     tickets = _distinct(_TICKET.findall("\n".join([title, branch, body])), logins)
     issues = _shown((n["number"] for n in _nodes(pull.get("closingIssuesReferences"))),
                     pull.get("closingIssuesReferences"))
-    said_nodes = [*(c for t in kept.threads for c in t.comments), *kept.reviews, *kept.comments]
-    texts = [title, body, *(mask(_body(n)) for n in said_nodes)]
+    texts = [title, body, *(mask(_body(n)) for n in _line_comments(pull) + reviews + comments)]
     in_header = [*tickets, *logins, f"#{pull['number']}", *(f"#{n}" for n in issues.items)]
-    changes = _changes(pull, kept.threads, blobs, people.masker(repo, code=True))
+    changes = _changes(pull, blobs, people.masker(repo, code=True))
     return Record(
         number=pull["number"], title=title, merged=pull["mergedAt"][:10], tickets=tickets, issues=issues,
         refs=_distinct(_references(texts, repo), in_header),
         files=_shown((n["path"] for n in _nodes(pull.get("files"))), pull.get("files")),
-        description=None if kept.body is None else Text(body),
-        threads=_shown((_thread(t, change, people, said) for t, change in zip(kept.threads, changes, strict=True)),
+        description=Text(body),
+        threads=_shown((_thread(t, change, people, said) for t, change in zip(_threads(pull), changes, strict=True)),
                        pull.get("reviewThreads")),
-        reviews=_shown((reviewed(r) for r in kept.reviews if not _is_silent(r)), pull.get("reviews")),
-        comments=_shown(map(said, kept.comments), pull.get("comments")),
-        withheld=kept.withheld, cutoff=cutoff)
+        reviews=_shown((reviewed(r) for r in reviews if not _is_silent(r)), pull.get("reviews")),
+        comments=_shown(map(said, comments), pull.get("comments")))

@@ -21,7 +21,7 @@ NONE = {"totalCount": 0, "nodes": [], "pageInfo": {"hasNextPage": False, "endCur
 REPO = {"isPrivate": True, "viewerPermission": "READ", "defaultBranchRef": {"name": "main"}}
 LISTED = {"number": 412, "title": "Retry the upload, også ved 503", "mergedAt": "2026-05-04T08:00:00Z",
           "updatedAt": "2026-05-05T08:00:00Z", "author": DEV}
-PULL = {"number": 412, "title": LISTED["title"], "body": "", "lastEditedAt": None, "mergedAt": LISTED["mergedAt"],
+PULL = {"number": 412, "title": LISTED["title"], "body": "", "mergedAt": LISTED["mergedAt"],
         "baseRefName": "main", "headRefName": "retry", "headRefOid": "f" * 40, "author": DEV,
         "closingIssuesReferences": NONE, "files": NONE, "reviews": NONE, "comments": NONE, "reviewThreads": NONE}
 

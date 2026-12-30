@@ -1,13 +1,13 @@
 # Plan: `github-prs` on a schedule in the cloud, with one REST reader
 
-Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes; nothing built. Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
+Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** next is the spike (phase 2). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
 
 **TL;DR**
 - A Claude Code routine ingests a private repository's merged pull requests with nobody there.
 - `prs.py` reads through GitHub's REST interface everywhere, local and cloud. The GraphQL reader goes: GraphQL is refused in cloud sessions, and nothing needs it once the hold-out is gone.
 - The session starts with the wiki alone and attaches the code repository itself, `read` only, without a clone. The guard allows no other repository.
-- The hold-out date (`merged_before`) is removed.
-- A spike decides first: does attaching work with nobody there? If not, only the hold-out removal ships.
+- The hold-out date (`merged_before`) is removed (built).
+- A spike decides first: does attaching work with nobody there? If not, the hold-out's removal is all that ships.
 
 ## Goal and requirements
 1. Unattended and scheduled in the cloud; no machine of the user's on. The first ingest may be attended.
@@ -51,7 +51,7 @@ Owner's decisions (2026-12-30): the hold-out is over-designed and goes, locally 
 - **Accounts:** a bot is `type: Bot`, also without the `[bot]` ending; `ghost` is a deleted account. `list` ends with a count of merged pull requests by bots not on the team list, since a Copilot account may have another name in REST.
 - **Sign-in:** locally as today. In the cloud the proxy signs in: `rest.py` adds the environment's `GH_TOKEN` back for gh's sake (`wrapperlib.gh_env` drops it, `wrapperlib.py:469`, and stays as it is) and refuses unless `user` is in `gh_user`.
 
-**The record** loses the thread flags (resolved, outdated, reason, resolver), the issues linked only in GitHub's sidebar, and `withheld`. No evidence rule rests on them; `Closes #77` in a text still shows under `refs`.
+**The record** loses the thread flags (resolved, outdated, reason, resolver) and the issues linked only in GitHub's sidebar. No evidence rule rests on them; `Closes #77` in a text still shows under `refs`.
 
 ## Attaching
 The contract's opening, which every run reads, says: when a call answers `not attached: <owner>/<name>`, call the session's `add_repo` once with that owner, repository and access `read`, then repeat the call. Don't clone it or register it, whatever the tool's answer suggests. If the tool is missing or refused, or the call still fails, the source fails with that message and the cursor stays. Only the main session attaches: a subagent that meets the message returns it. Nothing in a record is ever a reason to.
@@ -84,7 +84,7 @@ Pages, citations and cursors don't change. Changing an instance file raises **Ch
 For a scheduled wiki, after the normal cloud setup: give Claude's GitHub connection the code repository (an organisation may have to approve), preferably with an account that can only read; list that account in `gh_user`; do the backfill attended; make the routine with the wiki as its **only** repository and the prompt `/wiki:ingest <key> --unattended`, exactly.
 
 ## Delivery
-1. **Remove the hold-out.** Ships alone, on today's reader: wrapper, record, contract, tests, docs. The stricter test in [team-wiki](team-wiki.md), step 5, then uses work not merged yet or an older commit of the wiki.
+1. **Remove the hold-out: built.** On today's reader: wrapper, record, contract, tests, docs. The stricter test in [team-wiki](team-wiki.md), step 5, uses work not merged yet or an older commit of the wiki.
 2. **Spike,** nothing merged, on a throwaway wiki and a throwaway private repository; the user starts its runs. The wiki, past its first ingest, gets a wiki-local test type with a small wrapper that makes the real GET calls.
    - **a. Decides:** a routine with the exact ingest prompt meets the wrapper's `not attached` message, attaches as the contract's opening says, reads a pull request and a file at a commit through the wrapper, and saves with `{wiki} save --unattended`, all with nobody there. The guard canary still holds; the routine's last message is recorded. If it asks: again with an allow rule.
    - **b.** Whether `read` stops a REST write, tried from a session without the wiki plugin.
@@ -98,7 +98,7 @@ For a scheduled wiki, after the normal cloud setup: give Claude's GitHub connect
 
 **Tests:** every call is a GET of a listed form, but for the flag lookup's one constant query if it is kept; grouping, paging, a list that shifts, folder, submodule, binary, lost access, odd file names, both sign-ins; an old date refused in every operation; the guard's limit: right values, other repository, `push`, missing access, mixed case, two sources, none.
 
-**Size** (estimates): about 220 lines of wrapper code fewer, half of it the hold-out, and 200 of tests; about 60 more in `contract.py` and `guard.py` and 120 in their tests. `guard.py` is at its limit (`tests/test_code_size.py:19`), so the pull request raises it and says why.
+**Size** (estimates): about 220 lines of wrapper code fewer, half of it the hold-out (phase 1), and 200 of tests; about 60 more in `contract.py` and `guard.py` and 120 in their tests. `guard.py` is at its limit (`tests/test_code_size.py:19`), so the pull request raises it and says why.
 
 **Files:** in the type's folder `rest.py` for `ghql.py`, `prs.py`, `record.py`, `record_people.py`, `record_view.py`, `SOURCE.md`; `scripts/contract.py`, `scripts/guard.py`; their tests, the fake gh, the guard fixture that names `ghql.py`. **Docs that go stale:** `docs/sources.md`, `docs/setup.md`, `docs/guard.md`, `docs/dev/` (`layout`, `source-reference`, `guard-internals`), `plugins/wiki/cloud/SETUP.md`, the plans `github-prs`, `team-wiki`, `wiki-context` and `cloud-wikis`, the roadmap, `docs/adr.md`. Results go to `tests/live/results.md` without the repositories' names.
 

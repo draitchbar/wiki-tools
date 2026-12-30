@@ -11,9 +11,9 @@ Run only by `wiki.py run`, as `<py> -I -S -X utf8 prs.py ...`; it imports
 wrapperlib from the folder `wiki.py run` names in WIKI_PLUGIN_SCRIPTS, and its
 sibling modules from its own folder. A bare `--` argument is ignored anywhere.
 
-- The team filter and the hold-out (`merged_before`) hold in `list` and again
-  in `fetch`; `resolve` checks the hold-out only. A refusal names the rule,
-  never the pull request's title or an account the instance file doesn't name.
+- The team filter holds in `list` and again in `fetch`, not in `resolve`. A
+  refusal names the rule, never the pull request's title or an account the
+  instance file doesn't name.
 - ghql.py is the only way to GitHub: five fixed queries.
 - What is printed is made by record.py and record_view.py: roles, no logins.
 - `fetch` prints or writes nothing until all of it is read. A record over
@@ -40,6 +40,7 @@ import contextlib  # noqa: E402
 import re  # noqa: E402
 from collections.abc import Iterable  # noqa: E402
 from datetime import datetime  # noqa: E402
+from itertools import pairwise  # noqa: E402
 from typing import NamedTuple  # noqa: E402
 
 import ghql  # noqa: E402
@@ -51,7 +52,7 @@ from wrapperlib import Refused, note, out  # noqa: E402
 TYPE = "github-prs"
 MAX_PAGES = 30
 BACKFILL = 30
-PARAMETERS = ("repo", "gh_user", "team", "merged_before", "backfill", "base")
+PARAMETERS = ("repo", "gh_user", "team", "backfill", "base")
 USAGE = ("usage: prs.py <key> check | list backfill [--max-pages=<n>] | list '<cursor>' [--max-pages=<n>] | "
          "fetch <number> | resolve <number>")
 
@@ -59,7 +60,6 @@ _NUMBER = re.compile(r"[0-9]{1,7}")
 _MAX_PAGES = re.compile(r"--max-pages=([1-9][0-9]{0,3})")
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _BACKFILL = re.compile(r"[1-9][0-9]?|100")
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _KEY = re.compile(r"[A-Za-z_]+:")
 _ITEM = re.compile(r"\s+-")
 _NO_BRANCH = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|^[-/'\"]|^refs/|\.\.|//|@\{|[/.]$|\.lock$")
@@ -74,9 +74,9 @@ class Call(NamedTuple):
     max_pages: int = MAX_PAGES
 
 
-def _is_time(text: str, form: str) -> bool:
+def _is_time(text: str) -> bool:
     try:
-        datetime.strptime(text, form)
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
         return False
     return True
@@ -86,7 +86,7 @@ def _list_call(key: str, args: list[str]) -> Call:
     if len(args) not in (1, 2):
         raise Refused(USAGE)
     what, *option = args
-    if what != "backfill" and not (ghql.TIME.fullmatch(what) and _is_time(what, "%Y-%m-%dT%H:%M:%SZ")):
+    if what != "backfill" and not (ghql.TIME.fullmatch(what) and _is_time(what)):
         raise Refused("list takes `backfill` or a cursor, a merge time as list prints it (2026-05-04T09:12:33Z).")
     if not option:
         return Call(key, "list", what)
@@ -118,22 +118,35 @@ class Source(NamedTuple):
     repo: str
     users: list[str]
     team: list[str]
-    cutoff: str | None  # YYYY-MM-DD; None without a hold-out
     backfill: int
     base: str  # "": the repository's default branch
 
 
-def _refuse_ambiguous(inst: wrapperlib.Instance) -> None:
-    """Of two `merged_before:` lines, or a value and a list below it, one
-    would win without a word."""
+def _items_below(inst: wrapperlib.Instance, name: str) -> list[bool]:
+    """For each `<name>:` line, whether list items stand below it."""
     lines = inst.frontmatter()
-    key_lines = [i for i, line in enumerate(lines) if _KEY.match(line)]
+    starts = [i for i, line in enumerate(lines) if _KEY.match(line)]
+    return [any(map(_ITEM.match, lines[start + 1:end])) for start, end in pairwise([*starts, len(lines)])
+            if lines[start].startswith(f"{name}:")]
+
+
+def _refuse_hold_out(inst: wrapperlib.Instance) -> None:
+    """Whoever set a `merged_before` date learns that it holds nothing back;
+    `none` asked for that."""
+    found = _items_below(inst, "merged_before")
+    if found and (found != [False] or inst.field("merged_before") != "none"):
+        raise Refused("merged_before is no longer supported: no pull request or text is held back by date. "
+                      f"Delete every merged_before line, and any list below it, from {inst.file}.")
+
+
+def _refuse_ambiguous(inst: wrapperlib.Instance) -> None:
+    """Of two `team:` lines, or a value and a list below it, one would win
+    without a word."""
     for name in PARAMETERS:
-        at = [i for i in key_lines if lines[i].startswith(f"{name}:")]
-        if len(at) > 1:
+        found = _items_below(inst, name)
+        if len(found) > 1:
             raise Refused(f"{name} stands more than once in {inst.file}.")
-        below = lines[at[0] + 1:next((i for i in key_lines if i > at[0]), len(lines))] if at else []
-        if inst.field(name) and any(map(_ITEM.match, below)):
+        if inst.field(name) and any(found):
             raise Refused(f"{name} has both a value and a list in {inst.file}.")
 
 
@@ -148,15 +161,8 @@ def _is_login(text: str) -> bool:
     return bool(wrapperlib.LOGIN.fullmatch(text))
 
 
-def _cutoff(text: str) -> str | None:
-    if text == "none":
-        return None
-    if not (_DATE.fullmatch(text) and _is_time(text, "%Y-%m-%d")):
-        raise Refused(f"merged_before '{text}' is not a date (YYYY-MM-DD) or none.")
-    return text
-
-
 def source_of(inst: wrapperlib.Instance) -> Source:
+    _refuse_hold_out(inst)
     _refuse_ambiguous(inst)
     repo, backfill, base = _one(inst, "repo"), _one(inst, "backfill", str(BACKFILL)), _one(inst, "base")
     users, team = inst.values("gh_user"), inst.values("team")
@@ -172,7 +178,7 @@ def source_of(inst: wrapperlib.Instance) -> Source:
         raise Refused(f"backfill '{backfill}' is not a number from 1 to 100.")
     if base and _NO_BRANCH.search(base):
         raise Refused(f"base '{base}' is not a branch name.")
-    return Source(inst, repo, users, team, _cutoff(_one(inst, "merged_before")), int(backfill), base)
+    return Source(inst, repo, users, team, int(backfill), base)
 
 
 def _signed_in(source: Source) -> Gh:
@@ -184,10 +190,6 @@ def _base(source: Source, gh: Gh) -> str:
     if not base:
         raise Refused(f"{source.repo} has no default branch; give the instance a base.")
     return base
-
-
-def _held_out(source: Source, merged_at: str) -> bool:
-    return source.cutoff is not None and merged_at >= source.cutoff
 
 
 # --- check -------------------------------------------------------------------------
@@ -218,8 +220,6 @@ def op_check(source: Source) -> int:
         f"default branch {repo.default_branch or '-'}; GraphQL answers")
     out(f"base: {base or '-'}")
     out(f"team: {len(source.team)} login{'' if len(source.team) == 1 else 's'}")
-    out("hold-out: none" if source.cutoff is None else
-        f"hold-out: nothing merged, written or edited on or after {source.cutoff} (UTC)")
     if repo.can_push:
         out("warning: this account can push to the repository; read-only rests on this wrapper, which sends only "
             "its five fixed queries.")
@@ -229,9 +229,8 @@ def op_check(source: Source) -> int:
 # --- list --------------------------------------------------------------------------
 
 def _eligible(source: Source, pulls: Iterable[Merged]) -> list[Merged]:
-    """The team's, not held out, oldest merge first."""
-    return sorted((p for p in pulls if record.on_team(p.author, source.team) and not _held_out(source, p.merged_at)),
-                  key=lambda p: (p.merged_at, p.number))
+    """The team's, oldest merge first."""
+    return sorted((p for p in pulls if record.on_team(p.author, source.team)), key=lambda p: (p.merged_at, p.number))
 
 
 def _chosen(source: Source, pulls: Iterable[Merged], what: str) -> list[Merged]:
@@ -278,7 +277,7 @@ def _walked(source: Source, gh: Gh, call: Call) -> list[Merged]:
 
 def _list_line(source: Source, pull: Merged) -> str:
     node = {"number": pull.number, "title": pull.title, "mergedAt": pull.merged_at, "author": pull.author}
-    facts = record.build(node, {}, source.repo, source.team, None)
+    facts = record.build(node, {}, source.repo, source.team)
     return f"#{pull.number} {pull.merged_at} {record_view.title(facts)}"
 
 
@@ -294,7 +293,7 @@ def op_list(source: Source, call: Call) -> int:
 # --- fetch and resolve ----------------------------------------------------------------
 
 def _merged_pull(source: Source, gh: Gh, number: int) -> Node:
-    """The pull request, merged and not held out."""
+    """The pull request, which is merged."""
     pull = ghql.pull(gh, source.repo, number)
     if pull is None:
         raise Refused(f"#{number} is not a pull request of {source.repo}.")
@@ -303,8 +302,6 @@ def _merged_pull(source: Source, gh: Gh, number: int) -> Node:
         raise Refused(f"#{number} is not merged.")
     if not ghql.TIME.fullmatch(merged_at):
         raise Refused(f"GitHub gives #{number} a merge time in a form this wrapper doesn't know.")
-    if _held_out(source, merged_at):
-        raise Refused(f"#{number} is held out: it was merged on or after merged_before ({source.cutoff}).")
     return pull
 
 
@@ -315,13 +312,13 @@ def _facts(source: Source, gh: Gh, number: int) -> record.Record:
     base = _base(source, gh)
     if pull["baseRefName"] != base:
         raise Refused(f"#{number} was merged into another branch than base ({base}).")
-    blobs = ghql.blobs(gh, source.repo, record.blob_exprs(pull, source.cutoff))
-    return record.build(pull, blobs, source.repo, source.team, source.cutoff)
+    blobs = ghql.blobs(gh, source.repo, record.blob_exprs(pull))
+    return record.build(pull, blobs, source.repo, source.team)
 
 
 def _without_old_record(source: Source, number: int) -> str:
     """Where a long record goes, nothing there now: neither a link nor a
-    record the team list or the hold-out may since have ruled out."""
+    record the team list may since have ruled out."""
     path = wrapperlib.cache_path(source.inst, f"pr-{number}.txt")
     try:
         with contextlib.suppress(FileNotFoundError):
@@ -353,8 +350,8 @@ def op_fetch(source: Source, number: int) -> int:
 def op_resolve(source: Source, number: int) -> int:
     """The citation as it stands in a page's `sources:`, a quoted YAML text."""
     pull = _merged_pull(source, _signed_in(source), number)
-    no_texts = dict.fromkeys(record.blob_exprs(pull, source.cutoff))
-    facts = record.build(pull, no_texts, source.repo, source.team, source.cutoff)
+    no_texts = dict.fromkeys(record.blob_exprs(pull))
+    facts = record.build(pull, no_texts, source.repo, source.team)
     title = record_view.title(facts).replace("\\", "\\\\").replace('"', '\\"')
     out(f'"GitHub PR {source.inst.key}: #{number} {title} (merged {facts.merged})"')
     return 0
