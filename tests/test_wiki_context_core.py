@@ -159,7 +159,7 @@ wiki: team-wiki
 ref: HEAD at c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 (2026-02-20)
 pushed: no
 pages: 24 (component 6, decision 11, topic 4, untyped 3)
-server: 0.1; format: 2
+server: 0.1; format: 3
 """
 
 GONE_GOLDEN = HEAD2 + """\
@@ -346,7 +346,7 @@ def test_tier2_not_listed_decisions():
         "wiki/other-decision.md": decision("Elsewhere", "status: current\n", "Names src/pay/a.py too.\n"),
     })
     result = ok(context(["src/pay/a.py"], source=source))
-    assert result.pages == ("wiki/pay.md", "wiki/not-a-decision.md", "wiki/other-decision.md")
+    assert result.pages == ("wiki/pay.md", "wiki/other-decision.md", "wiki/not-a-decision.md")
     assert result.tiers == (1, 2)
     assert [ln for ln in result.text.splitlines() if ln.startswith("- ")] == [
         "- [current] Explains it, no date, wiki/d1.md", "- [current] Linked only, no date, wiki/linked-only.md"]
@@ -354,6 +354,55 @@ def test_tier2_not_listed_decisions():
 
 def topics(n, text="About lib/a.py.\n"):
     return {"wiki/t%02d.md" % i: text for i in range(1, n + 1)}
+
+
+def mentions(result):
+    return [ln for ln in ok(result).text.splitlines() if ln.startswith("mentioned in: ")]
+
+
+@pytest.mark.checks("wiki-context/tier2-decisions-first")
+def test_mentions_decisions_first():
+    """Decisions come before the caps cut, by status as a component's are,
+    each with its mark; no other page has one."""
+    def named(title, status):
+        return decision(title, status, "On lib/a.py.\n")
+
+    source = local_wiki({
+        "ontology.md": ontology_md(), **topics(3),
+        "wiki/u-rejected.md": named("R", "status: rejected\n"),
+        "wiki/v-old.md": named("S", "status: current\n"),
+        "wiki/w-unknown.md": named("U", ""),
+        "wiki/x-own.md": named("O", "status: decided\n"),
+        "wiki/y-current.md": named("C", 'status: current\nsupersedes: ["[[v-old]]"]\n'),
+    })
+    result = context(["lib/a.py"], source=source)
+    assert mentions(result) == [
+        "mentioned in: C (wiki/y-current.md) [current]",
+        "mentioned in: O (wiki/x-own.md) [status: decided]",
+        "mentioned in: U (wiki/w-unknown.md) [STATUS UNKNOWN]",
+        "mentioned in: S (wiki/v-old.md) [SUPERSEDED by C (wiki/y-current.md)]",
+        "mentioned in: R (wiki/u-rejected.md) [REJECTED]"]
+    assert lines(result)[-1] == "left out: wiki/t01.md, wiki/t02.md, wiki/t03.md; read them with read_page"
+    assert mentions(context(["lib/a.py"], source=local_wiki(topics(1)))) == ["mentioned in: t01 (wiki/t01.md)"]
+
+
+@pytest.mark.checks("wiki-context/tier2-most-files-first")
+def test_mentions_most_files_first():
+    """In each group, the page naming more of the call's different files is
+    first, in `sources:` or the body, then by path; more lines on one file
+    count for nothing, and a status outranks the files."""
+    source = local_wiki({
+        "wiki/a-log.md": "- lib/a.py\n" * 9,
+        "wiki/b-one.md": "On lib/b.py.\n",
+        "wiki/c-two.md": md("type: topic\nsources:\n  - lib/a.py\n", "Also lib/b.py.\n"),
+        "wiki/d-three.md": "lib/a.py, lib/b.py and lib/c.py on one line.\n",
+        "wiki/e-current.md": decision("One", "status: current\n", "On lib/a.py.\n"),
+        "wiki/f-current.md": decision("Two", "status: current\n", "On lib/a.py and lib/b.py.\n"),
+        "wiki/g-rejected.md": decision("Three", "status: rejected\n", "On lib/a.py, lib/b.py and lib/c.py.\n"),
+    })
+    result = ok(context(["lib/a.py", "lib/b.py", "lib/c.py"], source=source))
+    assert result.pages == tuple("wiki/%s.md" % n for n in ("f-current", "e-current", "g-rejected", "d-three", "c-two"))
+    assert result.text.splitlines()[-1] == "left out: wiki/a-log.md, wiki/b-one.md; read them with read_page"
 
 
 @pytest.mark.checks("wiki-context/cap-five-pages")
@@ -988,12 +1037,12 @@ def test_wiki_info():
     pushed = ok(wc_queries.wiki_info(ctx(), "origin/main"))
     assert pushed.text == HEAD1 + (
         "wiki: team-wiki\nrev: origin/main at a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (2026-01-10)\npushed: yes\n"
-        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 2\n")
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 3\n")
     assert (pushed.pages, pushed.tiers, pushed.cut, pushed.commit) == ((), (), False, C1)
     assert "pushed: no\n" in ok(wc_queries.wiki_info(ctx())).text
     assert "rev: side at %s (2026-01-15)\npushed: no\n" % SIDE in ok(wc_queries.wiki_info(ctx(), "side")).text
     assert "rev: HEAD~1 at %s (2026-01-10)\n" % C1 in ok(wc_queries.wiki_info(ctx(), "HEAD~1")).text
-    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "2")
+    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "3")
     assert WIKI_NAME in pushed.text and FOLDER not in pushed.text
 
 

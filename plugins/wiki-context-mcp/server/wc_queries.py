@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 COMPONENT, DECISION = wc_names.KINDS
 PATHS, EXPLAINS, SUPERSEDES, STATUS, STATUS_AS_OF = wc_names.KEYS
 REJECTED, SUPERSEDED = "rejected", "superseded"  # `status` values; without an ontology.md any other is current
+STATUS_ORDER = (wc_render.CURRENT, wc_render.OWN, wc_render.UNKNOWN, wc_render.SUPERSEDED, wc_render.REJECTED)
 COMPONENT_SECTIONS = ("Decisions", "Conventions", "Pitfalls")
 
 PATHS_MOST = 20
@@ -197,9 +198,8 @@ def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, .
              if kind(wiki.pages[path]) == DECISION]
     lines = [wc_render.DecisionLine(standing(wiki, page), page.title, value(page, STATUS_AS_OF), page.path)
              for page in sorted(found, key=lambda p: (p.title, p.path))]
-    rank = (wc_render.CURRENT, wc_render.OWN, wc_render.UNKNOWN, wc_render.SUPERSEDED, wc_render.REJECTED)
     newest_first = sorted(lines, key=lambda d: d.as_of, reverse=True)
-    return tuple(sorted(newest_first, key=lambda d: rank.index(d.standing.status)))
+    return tuple(sorted(newest_first, key=lambda d: STATUS_ORDER.index(d.standing.status)))
 
 
 # --- context_for_files ------------------------------------------------------------------
@@ -282,7 +282,7 @@ def _path_token(files: Sequence[str]) -> re.Pattern[str]:
     return re.compile(r"(?<![\w./-])(?:" + "|".join(map(re.escape, files)) + r")(?![\w/-]|\.\w)")
 
 
-def _mention(page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
+def _mention(wiki: Wiki, page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
     """Where a page names one of the files: body lines, and its frontmatter's
     lines when a `sources` item does."""
     cited = any(token.search(item) for item in page.sources)
@@ -291,7 +291,16 @@ def _mention(page: Page, token: re.Pattern[str]) -> wc_render.Mention | None:
     lines = tuple((n, ln) for n, ln in (*enumerate(front, 1), *enumerate(body, page.body_start)) if token.search(ln))
     first = next((n for n, _ in lines if n >= page.body_start), 0)
     inner = [s.slug for s in page.sections if s.start <= first <= s.end]
-    return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines) if cited or lines else None
+    named = {file for text in (*page.sources, *body) for file in token.findall(text)}
+    return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines, len(named),
+                             standing(wiki, page) if kind(page) == DECISION else None) if named else None
+
+
+def _mention_rank(mention: wc_render.Mention) -> tuple[int, int]:
+    """Decisions first, by status; then the page naming more of the files.
+    Not by matching lines: logs and indexes would win."""
+    status = STATUS_ORDER.index(mention.standing.status) if mention.standing else len(STATUS_ORDER)
+    return status, -mention.files
 
 
 def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> ToolResult | ToolError:
@@ -308,7 +317,8 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
                     for page, match, folded in matches[wc_render.CONTEXT_PAGES:]))
     listed = {c.path for c in components} | {d.path for c in components for d in c.decisions}
     token = _path_token(files)
-    mentions = tuple(m for page in wiki.ordered() if page.path not in listed and (m := _mention(page, token)))
+    found = (_mention(wiki, page, token) for page in wiki.ordered() if page.path not in listed)
+    mentions = tuple(sorted(filter(None, found), key=_mention_rank))
     view = wc_render.ContextView(files, components, mentions, wiki.not_used())
     return wc_render.context(ctx.config, wiki.snapshot.commit, view, ctx.share)
 
