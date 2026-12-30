@@ -14,9 +14,6 @@ from wrapperlib import Refused
 
 from conftest import IS_WIN, SCRIPTS_P, call_main, git, posix, write
 from github_prs_story import (
-    AFTER,
-    BEFORE,
-    CUTOFF,
     HEAD,
     OID,
     blob,
@@ -35,8 +32,7 @@ with patch.dict(os.environ, {"WIKI_PLUGIN_SCRIPTS": SCRIPTS_P}):
     import ghql
     import prs
 
-INSTANCE = {"repo": "acme/widgets", "gh_user": ["dev1", "dev2"], "team": ["dev1", "rev1", "helper[bot]"],
-            "merged_before": CUTOFF, "base": "main"}
+INSTANCE = {"repo": "acme/widgets", "gh_user": ["dev1", "dev2"], "team": ["dev1", "rev1", "helper[bot]"], "base": "main"}
 
 
 def case(name, *values):
@@ -178,12 +174,6 @@ def test_refused_arguments(ask, args, said):
     case("gh-user-option", {"gh_user": ["dev1", "--web"]}, "gh_user '--web' is not a GitHub login"),
     case("team-in-one-line", {"team": "dev1, rev1"}, "team item 'dev1, rev1' is not a GitHub login"),
     case("team-at", {"team": ["dev1", "@rev1"]}, "team item '@rev1'"),
-    case("cutoff-no-day", {"merged_before": "2026-02-30"}, "merged_before '2026-02-30' is not a date"),
-    case("cutoff-short", {"merged_before": "2026-6-1"}, "is not a date"),
-    case("cutoff-basic-form", {"merged_before": "20260601"}, "is not a date"),
-    case("cutoff-comment", {"merged_before": "2026-06-01 # hold-out"}, "is not a date"),
-    case("cutoff-none-case", {"merged_before": "None"}, "is not a date"),
-    case("cutoff-two", {"merged_before": ["2026-06-01", "2026-07-01"]}, "merged_before takes one value"),
     case("backfill-zero", {"backfill": "0"}, "is not a number from 1 to 100"),
     case("backfill-over", {"backfill": "101"}, "is not a number from 1 to 100"),
     case("base-ref", {"base": "refs/heads/main"}, "is not a branch name"),
@@ -195,25 +185,34 @@ def test_refused_parameters(ask, params, said):
     assert ask.github.calls == []
 
 
-@pytest.mark.checks("github-prs/cutoff-repeated")
-def test_a_second_hold_out_line_refuses(ask):
-    """The first line would win: here, lifting the hold-out."""
-    text = instance_text(INSTANCE).replace("merged_before: 2026", "merged_before: none\nmerged_before: 2026", 1)
-    assert "merged_before stands more than once" in refusal(ask("list", "backfill", text=text))
+@pytest.mark.parametrize("args", [case("hold-out-" + op, [op, *rest]) for op, *rest in (
+    ["check"], ["list", "backfill"], ["list", "2026-05-04T08:00:00Z"], ["fetch", 412], ["resolve", 412])])
+@pytest.mark.parametrize("lines_", [case("date", "merged_before: 2026-06-01"), case("no-day", "merged_before: 2026-02-30"),
+    case("comment", "merged_before: none # hold-out"), case("none-case", "merged_before: None"),
+    case("quoted", 'merged_before: "none"'), case("empty", "merged_before:"),
+    case("list", "merged_before:\n  - 2026-06-01"), case("list-none", "merged_before:\n  - none"),
+    case("none-and-list", "merged_before: none\n  - 2026-06-01"), case("none-twice", "merged_before: none\nmerged_before: none"),
+    case("none-then-date", "merged_before: none\nbackfill: 5\nmerged_before: 2026-06-01")])
+def test_an_old_hold_out_line_refuses(ask, args, lines_):
+    """Whoever set a date learns that nothing is held back any more."""
+    ask.github.pulls = {412: pull()}
+    message = refusal(ask(*args, text=instance_text(INSTANCE).replace("state:", lines_ + "\nstate:", 1)))
+    assert message.startswith("merged_before is no longer supported: no pull request or text is held back by date. "
+                              "Delete every merged_before line, and any list below it, from ")
+    assert message.endswith("/.claude/sources/instances/widgets.md.")
     assert ask.github.calls == []
 
 
 @pytest.mark.parametrize("between", [case("fence-nbsp", "---\u00a0"), case("fence-control", "---\x1c"),
                                      case("fence-lone-cr", "note: x\r---")])
 def test_the_frontmatter_ends_where_the_parser_ends_it(ask, between):
-    text = instance_text(INSTANCE).replace("merged_before: 2026", f"merged_before: none\n{between}\nmerged_before: 2026", 1)
-    assert "merged_before stands more than once" in refusal(ask("check", text=text))
+    text = instance_text(INSTANCE).replace("base: main", f"base: main\n{between}\nbase: dev", 1)
+    assert "base stands more than once" in refusal(ask("check", text=text))
 
 
 @pytest.mark.parametrize("line, said", [
     case("team-repeated", "team:\n  - stranger1", "team stands more than once"),
     case("base-repeated", "base: main", "base stands more than once"),
-    case("cutoff-and-list", "merged_before: none\n  - 2026-06-01", "merged_before has both a value and a list"),
     case("backfill-and-list", "backfill: 5\nnot a key\n\t- 6", "backfill has both a value and a list"),
     case("team-and-list", "team: dev1\n  - rev1", "team has both a value and a list"),
 ])
@@ -234,7 +233,8 @@ def test_a_bare_double_dash_is_ignored(ask):
     case("backfill-hundred", {"backfill": "100"}),
     case("base-release", {"base": "release/2.x+fix#1"}),
     case("team-bot-case", {"team": ["Helper[Bot]"]}),
-    case("cutoff-lifted", {"merged_before": "none"}),
+    case("hold-out-none", {"merged_before": "none"}),
+    case("hold-out-absent", {}),
 ])
 def test_accepted_parameters(ask, params):
     assert ask("check", **params).rc == 0
@@ -248,14 +248,16 @@ def test_check(ask):
         "account: dev1",
         "repository: acme/widgets (private), default branch main; GraphQL answers",
         "base: main",
-        "team: 3 logins",
-        "hold-out: nothing merged, written or edited on or after 2026-06-01 (UTC)"]
+        "team: 3 logins"]
     assert [q for q, _ in ask.github.calls] == [ghql.REPO]
 
 
-@pytest.mark.checks("github-prs/check-no-hold-out")
-def test_check_without_hold_out(ask):
-    assert "hold-out: none" in lines(ask("check", merged_before="none"))
+@pytest.mark.parametrize("args", [case("hold-out-none-" + args[0], args) for args in (
+    ["check"], ["list", "backfill"], ["fetch", 412], ["resolve", 412])])
+def test_none_changes_nothing(ask, args):
+    ask.github.pulls = {412: pull()}
+    ask.github.pages = [[merged(412, "2026-05-04")]]
+    assert lines(ask(*args, merged_before="none")) == lines(ask(*args))
 
 
 @pytest.mark.parametrize("permission, warned", [
@@ -305,8 +307,7 @@ def test_list_filters(ask):
         merged(9, "2026-06-01T00:00:00Z"), merged(8, "2026-05-31T23:59:59Z"), merged(7, "2026-05-20", who="other1"),
         merged(6, "2026-05-19", who={"login": "helper", "__typename": "Bot"}), merged(5, "2026-05-18", who="helper"),
         merged(4, "2026-05-17", who=None), merged(3, "2026-05-16", who="REV1")]]
-    assert numbers(ask("list", "backfill")) == [3, 6, 8]
-    assert numbers(ask("list", "backfill", merged_before="none")) == [3, 6, 8, 9]
+    assert numbers(ask("list", "backfill")) == [3, 6, 8, 9]
     assert numbers(ask("list", "backfill", team=["other1"])) == [7]
 
 
@@ -368,8 +369,8 @@ def test_walk_stops_past_the_backfill(ask):
 
 @pytest.mark.checks("github-prs/walk-backfill-short")
 def test_walk_reads_all_for_a_short_backfill(ask):
-    """Held-out and other people's pull requests don't count towards it."""
-    ask.github.pages = [[merged(9, "2026-06-02"), merged(4, "2026-05-08")], [merged(3, "2026-05-07", who="other1")],
+    """Other people's pull requests don't count towards it."""
+    ask.github.pages = [[merged(9, "2026-06-02", who="other1"), merged(4, "2026-05-08")], [merged(3, "2026-05-07", who="other1")],
                         [merged(2, "2026-05-06")]]
     assert numbers(ask("list", "backfill", backfill="3")) == [2, 4]
     assert read(ask) == [None, "page1", "page2", None]
@@ -427,7 +428,6 @@ SECRET = {"title": "Hidden title", "author": user("stranger1")}
 @pytest.mark.parametrize("facts, params, said", [
     case("fetch-missing", None, {}, "#412 is not a pull request of acme/widgets."),
     case("fetch-open", {"mergedAt": None, **SECRET}, {}, "#412 is not merged."),
-    case("fetch-held-out", {"mergedAt": AFTER, **SECRET}, {}, "#412 is held out: it was merged on or after merged_before (2026-06-01)."),
     case("fetch-other-time", {"mergedAt": "yesterday", **SECRET}, {}, "GitHub gives #412 a merge time in a form this wrapper doesn't know."),
     case("fetch-not-team", SECRET, {}, "#412 is not by a login on the team list."),
     case("fetch-left-team", {}, {"team": ["rev1"]}, "#412 is not by a login on the team list."),
@@ -457,21 +457,6 @@ def test_fetch_prints_the_record(ask):
     assert "  [reviewer-1, team] Limit this, @author.\n" in text
     assert "    -while True:\n    +while early:" in text
     assert not (ask.cache / "pr-412.txt").exists()
-
-
-@pytest.mark.checks("github-prs/fetch-hold-out-lifted")
-def test_fetch_without_a_hold_out(ask):
-    ask.github.pulls = {412: pull(mergedAt=AFTER)}
-    assert lines(ask("fetch", 412, merged_before="none"))[0].endswith("(merged 2026-06-01)")
-
-
-@pytest.mark.checks("github-prs/fetch-withheld-text")
-def test_fetch_withholds_late_texts(ask):
-    """A late thread's file isn't even asked for."""
-    ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "Later thought", at=AFTER)))}
-    text = "\n".join(lines(ask("fetch", 412)))
-    assert "Later thought" not in text and "withheld: 1 text " in text
-    assert ask.github.sent(ghql.BLOBS) == []
 
 
 @pytest.mark.checks("github-prs/blobs-batches")
@@ -528,7 +513,7 @@ def test_a_missing_file_is_no_failure(ask):
     assert "  change near it: not compared (commit gone)" in lines(ask("fetch", 412))
 
 
-LONG = pull(comments=nodes([comment(user("rev1"), "word " * 250, at=BEFORE)] * 20))
+LONG = pull(comments=nodes([comment(user("rev1"), "word " * 250)] * 20))
 
 
 @pytest.mark.checks("github-prs/fetch-long-record")
@@ -628,7 +613,7 @@ def test_every_null_github_allows(ask):
     """A null connection, node or author is no failure."""
     ask.github.pulls = {412: pull(
         body=None, headRefName=None, closingIssuesReferences=None, files=None, reviews=nodes([None]),
-        comments=nodes([{**comment(None, None), "lastEditedAt": None}]),
+        comments=nodes([comment(None, None)]),
         reviewThreads=nodes([None, thread(line_comment(None, None, line=None, oid=None, state=None), diffSide=None)]))}
     assert lines(ask("fetch", 412))
 
@@ -646,14 +631,13 @@ def test_resolve(ask):
 
 @pytest.mark.checks("github-prs/one-title")
 def test_one_title(ask):
-    """list, fetch and resolve print the same, whoever took part and whatever is withheld."""
+    """list, fetch and resolve print the same, whoever took part."""
     title, shown = "@late6 for @rev1, @dev1 and @nobody", "@other for @team-member, @author and @other"
-    ask.github.pulls = {412: pull(title=title, reviews=nodes([review(user("late6"), "x", at=AFTER), review(user("rev1"), "y")]))}
+    ask.github.pulls = {412: pull(title=title, reviews=nodes([review(user("late6"), "x"), review(user("rev1"), "y")]))}
     ask.github.pages = [[merged(412, "2026-05-04", title=title)]]
     assert lines(ask("list", "backfill"))[0].endswith(f"Z {shown}")
-    for cutoff in ("2026-06-01", "none"):
-        for op in ("fetch", "resolve"):
-            assert f"#412 {shown} (merged 2026-05-04)" in lines(ask(op, 412, merged_before=cutoff))[0]
+    for op in ("fetch", "resolve"):
+        assert f"#412 {shown} (merged 2026-05-04)" in lines(ask(op, 412))[0]
 
 
 @pytest.mark.checks("github-prs/resolve-left-team")
@@ -665,7 +649,6 @@ def test_resolve_after_the_author_left(ask):
 @pytest.mark.parametrize("facts, said", [
     case("resolve-missing", None, "#412 is not a pull request of acme/widgets."),
     case("resolve-open", {"mergedAt": None, **SECRET}, "#412 is not merged."),
-    case("resolve-held-out", {"mergedAt": AFTER, **SECRET}, "#412 is held out: it was merged on or after merged_before (2026-06-01)."),
 ])
 def test_resolve_refuses(ask, facts, said):
     ask.github.pulls = {} if facts is None else {412: pull(**facts)}
@@ -681,7 +664,7 @@ def test_resolve_refuses(ask, facts, said):
     case("stop-backfill-same", "backfill", "2026-05-09T08:00:00Z", False),
 ])
 def test_reaches_back(what, updated, stops):
-    source = SimpleNamespace(team=["dev1"], cutoff=None, backfill=1)
+    source = SimpleNamespace(team=["dev1"], backfill=1)
     newest = ghql.Merged(5, "x", "2026-05-09T08:00:00Z", "2026-05-09T09:00:00Z", user("dev1"))
     last = ghql.Merged(4, "x", "2026-05-01T08:00:00Z", updated, user("dev1"))
     assert prs._reaches_back(source, [newest, last], what) == stops

@@ -42,7 +42,7 @@ plugins/wiki/
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
     local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
     codebase/{SOURCE.md,git.py,gh.py}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh; the call-form wrappers, on wrapperlib.py, with their sibling modules (gitrepo.py, gitcite.py, gitgrep.py)
-    github-prs/{SOURCE.md,prs.py}  one GitHub repository's merged pull requests and reviews, by a team list and before a hold-out date; read-only through gh's GraphQL; the call-form wrapper, on wrapperlib.py, with its sibling modules (ghql.py, record.py, record_people.py, record_change.py, record_view.py)
+    github-prs/{SOURCE.md,prs.py}  one GitHub repository's merged pull requests and reviews, by a team list; read-only through gh's GraphQL; the call-form wrapper, on wrapperlib.py, with its sibling modules (ghql.py, record.py, record_people.py, record_change.py, record_view.py)
   scripts/
     wiki.py                       the one entry point: `<py> -I -S -X utf8 wiki.py <command>` (sources, lint, save, run <type> <wrapper>, hook guard|session-start|cloud-update, guard-canary, ...); the hooks and the call form the guard allows start it; a version gate first, compiles on Python 3.7
     run-wrapper.sh                starts a bash wrapper from NUL-separated arguments on stdin (wiki.py run of a `.sh` wrapper): Git Bash then neither globs nor converts them
