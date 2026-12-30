@@ -702,6 +702,16 @@ def test_search_ticket_keys_first():
         "wiki/d.md", "wiki/c.md", "wiki/b.md", "wiki/a.md")
 
 
+@pytest.mark.checks("wiki-context/search-ticket-key-in-file-name")
+def test_search_ticket_key_file_name():
+    """A title taken from the file name holds its key, though no text does."""
+    source = local_wiki({"wiki/SHOP-123.md": "Text.\n", "wiki/a.md": md("title: Refund\n", "A refund.\n")})
+    assert lines(search("SHOP-123", source=source))[1:] == [
+        "search: SHOP-123", "1. wiki/SHOP-123.md: SHOP-123 (untyped)", "| Text."]
+    found = ok(search("SHOP-123 refund", source=source))
+    assert found.pages == ("wiki/SHOP-123.md", "wiki/a.md") and "no page has" not in found.text
+
+
 @pytest.mark.checks("wiki-context/search-ticket-key-lines")
 def test_search_ticket_key_lines():
     """A key's parts pick no line; its own lines come first when not all fit."""
