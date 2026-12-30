@@ -272,7 +272,7 @@ Step J of `docs/plans/copilot-readers.md`, in a real Jira wiki (the done run) an
 - **Not checked:** Copilot's plain default mode (no assisted), and `--autopilot`.
 
 **L8, a fresh `COPILOT_HOME`: the plugin doesn't load from the wiki's settings.** A new home, a wiki from `templates/project-settings.json` (`enabledPlugins` and `extraKnownMarketplaces` for `wiki-tools`).
-- First start: Copilot reported that wiki-tools isn't installed, offered no install, and `/wiki:sync-status` was an unknown command; the home's `installed-plugins` stayed empty. Copilot ignores `extraKnownMarketplaces`.
+- First start: Copilot reported that wiki-tools isn't installed, offered no install, and `/wiki:sync-status` was an unknown command; the home's `installed-plugins` stayed empty. Copilot ignores `extraKnownMarketplaces`. (Wrong, see 2026-12-30 below: it installs at the first message, and an unknown command sends none.)
 - After `plugin marketplace add draitchbar/wiki-tools` and `plugin install wiki@wiki-tools` in that home: loaded, `/wiki:sync-status` ran. The plugin is at `<home>/installed-plugins/wiki-tools/wiki/` (only `plugins/wiki/`, no `.git`), recorded in `config.json` with a 64-hex `source_sha`, not a commit; so the session context reads `Wiki guard: active (unknown)`, and the plugin root tells this copy apart.
 
 ## Cloud: scheduled Jira ingest under the hyphenated connector names (2026-12-09)
@@ -713,3 +713,22 @@ The source's first use on real data, the owner's, in a work wiki; the plugin at 
 | `gh pr list` typed in the session | Copilot CLI | **Refused** by the guard, with its reason shown. |
 
 **Not seen:** an ingest of pull requests merged after the cursor; an ingest in Copilot; Danish letters in a record in Copilot; Linux.
+
+## The plugin from the wiki's settings on a fresh `COPILOT_HOME` (2026-12-30, Copilot CLI 1.0.129, and 1.0.121 on Windows)
+Run by an agent on Linux and Windows 11: the npm package's binary, an isolated `COPILOT_HOME`, a throwaway wiki whose settings file has the template's `enabledPlugins` and `extraKnownMarketplaces`, and a fake local model (`COPILOT_PROVIDER_BASE_URL`, no Copilot login) that asks for fixed tool calls. Probes: `git push` in a repository without a remote, and `guard-canary`. The same with the keys in `.claude/settings.json` and in `.github/copilot/settings.json`.
+
+| First start on the home | Linux | Windows |
+|---|---|---|
+| Interactive, trusted with "remember", first message | installed, recorded as disabled for the user; no guard, `git push` ran | the same, also on 1.0.121 |
+| Second message, same session | `git push` refused; no session context | the same |
+| After a restart, interactive or `-p` | context there, `guard-canary` refused | the same |
+| First input a `/wiki:` command | not run | "Unknown command", nothing installed; a plain message then installed it (1.0.121 and 1.0.129) |
+| `-p`, folder trusted | never installed in 6 runs; unguarded | **a race:** in time and guarded in 5 of 12 runs (1.0.121: 1 of 1); otherwise unguarded, `git push` ran |
+| `-p`, folder not trusted | not installed, unguarded | the same, two starts in a row |
+
+- **L8 explained:** its first input was `/wiki:sync-status`, an unknown command, so no message was sent and nothing installed. Neither the version nor Windows was the cause.
+- **Outside the wiki** (Linux): the plugin stayed off.
+- **`copilot plugin install wiki@wiki-tools` inside the wiki,** without `marketplace add` (Linux): works, but enables the plugin for the user everywhere.
+- **Permissions in `.github/copilot/settings.json`** (Linux): `permissions.deny` for `git push` and `permissions.allow` for `touch` both ignored; `--deny-tool` and `--allow-tool` as controls worked.
+
+**Not seen:** a signed-in Copilot session with a real model; Copilot's cloud agent.
