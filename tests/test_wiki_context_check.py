@@ -73,12 +73,27 @@ def test_check_head(built_wiki):  # noqa: F811
     assert text(built_wiki, r.out).splitlines()[12:] == ["registrations: none"]
 
 
+@pytest.fixture
+def made_up_report(tmp_path, monkeypatch):
+    """A folder whose own report is made up, so that a check of the
+    registrations starts no process; test_check_head has both for real."""
+    folder = posix(tmp_path)
+    report = wc_render.CheckReport(folder, "HEAD", wc_pages.Commit("0" * 40, "2026-02-20"), (), ())
+    monkeypatch.setattr(wc_cli, "_report", lambda config: report)
+    return folder
+
+
+def from_registrations(r):
+    lines = r.out.decode().splitlines()
+    return lines[next(n for n, ln in enumerate(lines) if ln.startswith("registrations:")):]
+
+
 @pytest.mark.checks("wiki-context/check-registrations")
-def test_check_registrations(built_wiki, home):  # noqa: F811
+def test_check_registrations(home, made_up_report):
     """The clients' settings, from the home and from COPILOT_HOME: a stale
     registration is a warning, and nothing of another server, of `env` or of
     a file that can't be read is shown."""
-    secret, folder = "s3cret", posix(built_wiki.path)
+    secret, folder = "s3cret", made_up_report
     script = posix(WC / "wiki_context.py")
 
     def server(*args):
@@ -93,28 +108,24 @@ def test_check_registrations(built_wiki, home):  # noqa: F811
     write(Path(home["HOME"], "copilot", "mcp-config.json"), '{"mcpServers": {"%s"' % secret)
     r = check("--wiki", folder, env={"COPILOT_HOME": posix(Path(home["HOME"], "copilot"))})
     assert (r.rc, r.err) == (0, b""), r
-    assert text(built_wiki, r.out).splitlines()[12:] == [
+    assert from_registrations(r) == [
         "registrations: 3", "  Claude Code (user): ok",
-        "  Claude Code (one folder): stale: @WIKI@-old is not there; run setup again",
+        f"  Claude Code (one folder): stale: {folder}-old is not there; run setup again",
         "  Claude Code (one folder): stale: p\\x00y is not there; run setup again",
         "  Copilot CLI: its settings file can't be read"]
     assert secret.encode() not in r.merged
 
 
 @pytest.mark.checks("wiki-context/check-plugin")
-def test_check_plugin(home, tmp_path, monkeypatch):
+def test_check_plugin(home, made_up_report):
     """The plugin in settings.json beside a registration in .claude.json, from
-    the home and from CLAUDE_CONFIG_DIR; nothing else in either is shown. The
-    wiki's own report is made up: no process."""
-    secret, folder = "s3cret", posix(tmp_path)
-    report = wc_render.CheckReport(folder, "HEAD", wc_pages.Commit("0" * 40, "2026-02-20"), (), ())
-    monkeypatch.setattr(wc_cli, "_report", lambda config: report)
+    the home and from CLAUDE_CONFIG_DIR; nothing else in either is shown."""
+    secret, folder = "s3cret", made_up_report
 
     def last_lines(env=None):
         r = check("--wiki", folder, env=env)
         assert (r.rc, r.err) == (0, b"") and secret not in r.out.decode(), r
-        lines = r.out.decode().splitlines()
-        return lines[next(n for n, ln in enumerate(lines) if ln.startswith("registrations:")):]
+        return from_registrations(r)
 
     server = {"command": posix(sys.executable), "env": {"TOKEN": secret},
               "args": [posix(WC / "wiki_context.py"), "serve", "--wiki", folder]}
@@ -131,7 +142,7 @@ def test_check_plugin(home, tmp_path, monkeypatch):
     write(other / "settings.json", settings(wikis=f"{folder},{folder}-old", token=secret))
     assert last_lines() == [
         "registrations: 2", "  Claude Code (plugin, user): ok", "  Claude Code (user): ok",
-        "  Claude Code starts the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`"]
+        "  Claude Code has the server twice: keep the plugin and run `claude mcp remove --scope user wiki-context`"]
     env = {"CLAUDE_CONFIG_DIR": posix(other)}
     assert last_lines(env) == [
         "registrations: 1", f"  Claude Code (plugin, user): stale: {folder}-old is not there; run /plugin configure"]
@@ -188,11 +199,10 @@ def test_check_two(built_wiki, wiki_copy, tmp_path):  # noqa: F811
     is said on stderr and makes the exit code 1; without any, no registrations."""
     first, missing = posix(built_wiki.path), posix(tmp_path / "missing")
     second = posix(wiki_copy.path.rename(tmp_path / "till-wiki"))
+    alone = check("--wiki", second).out.decode()
     r = check("--wiki", first, "--wiki", second, "--wiki", first)
     assert (r.rc, r.err) == (0, b""), r
-    of_first, _, alone = r.out.decode().partition("\n\n")
-    assert of_first.startswith(f"wiki: {first}\nref: HEAD at ")
-    assert alone == of_first.replace(first, second) + "\nregistrations: none\n"
+    assert r.out.decode() == alone.replace(second, first).replace("registrations: none\n", "\n") + alone
     r = check("--wiki", missing, "--wiki", second)
     assert (r.rc, r.out.decode(), r.err.decode()) == (1, alone, f"wiki-context: {missing} is not a folder\n")
     r = check("--wiki", missing, "--wiki", missing + "-too")

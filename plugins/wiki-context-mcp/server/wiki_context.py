@@ -29,7 +29,7 @@ check: each wiki as serve would read it: the folder, the ref's commit and
 date, the pages by type and the shape problems that keep a page out of the
 tools' answers. Then the plugin in Claude Code's user settings and the
 server's registrations in the two clients', what in a stale one is no longer
-there, and whether Claude Code starts the server twice.
+there, and whether Claude Code has the server twice.
 log-summary: the call log in numbers, of that wiki or of all.
 
 Exit 0 when serve's input ends or its client is gone, when setup or check
