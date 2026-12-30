@@ -13,9 +13,9 @@ from conftest import TESTS
 
 REPO = TESTS.parent
 PLUGIN = REPO / "plugins" / "wiki"
-# The standard types, and a folder of code that is no type (yet): wiki-context's server.
-TYPES = sorted(p.name for p in (PLUGIN / "sources").iterdir()
-               if (p / "SOURCE.md").is_file() or p.is_dir() and any(p.glob("*.py")))
+# The standard types, and wiki-context, which another plugin serves (plugins/wiki-context-mcp/).
+TYPES = sorted({"wiki-context", *(p.name for p in (PLUGIN / "sources").iterdir()
+                                  if (p / "SOURCE.md").is_file() or p.is_dir() and any(p.glob("*.py")))})
 SERVERS = ["claude_ai_", "Atlassian", "Microsoft_365", "workiq", "google_", "browser-use"]
 CORE = sorted([*(PLUGIN / "scripts").glob("*.py"), *(PLUGIN / "scripts").glob("*.sh"),
                *(PLUGIN / "hooks").iterdir(), PLUGIN / "templates" / "project-settings.json"])
@@ -49,10 +49,9 @@ def test_core_list_is_not_empty():
     assert TYPES and len(CORE) > 10
 
 
-@pytest.mark.checks("source-neutral/folder-without-source-md")
-def test_code_folder_is_checked():
-    """A sources/ folder with code but no SOURCE.md is checked too."""
-    assert "wiki-context" in TYPES
+@pytest.mark.checks("source-neutral/python-spelling")
+def test_python_spelling():
+    """A name is found as Python spells it too, and only whole."""
     assert names_in("import wiki_context") == names_in("the wiki-context server") == {"wiki-context"}
     assert names_in("wiki_contexts, wiki-context-x") == set()
 

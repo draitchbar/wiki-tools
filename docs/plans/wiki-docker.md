@@ -47,7 +47,7 @@ The owner's answers, 2026-12-30:
 | `docker/Dockerfile`, `compose.yaml`, `example/` | 130 | image, two services, the settings with comments |
 | `docker/run.py`, `run_model.py`, `run_claude.py` | 450 | commands and loop; what to do and how it went (pure); starting Claude Code and reading its events |
 | `docker/run_copilot.py` (phase 4) | 200 | the same for Copilot, over ACP |
-| `plugins/wiki/sources/wiki-context/wc_http.py` | 150 | the HTTP edge |
+| `plugins/wiki-context-mcp/server/wc_http.py` | 150 | the HTTP edge |
 | `wc_mcp.py`, `wc_cli.py`, `wc_setup.py` | +60 | `serve --http`, `setup --url`, URL registrations in `check` |
 | `plugins/wiki/scripts/sources.py` | +30 | `due --keys <date>`: due and skipped keys, one a line, with the reason |
 | `plugins/wiki/docker/SETUP.md` | 220 | the guided setup, for the agent and the owner |

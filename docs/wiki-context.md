@@ -2,6 +2,8 @@
 
 `wiki-context` is a small server that runs on your machine. Claude Code and Copilot CLI start it, and a session in a code repository can then ask a team wiki about decisions, conventions and pitfalls before it changes code. It only reads the wiki: its committed pages, through git. There is no model in it and it sends nothing anywhere itself; what it returns goes to your session's model. You register it once per machine and client. Nothing is added to the code repository.
 
+Its code is a plugin of its own in wiki-tools, `wiki-context-mcp`. You don't install it: `setup` registers the server from your clone, and installing the plugin adds nothing yet.
+
 **TL;DR**
 - Run `setup` in a terminal, then the lines it prints for your client, then start a new session.
 - `--repo` names the code repositories it answers in.
@@ -14,7 +16,7 @@ You need Python 3.11 or later, git 2.25 or later, a clone of wiki-tools and a cl
 1. In a terminal of your own (not in a wiki session), run `setup`. On Windows:
 
    ```bash
-   py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki/sources/wiki-context/wiki_context.py setup --wiki C:/wikis/team-wiki --repo example/shop
+   py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki-context-mcp/server/wiki_context.py setup --wiki C:/wikis/team-wiki --repo example/shop
    ```
 
    On Linux write `python3` instead of `py -3`, here and in the commands below, and use your own paths.
@@ -64,7 +66,7 @@ When something is wrong with the registration or the wiki, the tools are still l
 ## Check the wiki and the registrations
 
 ```bash
-py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki/sources/wiki-context/wiki_context.py check --wiki C:/wikis/team-wiki
+py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki-context-mcp/server/wiki_context.py check --wiki C:/wikis/team-wiki
 ```
 
 ```
@@ -112,7 +114,7 @@ Each line is one event: a session started, a call, or a session ended. A call ho
 To sum it up:
 
 ```bash
-py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki/sources/wiki-context/wiki_context.py log-summary --by-branch
+py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki-context-mcp/server/wiki_context.py log-summary --by-branch
 ```
 
 It counts sessions, calls, tools, pages and errors, per wiki and, with `--by-branch`, per branch of the code repository. `--wiki <folder>` limits it to one wiki, `--since 2026-02-01` (a UTC date) to later days.
@@ -152,7 +154,7 @@ Calls from the client `wiki-context-source` (another wiki, not built yet) go to 
 
 **`WIKI_CONTEXT_LOG`:** an absolute folder that holds the log files themselves, or `off`. Unset or empty: the default above. Any other value: no log, and one line on the server's stderr.
 
-**Command line** (`<py> -I -S -X utf8 <clone>/plugins/wiki/sources/wiki-context/wiki_context.py`, then):
+**Command line** (`<py> -I -S -X utf8 <clone>/plugins/wiki-context-mcp/server/wiki_context.py`, then):
 
 ```
 serve [--wiki <folder>] [--ref <ref>] [--cite-key <key>] [--repo <owner/name>]...

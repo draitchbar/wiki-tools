@@ -18,7 +18,7 @@ How wiki-tools is built, for people and coding agents about to change it: the pa
 
 ## Overview
 
-wiki-tools is a plugin, `wiki`, for a coding agent: Claude Code or Copilot CLI. A wiki is a git repository of Markdown pages. In a wiki, the agent reads sources (mail, drives, issue trackers, code) and writes cited pages.
+wiki-tools is a plugin, `wiki`, for a coding agent: Claude Code or Copilot CLI. (A second plugin, `wiki-context-mcp`, serves a wiki to sessions in a code repository: [One entry point](#one-entry-point).) A wiki is a git repository of Markdown pages. In a wiki, the agent reads sources (mail, drives, issue trackers, code) and writes cited pages.
 
 The model does the reading, judging and writing. Code does what must be exact: checking tool calls, comparing states, linting, pushing. So the plugin has two kinds of content: prose the model follows (skills, schema, contracts) and Python that it calls or that watches it.
 
@@ -91,7 +91,7 @@ Python 3.10 is past its end of life, hence 3.11. Rejected: PowerShell (a second 
 
 - **The plugin's modules** run in `wiki.py`'s own process. It checks the Python version first; on an older Python the guard hook refuses the call and names the version needed.
 - **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
-- **One MCP server is the exception** ([decision 4](../adr.md)): `sources/wiki-context/wiki_context.py` is started outside `wiki.py`, by an MCP client, its own wrapper or the user in a terminal, as `<py> -I -S -X utf8 <plugin>/sources/wiki-context/wiki_context.py <command>`. Its commands are `serve`, `setup`, `check` and `log-summary` ([how to use it](../wiki-context.md)); the wrapper is not built yet. It checks the Python version first, as `wiki.py` does, and compiles on Python 3.7 up to that check. Its modules, `wc_*.py`, import only each other and the standard library, never `wrapperlib.py` (which needs `WIKI_PLUGIN_SCRIPTS`, set only by `wiki.py run`). It is never in a contract's `scripts:`, and the core never imports it.
+- **One MCP server is the exception** ([decision 4](../adr.md)): `wiki_context.py`, in the `wiki-context-mcp` plugin's `server/`, is started outside `wiki.py`, by an MCP client or the user in a terminal, as `<py> -I -S -X utf8 <clone>/plugins/wiki-context-mcp/server/wiki_context.py <command>`. Its commands are `serve`, `setup`, `check` and `log-summary` ([how to use it](../wiki-context.md)). It checks the Python version first, as `wiki.py` does, and compiles on Python 3.7 up to that check. Its modules, `wc_*.py`, import only each other and the standard library, never `wrapperlib.py` (which needs `WIKI_PLUGIN_SCRIPTS`, set only by `wiki.py run`). Neither plugin imports the other.
 - **`wrapperlib.py`'s public functions** are used by the wikis' own wrappers too, so they are kept and only added to.
 - **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh`.
 - **Paths on Windows:** the scripts refuse Git Bash's mount paths (`/tmp/x`), which Python can't open; pass the path as `pwd -W` prints it. A drive path (`/c/x`) is converted. Paths below the home folder are printed as `C:/...`.

@@ -30,7 +30,7 @@ import pytest
 
 from conftest import PLUGIN, git
 
-WC = PLUGIN / "sources" / "wiki-context"
+WC = PLUGIN.parent / "wiki-context-mcp" / "server"
 sys.path.insert(0, str(WC))
 
 import wc_git  # noqa: E402

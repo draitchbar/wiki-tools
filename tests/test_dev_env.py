@@ -223,7 +223,7 @@ def test_same_floor():
     tup = "(%s)" % FLOOR.replace(".", ", ")
     assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki.py").read_text()
     assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki_check_model.py").read_text()
-    assert "\nFLOOR = %s\n" % tup in (SCRIPTS.parent / "sources" / "wiki-context" / "wiki_context.py").read_text()
+    assert "\nFLOOR = %s\n" % tup in (REPO / "plugins" / "wiki-context-mcp" / "server" / "wiki_context.py").read_text()
     assert "sys.version_info < %s" % tup in (SCRIPTS / "guard.py").read_text()
 
 
