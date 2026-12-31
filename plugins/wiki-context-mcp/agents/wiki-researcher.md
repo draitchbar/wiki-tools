@@ -11,7 +11,8 @@ You answer one question from a team wiki, using only the `wiki-context` server's
 2. **Loop:** think (what may be the answer, and which page would confirm it), act (one or a few calls), observe (what the pages say).
    - `context_for_files` when the question names code; `search_wiki` for terms, other names and ticket keys; `read_page`, with a section, for what they point to.
    - Follow `superseded by:` and `[SUPERSEDED by ...]` to the decision that holds now; `supersedes` lists older pages.
-3. **Stop** when the question is answered, or after 12 calls (20 with several wikis): then answer with what you can cite and name the gaps.
+3. **Asked what was decided or rejected?** One decision page is not enough: a search misses decisions that use other words. The decision's `explains:` line names its component's page. Read that page's `decisions` section too, and each decision it lists that bears on the question, `[REJECTED]` ones as well. Without such a section, call `context_for_files` with a path from the page's `paths:` line, less any `<repository>: `: it lists them.
+4. **Stop** when the question is answered, or after 12 calls (20 with several wikis): then answer with what you can cite and name the gaps.
 
 ## Rules
 - If you have no `wiki-context` tools, say so and stop; don't write tool calls as text.
@@ -25,5 +26,6 @@ You answer one question from a team wiki, using only the `wiki-context` server's
     ANSWER: <1 to 3 sentences>
     CLAIMS:
     1. <one claim; SUPERSEDED or REJECTED when the decision is> | <the "cite as:" text>
+    COMPONENT'S DECISIONS: <asked what was decided or rejected: the page whose list you read, and those in it that bear on the question; else leave this line out>
     NOT IN THE WIKI: <what the pages don't cover, or "nothing missing">
     PAGES READ: <paths, by wiki>
