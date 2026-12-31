@@ -751,3 +751,17 @@ Made-up wikis and code repository, temporary profiles or a configuration for tha
 | L7 | another wiki, not in `repos`, then listed; a Claude Code session there with the `wiki` and `wiki-context-mcp` plugins on | **Passed:** `not this folder`; then answered. The session answered from both team pages with citations, wrote nothing, and said why it may not save it and how to keep it |
 
 **Not seen:** Linux; an install from GitHub; the `/plugin configure` dialog; Copilot in another wiki's session.
+
+## `wiki-context` in a Copilot session in the code repository (2026-12-31, Windows 11, Copilot CLI 1.0.129)
+The owner's work wiki and code repository, the server at format 4. A session started in the code repository was given a four-step check file and compared with the owner's expected results. Wiki, repository, file, page and ticket names left out.
+
+| Step | What | Result |
+|---|---|---|
+| Before | the session without a registration | **Failed, as it should:** `wiki_info` not among the tools, so the check stopped at step 1. The plugin's `wiki-researcher` was listed; `mcp get wiki-context` said "not found" |
+| Registration | `gh copilot -- mcp add wiki-context -- py … serve --wiki … --repo …`, then `check` | `Source: User`; `check`: `Copilot CLI (user): ok`. The tools appeared in the same session, no restart |
+| 1 | `wiki_info` | **Passed:** `format: 4`, the expected commit |
+| 2 | "What does the team say about" a file about to change | **Passed:** it called `context_for_files` without being told to; the component, its conventions, 12 pitfalls, 6 decisions (4 decided, 2 `[REJECTED]`) |
+| 3 | `search_wiki` for a ticket key | **Passed:** 3 hits, the key in a source line of the first, in the text of the second (decided), on line 12 of the third (`[REJECTED]`). Each hit also has an unnumbered summary line; the third's doesn't hold the key |
+| 4 | `wiki-researcher`: how agents reach MCP servers for the user, decided and rejected | **Partly:** answer with citations `Wiki team: wiki/… @<commit>`, the decision and the fallback it rejects. It read one page only, so the separately rejected decision `context_for_files` had named in step 2 was missing. Line numbers for 3 of 6 claims, the rest "no line given" |
+
+**Not seen:** a fresh session started after the registration. (The plugin has no server of its own in Copilot, by design: `docs/dev/clients.md`.)
