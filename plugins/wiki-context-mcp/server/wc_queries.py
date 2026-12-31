@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 import wc_names
 import wc_render
+import wc_search
 from wc_names import Names
 from wc_pages import (
     DRIVE,
@@ -71,9 +72,6 @@ E_DRIFT_AT = "drift needs at: the commit the citation was made at"
 OUTSIDE_ROOTS = "outside the project roots"
 
 GONE_NOTES = {NOT_IN_CLONE: "commit not in this clone", NOT_IN_HISTORY: "commit not in the history of {ref}"}
-
-_TICKET = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]+-[0-9]+(?![\w-])")
-_WORD = re.compile(r"\w+")
 
 
 @dataclass(frozen=True)
@@ -333,54 +331,30 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
 
 # --- search_wiki ----------------------------------------------------------------------------
 
-def _words(text: str) -> set[str]:
-    return set(_WORD.findall(text.casefold()))
-
-
-def _whole_word(key: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])")
-
-
-def _holding(page: Page, words: set[str]) -> tuple[tuple[int, str], ...]:
-    """(1-based line, text) of each body line holding one of the words."""
-    body = enumerate(page.lines[page.body_start - 1:], page.body_start)
-    return tuple((n, ln) for n, ln in body if words & _words(ln))
-
-
-def score(page: Page, query: str) -> int:
-    """Additive: title or alias 100, a ticket key 60 each, all words in the
-    title 50, each word in the title or an alias 20, in `paths` 15, 2 per
-    body line holding a word (at most 10)."""
-    words = _words(query)
-    title = _words(page.title)
-    named = title | {word for alias in page.aliases for word in _words(alias)}
-    in_paths = {word for item in values(page, PATHS) for word in _words(item)}
-    text = "\n".join(page.lines)
-    keys = sum(1 for key in dict.fromkeys(_TICKET.findall(query)) if _whole_word(key).search(text))
-    exact = any(name.strip().casefold() == query.strip().casefold() for name in (page.title, *page.aliases))
-    return (100 * exact + 60 * keys + 50 * bool(words and words <= title) + 20 * len(words & named)
-            + 15 * len(words & in_paths) + min(10, 2 * len(_holding(page, words))))
-
-
-def _hit(wiki: Wiki, page: Page, query: str) -> wc_render.Hit:
+def _hit(wiki: Wiki, page: Page, query: wc_search.Query) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
+    lines = wc_search.holding(page, query.words, query.keys)
+    if len(lines) > wc_render.SEARCH_LINES:
+        lines = tuple(sorted(lines, key=lambda line: not wc_search.held(line[1], query.keys)))
     return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,
-                         summary, _holding(page, _words(query)))
+                         summary, lines)
 
 
 def search_wiki(ctx: Ctx, query: str, at: str | None = None) -> ToolResult | ToolError:
     wiki = _open(ctx, at)
     if isinstance(wiki, ToolError):
         return wiki
-    asked = query.strip()
-    if not asked:
+    if not query.strip():
         return ToolError(E_NO_QUERY)
     if len(query) > QUERY_CHARS:
         return ToolError(E_QUERY_LONG.format(n=len(query)))
-    scored = [(score(page, asked), page) for page in wiki.ordered()]
-    ranked = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])
-    best = [_hit(wiki, page, asked) for _, page in ranked[:wc_render.hits_most(ctx.share)]]
-    return wc_render.search(ctx.config, wiki.snapshot.commit, asked, (best, len(ranked)), wiki.not_used())
+    q = wc_search.asked(query.strip())
+    holders = [(page, wc_search.page_keys(page, q.keys)) for page in wiki.ordered()]
+    missing = [key for key in q.keys if not any(key in held for _, held in holders)]
+    scored = [(len(held), wc_search.score(page, q, held), page) for page, held in holders]
+    ranked = sorted((found for found in scored if found[1]), key=lambda found: (-found[0], -found[1]))
+    best = [_hit(wiki, page, q) for _, _, page in ranked[:wc_render.hits_most(ctx.share)]]
+    return wc_render.search(ctx.config, wiki.snapshot.commit, q.text, (best, len(ranked), missing), wiki.not_used())
 
 
 # --- read_page, verify, drift ---------------------------------------------------------------

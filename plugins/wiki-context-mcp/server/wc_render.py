@@ -119,7 +119,7 @@ class Hit:
     type: str
     standing: Standing | None  # a decision's
     summary: str
-    lines: tuple[tuple[int, str], ...]  # body lines holding a word, the first SEARCH_LINES at least
+    lines: tuple[tuple[int, str], ...]  # body lines holding a word or a ticket key, those to show first
 
 
 @dataclass(frozen=True)
@@ -370,13 +370,14 @@ def _hit_lines(rank: int, hit: Hit) -> list[str]:
             *_numbered(hit.lines, SEARCH_LINES)]
 
 
-def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit], int],
+def search(config: Config, commit: Commit, query: str, found: tuple[Sequence[Hit], int, Sequence[str]],
            unused: Sequence[str] = ()) -> ToolResult:
-    """found: the best pages in rank order, and how many scored;
-    unused: not_used's line."""
-    hits, total = found
+    """found: the best pages in rank order, how many scored, and
+    the query's ticket keys no page has; unused: not_used's line."""
+    hits, total, missing = found
     more = total - len(hits)
     lines = [first_line(config, commit), *unused, f"search: {query}",
+             *([f"no page has {listed(missing)}"] if missing else []),
              *(ln for rank, hit in enumerate(hits, 1) for ln in _hit_lines(rank, hit)),
              *(["\u2026 1 more page matches" if more == 1 else f"\u2026 {more} more pages match"] if more > 0 else []), *([] if hits else ["no page matches"])]
     pages = tuple(hit.path for hit in hits)
