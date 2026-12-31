@@ -294,8 +294,9 @@ def _mention(wiki: Wiki, page: Page, token: re.Pattern[str]) -> wc_render.Mentio
     cited = any(token.search(item) for item in page.sources)
     front = page.lines[:page.body_start - 1] if cited else ()
     body = page.lines[page.body_start - 1:]
-    lines = tuple((n, ln) for n, ln in (*enumerate(front, 1), *enumerate(body, page.body_start)) if token.search(ln))
-    first = next((n for n, _ in lines if n >= page.body_start), 0)
+    lines = tuple((n, ln, m.span()) for n, ln in (*enumerate(front, 1), *enumerate(body, page.body_start))
+                  if (m := token.search(ln)))
+    first = next((n for n, *_ in lines if n >= page.body_start), 0)
     inner = [s.slug for s in page.sections if s.start <= first <= s.end]
     named = {file for text in (*page.sources, *body) for file in token.findall(text)}
     return wc_render.Mention(page.title, page.path, inner[-1] if inner else None, lines, len(named),

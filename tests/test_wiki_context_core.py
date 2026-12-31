@@ -388,7 +388,7 @@ def test_tier2_sections():
     text = result.text.splitlines()
     assert text[2:4] == ["mentioned in: before (wiki/before.md)", "| 1: lib/a.py before any heading"]
     assert text[4] == "mentioned in: Top (wiki/inner.md#inner)"
-    assert text[5] == "| 5: - " + "x" * 198 and len(text[5]) == 5 + 200
+    assert text[5] == "| 5: \u2026" + "x" * 191 + " lib/a.py" and len(text[5]) == 5 + 1 + 200
     assert text[6:8] == ["| 6: - lib/a.py two", "| 7: - lib/a.py three"]  # 3 lines, the fourth left out
     assert text[8:10] == ["mentioned in: T (wiki/only-source.md)", "| 4: - lib/a.py"]
     assert text[10:] == ["mentioned in: Top (wiki/top.md)", "| 1: see lib/a.py", "| 4: - lib/a.py one",
@@ -879,11 +879,58 @@ def test_search_caps():
     assert (result.tiers, result.cut) == ((8,), True)
     text = result.text.splitlines()
     assert text[2:7] == ["1. wiki/t03.md: T03 (untyped)", "| " + ("find " * 60)[:200].rstrip(),
-                         "| 3: " + ("find " * 60)[:200], "| 4: find 2", "| 5: find 3"]
+                         "| 3: " + ("find " * 60)[:200] + "\u2026", "| 4: find 2", "| 5: find 3"]
     assert text[7] == "2. wiki/t01.md: T01 (untyped)" and text[-4] == "8. wiki/t08.md: T08 (untyped)"
     assert text[-1] == "\u2026 2 more pages match"
     exact = ok(search("find", source=local_wiki({k: v for k, v in pages.items() if k < "wiki/t09"})))
-    assert len(exact.pages) == 8 and not exact.cut and "\u2026" not in exact.text
+    assert len(exact.pages) == 8 and not exact.cut and "more pages" not in exact.text
+
+
+FILL = "word " * 100  # 500 characters with no match in them
+CUT = "\u2026"
+
+
+@pytest.mark.parametrize("line,want", [
+    p("cut-past-the-limit", FILL + "lib/a.py " + FILL, CUT + FILL[-50:] + "lib/a.py " + FILL[:141] + CUT),
+    p("cut-near-the-start", "see lib/a.py " + FILL, ("see lib/a.py " + FILL)[:200] + CUT),
+    p("cut-near-the-end", FILL + "lib/a.py end", CUT + (FILL + "lib/a.py end")[-200:]),
+    p("cut-short", "  x" * 30 + " lib/a.py", ("  x" * 30 + " lib/a.py").strip()),
+    p("cut-at-the-limit", "x" * 191 + " lib/a.py", "x" * 191 + " lib/a.py"),
+    p("cut-first-match", FILL + "lib/a.py " + FILL + "lib/a.py", CUT + FILL[-50:] + "lib/a.py " + FILL[:141] + CUT),
+    p("cut-escaped", "\x1b" * 100 + " lib/a.py " + FILL,
+      CUT + ("\\x1b" * 100)[-49:] + " lib/a.py " + FILL[:141] + CUT),
+    p("cut-non-ascii", "Stra\u00dfe \u0130 " * 40 + "lib/a.py " + FILL,
+      CUT + ("Stra\u00dfe \u0130 " * 40)[-50:] + "lib/a.py " + FILL[:141] + CUT),
+])
+def test_matching_line_is_cut_around_the_match(line, want):
+    """Both tools show the part of a long line that holds its first match."""
+    source = local_wiki({"wiki/t.md": "# T\n\n" + line + "\n"})
+    for result in (context(["lib/a.py"], source=source), search("lib", source=source)):
+        assert lines(result)[-1] == "| 3: " + want
+
+
+@pytest.mark.checks("wiki-context/search-cut-folded-word")
+def test_search_cut_finds_a_folded_word():
+    """A word is found case folded, its place in the line as written."""
+    head = "\u00df\u0130 " * 100
+    source = local_wiki({"wiki/t.md": "# T\n\n" + head + "GRO\u00df " + FILL + "\n"})
+    assert lines(search("gross", source=source))[-1] == "| 3: " + CUT + head[-50:] + "GRO\u00df " + FILL[:145] + CUT
+
+
+@pytest.mark.checks("wiki-context/search-cut-ticket-key")
+def test_search_cut_around_a_ticket_key():
+    """A ticket key further on in the line wins over a word before it."""
+    line = "refund " + FILL + "SHOP-123 " + FILL
+    source = local_wiki({"wiki/t.md": "# T\n\n" + line + "\n"})
+    for query in ("SHOP-123", "refund SHOP-123"):
+        assert lines(search(query, source=source))[-1] == "| 3: " + CUT + FILL[-50:] + "SHOP-123 " + FILL[:141] + CUT
+
+
+@pytest.mark.checks("wiki-context/context-cut-long-match")
+def test_context_cut_of_a_match_longer_than_the_line_shown():
+    path = "lib/" + "a" * 300 + ".py"
+    result = context([path], source=local_wiki({"wiki/t.md": "# T\n\n" + FILL + path + " " + FILL + "\n"}))
+    assert lines(result)[-1] == "| 3: " + CUT + path[:200] + CUT
 
 
 @pytest.mark.checks("wiki-context/search-no-summary-of-unread-frontmatter")

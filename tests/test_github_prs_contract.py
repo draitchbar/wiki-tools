@@ -234,7 +234,7 @@ def test_lines_are_served_for_their_files():
 @pytest.mark.parametrize("task", [check("search-ticket", "ABC-131"), check("search-issue", "#398"),
                                   check("search-no-task", "no task named")])
 def test_search_shows_the_task(task):
-    """A search hit cuts a line at LINE_CHARS, so the task stands before that."""
+    """A search hit cuts a long line to LINE_CHARS around its first match, so the task shows."""
     assert len(pitfall(task)) > wc_render.LINE_CHARS
     text = wc_queries.search_wiki(served(task), task).text
     hit = next(line for line in text.splitlines() if "Open when PR #412 merged (2026-05-04)" in line)
