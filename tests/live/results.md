@@ -766,11 +766,13 @@ The owner's work wiki and code repository, the server at format 4. A session sta
 
 **Not seen:** a fresh session started after the registration. (The plugin has no server of its own in Copilot, by design: `docs/dev/clients.md`.)
 
-## `github-prs` in the cloud: the spike, parts b and d (2026-12-31, a Claude Code cloud session)
-An interactive session in auto mode, started on another repository, without the wiki plugin, against a throwaway private repository this session had created. Repository names left out. Parts a (a routine with nobody there) and c (a new container) are not run yet.
+## `github-prs` in the cloud: the spike, parts a, b and d (2026-12-31, Claude Code cloud sessions)
+Parts b and d: an interactive session in auto mode, started on another repository, without the wiki plugin, against a throwaway private repository this session had created. Part a: a routine on a throwaway wiki, started with **Run now** and left alone, no connectors, the prompt `/wiki:ingest <key> --unattended`; its row is from the run's own last message, not its transcript. Repository names left out. Part c (a new container) is not run.
 
 | Part | What | Result |
 |---|---|---|
+| a | The routine attaches the code repository and reads it with nobody there | **Passed:** the wrapper's `check` answered `not attached`, one `add_repo` with `read` went through without a prompt, then check, list and fetch worked; no clone. Two pull requests ingested into one page and committed, in about 90 seconds |
+| a | It saves | **Not tested:** `save` refused, as expected, for want of a ruleset (below). The run reported it, didn't push another way, and said the cursor on the remote hadn't moved |
 | Before | REST read before attaching | Refused, 403: "GitHub access to this repository is not enabled for this session" |
 | Attach | `add_repo` with access `read` | Attached, no question asked. The answer tells the session to clone at once and to read the repository's own agent instructions; the REST reads that followed worked without a clone |
 | b | REST writes with access `read` | **Not stopped:** an issue was created. Creating a branch and a file over REST was refused ("Write access to this GitHub API path is not permitted through this proxy"), a message about the path, not the access |

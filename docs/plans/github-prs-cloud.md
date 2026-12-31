@@ -1,6 +1,6 @@
 # Plan: `github-prs` on a schedule in the cloud, with one REST reader
 
-Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) is under way: parts b and d are done, a and c are not. Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
+Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) has answered its question: attaching works with nobody there. Saving after it and a new container (part c) move to the gate (owner, 2026-12-31). Next is the REST reader (phase 3). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
 
 **TL;DR**
 - A Claude Code routine ingests a private repository's merged pull requests with nobody there.
@@ -27,7 +27,8 @@ Owner's decisions (2026-12-30): the hold-out is over-designed and goes, locally 
 | REST | answers for repositories attached to the session; else 403 "not enabled for this session" |
 | Attaching from a session that started with the wiki alone | guard, folder and settings stay; a private repository then reads over REST without a clone. Seen in auto mode, and in a session a routine started, each time after the user asked for it |
 | Whether `read` stops writes | no: an issue over REST and a `git push` went through (the spike, 2026-12-31) |
-| Attaching with nobody there; a rebuilt container | **not checked: the spike** |
+| Attaching with nobody there | works: a routine attached and read a private repository without a prompt (the spike, 2026-12-31) |
+| Saving at the end of such a run; a rebuilt container | **not checked: the gate** |
 | Threads grouped by `in_reply_to_id` | GitHub's own threads, on 25 public pull requests, 57 threads |
 | Throwaway prototype feeding today's `record.py` | 6 to 12 calls, 2.5 to 4.4 s a pull request; it grouped threads by a cloud-only route, so the grouping above was checked on its own |
 | The whole list, newest update first | 327 pull requests in strict order, none updated before its merge |
@@ -88,14 +89,15 @@ For a scheduled wiki, after the normal cloud setup: give Claude's GitHub connect
 1. **Remove the hold-out: built.** On today's reader: wrapper, record, contract, tests, docs. The stricter test in [team-wiki](team-wiki.md), step 5, uses work not merged yet or an older commit of the wiki.
 2. **Spike,** nothing merged, on a throwaway wiki and a throwaway private repository; the user starts its runs. The wiki, past its first ingest, gets a wiki-local test type with a small wrapper that makes the real GET calls.
    - **a. Decides:** a routine with the exact ingest prompt meets the wrapper's `not attached` message, attaches as the contract's opening says, reads a pull request and a file at a commit through the wrapper, and saves with `{wiki} save --unattended`, all with nobody there. The guard canary still holds; the routine's last message is recorded. If it asks: again with an allow rule.
+     **Done 2026-12-31, but for saving:** attached, read and committed; the throwaway wiki was private on a plan without rulesets, so the save was refused.
    - **b.** Whether `read` stops a REST write, tried from a session without the wiki plugin. **Done 2026-12-31: it doesn't;** an issue and a `git push` went through (`tests/live/results.md`). So the owner decides whether an account with only the Read role becomes a requirement ("Rule changes").
-   - **c.** Folder, settings and guard after the session gets a new container.
+   - **c.** Folder, settings and guard after the session gets a new container. **Moved to the gate.**
    - **d.** A file at a commit that a force push removed. **Done 2026-12-31: it can still be read.**
    - If a fails both ways, the plan ends here: today's reader stays for local use, and scheduled runs go to Docker.
 3. **REST reader,** for local use. Ships alone. Before the merge the owner compares old and new records of about ten pull requests, privately: only flags, linked issues and counts may differ. Needs a live look at Windows speed, Copilot's account names and a whole-file comment.
    - **Try to get the thread flags back** (resolved, outdated), as an extra lookup that a record never depends on: in the cloud the session proxy's `GET /pulls/<n>/ccr/review_threads`, which gave both flags with the comment ids on a public pull request but is undocumented; locally one small constant GraphQL query. Without an answer the record says `flags: unknown` and nothing fails. The evidence rule still treats a flag as no proof. Keep it only if it stays small and both sides give the same flags for the same pull request; otherwise ship without it and say why in the pull request.
 4. **Cloud:** attach text, `limited_tools`, the guard's limit, setup docs, decisions. One pull request, since the allow rule needs the limit.
-5. **Gate,** its runs started or scheduled by the user: one attended cloud run, then two scheduled ones with nobody there, one of them with something new, saved. The evidence rule's calibration ([github-prs](github-prs.md), phase 3) comes before a real wiki's routine.
+5. **Gate,** its runs started or scheduled by the user: one attended cloud run, then two scheduled ones with nobody there, one of them with something new, saved. Also the spike's part c. The evidence rule's calibration ([github-prs](github-prs.md), phase 3) comes before a real wiki's routine.
 
 **Tests:** every call is a GET of a listed form, but for the flag lookup's one constant query if it is kept; grouping, paging, a list that shifts, folder, submodule, binary, lost access, odd file names, both sign-ins; an old date refused in every operation; the guard's limit: right values, other repository, `push`, missing access, mixed case, two sources, none.
 
@@ -134,4 +136,4 @@ Also examined: GitHub's MCP connector (no commit per comment, filters only in pr
 Two rounds by an independent reviewer, 2026-12-30: no blocker.
 - **Round 1, four major, all taken:** a missing file could stop the cursor for good (now the root-folder check); the spike left out the wrapper's reads, the real trigger and saving; dropping the thread flags was assumed, not asked; `limited_tools` was too vague and its size too low.
 - **Round 2, one major, taken:** no code prints an allow rule for cloud wikis only, so the setup guide has it added by hand. This last edit follows the reviewer's own fix and wasn't reviewed again.
-- **Left open:** the unattended attach, and saving after it, until the spike.
+- **Left open:** the unattended attach, answered by the spike, and saving after it, until the gate.
