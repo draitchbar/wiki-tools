@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from wc_pages import Change, Commit, Config, Section
 
 SERVER_VERSION = "0.1"
-FORMAT_VERSION = "3"
+FORMAT_VERSION = "4"
 
 CONTEXT_PAGES = 5
 CONTEXT_CHARS = 12000
@@ -122,7 +122,7 @@ class Hit:
     type: str
     standing: Standing | None  # a decision's
     summary: str
-    lines: tuple[Line, ...]  # body lines holding a word or a ticket key, those to show first
+    lines: tuple[Line, ...]  # those holding a word or a ticket key, those to show first
 
 
 @dataclass(frozen=True)

@@ -334,7 +334,7 @@ def context_for_files(ctx: Ctx, paths: Sequence[str], at: str | None = None) -> 
 
 def _hit(wiki: Wiki, page: Page, query: wc_search.Query) -> wc_render.Hit:
     summary = "" if page.frontmatter_problem else page.summary
-    lines = wc_search.holding(page, query.words, query.keys)
+    lines = (*wc_search.front_holding(page, query.keys), *wc_search.holding(page, query.words, query.keys))
     if len(lines) > wc_render.SEARCH_LINES:
         lines = tuple(sorted(lines, key=lambda line: not wc_search.held(line[1], query.keys)))
     return wc_render.Hit(page.path, page.title, page.type, standing(wiki, page) if kind(page) == DECISION else None,

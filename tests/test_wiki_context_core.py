@@ -160,7 +160,7 @@ wiki: team-wiki
 ref: HEAD at c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 (2026-02-20)
 pushed: no
 pages: 24 (component 6, decision 11, topic 4, untyped 3)
-server: 0.1; format: 3
+server: 0.1; format: 4
 """
 
 GONE_GOLDEN = HEAD2 + """\
@@ -789,7 +789,7 @@ def test_search_ticket_keys():
         assert result.pages == (NOTES,) and result.tiers == (1,)
     assert lines(search("XYZ-9", at=C1))[1:] == [
         "search: XYZ-9", "1. wiki/topics/release-notes.md: Release notes (topic)",
-        "| What changed in billing, release by release."]
+        "| What changed in billing, release by release.", "| 5: - Ticket XYZ-9"]
     assert ok(search("ABC-123")).text == HEAD2 + "search: ABC-123\nno page has ABC-123\nno page matches\n"
 
 
@@ -828,13 +828,34 @@ def test_search_ticket_key_file_name():
 def test_search_ticket_key_lines():
     """A key's parts pick no line; its own lines come first when not all fit."""
     source = shop_wiki()
-    assert lines(search("SHOP-123", source=source))[2:7] == [
-        "1. wiki/b.md: B (untyped)", "| Shop.",
+    assert lines(search("SHOP-123", source=source))[2:8] == [
+        "1. wiki/b.md: B (untyped)", "| Shop.", "| 3: sources: [SHOP-123]",
         "2. wiki/c.md: C (untyped)", "| refund shop 123 A refund. refund SHOP-1234 See SHOP-123.", "| 9: See SHOP-123."]
     found = lines(search("SHOP-123 refund", source=source))
     assert found[4:7] == ["| 9: See SHOP-123.", "| 4: refund", "| 6: A refund."]
     three = local_wiki({"wiki/c.md": "refund\nSHOP-123\nrefund\n"})
     assert lines(search("SHOP-123 refund", source=three))[-3:] == ["| 1: refund", "| 2: SHOP-123", "| 3: refund"]
+
+
+@pytest.mark.parametrize("front,query,want", [
+    p("front-key-item", "sources:\n  - SHOP-12\n  - SHOP-123\n  - see SHOP-123\n", "SHOP-123", ["| 4: - SHOP-123"]),
+    p("front-key-in-title", "title: SHOP-123\nsources: [SHOP-123]\n", "SHOP-123", []),
+    p("front-key-in-body", "sources: [SHOP-7]\n", "SHOP-7", ["| 5: refund SHOP-7"]),
+    p("front-key-and-body-key", "sources: [SHOP-123, SHOP-7]\n", "SHOP-7 SHOP-123",
+      ["| 2: sources: [SHOP-123, SHOP-7]", "| 5: refund SHOP-7"]),
+    p("front-two-keys-in-order", "aliases: [SHOP-9]\nsources: [SHOP-123]\n", "SHOP-123 SHOP-9",
+      ["| 2: aliases: [SHOP-9]", "| 3: sources: [SHOP-123]"]),
+    p("front-two-keys-one-line", "sources: [SHOP-123, SHOP-9]\n", "SHOP-9 SHOP-123", ["| 2: sources: [SHOP-123, SHOP-9]"]),
+    p("front-word-only", "sources: [ledger]\n", "ledger SHOP-7", ["| 5: refund SHOP-7"]),
+    p("front-key-before-words", "sources: [SHOP-123]\n", "refund SHOP-123",
+      ["| 2: sources: [SHOP-123]", "| 5: refund SHOP-7", "| 6: refund"]),
+    p("front-long-line", "sources: [" + "note, " * 100 + "SHOP-123]\n", "SHOP-123",
+      ["| 2: \u2026" + ("sources: [" + "note, " * 100 + "SHOP-123]")[-200:]]),
+])
+def test_search_shows_a_key_of_the_frontmatter(front, query, want):
+    """A key only the frontmatter holds shows its line; one shown elsewhere adds none."""
+    source = local_wiki({"wiki/t.md": md(front, "\nrefund SHOP-7\nrefund\nrefund\n")})
+    assert [ln for ln in lines(search(query, source=source)) if ln[:2] == "| " and ln[2:3].isdigit()] == want
 
 
 @pytest.mark.checks("wiki-context/search-missing-ticket-keys")
@@ -1207,12 +1228,12 @@ def test_wiki_info():
     pushed = ok(wc_queries.wiki_info(ctx(), "origin/main"))
     assert pushed.text == HEAD1 + (
         "wiki: team-wiki\nrev: origin/main at a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (2026-01-10)\npushed: yes\n"
-        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 3\n")
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 4\n")
     assert (pushed.pages, pushed.tiers, pushed.cut, pushed.commit) == ((), (), False, C1)
     assert "pushed: no\n" in ok(wc_queries.wiki_info(ctx())).text
     assert "rev: side at %s (2026-01-15)\npushed: no\n" % SIDE in ok(wc_queries.wiki_info(ctx(), "side")).text
     assert "rev: HEAD~1 at %s (2026-01-10)\n" % C1 in ok(wc_queries.wiki_info(ctx(), "HEAD~1")).text
-    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "3")
+    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "4")
     assert WIKI_NAME in pushed.text and FOLDER not in pushed.text
 
 

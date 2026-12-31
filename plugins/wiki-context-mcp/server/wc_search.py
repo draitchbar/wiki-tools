@@ -74,6 +74,19 @@ def holding(page: Page, words: set[str], keys: Sequence[str] = ()) -> tuple[Line
     return tuple((n, ln, span) for n, ln in body if (span := _match(ln, words, keys)))
 
 
+def front_holding(page: Page, keys: Sequence[str]) -> tuple[Line, ...]:
+    """As holding, the first frontmatter line of each key that neither the
+    title nor the body holds: the page's hit would not show it otherwise."""
+    front, body = page.lines[:page.body_start - 1], page.lines[page.body_start - 1:]
+    shown = held("\n".join((page.title, *body)), keys)
+    lines: list[Line] = []
+    for number, line in enumerate(front, 1):
+        if span := _match(line, set(), [key for key in keys if key not in shown]):
+            lines.append((number, line, span))
+            shown += held(line, keys)
+    return tuple(lines)
+
+
 def score(page: Page, query: Query, page_held: Sequence[str]) -> int:
     """Additive: title or alias 100, 60 for each key held (page_keys); for the words
     outside the keys: all in the title 50, each in the title or an alias 20,
