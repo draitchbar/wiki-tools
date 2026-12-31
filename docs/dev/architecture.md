@@ -9,6 +9,7 @@ How wiki-tools is built, for people and coding agents about to change it: the pa
 - [One entry point](#one-entry-point)
 - [Sources](#sources)
 - [Readers](#readers)
+- [The data model and queries](#the-data-model-and-queries)
 - [The guard](#the-guard)
 - [What a session is told](#what-a-session-is-told)
 - [Saving](#saving)
@@ -120,6 +121,37 @@ A type for an online service names no tools ([decision 10](../adr.md)). It lists
 - **A reader with code** is a plugin beside `wiki`. The core has no opening for it.
 
 So a new reader is a new binding, not a change to the contract or the core. The forms and rules: [source-reference.md](source-reference.md).
+
+## The data model and queries
+
+A wiki may describe its page types, fields and typed relations in `ontology.md`; for a user: [skills.md](../skills.md#what-an-ontology-is), the format: `plugins/wiki/skills/init/data-model.md`. `{wiki} query` finds pages by their frontmatter, with or without that file. It only reads.
+
+**Who decides to query.** The model does. The schema's "Query workflow" (`plugins/wiki/schema/wiki-layout.md`) tells it to start with `query` when a question names a thing, type or field value, to grep for other subjects or when `query` finds nothing, and then to read the pages found. No code enforces this. With an `ontology.md`, the session start names the types, and ingest and research look a name up before they create a page.
+
+**What a call does** (`query.py`, printed by `query_view.py`):
+
+1. **Loads the model** with `ontology.load`. Without a file, or with a malformed one, it prints a notice and goes on untyped.
+2. **Reads the frontmatter of every page** under `wiki/` but `index.md` and `log.md`, at each call. There is no index or cache, so an answer is never stale.
+3. **Runs one of four forms:**
+
+| Form | Finds |
+|---|---|
+| `--type`, `--where`, `--has` | The pages all conditions hold for |
+| `--page <name>` | The page with that title, alias, file name or path: its fields, its links both ways, its `supersedes` chain. Two pages of one name exit 1; with none, it lists the pages the name may mean |
+| `--cq <id>` | What the query stored with a question in `ontology.md` finds, with every field and relation the page's type lists. Without a usable model it exits 1 |
+| `--summary` | The types, folders, keys and link targets in use |
+
+Output stops at 200 lines, with `… N more`.
+
+**What the model adds:**
+
+- **Old names keep working.** A deprecated type, field, relation or value and its replacement match as one, resolved by the page's type where the replacement is per type. A note names the old one. So pages needn't be migrated before they are found.
+- **Links have a meaning.** A page holds a relation in one direction only; `--page` on the target shows it under the inverse's name. Untyped, a key that holds only links counts as a relation, and its inverse is `<-key`. `related` is never typed.
+- **Nothing is checked.** An unknown term gets a note, not an error. Checking pages against the model is `ontology check`'s job.
+
+**Stored questions** (`cqs`) are what the model is designed and reviewed against: `/wiki:init review` runs each. Nothing matches a user's question to one; `ontology show` lists them with their calls.
+
+**The `wiki-context` server doesn't use `query`.** It has its own four tools and reads `ontology.md` only for what the wiki calls the few names it needs (`wc_names.py`; [decision 32](../adr.md)). A test holds its names equal to `query`'s.
 
 ## The guard
 

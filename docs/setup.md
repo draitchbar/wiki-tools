@@ -230,7 +230,7 @@ It picks one of four modes:
 **What it does:**
 
 - **The plan** covers `CLAUDE.md`, the data model, the templates and the sources. With an `ontology.md` you also get a picture of the data model to open in your browser before you say go. In a folder that isn't a git repo yet, it asks to run `git init` first.
-- **`ontology.md` is your choice.** `/wiki:init` asks early, with a recommendation. With one, the data model is drafted from the questions the wiki must answer. Without one, the page types are in `CLAUDE.md` "Pages" and `templates/`, and the interview is shorter.
+- **`ontology.md` is your choice** ([what it is](skills.md#what-an-ontology-is)). `/wiki:init` asks early, with a recommendation. With one, the data model is drafted from the questions the wiki must answer. Without one, the page types are in `CLAUDE.md` "Pages" and `templates/`, and the interview is shorter.
   - **Later** is the usual advice for a new wiki: a model derived from pages that exist fits better than one drafted before them. Once the wiki has 30 pages and every source has had its first ingest, or 50 pages regardless, Claude tells you at the session start to run `/wiki:init`, which offers to derive one. Answer "not now" and `CLAUDE.md` notes it: the session start is quiet until the wiki has twice as many pages.
   - **Yes** when ingests run unattended from day one, a similar wiki has a model worth copying, or you adopt a folder that already has that many pages.
   - **No** for a small subject with one or two page types. `CLAUDE.md` notes the choice, so it isn't offered again; `/wiki:init review` can still derive one.

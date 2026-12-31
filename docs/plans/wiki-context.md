@@ -93,7 +93,7 @@ Built (phase 2). What a user does: [`wiki-context`](../wiki-context.md).
 - **Several wikis** are one server, not one per wiki: the agent's guarantee is a fixed list of tool names.
 - **Skills** (model-invocable): `wiki-context` asks before code is changed, hands a question over several pages to the agent, and ends with "wiki pages used:"; `wiki-review` comments only where a page applies to a changed line. In another wiki's session both say to answer the user and save and cite nothing.
 - **The researcher:** `tools:` is exactly the four tools in three spellings (`mcp__plugin_wiki-context-mcp_wiki-context__<tool>`, `mcp__wiki-context__<tool>`, `wiki-context/<tool>`), nothing else. It pins each wiki's commit, loops at most 12 calls (20 over several wikis), and returns at most about 300 words of claims, each with the server's `cite as:` text. It names no people and never says what the code does now.
-- It can't escalate to codebase research in the team wiki (the `wiki` plugin isn't loaded in the code repository); "not in the wiki" is the signal step 6's gap reports would later take.
+- It can't escalate to codebase research in the team wiki (the `wiki` plugin isn't loaded in the code repository); "not in the wiki" is the signal step 6's gap reports would later take. [Deep research](wiki-deep-research.md), designed 2026-12-31, starts from it: a run in the wiki itself, once the user approves.
 
 ## 5. Other wikis: the standard type `wiki-context`
 
