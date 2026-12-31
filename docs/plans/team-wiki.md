@@ -111,6 +111,6 @@ A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `
 - [Evaluating AGENTS.md](https://arxiv.org/pdf/2602.11988): context files raised cost without a significant change in success rate, so store only what the code doesn't already say.
 
 ## Open questions
-- Whether [A wiki as a research source for another wiki](wiki-source.md) is still needed for the team wiki. There, the other wiki's agent does the research and answers; this server has no model and only returns pages.
+- Whether [A wiki as a research source for another wiki](wiki-source.md) is still needed for the team wiki. There, the other wiki's agent does the research and answers; this server has no model and only returns pages. [Deep research](wiki-deep-research.md) (designed 2026-12-31) covers coding sessions; one wiki asking another stays open.
 - Which code repository to use.
 - Whether P2 is really needed before the pull request source.

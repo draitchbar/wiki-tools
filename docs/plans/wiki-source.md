@@ -8,6 +8,8 @@ Status: design, 2026-11-23, for a proof of concept, revised after an independent
 - Stage 1: B's agent reads only B's pages and `raw/`. Stage 2 adds B's own sources, which is the goal.
 - Main risk: the wrapper starts a nested session, which the guard refuses otherwise, so it checks B's session before handing over the task and refuses when a check fails.
 
+**Since 2026-12-31:** [deep research from a coding session](wiki-deep-research.md) designs a launcher in the `wiki` plugin that proves the guard, holds the limits and returns a result. When this plan is picked up, it uses that launcher instead of a wrapper of its own.
+
 ## Goal
 
 While researching in wiki A, A's agent can ask wiki B's **agent** a question. B's agent works in B, under B's schema, guard and sources, researches what it needs and returns a cited answer. A never reads B's files.
