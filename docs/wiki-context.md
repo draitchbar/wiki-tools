@@ -4,10 +4,10 @@ With the plugin `wiki-context-mcp`, a coding session in Claude Code or Copilot C
 
 **TL;DR**
 - Claude Code: install the plugin with your wiki folders and your repositories.
-- Copilot CLI: install the plugin, and register the server with the lines `setup` prints.
+- Copilot CLI: install the plugin, **and** register the server: the plugin alone gives no wiki tools.
 - Start a new session and ask what the wiki says about a file.
 - The server answers only in the repositories you name.
-- `check` shows problems; `log-summary` shows how much agents use the wiki.
+- [No wiki tools in a session](#no-wiki-tools-in-a-session)? `check` shows problems; `log-summary` shows how much agents use the wiki.
 
 You need Python 3.11 or later, git 2.25 or later and a clone of the team wiki. For Copilot CLI, `check` and `log-summary` you also need a clone of wiki-tools (the examples use `C:/tools/wiki-tools`).
 
@@ -34,7 +34,9 @@ The install may say one option is not yet set: that is `python`, and its default
 
 ## Set it up in Copilot CLI
 
-Copilot has no settings for a plugin, so the server is registered for your user, and the plugin brings the skills and the agent.
+Copilot has no settings for a plugin, so it takes two things: the plugin brings the skills and the agent, and `mcp add` registers the server for your user. With the plugin alone, Copilot lists the skills and the agent but has no wiki tools.
+
+**With `setup`** (recommended: it checks the wiki, finds Python and quotes the values for your machine):
 
 1. Run `setup` from your wiki-tools clone, in a terminal of your own (not in a wiki session). On Linux write `python3` instead of `py -3`, here and below.
 
@@ -44,6 +46,24 @@ Copilot has no settings for a plugin, so the server is registered for your user,
 
 2. `setup` **changes nothing**. It prints lines for your machine. Under **Copilot CLI**, run the ones for how you start it, `copilot` or `gh copilot`: add the marketplace (if Copilot doesn't know it), install the plugin, and `mcp add` the server. A server name that is already registered is refused: remove it first ([below](#update-move-remove)). To try it in one session only, save the printed JSON line as a file and start `copilot --additional-mcp-config "@<file>"` (or `gh copilot "--" --additional-mcp-config "@<file>"`).
 3. Start a new session.
+
+**By hand,** the same lines with your own values. The first is only needed when Copilot doesn't know the marketplace `wiki-tools` yet:
+
+```bash
+copilot plugin marketplace add C:/tools/wiki-tools
+copilot plugin install wiki-context-mcp@wiki-tools
+copilot mcp add wiki-context "--" py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki-context-mcp/server/wiki_context.py serve --wiki C:/wikis/team-wiki --repo example/shop
+```
+
+If you start it as `gh copilot`:
+
+```bash
+gh copilot "--" plugin marketplace add C:/tools/wiki-tools
+gh copilot "--" plugin install wiki-context-mcp@wiki-tools
+gh copilot "--" mcp add wiki-context "--" py -3 -I -S -X utf8 C:/tools/wiki-tools/plugins/wiki-context-mcp/server/wiki_context.py serve --wiki C:/wikis/team-wiki --repo example/shop
+```
+
+Repeat `--wiki` or `--repo` for more. Quote a path with a space. Then [check](#check-the-wikis-and-the-registrations) the registration and start a new session.
 
 `setup` needs `--wiki` and at least one `--repo`; repeat either for more. `--ref` (which commit of the wiki to read, default `HEAD`) and `--cite-key` (the name in the `cite as:` line of one wiki, default `team`) are optional. It also prints the Claude Code lines. It exits with 1 when a wiki can't be read, and with 2 for a value it refuses.
 
@@ -148,9 +168,20 @@ registrations: 3
 - `(plugin, not on for the user)`: the plugin is off, or on only in some folders.
 - A stale registration or a shape problem is a warning: exit 0. A wiki that can't be read gives exit 1 (when none can, no registrations are shown), and wikis that can't be served together (two folders of one name, more than 8) exit 2.
 
+## No wiki tools in a session
+
+The skills and the agent can be listed while the four tools are missing: they come from the plugin, the tools from the server.
+
+1. **Is the server there?** Claude Code: `claude mcp list`, run in the repository. Copilot CLI: `copilot mcp get wiki-context` (`gh copilot "--" mcp get wiki-context`). If Copilot doesn't find it, run the `mcp add` line [above](#set-it-up-in-copilot-cli).
+2. **Is it in order?** Run `check` ([above](#check-the-wikis-and-the-registrations)). It names a folder that is gone, a stale registration or settings that aren't filled in.
+3. **Start a new session.** An open one may not pick up a server added since (Copilot CLI 1.0.129 did).
+4. **Still missing:** `/mcp` in the session shows the server's state. Your organisation can also have blocked MCP servers that you add yourself.
+
+If the tools are there but answer `not this folder`, the repository isn't among those you named ([above](#where-it-answers)).
+
 ## Update, move, remove
 
-- **Update:** from GitHub, `claude plugin marketplace update wiki-tools` and `claude plugin update wiki-context-mcp@wiki-tools` (Copilot: the same two with `copilot`, or `gh copilot "--"`). From a clone, `git pull` in it. Then start a new session.
+- **Update:** from GitHub, `claude plugin marketplace update wiki-tools` and `claude plugin update wiki-context-mcp@wiki-tools` (Copilot: the same two with `copilot`, or `gh copilot "--"`). From a clone, `git pull` in it first. Then start a new session: an open one keeps the old server. If you installed the plugin in Claude Code with `--scope local` or `--scope project`, run the update in that folder and add the same `--scope`.
 - **A wiki moved:** Claude Code, change `wikis` as [above](#set-it-up-in-claude-code). A registration: remove it, then run `setup` again.
 - **Remove:**
 
