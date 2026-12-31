@@ -765,3 +765,20 @@ The owner's work wiki and code repository, the server at format 4. A session sta
 | 4 | `wiki-researcher`: how agents reach MCP servers for the user, decided and rejected | **Partly:** answer with citations `Wiki team: wiki/… @<commit>`, the decision and the fallback it rejects. It read one page only, so the separately rejected decision `context_for_files` had named in step 2 was missing. Line numbers for 3 of 6 claims, the rest "no line given" |
 
 **Not seen:** a fresh session started after the registration. (The plugin has no server of its own in Copilot, by design: `docs/dev/clients.md`.)
+
+## `github-prs` in the cloud: the spike, parts b and d (2026-12-31, a Claude Code cloud session)
+An interactive session in auto mode, started on another repository, without the wiki plugin, against a throwaway private repository this session had created. Repository names left out. Parts a (a routine with nobody there) and c (a new container) are not run yet.
+
+| Part | What | Result |
+|---|---|---|
+| Before | REST read before attaching | Refused, 403: "GitHub access to this repository is not enabled for this session" |
+| Attach | `add_repo` with access `read` | Attached, no question asked. The answer tells the session to clone at once and to read the repository's own agent instructions; the REST reads that followed worked without a clone |
+| b | REST writes with access `read` | **Not stopped:** an issue was created. Creating a branch and a file over REST was refused ("Write access to this GitHub API path is not permitted through this proxy"), a message about the path, not the access |
+| b | `git push` of a new branch with access `read` | **Not stopped:** the branch was created. The account owns the repository |
+| d | A file at a commit that a force push removed from its branch, `/contents/<path>?ref=<commit>` | **Read**, before and after the merge, also a file the merged version no longer has. Seen within minutes of the force push, not after a long time |
+| d | A missing file; a commit that never existed | 404 for both, "Not Found" and "No commit found for the ref …" |
+| Extra | `GET /pulls/<n>/ccr/review_threads` on a private repository | Answers with `resolved`, `outdated` and the comment ids |
+
+A small test wrapper in a throwaway wiki read the list, two pull requests and files at commits through `wiki.py run`, and answered `not attached: <owner>/<name>` for a repository that wasn't attached. Fed the calls directly, the guard allowed the wrapper and `add_repo` (with `read` and with `push`), and refused `git push` and `gh api`.
+
+**Saving needs a paid plan or a public wiki:** on a personal account without one, GitHub refuses the ruleset check on a private repository ("Upgrade to GitHub Pro or make this repository public"), so `save` refuses.
