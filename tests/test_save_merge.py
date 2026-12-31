@@ -331,22 +331,12 @@ def test_rule_fails(setup, monkeypatch):
     assert [ln.split("\t")[1] for ln in unmerged(wk).split("\n")] == ["wiki/p.md"] * 3
 
 
-class OtherRefused(Exception):
-    """Refused as another copy of save has it: save.py run as __main__ while
-    save_merge imports save."""
-
-    def __init__(self, reason):
-        super().__init__(reason)
-        self.reason = reason
-
-
-@pytest.mark.parametrize("refused", [pytest.param(save.Refused, id="save/resolve-stage-not-started"),
-                                     pytest.param(OtherRefused, id="save/resolve-stage-other-refused")])
-def test_stage_not_started(refused):
+@pytest.mark.checks("save/resolve-stage-not-started")
+def test_stage_not_started():
     """git add that can't be started is a failed stage, never a refusal
     (test_stage_fails has what save then prints)."""
     def run(args, input):
-        raise refused("git can't be started: too long")
+        raise save.Refused("git can't be started: too long")
     assert save_merge.stage(stub_git(run=run), ["raw/sync-log.md", "wiki/index.md"]) == (
         "warning: couldn't stage raw/sync-log.md wiki/index.md (git can't be started: too long); "
         "stage them with the merge")

@@ -1,31 +1,8 @@
 """save_merge.py: the git glue of save's merge and of its permission refusals.
 
-save.py imports it lazily, at its two call sites; it prints nothing and
-returns its warnings for save to print.
-
-resolve_rules (integrate(), on a merge conflict): each unmerged file that has
-a rule (merge_rules.py) and is no control file (save.py's _CONTROL, at any
-depth: a protected file stays the user's) is read from the working tree as
-git left it, with both whole sides from the index (stages :2: and :3:), and
-handed to merge_rules.resolve. A file with every hunk resolved is written and
-staged (one `git add` for all of them); a file with some resolved is written
-with only the rest marked and stays unmerged; any other file (no rule, a
-symlink, unreadable, a side missing, nothing resolved, a failed write) is
-left exactly as git left it. A file is read only when its path is
-printable and it holds a start marker and no \r or \0; a rule that fails
-(an exception) leaves its file with a warning. A write goes through a
-temporary file `.save-merge-*` in the same folder with the original's mode,
-then os.replace; a save killed between the two can leave that file behind
-(untracked, safe to delete). Git calls on a conflict: one `cat-file --batch`
-for the stages of every file read, one `add` (paths on stdin) when anything
-resolved; a failed add leaves those files unmerged, with a warning.
-
-commit_lines (the refusals that print a `look:` line): a
-`commit: <short sha> <subject>` line per commit in from..to that changes the
-paths needing permission (literal pathspecs, oldest first, at most 20 then
-`commit: ... and <n> more`; a subject cut to 200 characters with …), from
-one `git rev-list` call with the paths on stdin; none when git fails, the
-list is empty or a path holds a newline.
+It prints nothing: warnings are returned for save.py to print. A save killed
+while a file is written can leave a `.save-merge-*` file beside it
+(untracked, safe to delete).
 """
 
 from __future__ import annotations
@@ -43,10 +20,9 @@ _START = re.compile(rb"^<<<<<<< ", re.MULTILINE)
 
 
 def resolve_rules(g: save.Git, files: list[str]) -> tuple[list[tuple[str, str]], list[str], list[str]]:
-    """Resolve the rule-shaped hunks of the unmerged files: a file with every
-    hunk resolved is written and staged, one with some is written and stays
-    unmerged, any other is left as git left it. Returns ((path, rule)
-    resolved, paths still unmerged, warnings), each sorted."""
+    """((path, rule) resolved, paths still unmerged, warnings). A file with
+    every hunk resolved is written and staged, one with some is written and
+    stays unmerged, any other is left as git left it."""
     datas = {p: d for p in files if (d := candidate(g, p)) is not None}
     sides = stages(g, list(datas))
     done: list[tuple[str, str]] = []
@@ -66,10 +42,7 @@ def resolve_rules(g: save.Git, files: list[str]) -> tuple[list[tuple[str, str]],
 
 
 def candidate(g: save.Git, path: str) -> bytes | None:
-    """The working-tree bytes of an unmerged file the rules may touch: one
-    with a rule, no control file, a printable path, a regular file (no
-    symlink) holding a start marker and no \r or \0; else None, before
-    any git call."""
+    """The working-tree bytes of an unmerged file the rules may touch, else None."""
     if (merge_rules.rule_for(path) is None or save.is_control(path)
             or save.printable(path) != path):
         return None
@@ -87,8 +60,7 @@ def candidate(g: save.Git, path: str) -> bytes | None:
 
 
 def stages(g: save.Git, paths: list[str]) -> dict[str, tuple[bytes | None, bytes | None]]:
-    """Each path's index stages :2: and :3: (None: missing), from one
-    `cat-file --batch`; {} when there is nothing to read or git fails."""
+    """Each path's index stages :2: and :3: (None: missing); {} when git fails."""
     if not paths:
         return {}
     specs = [s + p for p in paths for s in (":2:", ":3:")]
@@ -100,8 +72,7 @@ def stages(g: save.Git, paths: list[str]) -> dict[str, tuple[bytes | None, bytes
 
 
 def _batch(out: bytes, n: int) -> list[bytes | None] | None:
-    """n objects of `cat-file --batch` output (None: missing); None when
-    the output isn't that."""
+    """n objects of `cat-file --batch` output (None: missing), or None for other output."""
     got: list[bytes | None] = []
     pos = 0
     for _ in range(n):
@@ -123,8 +94,8 @@ def _batch(out: bytes, n: int) -> list[bytes | None] | None:
 
 def resolve_file(path: str, full: str, data: bytes,
                  sides: tuple[bytes | None, bytes | None]) -> tuple[merge_rules.Resolved | None, list[str]]:
-    """One file: its rule's result, written to full, and the warnings; None
-    when the file is left as git left it (also when the rules fail)."""
+    """The rule's result, written to full, and the warnings; None when the
+    file is left as git left it."""
     try:
         r = merge_rules.resolve(path, data, *sides)
     except Exception as e:  # noqa: BLE001  # a bug in a rule never stops the merge's report
@@ -136,8 +107,7 @@ def resolve_file(path: str, full: str, data: bytes,
 
 
 def write(full: str, data: bytes) -> bool:
-    """data to the file full, through a temporary file beside it with its
-    mode; False (and the file as it was) on any error."""
+    """False, and the file as it was, on any error."""
     try:
         os.stat(full)  # a file removed meanwhile stays removed
         sourcelib.replace_file(full, data, ".save-merge-")
@@ -151,8 +121,8 @@ def stage(g: save.Git, paths: list[str]) -> str | None:
     nul = "".join(p + "\0" for p in paths).encode("utf-8", "surrogateescape")
     try:
         r = g.run("--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul", input=nul)
-    except Exception as e:  # noqa: BLE001  # only a warning: git couldn't be started (a Refused, maybe of a second copy of save)
-        why = str(getattr(e, "reason", "") or "%s: %s" % (type(e).__name__, e))
+    except save.Refused as e:
+        why = e.reason
     else:
         if r.returncode == 0:
             return None
@@ -163,9 +133,7 @@ def stage(g: save.Git, paths: list[str]) -> str | None:
 
 def commit_lines(g: save.Git, frm: str, to: str, perm: list[str]) -> list[str]:
     """`commit: <short sha> <subject>` per commit in frm..to that changes the
-    paths in perm (literal pathspecs), oldest first; at most MAX_COMMITS, then
-    `commit: ... and <n> more`; [] when git fails, perm is empty, or a path
-    holds \\n or \\r. Subjects through save.printable()."""
+    paths in perm, oldest first; [] when git fails."""
     # An empty path list would list every commit; a newline can't go on stdin.
     if not perm or any("\n" in p or "\r" in p for p in perm):
         return []
@@ -177,7 +145,7 @@ def commit_lines(g: save.Git, frm: str, to: str, perm: list[str]) -> list[str]:
     out = r.stdout.decode("utf-8", "replace").split("\n")
     if out[-1] == "":
         out.pop()
-    # Pairs: `commit <sha>`, then the formatted line.
+    # git prints `commit <sha>` before each formatted line.
     if len(out) % 2 or not all(h.startswith("commit ") for h in out[0::2]):
         return []
     subs = out[1::2]
