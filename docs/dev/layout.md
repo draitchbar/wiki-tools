@@ -40,6 +40,7 @@ plugins/wiki/
     copilot-reads.md              Copilot MCP read tools passed unbound for ad hoc reads, one row per server (read by guard.py and sourcelib.py; not a type)
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
+    notion/SOURCE.md              Notion pages below named root pages, databases included, through whatever Notion reader the machine supplies (tool-neutral; seen working, as a wiki-local type: the claude.ai connector)
     local-folder/{SOURCE.md,read.py}  folders outside the wiki, read-only; `read.py` is the call-form wrapper (`wiki.py run local-folder read.py`, relative paths below a root, the model for new wrappers; its checks come from wrapperlib.py)
     codebase/{SOURCE.md,git.py,gh.py}  a git clone researched on demand by subagents (research type, agent_only); PR/issue context via gh; the call-form wrappers, on wrapperlib.py, with their sibling modules (gitrepo.py, gitcite.py, gitgrep.py)
     github-prs/{SOURCE.md,prs.py}  one GitHub repository's merged pull requests and reviews, by a team list; read-only through gh's GraphQL; the call-form wrapper, on wrapperlib.py, with its sibling modules (ghql.py, record.py, record_people.py, record_change.py, record_view.py)

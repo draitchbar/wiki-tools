@@ -70,6 +70,9 @@ LIST_ETC = [
     # google-drive (access: tools): no tool rules until an instance is bound.
     ("settings-gdrive-note", "google-drive (access: tools) names no tools", ["settings", "google-drive"]),
     ("catalog-gdrive", "- google-drive (standard, tools): Google Drive", ["catalog"]),
+    # notion (access: tools): as google-drive.
+    ("settings-notion-note", "notion (access: tools) names no tools", ["settings", "notion"]),
+    ("catalog-notion", "- notion (standard, tools): Notion", ["catalog"]),
     ("catalog-teams", "- ms-teams (standard, tools): Microsoft Teams", ["catalog"]),
     # gmail (access: tools, docs/adr.md 10): no tool rules until an instance
     # is bound; guard-wiki's gmail binds the connector, label writes and
@@ -133,6 +136,7 @@ COUNTS = [  # name, args, a regex no line may match
     ("settings-proton-no-allow", ["settings", "proton-files"], r"Bash\(bash|read\.sh|wiki-sources"),
     ("settings-jira-no-tools", ["settings", "jira"], r"mcp__|Bash\(|wiki-sources"),
     ("settings-gdrive-no-tools", ["settings", "google-drive"], r"mcp__|Bash\(|wiki-sources"),
+    ("settings-notion-no-tools", ["settings", "notion"], r"mcp__|Bash\(|wiki-sources"),
     ("settings-teams-no-tools", ["settings", "ms-teams"], r"mcp__|Bash\("),
     ("settings-tools-empty", ["settings", "onenote"], r"mcp__|Bash\("),
     ("settings-gmail-no-tools", ["settings", "gmail"], r"mcp__|Bash\(|wiki-sources"),
