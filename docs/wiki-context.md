@@ -174,8 +174,8 @@ The skills and the agent can be listed while the four tools are missing: they co
 
 1. **Is the server there?** Claude Code: `claude mcp list`, run in the repository. Copilot CLI: `copilot mcp get wiki-context` (`gh copilot "--" mcp get wiki-context`). If Copilot doesn't find it, run the `mcp add` line [above](#set-it-up-in-copilot-cli).
 2. **Is it in order?** Run `check` ([above](#check-the-wikis-and-the-registrations)). It names a folder that is gone, a stale registration or settings that aren't filled in.
-3. **Start a new session.** An open one may not pick up a server added since (Copilot CLI 1.0.129 did).
-4. **Still missing:** `/mcp` in the session shows the server's state. Your organisation can also have blocked MCP servers that you add yourself.
+3. **If the tools are still missing, start a new session.** (Copilot CLI 1.0.129 picked up a new server without one.)
+4. **Still missing after that:** `/mcp` in the session shows the server's state. Your organisation can also have blocked MCP servers that you add yourself.
 
 If the tools are there but answer `not this folder`, the repository isn't among those you named ([above](#where-it-answers)).
 
