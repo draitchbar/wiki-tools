@@ -73,9 +73,9 @@ An **item** is one merged pull request (PR) of the instance's `repo`, with its r
 Run `check`. Report what it prints:
 - the gh account it uses on this machine, the repository, whether it is private or public, its default branch, and `base`;
 - how many logins `team` lists: `check` can't tell a misspelt login from one without PRs;
-- a warning that the account can push, if there is one: read-only then rests on the wrapper, which only sends fixed queries. Say so and go on.
+- a warning that the account can push, if there is one: read-only then rests on the wrapper, which only sends GET calls and one fixed query. Say so and go on.
 
-When it refuses, stop with nothing changed and show the message. No token for any `gh_user`: the user signs in with `gh auth login` in a terminal. `not available in this session`: a cloud session, where this source can't run; ingest it on the user's machine. If a parameter is wrong, propose the corrected instance file.
+When it refuses, stop with nothing changed and show the message. No token for any `gh_user`: the user signs in with `gh auth login` in a terminal. `can't read the files`: the account or its token lacks access to the repository's contents, which `fetch` needs. `not available in a cloud session yet`: every call says so there; ingest the source on the user's machine. If a parameter is wrong, propose the corrected instance file.
 
 At a first ingest, then run `list backfill`: its PRs are the material to report and the starting point to recommend. If it is empty, `team` or `base` is probably wrong: ask.
 
@@ -88,7 +88,9 @@ Unless **Check** already ran in this ingest, run `check` first: it shows whether
 4. A filter from the user (PR numbers, dates, words in the title) narrows the list.
 5. **Batches:** oldest merge first, about 10 PRs each, one commit per batch. A first ingest's first batch is done with the user, not unattended.
 
-A line reads `#<n> <merge time> <title>`; every other `@name` in a title than the author's and the team's shows as `@other`, a code word like `@Override` too. The wrapper never prints part of a list: if either form refuses because it reached its page limit (30), run it again with a higher `--max-pages=<n>`.
+A line reads `#<n> <merge time> <title>`; every other `@name` in a title than the author's and the team's shows as `@other`, a code word like `@Override` too. The wrapper never prints part of a list: if either form refuses because it reached its page limit (30), run it again with a higher `--max-pages=<n>`. A page holds 100 pull requests of any state and base, so a busy repository may need more.
+
+A last line `not listed: <n> merged by bots that are not on the team list` counts those merged into `base` in the time listed. If the team uses a coding agent that opens its own pull requests, tell the user: its account may have another name here than on `team` (one that GitHub names `Copilot` stands there as `Copilot[bot]`).
 
 Nothing listed after the drop is a run with nothing new: leave `cursor` as it is.
 
@@ -97,14 +99,14 @@ Nothing listed after the drop is a run with nothing new: leave `cursor` as it is
 
 ```
 #412 Retry the upload on a 503 (merged 2026-05-04)
-tickets: ABC-120; issue #77
-refs: #398, ABC-131
+tickets: ABC-120
+refs: #77, #398, ABC-131
 files: core/upload/client.py, core/upload/retry.py (2 of 2)
 description:
   | Uploads gave up on the first 503.
   | ...
 thread 1: core/upload/retry.py:42
-  resolved yes; outdated no; reason -; resolved by author; review COMMENTED
+  resolved yes; outdated no; review COMMENTED
   [reviewer-1, bot] This loop never ends when the store is down.
     | Give it a limit on total time.
   [author, team] ...
@@ -119,17 +121,17 @@ comments (2 of 2):
   [other-1] ...
 ```
 
-- **tickets** are the issues it closes and the ticket keys in its title, branch and description; **refs** every other ticket key, issue or PR its texts mention.
+- **tickets** are the ticket keys in its title, branch and description; **refs** every other ticket key, issue or PR its texts mention, the issues it closes by a text such as `Closes #77` too. An issue linked only in GitHub's sidebar doesn't show.
 - **Quoted text:** every line of the description, and every line of another text after its first, starts with `|`, so that a text can't pass for the record's own lines. `description: -` is an empty one. `\uXXXX` stands for a character that could break or reorder a line.
-- **Masks:** a known login shows as its role, also in a link (`github.com/@<role>`) or before a branch name (`@<role>/branch`): `@team-member` is one on the team list who wrote nothing here, `@other` another without a role, and in the title everyone but the author and the team; any other e-mail address as `<e-mail>`, the name in a trailer such as `Reviewed-by:` as `<name>`.
-- **A thread** is one review comment on a line, with its replies. Its second line is GitHub's flags, which are facts, not an outcome; an unresolved thread says `resolved by -`, a resolver GitHub doesn't name (an app) is `unknown`. `(no text)` is an empty comment.
-- **change near it** compares the commented file as the comment saw it with the file as it was merged, within 10 lines of the comment. `none (file unchanged)` and `none near (the file changed elsewhere)` say that nothing changed there; `not compared (<why>)` that it couldn't tell (`binary or too large` also covers files too repetitive to compare). A merge from the base branch shows as a change too. With `(roughly compared)`, for a long file of many equal lines, blocks may include unchanged lines. A block cut short says so in its header (`@@ … @@ 40 of 200 changed lines`), and `[N more changed lines near it]` counts all that were left out.
+- **Masks:** a known login shows as its role, also in a link (`github.com/@<role>`) or before a branch name (`@<role>/branch`): `@team-member` is one on the team list who wrote nothing here, and `@other`, in the title, everyone but the author and the team; any other e-mail address as `<e-mail>`, the name in a trailer such as `Reviewed-by:` as `<name>`.
+- **A thread** is one review comment on a line, with its replies. Its second line is GitHub's flags, which are facts, not an outcome, and the state of the review it came with. `flags: unknown` means that GitHub gave none; nothing rests on them. `(no text)` is an empty comment.
+- **change near it** compares the commented file as the comment saw it with the file as it was merged, within 10 lines of the comment. `none (file unchanged)` and `none near (the file changed elsewhere)` say that nothing changed there; `not compared (<why>)` that it couldn't tell: `commit or file gone` (a file renamed or deleted since, or a commit GitHub no longer has), `too many files` (past the 400 texts read for a PR), `binary or too large` (also a file too repetitive to compare), or a comment on a whole file or a removed line. A merge from the base branch shows as a change too. With `(roughly compared)`, for a long file of many equal lines, blocks may include unchanged lines. A block cut short says so in its header (`@@ … @@ 40 of 200 changed lines`), and `[N more changed lines near it]` counts all that were left out.
 - **Roles:** `bot` marks a bot or app account, `team` a login on the team list, the author's too (`[author, team]`); `ghost` is a deleted account.
-- **`(x of y)`** means that only x of y are shown. For `reviews`, y also counts those that only carry line comments, without a text of their own: a lower x there needs no search. `threads (x of y):` and a thread's `comments (x of y):` stand only where x is lower. A long review or comment is cut in the middle, where `[N characters cut]` stands; the description never is.
+- **`(x of y)`** means that only x of y are shown. For `reviews`, y also counts those that only carry line comments, without a text of their own: a lower x there needs no search. A long review or comment is cut in the middle, where `[N characters cut]` stands; the description never is.
 
 **A long record** isn't printed whole: `fetch` prints `full record: <path>` first, then an outline, its header and thread lines without their texts. Read that file to its end with the file-reading tool (Claude Code: Read; Copilot CLI: the file-view tool), in parts if need be, before judging the PR.
 
-If `fetch` refuses, show the message and don't try another route. A refusal that names a rule (no such pull request, not merged, another base, not on the team) is about that PR: leave it out and go on, reporting it. Any other (gh's own error, a rate limit, no access) fails the run: stop there, and leave the cursor before that PR.
+If `fetch` refuses, show the message and don't try another route. A refusal that names a rule (no such pull request, not merged, another base, not on the team, over 1000 comments or reviews) is about that PR: leave it out and go on, reporting it. Any other (gh's own error, a rate limit, no access) fails the run: stop there, and leave the cursor before that PR.
 
 Judge each record by **Evidence**, and write by **Pages**.
 
@@ -149,7 +151,7 @@ The main session then goes through the PRs in merge order: it compares the findi
 ## Evidence
 The wrapper prints facts; only this section judges them. **A person** is any account not marked `bot`. Bots and people are judged alike except where a line asks for a person. One thread can have two outcomes (part fixed, the rest for later). In doubt, or when the last word is cut off: nothing.
 
-1. **Fixed in a commit:** the code under `change near it` does what the comment asked. A flag (`outdated`, `resolved`, `reason`), a reply saying "fixed", an unrelated change (the base branch merged in), `none near` or `not compared` doesn't show that. Write the lesson only if both hold:
+1. **Fixed in a commit:** the code under `change near it` does what the comment asked. A flag (`outdated`, `resolved`), a reply saying "fixed", an unrelated change (the base branch merged in), `none near` or `not compared` doesn't show that. Write the lesson only if both hold:
    - *It reaches beyond this case:* it can be stated without this PR's names and values. "Retries need a limit on total time" can; "this limit should be 30" can't.
    - *It is likely to happen again*, by your assessment. Signs: a person states it as a rule; it was fixed in another PR of this batch too, or is already on a page; the pattern is common in the component; it is easy to make and hard to see.
 
@@ -207,10 +209,10 @@ Inline, `(GitHub PR <key> #<n>, <path>)`, e.g. `(GitHub PR widgets #412, core/up
 `resolve` doesn't check the team list or `base`, but `fetch` does: for a PR by someone who has left `team`, the PR is confirmed and its claims are `source-missing` ("author no longer on the team list"). For an "Open when PR … merged" line, check that the follow-up was agreed there; whether it is still open isn't something the PR can say.
 
 ## Caveats
-- **Prerequisite, per machine:** the GitHub CLI (`gh`) on PATH, signed in once with `gh auth login` to an account in `gh_user` that can read the repository's pull requests **and** contents. With a token that reads only pull requests, `check` passes and `fetch` refuses every PR with comments on lines. An organisation may also ask the user to authorise the token for its single sign-on; gh's message says so.
-- **Read-only** rests on the wrapper: it sends five fixed queries, and nothing else reaches GitHub. The account's own token can usually write (`check` warns), and the deny rules cover only gh commands that a session types.
+- **Prerequisite, per machine:** the GitHub CLI (`gh`) on PATH, signed in once with `gh auth login` to an account in `gh_user` that can read the repository's pull requests **and** contents. With a token that reads only pull requests, `check` refuses. An organisation may also ask the user to authorise the token for its single sign-on; gh's message says so.
+- **Read-only** rests on the wrapper: it sends GET calls to a fixed list of REST paths, and one fixed GraphQL query for the threads' flags; nothing else reaches GitHub. The account's own token can usually write (`check` warns), and the deny rules cover only gh commands that a session types.
 - **Settings:** one allow rule, reading the cache folder where long records are written, and the deny rules; `{wiki} sources settings` prints them. The wrapper itself needs no rule. Copilot CLI asks about the cache folder once per session.
-- **Not in a cloud session:** GitHub's GraphQL interface is refused there, and `check` says so.
+- **Not in a cloud session yet:** every call refuses there and says so.
 - **Only github.com:** no GitHub Enterprise Server or `ghe.com`. One repository per instance, with no filter on folders.
 - **The team list applies to new listings only.** A new member's PRs come from the cursor on; earlier ones aren't fetched. Ingest what is pending before a login is removed: afterwards that person's PRs are refused, and those already ingested stay. A misspelt or renamed login gives no PRs and no error: look at the list when a member's PRs are missing.
 - **Changing the team or another parameter:** you draft the instance file, the user installs it.
@@ -222,7 +224,8 @@ Inline, `(GitHub PR <key> #<n>, <path>)`, e.g. `(GitHub PR widgets #412, core/up
 - **Agents write from people's accounts** too, and GitHub doesn't show it: such a comment counts as that person's.
 - **A follow-up done outside the ingested PRs** stays on the page. Its line says it was open at a dated merge, which stays true.
 - **Old decisions:** lint warns about a `status_as_of` older than 90 days, so decisions from a backfill are reported at once. The date is right; leave it.
-- **Limits per PR:** the first 100 files, 500 threads, the first 50 comments in a thread, the last 50 reviews and 50 general comments; `(x of y)` shows a cut.
+- **Limits per PR:** the first 100 file names, where `(x of y)` shows a cut; the texts of 400 commented files, counted once per commit; the flags of the first 100 threads. A PR with over 1000 reviews, comments on lines or general comments is refused.
+- **Speed:** a PR takes about six calls to GitHub and two per commented file, some 25 seconds for the largest. A backfill of 100 large ones comes near GitHub's 5,000 calls an hour, so let at most two subagents fetch at once.
 - **Cached records** (`~/.cache/wiki-sources/<wiki>/<key>/pr-<n>.txt`) stay after a team change until the next `fetch` of that number, which removes the old record first; they may be deleted at any time. Read only the one the current `fetch` named, and never link to one.
 - **A slow answer:** a call to GitHub is stopped after 90 seconds. On Windows the `gh.exe` it started may run on, harmlessly.
 - **Personal data and customers:** descriptions and comments may hold names, customer data or test data copied from production. Never copy them; the wiki's CLAUDE.md privacy rules apply in full.

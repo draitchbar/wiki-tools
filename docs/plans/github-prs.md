@@ -1,10 +1,10 @@
 # Plan: `github-prs`, merged pull requests and their reviews as a source
 
-Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 and 2 are built** (the shared `gh` helpers and the type, 2026-12-28); left are 3, calibration, and 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and is to replace the GraphQL reader; until that is built, what stands here is what runs.
+Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 and 2 are built** (the shared `gh` helpers and the type, 2026-12-28); left are 3, calibration, and 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and replaced the GraphQL reader by a REST reader (built 2026-12-31). The sections below say what runs now; why each part of the new reader is as it is stands in the cloud plan.
 
 **TL;DR**
 - A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
-- One wrapper, `prs.py`, reads GitHub through `gh api graphql`, locally. The code enforces the team filter and prints roles, never logins.
+- One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally. The code enforces the team filter and prints roles, never logins.
 - It keeps general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
 - The guard is unchanged.
 - Four phases: shared `gh` helpers and the type (both built), then calibration and the team wiki's first ingest.
@@ -31,7 +31,7 @@ Owner's requirements (2026-12-24):
   | Anything else | Nothing, and no list of near misses |
 
 - **No names** of authors or reviewers on pages.
-- **Reader**: `gh` with GraphQL, run locally; the GitHub MCP and cloud ingest later (owner).
+- **Reader**: `gh`, run locally (at first with GraphQL); cloud ingest later (owner).
 - Linux and Windows (Git Bash; Copilot runs hooks in PowerShell), Claude Code and Copilot CLI.
 
 Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` list; `decision` pages with `explains`, `supersedes`, `status` (`current | rejected | superseded`), `status_as_of`; component sections `## Decisions`, `## Conventions`, `## Pitfalls`; cite `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)` in `sources:`, inline `(GitHub PR <key> #<n>, <path>)`.
@@ -39,7 +39,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 ## The design in brief
 
 - A standard type, `access: script`, `mode: ingest`, with one call-form wrapper, `prs.py`, and its sibling modules (section 6).
-- **One call path to GitHub**: `gh api graphql --hostname github.com --input -`, constant arguments, the JSON body on stdin, five constant query texts. REST has no resolved or outdated flag.
+- **One module reaches GitHub**, `rest.py`: `gh api --method GET --hostname github.com` to a fixed list of paths, and one constant GraphQL query for the resolved and outdated flags, which REST lacks and no record depends on.
 - **Filters enforced in code**: the team filter holds in `list` and again in `fetch`, so a session can't fetch a non-team PR by number.
 - **Facts out, rule in one place**: the wrapper prints roles, each thread's raw facts and the code change near it; the contract's `## Evidence` section judges, and calibration edits only that.
 - **Shared `gh` account handling** moves from `codebase/gitrepo.py` into `wrapperlib.py` (accepted by the owner, 2026-12-24).
@@ -72,55 +72,26 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 
 All arguments fit the call form's word grammar (`docs/dev/guard-internals.md`, "How the guard works"). A call-form wrapper needs no permission rule; the guard lets `run` through only for a script the contract lists (`guard.py`, `run_problem`).
 
-- **check**: gh found and its help still shows `--input` and `--hostname` (as `gh.py`'s `check_syntax`); the account picked; the repository visible (private or public, default branch; a warning when the token can push, since read-only then rests on the wrapper); whether GraphQL answers (in a cloud session: "not available in this session"). One `REPO` query. A misspelt team login shows only as no PRs from it.
+- **check**: gh found and its help still shows the options used (as `gh.py`'s `check_syntax`); the account picked; the repository visible (private or public, default branch; a warning when the token can push, since read-only then rests on the wrapper); its files readable. In a cloud session every operation refuses: "not available in a cloud session yet". A misspelt team login shows only as no PRs from it.
 - **list backfill**: the newest `backfill` team PRs merged into `base`. **list '<cursor>'**: every team PR with `mergedAt` at or after the cursor, oldest first; inclusive, the session drops numbers its history rows name.
-  - Mechanism: the `LIST` query (section 3), newest update first, page by page. Since `updatedAt >= mergedAt` (checked per node: one that breaks it makes the call exit 1 naming it): with a cursor, stop at the first node whose `updatedAt` is before the cursor; for the backfill, keep the newest `n` team candidates and stop once `updatedAt` falls below the oldest of them. Page 1 is read again at the end and the list is merged with it, so a PR updated during the walk isn't lost (more than a page of updates meanwhile: exit 1, run it again). At most 30 pages (3,000 PRs) per call; past that, exit 1 naming `--max-pages`, never a partial list that could move the cursor wrongly. No search API: it caps at 1,000 results and can't sort by merge time.
-  - List line: `#<n> <mergedAt> <title>`. No counts, no logins: an `@name` in the title that isn't the author's or a team member's becomes `@other`, since `LIST` doesn't say who took part.
+  - Mechanism: the repository's whole list, all states and bases, newest update first, page by page, filtered in code. Since `updatedAt >= mergedAt` (checked per node: one that breaks it makes the call exit 1 naming it): with a cursor, stop at the first node whose `updatedAt` is before the cursor; for the backfill, keep the newest `n` team candidates and stop once `updatedAt` falls below the oldest of them. Page 1 is read again at the end and the list is merged with it, so a PR updated during the walk isn't lost (more than a page of updates meanwhile: exit 1, run it again). At most 30 pages (3,000 PRs of any state) per call; past that, exit 1 naming `--max-pages`, never a partial list that could move the cursor wrongly. No search API: it caps at 1,000 results and can't sort by merge time.
+  - List line: `#<n> <mergedAt> <title>`. No logins; a last line on stderr counts PRs merged by bots not on the team list: an `@name` in the title that isn't the author's or a team member's becomes `@other`, since the list doesn't say who took part.
 - **fetch <n>**: one record (section 3). Refused when the number is no PR or the PR is not merged, its base is not `base`, or its author is not on `team`.
 - **resolve <n>**: prints the `sources:` line from GitHub (number, current title, merge date), quoted as it stands there. Doesn't check the team list or `base`, so a departed member's citations still resolve. A title edited after the merge shows as a difference; the page keeps the title it cited.
 
 ## 3. The `fetch` record (`record*.py`, pure functions)
 
-`PULL` reads the PR; then `BLOBS` reads the commented files, each at its comment's original commit and at the PR's head, ten `<oid>:<path>` expressions a call, each expression once, unused ones `""` (GitHub answers null without an error). `reviews` and `comments` take the last 50, since agreements come late. Commit messages aren't read: on 64 public PRs they held a reference the other texts lacked once.
-
-The query texts of phase 2 (all run live, 2026-12-27 and 28). Since then, from the first real ingest (2026-12-28), `PULL` also asks for the threads' `pageInfo`, and a fifth, `THREADS`, for each next 100 threads, up to 500 in all; the dates that only the hold-out read are gone (2026-12-30):
-
-```graphql
-# PULL
-query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
- number title body mergedAt baseRefName headRefName headRefOid author{login __typename}
- closingIssuesReferences(first:10){totalCount nodes{number}}
- files(first:100){totalCount nodes{path changeType}}
- reviews(last:50){totalCount nodes{state body author{login __typename}}}
- comments(last:50){totalCount nodes{body author{login __typename}}}
- reviewThreads(first:100){totalCount nodes{isResolved isOutdated resolutionReason path diffSide resolvedBy{login}
-   comments(first:50){totalCount nodes{body originalCommit{oid} originalLine originalStartLine
-     pullRequestReview{state} author{login __typename}}}}}
-}}}
-# BLOBS
-query($o:String!,$r:String!,$e0:String!,$e1:String!,$e2:String!,$e3:String!,$e4:String!,$e5:String!,$e6:String!,$e7:String!,$e8:String!,$e9:String!){
- repository(owner:$o,name:$r){
-  b0:object(expression:$e0){...T} b1:object(expression:$e1){...T} b2:object(expression:$e2){...T} b3:object(expression:$e3){...T}
-  b4:object(expression:$e4){...T} b5:object(expression:$e5){...T} b6:object(expression:$e6){...T} b7:object(expression:$e7){...T}
-  b8:object(expression:$e8){...T} b9:object(expression:$e9){...T}}}
-fragment T on Blob{text isTruncated}
-# LIST
-query($o:String!,$r:String!,$b:String,$a:String){repository(owner:$o,name:$r){
- pullRequests(states:MERGED,baseRefName:$b,orderBy:{field:UPDATED_AT,direction:DESC},first:100,after:$a){
-  pageInfo{hasNextPage endCursor} nodes{number title mergedAt updatedAt author{login __typename}}}}}
-# REPO
-query($o:String!,$r:String!){repository(owner:$o,name:$r){isPrivate viewerPermission defaultBranchRef{name}}}
-```
+`rest.py` reads the PR, its reviews, line comments, general comments and first 100 file names, then the commented files, each once at its comment's original commit and at the PR's head, four at a time. Commit messages aren't read: on 64 public PRs they held a reference the other texts lacked once.
 
 ```
 #412 Retry the upload on a 503 (merged 2026-05-04)
-tickets: ABC-120; issue #77
-refs: #398, ABC-131
+tickets: ABC-120
+refs: #77, #398, ABC-131
 files: core/upload/client.py, core/upload/retry.py (2 of 2)
 description:
   ...
 thread 1: core/upload/retry.py:42
-  resolved yes; outdated no; reason -; resolved by author; review COMMENTED
+  resolved yes; outdated no; review COMMENTED
   [reviewer-1, bot] ...
   [author, team] ...
   change near it:
@@ -129,7 +100,7 @@ thread 1: core/upload/retry.py:42
     +    deadline = clock() + LIMIT
     +    while clock() < deadline:
 thread 2: core/upload/client.py:10-14
-  resolved yes; outdated no; reason WONT_FIX; resolved by unknown; review COMMENTED
+  flags: unknown; review COMMENTED
   [reviewer-2, team] ...
   [author, team] ... ABC-131
   change near it: none near (the file changed elsewhere)
@@ -141,13 +112,13 @@ comments (2 of 2):
   [author, team] ...
 ```
 
-- **Raw facts per thread, no class names**: resolved, outdated, `resolutionReason` (seldom set), who resolved (`author`, `reviewer`, `other`, or `unknown` when `resolvedBy` is empty, as for an app), the state of the review the first comment belongs to. Whether a comment was hidden isn't queried: a hidden comment reads like any other, and its outcome decides.
-- **Change near it**: `difflib` compares the file's lines at the first comment's `originalCommit` with those at `headRefOid` and prints the changed blocks within 10 lines of `originalStartLine` to `originalLine`: those on the commented lines first, then the nearest, at most 40 lines of 200 characters, the rest counted. Otherwise `none (file unchanged)` or `none near (the file changed elsewhere)`. A merge from the base branch also shows, so it is evidence, not proof.
+- **Raw facts per thread, no class names**: resolved and outdated, or `flags: unknown` where GitHub gives none; the state of the review the first comment belongs to. Whether a comment was hidden isn't queried: a hidden comment reads like any other, and its outcome decides.
+- **Change near it**: `difflib` compares the file's lines at the first comment's `original_commit_id` with those at the PR's head and prints the changed blocks within 10 lines of `original_start_line` to `original_line`: those on the commented lines first, then the nearest, at most 40 lines of 200 characters, the rest counted. Otherwise `none (file unchanged)` or `none near (the file changed elsewhere)`. A merge from the base branch also shows, so it is evidence, not proof.
 - `SequenceMatcher(None, old, new, autojunk=False)`, each file pair compared once however many threads share it. The default ignores common lines in files of 200 lines or more and printed 10 to 29% more changed lines on four large PRs; off, the slowest (files up to 16,000 lines) took 2 seconds. A file of repeating lines, such as a lock file, would take minutes, so the steps are bounded, per file and in all for one PR: past the bound the default is tried, whose differences are true but may span unchanged lines, and past its own bound the files aren't compared.
-- **`not compared (<why>)`**: `commit gone` (`originalCommit` null, or no file there), `file gone or renamed at the head`, `binary or too large` (`text` null, `isTruncated`, over 10,000 lines, or past the bound above), `comment on the whole file` (no `originalLine`), `comment on a removed line` (`diffSide` `LEFT`). The thread can't count as fixed; the other outcomes rest on text.
-- In `(x of y)`, y is GitHub's total. References that others made to the PR (`CrossReferencedEvent`) are not queried.
-- **Roles, never logins**: `author`, `reviewer-<n>`, `other-<n>`, numbered per PR in order of appearance, marked `bot` (`__typename` `Bot` or a login ending `[bot]`) and `team` (on the list), the author included; `ghost` for a deleted account. An `@login` of a participant or a team member becomes `@<role>` (or `@team-member`; `@other` for one that only resolved a thread), and so does the login in a link to its GitHub page or before a branch name (`<login>/fix`). E-mail addresses become `<e-mail>`, the name in a co-author or sign-off trailer `<name>`. Every other `@word` in a record's texts is left as written, since the wrapper can't tell a non-participant login from `@Override`; the contract forbids copying a name from free text.
-- `tickets:` closing issues and the distinct `[A-Z][A-Z0-9]+-[0-9]+` matches in the title, branch name and body (the branch name itself isn't printed: it may hold a login). `refs:` every other such key, `#<n>` and issue or pull request URL of this repository (as `#<n>`) in the title, description, threads, reviews and comments, taken before bodies are cut.
+- **`not compared (<why>)`**: `commit or file gone`, `too many files` (past 400 texts), `binary or too large` (over 1 MB, not UTF-8, over 10,000 lines, or past the bound above), `comment on the whole file`, `comment on a removed line` (`side` `LEFT`). The thread can't count as fixed; the other outcomes rest on text.
+- In `(x of y)`, y counts what isn't shown too. References that others made to the PR (`CrossReferencedEvent`) are not queried.
+- **Roles, never logins**: `author`, `reviewer-<n>`, `other-<n>`, numbered per PR in order of appearance, marked `bot` (`type` `Bot` or a login ending `[bot]`) and `team` (on the list), the author included; `ghost` for a deleted account. An `@login` of a participant or a team member becomes `@<role>` (or `@team-member`), and so does the login in a link to its GitHub page or before a branch name (`<login>/fix`). E-mail addresses become `<e-mail>`, the name in a co-author or sign-off trailer `<name>`. Every other `@word` in a record's texts is left as written, since the wrapper can't tell a non-participant login from `@Override`; the contract forbids copying a name from free text.
+- `tickets:` the distinct `[A-Z][A-Z0-9]+-[0-9]+` matches in the title, branch name and body (the branch name itself isn't printed: it may hold a login). `refs:` every other such key, `#<n>` and issue or pull request URL of this repository (as `#<n>`) in the title, description, threads, reviews and comments, taken before bodies are cut.
 - **Size**: bodies cut in the middle to 1,500 characters per comment (a condition often stands last); the description whole, since its middle often holds the scope and the decisions (first real ingest, 2026-12-28); `COMMENTED` reviews without a body left out; caps printed as `(x of y)`. A record over 20,000 characters is written whole to `wrapperlib.cache_path(inst, "pr-<n>.txt")`; `fetch` prints `full record: <path>`, then an outline (the header and the thread lines without text or change); the session reads the file with Read (the contract's `read_tools` names `Read(~/.cache/wiki-sources/**)`, as `codebase/SOURCE.md:15-17`). No record is cut silently.
 
 ## 4. The evidence rule
@@ -195,7 +166,7 @@ A fix made only in another file shows as `none near` and is dropped.
 |---|---|---|
 | `SOURCE.md` | the contract | about 230 |
 | `prs.py` | arguments, instance, the operations, the walk, output, the cache file | about 380 |
-| `ghql.py` | the runner and the five constant queries (`LIST`, `PULL`, `THREADS`, `BLOBS`, `REPO`), the replies' form, paging, the `BLOBS` batches | about 280 |
+| `rest.py` | the calls and their fixed list of paths, the replies' form, paging, file texts, the flags' query | about 380 |
 | `record.py` | the facts: threads, roles, tickets and refs | about 300 |
 | `record_people.py` | roles, the masking of logins, addresses and names | about 120 |
 | `record_change.py` | the change near a comment | about 150 |
@@ -204,32 +175,33 @@ A fix made only in another file shows as `none near` and is dropped.
 | `plugins/wiki/scripts/wrapperlib.py` | gains `tool`, `run` (with a new optional `timeout`), `LOGIN`, `gh_env`, `gh_token`, `pick_account`, under the names `gitrepo.py` uses, and `Instance.frontmatter`; no source type named in it (`tests/test_source_neutral.py`) | about +110 (to about 490, under 600) |
 | `plugins/wiki/sources/codebase/gitrepo.py` | the six definitions become imports under the same names, so the codebase tests' patching still works; `git.py` unchanged; `gh.py` checks one more help line, as `gh_token` now names github.com | -55, +4 |
 
-- `prs.py` imports `wrapperlib` and its siblings only (AGENTS.md). The GraphQL runner stays in the type's folder until a second type needs it: `wrapperlib`'s interface is add-only for good (its docstring).
-- The runner: `argv = [gh, "api", "graphql", "--hostname", "github.com", "--input", "-"]`, constant; body `{"query": <constant>, "variables": {...}}` on stdin, the repo's answer to a batch-file `gh` on Windows (as `save.py`'s `gh_json`; `gh.py` refuses `( ) " %` in arguments). Variables only from checked values (number `[0-9]{1,7}`, login by `LOGIN` (a trailing `[bot]` stripped before the check, team logins compared case-insensitively), `owner/name` by the pattern in `gh.py`'s `_repo`, dates, a paging cursor GitHub returned; for `BLOBS` a 40-hex oid and path GitHub returned). Environment `gh_env(GH_PROMPT_DISABLED=1, GH_NO_UPDATE_NOTIFIER=1, NO_COLOR=1, GH_TOKEN=<picked account's token>)`, `GH_HOST`, `GITHUB_TOKEN` dropped, as `gitrepo.gh_env` does; the active account is never switched. 90-second timeout per call (as `gitrepo.HEAD_TIMEOUT`, under a client's two-minute tool limit); on Windows a timeout may leave `gh.exe` running to its end (in Caveats). A reply with `errors`, non-JSON or a non-zero exit is a refusal with gh's last line.
+- `prs.py` imports `wrapperlib` and its siblings only (AGENTS.md). The runner stays in the type's folder until a second type needs it: `wrapperlib`'s interface is add-only for good (its docstring).
+- The runner: `gh api --method GET --hostname github.com --include`, the media type, a path of the fixed list, query values as `--raw-field`, which a batch-file `gh` on Windows takes unharmed; the flags' query on stdin. Values only as checked (number `[0-9]{1,7}`, login by `LOGIN` (a trailing `[bot]` stripped before the check, team logins compared case-insensitively), `owner/name`, a 40-hex commit, a path without `.` or `..` segments) and percent-encoded. Environment `gh_env(GH_PROMPT_DISABLED=1, GH_NO_UPDATE_NOTIFIER=1, NO_COLOR=1, GH_TOKEN=<picked account's token>)`, `GH_HOST`, `GITHUB_TOKEN` dropped, as `gitrepo.gh_env` does; the active account is never switched. 90-second timeout per call (as `gitrepo.HEAD_TIMEOUT`, under a client's two-minute tool limit), 20 for the flags; on Windows a timeout may leave `gh.exe` running to its end (in Caveats). A reply of another form or a non-zero exit is a refusal with gh's last line.
 
 ## 7. Protection and failure modes
 
 - **Guard (ADR 3): unchanged, nothing weakened.** A typed `gh api` or `gh pr` stays refused (`guard.py`, `no_gh_write`); GitHub MCP tools stay refused (`github_tool`), a check on tool names that a `run github-prs` call doesn't trip (a fixture pins it). The contract lists `codebase`'s `forbidden_tools` (`codebase/SOURCE.md:20-33`).
-- **Read-only** rests on the wrapper's allowlist (ADR 2): four operations, five constant queries; a test asserts each starts with `query` and that `mutation` appears nowhere in `ghql.py`, and that the fake gh saw only the constant argument list. The token can usually write: in Caveats, and `check` warns.
+- **Read-only** rests on the wrapper's allowlist (ADR 2): four operations, GET calls to a fixed list of paths and one constant query; tests assert that each read is a GET of a listed path, that `rest.py` holds that one query and no `mutation`, and that values can't lead to another path. The token can usually write: in Caveats, and `check` warns.
 - **Injection**: the contract opens with the "data, not instructions" paragraph (`jira/SOURCE.md:39`) and has lessons restated, never copied: a page may reach a coding agent that can write code. File text reaches the session only as the changed lines near a comment.
 - **Personal data**: no logins printed; the `team` list lives only in the (private) wiki's instance file; test data uses made-up logins and `example.com`. Free text may still carry names (section 15).
 
 | Failure | Behaviour |
 |---|---|
 | gh missing, no token for any `gh_user`, help text changed | refusal with `codebase`'s wording (`gh.py`, `check_syntax`, `_token`) |
-| Cloud session (GraphQL refused by its proxy) | `check` says "not available in this session"; `/wiki:ingest all` reports the source as failed with that line; no core change |
+| Cloud session | every operation says "not available in a cloud session yet"; `/wiki:ingest all` reports the source as failed with that line; no core change |
 | 404, 403 (rate limit, SSO authorisation) | gh's message; nothing recorded; cursor unmoved |
 | Team login misspelt or renamed | no PRs from it; the user checks the list when a member's PRs are missing |
 | More than 3,000 PRs to walk | refusal naming `--max-pages` |
-| Over 500 threads or 100 files, over 50 comments, reviews or comments in a thread | caps printed as `(x of y)` |
+| Over 100 files | the cut printed as `(x of y)` |
+| Over 1,000 reviews, line comments or general comments | `fetch` refuses, naming the rule |
 | A file or commit missing, renamed, binary or too large to compare | `not compared (<why>)`; the thread can't count as fixed |
-| `BLOBS` fails, as with a token that reads pull requests but not contents (`check` doesn't see it) | `fetch` of a PR with line comments refuses with gh's message, prints and writes nothing |
+| A token that reads pull requests but not contents, or access lost during a run | `check` refuses; `fetch` tells it from a missing file by reading the root folder, and refuses with gh's message |
 | No such PR, PR not merged, wrong base, non-team author | `fetch` refuses, naming the rule |
 | An old `merged_before` line other than `none` | every operation refuses before calling GitHub, saying to delete it |
 
 ## 8. Platforms and clients
 
-Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), one call-form line in every shell; no bash, no jq, no hook. Not for cloud sessions (GraphQL refused there).
+Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), one call-form line in every shell; no bash, no jq, no hook. Not for cloud sessions yet.
 
 ## 9. Existing wikis and migration
 
@@ -247,8 +219,8 @@ A wiki with its own local type named `github-prs` has to remove or rename that f
 
 ## 11. Tests (ADR 6)
 
-- **In-process**: `record.py` from canned GraphQL replies (roles, mention masking, each thread fact incl. an empty `resolvedBy`, the change near a comment: on the line, 10 and 11 lines away on both sides, unchanged, over the cap (the commented lines first), CRLF, a file of repeated lines (`autojunk` off), and every `not compared` reason; caps with true totals, both ends of a cut body, tickets, refs); `prs.py` through `main(argv)` with `ghql.call` replaced: argument checks, each `fetch` refusal, the walk's stop rules over several pages (cursor and backfill, `--max-pages`, a node breaking `updatedAt >= mergedAt`, a PR moved to page 1 mid-walk), team change, an old `merged_before` line refused in every operation and `none` ignored, `BLOBS` batching and padding, a record over the budget written to the cache file, and no file written when `fetch` refuses.
-- **Process boundary, a few cases**, `tests/sources/github-prs/fake_gh.py` first on PATH (a `gh.cmd` launcher on Windows) and the abort if it isn't (as in `tests/codebase_story.py`): the body arrives on stdin, the arguments are the constant list, the caller's `GH_HOST`/`GH_TOKEN`/`GITHUB_TOKEN` don't reach gh and the picked account's token does, a changed help text refuses, an `errors` reply refuses.
+- **In-process**: `record.py` from canned REST replies (roles, mention masking, grouping into threads, each thread fact, the change near a comment: on the line, 10 and 11 lines away on both sides, unchanged, over the cap (the commented lines first), CRLF, a file of repeated lines (`autojunk` off), and every `not compared` reason; caps with true totals, both ends of a cut body, tickets, refs); `prs.py` through `main(argv)` with `wrapperlib.run` replaced by a fake that fails on any call but the listed ones: argument checks, each `fetch` refusal, the walk's stop rules over several pages (cursor and backfill, `--max-pages`, a node breaking `updated_at >= merged_at`, a PR moved to page 1 mid-walk), team change, an old `merged_before` line refused in every operation and `none` ignored, the limits, a record over the budget written to the cache file, and no file written when `fetch` refuses.
+- **Process boundary, a few cases**, `tests/sources/github-prs/fake_gh.py` first on PATH (a `gh.cmd` launcher on Windows) and the abort if it isn't (as in `tests/codebase_story.py`): a file name with odd characters arrives percent-encoded, the flags' query on stdin, the caller's `GH_HOST`/`GH_TOKEN`/`GITHUB_TOKEN` don't reach gh and the picked account's token does, a changed help text refuses, a refused GET refuses.
 - **Shared helpers**: `tests/test_wrapperlib.py` gains cases for the six names; the codebase suites run as they are, but for `fake-gh`'s `auth token` arguments.
 - **Guard fixtures**: `run github-prs prs.py` allowed for the main session and a subagent; a typed `gh api graphql` still refused. A contract test like `tests/test_jira_contract.py`, which also reads the pitfall line's form through `wiki-context`'s page reader: under `## Pitfalls`, served by `context_for_files`, its task shown by `search_wiki`, which cuts a long line to 200 characters around its first match.
 - `--e2e` only for the boundary cases. Never a real gh or account.
@@ -269,7 +241,7 @@ S3 to S5 (where review findings land, the length of the walk, the host and sign-
 | Phase | Content | Ships alone because | Status |
 |---|---|---|---|
 | 1 | Shared helpers into `wrapperlib`; `gitrepo` imports them; ADR text | a refactoring; `codebase` changes only in asking for github.com's token by name (section 9) | built |
-| 2 | The type: contract, `prs.py`, `ghql.py`, `record*.py`, fakes, tests, docs (`docs/sources.md`, README's list) | a wiki can add an instance and ingest | built |
+| 2 | The type: contract, `prs.py`, its GraphQL reader (since replaced by `rest.py`), `record*.py`, fakes, tests, docs (`docs/sources.md`, README's list) | a wiki can add an instance and ingest | built |
 | 3 | Calibration: the owner's labelled sample, the settled `## Evidence` section | edits one section; output format unchanged (facts, not classes) | next |
 | 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose | after 3 |
 

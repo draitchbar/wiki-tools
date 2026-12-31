@@ -226,8 +226,8 @@ Everything else is dropped. Pages name no authors or reviewers.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own script | Claude Code | ✅ | not tested | no |
-| the type's own script | Copilot CLI | partly | not tested | no |
+| the type's own script | Claude Code | not tested | not tested | no |
+| the type's own script | Copilot CLI | not tested | not tested | no |
 
 **Filters**
 
@@ -260,7 +260,7 @@ Everything else is dropped. Pages name no authors or reviewers.
 - **The account's token can usually write.** The script only reads, and it warns when the token could push.
 - **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.
 - **Only github.com,** one repository per source.
-- **Not in a cloud session:** GitHub refuses the interface the script uses there.
+- **Not in a cloud session yet:** the script refuses to run there.
 
 ### gmail
 

@@ -7,15 +7,16 @@ import pytest
 
 from github_prs_story import (
     BOT,
+    GONE,
     HEAD,
     OID,
     PATH,
     SAME,
-    blob,
+    Version,
+    bot,
     built,
     comment,
     line_comment,
-    nodes,
     printed,
     pull,
     record,
@@ -47,25 +48,22 @@ def refs(*texts, **over):
 def full():
     client = "core/upload/client.py"
     p = pull(
-        body="Uploads give up at the first 503.\n\nWe retry instead, see #398.", headRefName="dev1/ABC-120-retry",
-        closingIssuesReferences=nodes([{"number": 77}]),
-        files=nodes([{"path": client, "changeType": "MODIFIED"}, {"path": PATH, "changeType": "MODIFIED"}]),
-        reviewThreads=nodes([
-            thread(line_comment(BOT, "No limit on total time."), line_comment(DEV, "Added one, @rev2."),
-                   isResolved=True, resolvedBy=user("dev1")),
-            thread(line_comment(REV, "Cache the token?", line=14, start=10),
-                   line_comment(DEV, "Later, in ABC-131."), path=client,
-                   isResolved=True, isOutdated=True, resolutionReason="WONT_FIX")]),
-        reviews=nodes([review(BOT), review(REV, "Good.\nMerge it.", "APPROVED"), review(BOT, "One point.")]),
-        comments=nodes([comment(ANN, "Does it log?"), comment(DEV, "It does.")], 3))
+        body="Uploads give up at the first 503.\n\nWe retry instead, see #398.", branch="dev1/ABC-120-retry",
+        files=[client, PATH], flags={100: record.Flags(True, False), 200: record.Flags(True, True)},
+        threads=[
+            thread(line_comment(BOT, "No limit on total time.", review=1), line_comment(DEV, "Added one, @rev2.", review=4)),
+            thread(line_comment(REV, "Cache the token?", line=14, start=10, review=2),
+                   line_comment(DEV, "Later, in ABC-131."), path=client)],
+        reviews=[review(BOT, id=1), review(REV, "Good.\nMerge it.", "APPROVED", 2), review(BOT, "One point.", id=3), review(DEV, id=4)],
+        comments=[comment(ANN, "Does it log?"), comment(DEV, "It does.")])
     old = "".join(f"line {n}\n" for n in range(1, 81))
     new = old.replace("line 42\n", "deadline = clock() + LIMIT\nwhile clock() < deadline:\n")
-    return p, {**sides(blob(old), blob(new)), **sides(blob(old), blob(old.replace("line 70", "x")), client)}
+    return p, {**sides(old, new), **sides(old, old.replace("line 70", "x"), client)}
 
 
 HEADER = """\
 #412 Retry the upload on a 503 (merged 2026-05-04)
-tickets: ABC-120; issue #77
+tickets: ABC-120
 refs: #398, ABC-131
 files: core/upload/client.py, core/upload/retry.py (2 of 2)
 """
@@ -73,14 +71,14 @@ files: core/upload/client.py, core/upload/retry.py (2 of 2)
 
 @pytest.mark.checks("github-prs-record/whole")
 def test_whole_record():
-    p, blobs = full()
-    assert printed(p, blobs) == HEADER + """\
+    p, texts = full()
+    assert printed(p, texts) == HEADER + """\
 description:
   | Uploads give up at the first 503.
   |
   | We retry instead, see #398.
 thread 1: core/upload/retry.py:42
-  resolved yes; outdated no; reason -; resolved by author; review COMMENTED
+  resolved yes; outdated no; review COMMENTED
   [reviewer-1, bot] No limit on total time.
   [author, team] Added one, @reviewer-2.
   change near it:
@@ -89,15 +87,15 @@ thread 1: core/upload/retry.py:42
     +deadline = clock() + LIMIT
     +while clock() < deadline:
 thread 2: core/upload/client.py:10-14
-  resolved yes; outdated yes; reason WONT_FIX; resolved by unknown; review COMMENTED
+  resolved yes; outdated yes; review APPROVED
   [reviewer-2, team] Cache the token?
   [author, team] Later, in ABC-131.
   change near it: none near (the file changed elsewhere)
-reviews (2 of 3):
+reviews (2 of 4):
   [reviewer-2, team] APPROVED: Good.
     | Merge it.
   [reviewer-1, bot] COMMENTED: One point.
-comments (2 of 3):
+comments (2 of 2):
   [other-1] Does it log?
   [author, team] It does.
 """
@@ -107,26 +105,25 @@ comments (2 of 3):
 def test_brief():
     assert record_view.brief(built(*full())) == HEADER + """\
 thread 1: core/upload/retry.py:42
-  resolved yes; outdated no; reason -; resolved by author; review COMMENTED
+  resolved yes; outdated no; review COMMENTED
 thread 2: core/upload/client.py:10-14
-  resolved yes; outdated yes; reason WONT_FIX; resolved by unknown; review COMMENTED
+  resolved yes; outdated yes; review APPROVED
 """
 
 
 def large(threads=100, path="src/a/long/folder/name/", **over):
-    return pull(files=nodes([{"path": f"{path}{n}.py"} for n in range(100)], 180),
-                reviewThreads=nodes([thread(line_comment(REV, "?"), path=f"{path}{n}.py") for n in range(threads)]), **over)
+    return pull(files=[f"{path}{n}.py" for n in range(100)], changed_files=180,
+                threads=[thread(line_comment(REV, "?"), path=f"{path}{n}.py") for n in range(threads)], **over)
 
 
 @pytest.mark.checks("github-prs-record/brief-bounded")
 def test_brief_names_what_it_leaves_out():
     refs = " ".join(f"#{n}" for n in range(1000, 1400))
-    issues = nodes([{"number": 7}], 1)
-    p = large(body=refs, title="ABC-1 " + " ".join(f"KEY-{n}" for n in range(300)), closingIssuesReferences=issues)
-    text = record_view.brief(record.build(p, {f"{oid}:{f['path']}": None for oid in (OID, HEAD) for f in p["files"]["nodes"]},
+    p = large(body=refs, title="ABC-1 " + " ".join(f"KEY-{n}" for n in range(300)))
+    text = record_view.brief(record.build(p, dict.fromkeys((Version(oid, f) for oid in (OID, HEAD) for f in p.files), GONE),
                                           "acme/widgets", []))
     lines = text.splitlines()
-    assert lines[1:4] == ["tickets: 302, in the full record", "refs: 400, in the full record",
+    assert lines[1:4] == ["tickets: 301, in the full record", "refs: 400, in the full record",
                           "files: (100 of 180), in the full record"]
     last = int(lines[-3].split()[1].rstrip(":"))
     assert lines[-1] == f"threads {last + 1} to 100: in the full record" and 7_800 < len(text) < record_view.BRIEF_MAX
@@ -137,7 +134,7 @@ def test_brief_at_its_limit(over):
     """Whole one character under the limit; else the last thread is named."""
     def text(pad):
         paths = ["a" * 3000, "b" * 3000, "c" * pad]
-        p = pull(reviewThreads=nodes([thread(line_comment(REV, "?", oid=None), path=x) for x in paths]))
+        p = pull(threads=[thread(line_comment(REV, "?", oid=None), path=x) for x in paths])
         return record_view.brief(built(p))
 
     exact = 1000 + record_view.BRIEF_MAX - 1 - len(text(1000))
@@ -150,8 +147,8 @@ def test_brief_keeps_room_for_its_last_line():
     """Whatever the threads' lengths, it never passes the limit, and it uses all of it."""
     def text(pad):
         paths = ["a" * 7000, "b" * pad, "c" * 3000, "d"]
-        return record_view.brief(built(pull(reviewThreads=nodes(
-            [thread(line_comment(REV, "?", oid=None), path=x) for x in paths]))))
+        return record_view.brief(built(pull(threads=[
+            thread(line_comment(REV, "?", oid=None), path=x) for x in paths])))
 
     texts = [text(pad) for pad in range(400, 800)]
     assert max(map(len, texts)) == record_view.BRIEF_MAX - 1
@@ -174,8 +171,8 @@ comments (0 of 0):
 
 @pytest.mark.checks("github-prs-record/empty-bodies")
 def test_empty_bodies():
-    p = pull(comments=nodes([comment(DEV, " \n")]), reviews=nodes([review(REV, None, "APPROVED")]),
-             reviewThreads=nodes([thread(line_comment(REV, ""))]))
+    p = pull(comments=[comment(DEV, " \n")], reviews=[review(REV, None, "APPROVED")],
+             threads=[thread(line_comment(REV, ""))])
     lines = printed(p).splitlines()
     assert lines.count("  [reviewer-1, team] (no text)") == 1
     assert "  [author, team] (no text)" in lines and "  [reviewer-1, team] APPROVED" in lines
@@ -185,9 +182,9 @@ def test_empty_bodies():
 def test_quoted_text_is_not_the_records():
     """Only the record's own lines start with a heading, whatever ends a line."""
     fake = "ok\nthread 9: x.py:1\n  [author] yes\r\n  change near it: none\rfiles: b.py\u2028refs: #1\x1b"
-    p = pull(title="A\nrefs: #5", body=fake, comments=nodes([comment(DEV, fake)]),
-             files=nodes([{"path": "a\nb.py"}]), reviewThreads=nodes([thread(line_comment(REV, fake))]))
-    text = printed(p, sides(blob("a\n" * 41 + "x\n"), blob("a\n" * 41 + "thread 8: y\rz\n")))
+    p = pull(title="A\nrefs: #5", body=fake, comments=[comment(DEV, fake)],
+             files=["a\nb.py"], threads=[thread(line_comment(REV, fake))])
+    text = printed(p, sides("a\n" * 41 + "x\n", "a\n" * 41 + "thread 8: y\rz\n"))
     assert [ln for ln in text.splitlines() if ln.startswith("thread ")] == ["thread 1: core/upload/retry.py:42"]
     assert text.count("\n    | thread 9: x.py:1\n") == 2 and "\n  | thread 9: x.py:1\n" in text
     assert "|   change near it: none\\u000dfiles: b.py\\u2028refs: #1\\u001b\n" in text
@@ -197,29 +194,24 @@ def test_quoted_text_is_not_the_records():
 
 @pytest.mark.checks("github-prs-record/escapes")
 def test_escapes():
-    p = pull(comments=nodes([comment(DEV, "a\x7fb\x85c\x9fd\ud800e\tf")]),
-             reviewThreads=nodes([thread(line_comment(REV, "?", oid=None), path="a\nthread 2: b")]))
+    p = pull(comments=[comment(DEV, "a\x7fb\x85c\x9fd\ud800e\tf")],
+             threads=[thread(line_comment(REV, "?", oid=None), path="a\nthread 2: b")])
     text = printed(p)
     assert "] a\\u007fb\\u0085c\\u009fd\\ud800e\tf\n" in text and "\nthread 1: a\\u000athread 2: b:42\n" in text
     assert text.encode("utf-8")
 
 
-@pytest.mark.parametrize("facts, first, shown", [
-    row("fact-open", {}, {}, "resolved no; outdated no; reason -; resolved by -; review COMMENTED"),
-    row("fact-outdated", {"isOutdated": True}, {},
-        "resolved no; outdated yes; reason -; resolved by -; review COMMENTED"),
-    row("fact-reviewer", {"isResolved": True, "resolvedBy": {"login": "REV2"}}, {},
-        "resolved yes; outdated no; reason -; resolved by reviewer; review COMMENTED"),
-    row("fact-other", {"isResolved": True, "resolvedBy": {"login": "nobody"}}, {},
-        "resolved yes; outdated no; reason -; resolved by other; review COMMENTED"),
-    row("fact-unknown", {"isResolved": True, "resolutionReason": "ADDRESSED"}, {},
-        "resolved yes; outdated no; reason ADDRESSED; resolved by unknown; review COMMENTED"),
-    row("fact-review-state", {}, {"state": "CHANGES_REQUESTED"},
-        "resolved no; outdated no; reason -; resolved by -; review CHANGES_REQUESTED"),
-    row("fact-no-review", {}, {"state": None}, "resolved no; outdated no; reason -; resolved by -; review -"),
+@pytest.mark.parametrize("flags, id_, shown", [
+    row("fact-open", record.Flags(False, False), 7, "resolved no; outdated no; review CHANGES_REQUESTED"),
+    row("fact-outdated", record.Flags(False, True), 7, "resolved no; outdated yes; review CHANGES_REQUESTED"),
+    row("fact-resolved", record.Flags(True, False), 7, "resolved yes; outdated no; review CHANGES_REQUESTED"),
+    row("fact-no-flags", None, 7, "flags: unknown; review CHANGES_REQUESTED"),
+    row("fact-no-review", None, None, "flags: unknown; review -"),
+    row("fact-review-gone", None, 8, "flags: unknown; review -"),
 ])
-def test_thread_facts(facts, first, shown):
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "Why?", **first), **facts)]))
+def test_thread_facts(flags, id_, shown):
+    p = pull(threads=[thread(line_comment(REV, "Why?", review=id_))], flags=flags and {100: flags},
+             reviews=[review(REV, state="CHANGES_REQUESTED", id=7)])
     assert f"\n  {shown}\n" in printed(p)
 
 
@@ -227,20 +219,30 @@ def test_thread_facts(facts, first, shown):
     row("place-line", 42, None, ":42"), row("place-same", 42, 42, ":42"), row("place-range", 14, 10, ":10-14"),
     row("place-reversed", 10, 14, ":10-14"), row("place-file", None, None, "")])
 def test_place(line, start, at):
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "Why?", line=line, start=start))]))
+    p = pull(threads=[thread(line_comment(REV, "Why?", line=line, start=start))])
     assert f"\nthread 1: {PATH}{at}\n" in printed(p)
 
 
-@pytest.mark.checks("github-prs-record/thread-without-comments")
-def test_thread_without_comments():
-    text = printed(pull(reviewThreads=nodes([thread(), None])))
-    assert "threads (1 of 2):\nthread 1: core/upload/retry.py\n" in text
-    assert "change near it: not compared (commit gone)" in text
+def in_threads(*comments):
+    """The record's threads for line comments given as (id, the id it replies to)."""
+    lines = [{**line_comment(REV, f"c{n}", oid=None), "path": PATH, "side": "RIGHT", "id": n,
+              **({"in_reply_to_id": to} if to else {})} for n, to in comments]
+    return [[c.text.head for c in t.comments] for t in built(record.Reply(pull().pull, line_comments=lines), {}).threads]
+
+
+@pytest.mark.parametrize("comments, threads", [
+    row("threads-two", [(1, 0), (2, 0), (3, 1), (4, 2)], [["c1", "c3"], ["c2", "c4"]]),
+    row("threads-any-order", [(4, 1), (2, 0), (3, 1), (1, 0)], [["c1", "c3", "c4"], ["c2"]]),
+    row("threads-first-gone", [(2, 0), (5, 1), (3, 1)], [["c2"], ["c3", "c5"]]),
+])
+def test_grouping(comments, threads):
+    """If a thread's first comment is gone, the oldest left leads."""
+    assert in_threads(*comments) == threads
 
 
 @pytest.mark.checks("github-prs-record/silent-review")
 def test_silent_review_is_not_shown():
-    text = printed(pull(reviews=nodes([review(REV), review(REV, "", "APPROVED")])))
+    text = printed(pull(reviews=[review(REV), review(REV, "", "APPROVED")]))
     assert "reviews (1 of 2):\n  [reviewer-1, team] APPROVED\n" in text
 
 
@@ -251,28 +253,28 @@ def test_roles():
     """Numbered as they appear, one number per account however it is spelled;
     whoever reviewed is a reviewer in the general comments too."""
     silent = user("quiet4")
-    p = pull(author={"login": "helper", "__typename": "Bot"},
-             reviewThreads=nodes([thread(line_comment(REV, "a"), line_comment(user("REV2"), "b"),
-                                         line_comment(None, "c"), isResolved=True, resolvedBy={"login": "quiet4"})]),
-             reviews=nodes([review(silent), review(user("bo5"), "d")]),
-             comments=nodes([comment(BOT, "e"), comment(user("bo5"), "f"), comment(ANN, "g"), comment(silent, "h"),
-                             comment(user("helper"), "i"), comment({"login": "Helper", "__typename": "Bot"}, "j")]))
+    p = pull(user=bot("helper[bot]"),
+             threads=[thread(line_comment(REV, "a"), line_comment(user("REV2"), "b"),
+                             line_comment(None, "c"), line_comment(user("ghost"), "k"))],
+             reviews=[review(silent), review(user("bo5"), "d")],
+             comments=[comment(BOT, "e"), comment(user("bo5"), "f"), comment(ANN, "g"), comment(silent, "h"),
+                       comment(user("helper"), "i"), comment(bot("Helper"), "j")])
     lines = printed(p).splitlines()
     assert [ln for ln in lines if ln.startswith("  [")] == [
-        "  [reviewer-1, team] a", "  [reviewer-1, team] b", "  [ghost] c",
+        "  [reviewer-1, team] a", "  [reviewer-1, team] b", "  [ghost] c", "  [ghost] k",
         "  [reviewer-2] COMMENTED: d", "  [other-1, bot] e", "  [reviewer-2] f", "  [other-2] g",
         "  [reviewer-3] h", "  [other-3] i", "  [author, bot, team] j"]
-    assert "resolved by reviewer;" in lines[6]
 
 
 @pytest.mark.parametrize("author, listed", [
-    row("team-case", user("DEV1"), True), row("team-bot", {"login": "helper", "__typename": "Bot"}, True),
-    row("team-bot-spelled", {"login": "helper[bot]", "__typename": "Bot"}, True),
+    row("team-case", user("DEV1"), True), row("team-bot", bot("helper[bot]"), True),
+    row("team-bot-spelled", bot("Helper"), True),
     row("team-person-named-as-bot", user("helper"), False),
-    row("team-bot-named-as-person", {"login": "dev1", "__typename": "Bot"}, False),
-    row("team-prefix", user("dev"), False), row("team-ghost", None, False)])
+    row("team-bot-named-as-person", bot("dev1"), False),
+    row("team-prefix", user("dev"), False), row("team-ghost", None, False),
+    row("team-ghost-named", user("ghost"), False)])
 def test_on_team(author, listed):
-    assert record.on_team(author, ["Dev1", "helper[bot]"]) is listed
+    assert record.on_team(author, ["Dev1", "helper[bot]", "ghost"]) is listed
 
 
 def at(text):
@@ -304,7 +306,6 @@ def at(text):
         "@author @other-1, @author/x"),
     row("mention-zero-width-unknown", "@\u200bOverride @\u200bdev10", "@\u200bOverride @\u200bdev10"),
     row("link-app", "https://github.com/apps/lint-app", "https://github.com/apps/@other-3"),
-    row("link-resolver-only", "github.com/late6", "github.com/@other"),
     row("link-longer", "github.com/dev10 github.com/dev1-x", "github.com/dev10 github.com/dev1-x"),
     row("noreply", "123+dev1@users.noreply.github.com Ann3@users.noreply.github.com", "@author @other-1"),
     row("noreply-bot", "9+lint-app[bot]@users.noreply.github.com", "@other-3"),
@@ -330,23 +331,18 @@ def at(text):
     row("trailer-bare", "signed-off-by: Some Body", "signed-off-by: <name>"),
     row("trailer-in-a-line", "Fix. Signed-off-by: Some Body <s@example.com>", "Fix. Signed-off-by: <name> <<e-mail>>"),
     row("not-e-mail", *[at("git@github.com:acme/x.git ssh://git@github.com/acme/x pkg@1.2.3 pkg§v1.2.3-rc.one")] * 2),
-    row("not-e-mail-code", *[at("@app.route('/') w§x.mean() actions/checkout@v4 @types/node@18.0.0")] * 2),
-    row("mention-resolver-only", "thanks @late6", "thanks @other")])
+    row("not-e-mail-code", *[at("@app.route('/') w§x.mean() actions/checkout@v4 @types/node@18.0.0")] * 2)])
 def test_mentions(text, shown):
-    """late6 only resolved a thread, so it has no role."""
-    resolved = thread(line_comment(DEV, "a"), isResolved=True, resolvedBy={"login": "late6"})
-    lines = said(comment(ANN, "x"), comment(user("ann3-b"), "y"), comment(BOT, "z"), comment(DEV, text),
-                 reviewThreads=nodes([resolved]))
+    lines = said(comment(ANN, "x"), comment(user("ann3-b"), "y"), comment(BOT, "z"), comment(DEV, text))
     assert f"  [author, team] {shown}" in lines
-    assert not any("late6" in ln for ln in lines)
 
 
 @pytest.mark.checks("github-prs-record/mention-everywhere")
 def test_mentions_masked_everywhere():
     old, new = "# ask @rev2\n", "# ask @dev1\n"
-    p = pull(title="For @rev2", body="By @dev1", reviews=nodes([review(REV, "@dev1", "APPROVED")]),
-             reviewThreads=nodes([thread(line_comment(REV, "@dev1?", line=1))]))
-    text = printed(p, sides(blob(old), blob(new)))
+    p = pull(title="For @rev2", body="By @dev1", reviews=[review(REV, "@dev1", "APPROVED")],
+             threads=[thread(line_comment(REV, "@dev1?", line=1))])
+    text = printed(p, sides(old, new))
     assert "@rev2" not in text and "@dev1" not in text and "    -# ask @reviewer-1\n    +# ask @author\n" in text
 
 
@@ -358,21 +354,21 @@ def test_trailers_in_a_description():
 
 @pytest.mark.checks("github-prs-record/address-in-code")
 def test_address_in_a_changed_line():
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "?", line=1))]))
-    assert '    +to = "<e-mail>"\n' in printed(p, sides(blob("x"), blob('to = "a@example.com"')))
+    p = pull(threads=[thread(line_comment(REV, "?", line=1))])
+    assert '    +to = "<e-mail>"\n' in printed(p, sides("x", 'to = "a@example.com"'))
 
 
 @pytest.mark.checks("github-prs-record/folder-in-code")
 def test_a_folder_in_a_changed_line_stays():
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "dev1/a", line=1))]))
-    text = printed(p, sides(blob("x"), blob("open('dev1/a')  # @\u200bdev1")))
+    p = pull(threads=[thread(line_comment(REV, "dev1/a", line=1))])
+    text = printed(p, sides("x", "open('dev1/a')  # @\u200bdev1"))
     assert "] @author/a\n" in text and "    +open('dev1/a')  # @author\n" in text
 
 
 @pytest.mark.checks("github-prs-record/own-repository-branch")
 def test_a_branch_in_a_repository_its_writer_owns():
     text = "dev1/widgets#9 dev1/widgets github.com/dev1/widgets/tree/dev1/fix dev1/fork#8 dev1/ABC-7"
-    built_ = record.build(pull(comments=nodes([comment(DEV, text)])), {}, "dev1/widgets", [])
+    built_ = record.build(pull(comments=[comment(DEV, text)]), {}, "dev1/widgets", [])
     assert built_.refs == ("#9", "ABC-7")
     assert built_.comments.items[0].text.head == (
         "dev1/widgets#9 dev1/widgets github.com/dev1/widgets/tree/@author/fix dev1/fork#8 @author/ABC-7")
@@ -395,13 +391,13 @@ CODE_MASKED = {
     row(f"code-{n}", *c) for n, c in enumerate([*((k, k) for k in CODE_KEPT), *CODE_MASKED.items()])])
 def test_changed_lines(code, shown):
     """In doubt the code is kept."""
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "?", line=1))]))
-    assert f"    +{shown}\n" in printed(p, sides(blob("x"), blob(code)))
+    p = pull(threads=[thread(line_comment(REV, "?", line=1))])
+    assert f"    +{shown}\n" in printed(p, sides("x", code))
 
 
 @pytest.mark.checks("github-prs-record/own-pages-repository")
 def test_the_repositorys_own_name_is_a_pages_site():
-    p = pull(comments=nodes([comment(DEV, "github.com/dev1/dev1.github.io/pull/9 https://dev1.github.io")]))
+    p = pull(comments=[comment(DEV, "github.com/dev1/dev1.github.io/pull/9 https://dev1.github.io")])
     facts = record.build(p, {}, "dev1/dev1.github.io", [])
     assert facts.refs == ("#9",)
     assert facts.comments.items[0].text.head == "github.com/dev1/dev1.github.io/pull/9 https://@author.github.io"
@@ -416,7 +412,7 @@ def test_branch_without_known_logins():
 def test_the_repositorys_own_links_stay():
     """Also where a participant owns it; its number is still a reference."""
     text = "https://github.com/dev1/widgets/pull/9 github.com/dev1/widgets.git github.com/dev1/widgets-x github.com/dev1/widgets.x"
-    p = pull(comments=nodes([comment(DEV, text)]))
+    p = pull(comments=[comment(DEV, text)])
     out = record_view.render(record.build(p, {}, "dev1/widgets", []))
     assert "refs: #9\n" in out
     assert ("https://github.com/dev1/widgets/pull/9 github.com/dev1/widgets.git "
@@ -425,22 +421,20 @@ def test_the_repositorys_own_links_stay():
 
 @pytest.mark.checks("github-prs-record/empty-team-name")
 def test_empty_team_name():
-    assert "  [author] a @ b" in printed(pull(comments=nodes([comment(DEV, "a @ b")])), team=["", "[bot]"])
+    assert "  [author] a @ b" in printed(pull(comments=[comment(DEV, "a @ b")]), team=["", "[bot]"])
 
 
 @pytest.mark.checks("github-prs-record/no-team-no-authors")
 def test_nobody_to_mask():
-    assert "  [ghost] hi @dev1" in printed(pull(author=None, comments=nodes([comment(None, "hi @dev1")])), team=[])
+    assert "  [ghost] hi @dev1" in printed(pull(user=None, comments=[comment(None, "hi @dev1")]), team=[])
 
 
 # --- tickets and references -----------------------------------------------------------------------
 
 @pytest.mark.checks("github-prs-record/tickets")
 def test_tickets():
-    p = pull(title="ABC-1: retry", headRefName="dev1/ABC-2-x", body="ABC-1, https://example.com/browse/AB2-33?x=1 abc-4 A-5",
-             closingIssuesReferences=nodes([{"number": n} for n in range(1, 11)], 12))
-    assert line_of(printed(p), "tickets: ") == (
-        "tickets: ABC-1, ABC-2, AB2-33; issue #1, #2, #3, #4, #5, #6, #7, #8, #9, #10 (10 of 12)")
+    p = pull(title="ABC-1: retry", branch="dev1/ABC-2-x", body="ABC-1, https://example.com/browse/AB2-33?x=1 abc-4 A-5")
+    assert line_of(printed(p), "tickets: ") == "tickets: ABC-1, ABC-2, AB2-33"
 
 
 @pytest.mark.parametrize("branch, tickets", [
@@ -448,19 +442,19 @@ def test_tickets():
     row("branch-lower-in-front", "fooABC-12", "-"), row("branch-underscore", "x_ABC-12", "ABC-12")])
 def test_tickets_from_the_branch(branch, tickets):
     """No login, whole or in part, though it looks like a ticket."""
-    text = printed(pull(headRefName=branch), team=["xy-dev-1", "abc"])
+    text = printed(pull(branch=branch), team=["xy-dev-1", "abc"])
     assert line_of(text, "tickets: ") == f"tickets: {tickets}"
 
 
 @pytest.mark.checks("github-prs-record/ticket-like-login")
 def test_a_login_is_no_ticket():
-    p = pull(title="DEV-1 fix", headRefName="DEV-1-x", body="@DEV-1, ABC-2")
+    p = pull(title="DEV-1 fix", branch="DEV-1-x", body="@DEV-1, ABC-2")
     assert line_of(printed(p, team=["dev-1"]), "tickets: ") == "tickets: ABC-2"
 
 
 @pytest.mark.checks("github-prs-record/ref-dotted-repository")
 def test_the_repositorys_name_is_no_pattern():
-    p = pull(comments=nodes([comment(DEV, "acme/w.js#3 acme/wxjs#4 github.com/acme/wxjs/pull/5")]))
+    p = pull(comments=[comment(DEV, "acme/w.js#3 acme/wxjs#4 github.com/acme/wxjs/pull/5")])
     assert record.build(p, {}, "acme/w.js", []).refs == ("#3",)
 
 
@@ -477,19 +471,20 @@ def test_the_repositorys_name_is_no_pattern():
     row("ref-key-in-url", "https://example.com/browse/ABC-131", "ABC-131"),
     row("ref-code-and-heading", "# 3 steps\n#7 is open\n```\nfixes #8\n```", "#7, #8"),
     row("ref-near-misses", "&#39; page#12 x/#13 #1a2b3c #0 #", "-"),
-    row("ref-in-header", "#412 #77 ABC-120", "-"),
+    row("ref-in-header", "#412 ABC-120", "-"),
+    row("ref-closed", "Closes #77", "#77"),
     row("ref-login", "@DEV1-7 did it", "-")])
 def test_refs(text, found):
-    over = {"title": "ABC-120", "closingIssuesReferences": nodes([{"number": 77}])}
+    over = {"title": "ABC-120"}
     late = comment(user("dev1-7"), "")
     assert line_of("\n".join(said(comment(DEV, text), late, **over)), "refs: ") == f"refs: {found}"
 
 
 @pytest.mark.checks("github-prs-record/refs-everywhere")
 def test_refs_from_every_text_before_the_cut():
-    p = pull(title="After #1", body="#2", comments=nodes([comment(DEV, "a" * 1000 + " #5 " + "b" * 1000)]),
-             reviews=nodes([review(REV, "#4", "APPROVED")]),
-             reviewThreads=nodes([thread(line_comment(REV, "ABC-3"))]))
+    p = pull(title="After #1", body="#2", comments=[comment(DEV, "a" * 1000 + " #5 " + "b" * 1000)],
+             reviews=[review(REV, "#4", "APPROVED")],
+             threads=[thread(line_comment(REV, "ABC-3"))])
     text = printed(p)
     assert "refs: #1, #2, ABC-3, #4, #5\n" in text and " #5 " not in text.partition("comments (")[2]
 
@@ -507,33 +502,26 @@ def test_middle_cut():
 
 
 @pytest.mark.checks("github-prs-record/true-totals")
-def test_totals_above_what_was_fetched():
-    p = pull(files=nodes([{"path": "a.py"}], 140), reviews=nodes([review(REV, "x")], 60),
-             comments=nodes([comment(DEV, "y")], 70),
-             reviewThreads=nodes([thread(line_comment(REV, "z"), total=63)], 120))
-    text = printed(p)
-    for line in ("files: a.py (1 of 140)", "reviews (1 of 60):", "comments (1 of 70):", "threads (1 of 120):",
-                 "  comments (1 of 63):"):
-        assert f"\n{line}\n" in text
-    assert "\nthreads (1 of 120):\nthread 1: " in record_view.brief(built(p))
+def test_totals_above_what_is_shown():
+    text = printed(pull(files=["a.py"], changed_files=140))
+    assert "\nfiles: a.py (1 of 140)\n" in text
 
 
 @pytest.mark.checks("github-prs-record/input-unchanged")
 def test_the_reply_is_not_changed():
-    p, blobs = full()
-    built(p, blobs)
-    assert (p, blobs) == full() and SAME == sides(blob("same\n"), blob("same\n"))
+    p, texts = full()
+    built(p, texts)
+    assert (p, texts) == full() and SAME == sides("same\n", "same\n")
 
 
 @pytest.mark.checks("github-prs-record/title-as-listed")
 def test_the_title_is_the_listings():
-    """LIST answers no reviews or comments; the record knows more and shows the same."""
+    """A list has no reviews or comments; the record knows more and shows the same."""
     title = "@dev1, @rev2 and @gone-member: @ann3's @Override for @who"
-    listed = {k: v for k, v in pull(title=title).items() if k in ("number", "title", "mergedAt", "author")}
-    p = pull(title=title, reviews=nodes([review(REV, "x")]), comments=nodes([comment(ANN, "y")]))
-    assert built(p).title == built(listed, {}).title == (
+    p = pull(title=title, reviews=[review(REV, "x")], comments=[comment(ANN, "y")])
+    assert built(p).title == built(pull(title=title), {}).title == (
         "@author, @team-member and @team-member: @other's @other for @other")
-    p["title"] = "Merge ann3/fix"
+    p = pull(title="Merge ann3/fix", comments=[comment(ANN, "y")])
     assert built(p).title == "Merge @other/fix"
 
 

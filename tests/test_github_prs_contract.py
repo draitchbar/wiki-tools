@@ -121,7 +121,7 @@ def test_calls():
     check("no-names", "top", "name no author, reviewer or commenter"),
     check("suspicious", "top", "**What is suspicious here.**"),
     check("no-other-way", "top", "never look for it another way"),
-    check("cloud", "Check", "`not available in this session`"),
+    check("cloud", "Check", "`not available in a cloud session yet`"),
     check("check-first", "List new", "whether the repository can be reached from this session"),
     check("backfill-first", "List new", "while `cursor` is empty: `list backfill`"),
     check("history", "List new", "drop the numbers this instance's history rows"),
