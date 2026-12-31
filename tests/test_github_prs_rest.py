@@ -217,8 +217,9 @@ def test_whether_a_page_follows(run, count, header, more):
 
 @pytest.mark.checks("github-prs/said-endless")
 def test_pages_without_end(run):
+    """No refusal by a rule: the cursor would move past the pull request."""
     run.replies = [replied([], more=True)]
-    with pytest.raises(Refused, match="over 1000 reviews"):
+    with pytest.raises(Refused, match="GitHub's pages of #412's reviews don't end"):
         rest.discussion(GH, REPO, pull().pull)
     assert len(run.calls) == 11
 

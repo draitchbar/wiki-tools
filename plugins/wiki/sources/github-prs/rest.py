@@ -295,9 +295,11 @@ def _all_said(gh: Gh, form: str, repo: str, number: int) -> list[Node]:
     for page in range(1, SAID_MAX // PER_PAGE + 2):
         answer = _get(gh, form, *_page_fields(page), repo=repo, number=str(number))
         found += _all_formed(answer.body, node_form)
-        if not answer.more and len(found) <= SAID_MAX:
+        if len(found) > SAID_MAX:
+            raise Refused(f"#{number} has over {SAID_MAX} {what}, more than this wrapper reads.")
+        if not answer.more:
             return found
-    raise Refused(f"#{number} has over {SAID_MAX} {what}, more than this wrapper reads.")
+    raise Refused(f"GitHub's pages of #{number}'s {what} don't end.")
 
 
 def discussion(gh: Gh, repo: str, pull: Node) -> Reply:
