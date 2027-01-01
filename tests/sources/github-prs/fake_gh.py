@@ -2,9 +2,11 @@
 PATH through a launcher (a shell script, or gh.cmd on Windows). Never touches
 GitHub; every name in it is made up.
 
-Every call is appended to $FAKE_GH_LOG as one JSON line: {"args", "input"
+Every call is a JSON file of its own in the folder $FAKE_GH_LOG, named so that
+they sort by time (calls may overlap, and on Windows two processes appending
+to one file can overwrite each other): {"args", "input"
 (stdin's JSON with `--input -`, else null), "env" (the host, repository and
-token variables, and the switches, that reached it)}; calls may overlap.
+token variables, and the switches, that reached it)}.
 $FAKE_GH_MODE:
   ok      both --help texts show the options used, `auth token` one for dev1 on
           github.com, a GET the canned reply to its path, the flags' query one
@@ -17,6 +19,8 @@ import base64
 import json
 import os
 import sys
+import time
+from pathlib import Path
 
 NAMES = ("GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "NO_COLOR")
 DEV = {"login": "dev1", "id": 1, "type": "User"}
@@ -36,10 +40,8 @@ THREADS = [{"isResolved": True, "isOutdated": False, "comments": {"nodes": [{"fu
 
 args, mode = sys.argv[1:], os.environ["FAKE_GH_MODE"]
 body = json.loads(sys.stdin.buffer.read()) if args[-2:] == ["--input", "-"] else None
-entry = json.dumps({"args": args, "input": body, "env": {n: os.environ[n] for n in NAMES if n in os.environ}}) + "\n"
-log = os.open(os.environ["FAKE_GH_LOG"], os.O_WRONLY | os.O_CREAT | os.O_APPEND)
-os.write(log, entry.encode())
-os.close(log)
+entry = json.dumps({"args": args, "input": body, "env": {n: os.environ[n] for n in NAMES if n in os.environ}})
+Path(os.environ["FAKE_GH_LOG"], f"{time.time_ns():020}-{os.getpid()}.json").write_text(entry, encoding="utf-8")
 
 
 def fail(message):
