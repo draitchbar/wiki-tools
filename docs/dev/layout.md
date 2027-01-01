@@ -5,7 +5,7 @@ What lives where in this repository. Everything the wikis need is under `plugins
 **TL;DR**
 - In `plugins/wiki/`, `skills/`, `agents/` and `schema/` are what the model reads, `sources/` the standard source types, `hooks/hooks.json` the hooks and `templates/` the starting files.
 - `plugins/wiki/scripts/` is the code. `wiki.py` is the one entry point, `guard.py` checks every tool call, `save.py` is the only push, `sources.py` shows a wiki's sources.
-- The rest is for developing this repo: `tests/`, `scripts/` (lint and the personal-data check), `.claude/skills/` (the repo's own skills), `.github/workflows/` (CI and the review).
+- The rest is for developing this repo: `tests/`, `scripts/` (lint, the personal-data check and the review's record), `.claude/skills/` (the repo's own skills), `.github/workflows/` (CI and the review).
 - Decisions are in `docs/adr/`, plans in `docs/plans/`.
 
 ## Files
@@ -107,6 +107,7 @@ plugins/wiki-context-mcp/         the second plugin: using a wiki from another r
 scripts/pii-check.sh, pii_check.py  repo tooling, not the plugin: the personal-data check (docs/dev/development.md, "Personal data")
 scripts/dev-env.sh                repo tooling: finds uv and .venv, stops when .venv is out of date with uv.lock, and for WIKI_TOOLS_DEV_VENV=off finds Python 3.11 or later on PATH (sourced by run-tests.sh and dev-lint.sh)
 scripts/dev-lint.sh               repo tooling: the lint CI runs (ruff, mypy, shellcheck, LF line endings), from .venv
+scripts/review-record.sh          repo tooling: reads the record line of a review's comment: `check` derives the verdict and the health rating, `table` prints a row per pull request (docs/plans/pr-review-layers.md, "The record")
 pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/dev/development.md, "Dev environment"); never the plugin's
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)
 .github/workflows/                ci.yml (lint, tests), pii.yml (personal-data check), claude-review.yml (the review with its reviewer guide, then the refactoring review)
