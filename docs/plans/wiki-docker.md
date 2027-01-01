@@ -104,7 +104,7 @@ Not Compose secrets: they'd add a file per token, and a process in the container
 
 - **claude.ai connectors** don't load with a `setup-token` login, so a source bound to one needs its reader above. `/wiki:bind-reader <key>` in `session` adds it as an alternative. The owner then commits the lines `{wiki} sources settings` prints for the container's server names: without them `dontAsk` refuses the reader.
 - **`local-folder`:** the owner makes a folder for it outside the home folder; an extra Compose file mounts it read-only at `/sources/<name>`, one more item in `roots`.
-- **One owner per source:** a source the container can read isn't ingested elsewhere. Documented, not enforced; two machines on one source stays unsolved (roadmap). So `github-prs` runs either here or in a [cloud routine](github-prs-cloud.md), not both. That plan's REST reader works here with the same read token; until it is built, today's reader does.
+- **One owner per source:** a source the container can read isn't ingested elsewhere. Documented, not enforced; two machines on one source stays unsolved (roadmap). So `github-prs` runs either here or in a [cloud routine](github-prs-cloud.md), not both. That plan's REST reader (built) is to be used here, with the same read token.
 
 ## A run
 The loop is one process and wakes every minute. A machine that was off catches up at start.
