@@ -225,7 +225,7 @@ def test_says(section, said):
 def test_evidence_outcomes():
     """The outcomes, in order, and nowhere else in the contract."""
     outcomes = re.findall(r"^\d\. \*\*(.+?):\*\*", SECTIONS["Evidence"], re.M)
-    assert outcomes == ["Fixed in a commit", "Follow-up agreed, sooner or later",
+    assert outcomes == ["A design decision, stated or settled", "Fixed in a commit", "Follow-up agreed, sooner or later",
                         "Declined by a person with a substantive reason", "Anything else"]
     rest = "\n".join(text for name, text in SECTIONS.items() if name != "Evidence")
     assert [o for o in outcomes if f"**{o}:**" in rest] == []
@@ -234,6 +234,10 @@ def test_evidence_outcomes():
 @pytest.mark.parametrize("said", [
     check("person", "**A person** is any account not marked `bot`"),
     check("doubt", "In doubt, or when the last word is cut off: nothing."),
+    check("settled", "A question or a proposal that nobody answered settles nothing."),
+    check("matters-again", "*It will matter again:*"),
+    check("left-out", "**Left out, whatever the outcome:**"),
+    check("backlog", "that is a task in the backlog"),
     check("general", "*It reaches beyond this case:*"),
     check("likely", "*It is likely to happen again*"),
     check("bot-follow-up", "a person's approval on that condition or a named task"),
