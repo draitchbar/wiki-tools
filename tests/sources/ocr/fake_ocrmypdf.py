@@ -1,4 +1,4 @@
-"""Stand-in for ocrmypdf in the ocr tests (tests/test_ocr.py), so tests
+"""Stand-in for ocrmypdf in the ocr tests (tests/scripts/ingest/test_ocr.py), so tests
 never run a real one. test_ocr.py puts an `ocrmypdf` launcher for it first
 on PATH (a shell script, or ocrmypdf.cmd on Windows) that runs it with the
 test's Python.

@@ -48,7 +48,7 @@ _DROP_ENV = ("MSYS2_ARG_CONV_EXCL",)
 _COMMITTED = "the committed " + CONFIG
 # The wiki's settings files whose permissions.deny the guard enforces, and
 # the rules it enforces: guard.Sources.add_settings's, by contract.py's
-# SHELL_RULE and guard.py's _SETTINGS_MCP (tests/test_guard_denies.py checks they agree).
+# SHELL_RULE and guard.py's _SETTINGS_MCP (tests/scripts/guard/test_guard_denies.py checks they agree).
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 _SHELL_HOLDS = re.compile(r"(?:Bash|PowerShell)\(\S.*\)\Z", re.DOTALL)
 _MCP_HOLDS = re.compile(r"mcp__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*(?:__(?:\*|[A-Za-z0-9_-]+)?)?\Z", re.ASCII)

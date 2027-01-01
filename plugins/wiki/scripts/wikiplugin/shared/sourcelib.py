@@ -4,7 +4,7 @@ contract.py, which stays the guard's lean import.
 
 `main` is a seam for the tests, called in-process with these arguments; its
 edge cases are recorded in tests/fixtures/lib-source/
-(tests/test_lib_source_edge.py).
+(tests/scripts/shared/test_lib_source_edge.py).
 
   [--plugin DIR] validate-contract FILE     errors on stderr, exit 0|1
   [--plugin DIR] validate-instance ROOT KEY errors on stderr, exit 0|1
