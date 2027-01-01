@@ -10,8 +10,8 @@ import os
 import shutil
 import sys
 
-import ocr
 import pytest
+from wikiplugin.ingest import ocr
 
 from conftest import IS_WIN, SCRIPTS_P, TESTS, git, norm, posix, write
 

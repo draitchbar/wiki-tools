@@ -53,7 +53,7 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 PLUGIN = (TESTS.parent / "plugins" / "wiki").resolve()
 SCRIPTS = PLUGIN / "scripts"
-FEWEST_SCRIPTS = 50  # a scan of the plugin's modules that finds fewer has stopped looking
+FEWEST_SCRIPTS = 50  # a scan of the plugin's modules (no __init__.py) that finds fewer has stopped looking
 IS_WIN = os.name == "nt"
 # The Python floor, as wiki.py's FLOOR and dev-env.sh's _de_floor (a test
 # checks they agree).
@@ -61,10 +61,8 @@ FLOOR = "3.11"
 
 sys.path.insert(0, str(SCRIPTS))
 
-import contract  # noqa: E402
-import guard  # noqa: E402
-import sourcelib  # noqa: E402
-import wiki_settings  # noqa: E402
+from wikiplugin.guard import contract, guard  # noqa: E402
+from wikiplugin.shared import sourcelib, wiki_settings  # noqa: E402
 
 import process_starts  # noqa: E402
 
@@ -76,9 +74,19 @@ def posix(p):
 
 def script_modules():
     """{path below scripts/: file} of the plugin's Python modules, in folders too."""
-    found = {posix(f.relative_to(SCRIPTS)): f for f in sorted(SCRIPTS.rglob("*.py"))}
+    found = {posix(f.relative_to(SCRIPTS)): f for f in sorted(SCRIPTS.rglob("*.py")) if f.name != "__init__.py"}
     assert len(found) >= FEWEST_SCRIPTS, f"only {len(found)} modules below {SCRIPTS}"
     return found
+
+
+def copy_scripts(names, scripts):
+    """The named files below scripts/ copied to the folder `scripts`, with the
+    __init__.py of every folder on the way."""
+    for name in names:
+        at = Path(name)
+        for f in (at, *(d / "__init__.py" for d in at.parents if d != Path("."))):
+            (scripts / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SCRIPTS / f, scripts / f)
 
 
 def msys(p):

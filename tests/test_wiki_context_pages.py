@@ -7,8 +7,8 @@ ls-tree)."""
 import subprocess
 import unicodedata
 
-import pagelib
 import pytest
+from wikiplugin.shared import pagelib
 
 from wiki_context_story import (
     FAKE_SHAS,
@@ -184,7 +184,7 @@ def test_slug_reference():
 
 @pytest.mark.checks("wc-pages/invisible-is-the-guards")
 def test_invisible_copy():
-    import guard
+    from wikiplugin.guard import guard
     assert wc_pages.INVISIBLE.pattern == guard._CF_INVISIBLE.pattern
 
 

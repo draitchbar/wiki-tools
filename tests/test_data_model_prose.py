@@ -8,14 +8,13 @@ from __future__ import annotations
 import json
 import re
 
-import merge_rules
-import ontology
-import ontology_migrate_model
-import ontology_rules
-import pagelib
 import pytest
-import query
-import sync_status
+from wikiplugin.ontology import migrate_model as ontology_migrate_model
+from wikiplugin.ontology import ontology, query
+from wikiplugin.ontology import rules as ontology_rules
+from wikiplugin.save import merge_rules
+from wikiplugin.shared import pagelib
+from wikiplugin.sources import sync_status
 
 from conftest import TESTS
 

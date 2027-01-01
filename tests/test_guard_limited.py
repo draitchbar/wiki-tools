@@ -8,9 +8,9 @@ repository its instance names, access read. Every case runs in-process
 (docs/adr.md, 6).
 """
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
 
 from conftest import PLUGIN_P, TESTS, copytree, posix, write
 from test_guard_denies import bash, check_case, decide, mcp

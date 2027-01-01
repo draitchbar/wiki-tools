@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-import sourcelib
+from wikiplugin.shared import sourcelib
 
 from conftest import TESTS, copytree, git, home_env, posix, recorded, write
 

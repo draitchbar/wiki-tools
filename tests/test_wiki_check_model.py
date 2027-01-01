@@ -4,10 +4,10 @@ command, with the files and git calls it reads: test_wiki_check.py."""
 import json
 
 import pytest
-import save
-import wiki_check_model
-from lint_model import LogEdit
-from wiki_check_model import Finding, Source, Tracked
+from wikiplugin.lint.model import LogEdit
+from wikiplugin.save import save
+from wikiplugin.setup import wiki_check_model
+from wikiplugin.setup.wiki_check_model import Finding, Source, Tracked
 
 
 def levels(findings):

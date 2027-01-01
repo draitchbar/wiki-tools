@@ -23,13 +23,13 @@ CORE = sorted([*script_modules().values(), *(PLUGIN / "scripts").rglob("*.sh"),
 ALLOWED = {
     # an "e.g." in the agent_only docstring; onenote's reader as the example of
     # a script a session must run
-    "scripts/guard.py": {"codebase", "onenote"},
+    "scripts/wikiplugin/guard/guard.py": {"codebase", "onenote"},
     # in its docstring, a connector's names as the example of a pair
     # from sources/connectors.md (docs/adr.md, 2 and 17)
-    "scripts/sourcelib.py": {"claude_ai_"},
+    "scripts/wikiplugin/shared/sourcelib.py": {"claude_ai_"},
     # in SETTINGS_CLOUD (moved from sourcelib.py), the same pair as the
     # example of a local and a cloud name
-    "scripts/wiki_settings.py": {"claude_ai_"},
+    "scripts/wikiplugin/shared/wiki_settings.py": {"claude_ai_"},
 }
 
 

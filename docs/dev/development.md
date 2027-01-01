@@ -68,13 +68,13 @@ A hook, skill or agent file is written for both clients: [clients.md](clients.md
 
 ## Principles
 
-How the code is built. Why: `docs/adr.md`, 16, 22 and 28-30. Each with a place that does it and one that doesn't yet; code like the second changes when you touch it.
+How the code is built. Why: `docs/adr.md`, 16, 22, 28-30 and 34. Each with a place that does it and one that doesn't yet; code like the second changes when you touch it.
 
 | Principle | Good | Not yet |
 |---|---|---|
-| **Single responsibility:** gather what changes for the same reason | `merge_rules.py` holds the rules, `save_merge.py` the git calls around them | `sourcelib.py` holds validation, connector names, permission rules and shared helpers (`docs/plans/code-size.md`) |
-| **Separation of concerns:** layers, imports going down (`docs/dev/architecture.md`, "Code layers") | `readers.py` imports `sourcelib.py`, never the reverse | `sources.py`'s `op_check_settings` checks, words and prints its report in one function |
-| **DRY:** one home per piece of knowledge | `contract.plugin_arg` parses `--plugin` for every command | the same helper is `_code` in `ontology.py` and `code` in `ontology_check_view.py` |
+| **Single responsibility:** gather what changes for the same reason | `merge_rules.py` holds the rules, `save/merge.py` the git calls around them | `sourcelib.py` holds validation, connector names, permission rules and shared helpers (`docs/plans/code-size.md`) |
+| **Separation of concerns:** folders, imports going down (`docs/dev/architecture.md`, "Code folders") | `sources/` imports `shared/`, never the reverse | `sources.py`'s `op_check_settings` checks, words and prints its report in one function |
+| **DRY:** one home per piece of knowledge | `contract.plugin_arg` parses `--plugin` for every command | the same helper is `_code` in `ontology.py` and `code` in `ontology/check_view.py` |
 | **Model, controller, view** | `query.find` returns what it found, `query_view.found` makes it text, `main` writes it | `sourcelib.validate_contract` writes its findings instead of returning them |
 | **Functional by default:** new values, I/O at the edges | `merge_rules.resolve` takes the file and both sides as bytes and returns the result | `sourcelib.settings_check` reads the settings files itself, among its checks |
 | **An expected outcome is a return value** | `ontology.load` returns `None` for a wiki without an `ontology.md` | `save.py` raises `Conflict` for a merge with conflicts |
@@ -87,17 +87,17 @@ What is checked, and what review looks at:
 | Principle | Blocks the pull request | Review |
 |---|---|---|
 | Single responsibility | ruff `C901`, `PLR09xx`; 600 lines a module (`tests/test_code_size.py`) | what changes for the same reason (refactoring review) |
-| Separation of concerns | `tests/test_structure.py`: layers; ruff `SLF001` | whether a module's layer is right |
+| Separation of concerns | `tests/test_structure.py`: folders; ruff `SLF001` | whether a module's folder is right |
 | DRY | `test_no_copies` (`tests/test_shared_helpers.py`) | a helper the change duplicates (refactoring review) |
-| Model, controller, view | `tests/test_structure.py`: `*_model.py` and `*_view.py` are pure; in newer modules only `main`, `_main` and `op_*` write output | whether a result is a report; work left in `main` |
+| Model, controller, view | `tests/test_structure.py`: `model.py`, `view.py`, `*_model.py` and `*_view.py` are pure; in newer modules only `main`, `_main` and `op_*` write output | whether a result is a report; work left in `main` |
 | Functional by default | `tests/test_structure.py`: pure modules, module state, changed parameters; ruff `PLW0603`, `PLW2901`, `C4`, `PERF401`, `SIM`, `FURB` | which loops are stateful |
 | Exceptions | ruff `TRY201`, `TRY203`, `TRY301`, `BLE001`, `S110`, `S112` | whether an outcome was expected |
 | Names before comments | ruff `ERA001`, `N`, `FBT003`; `tests/test_comments.py`: comments and docstrings at most a fifth of a module, no section banners, no history | a comment that restates code; one that excuses a shortcut blocks (code review) |
-| Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests | the layer of any other case |
+| Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests; one without a test file is listed | the layer of any other case |
 | Refactor what you touch | | what the change leaves behind (refactoring review, and the agent following the pull request) |
 | Short decisions, docs that scan | `tests/test_adr_refs.py`, `tests/test_docs.py` | whether a diagram is still right |
 
-**An exception** has a reason where it is listed: a ruff hit a `noqa` on its line; changed state, a changed parameter or output outside the controller an entry in `ALLOWED` (`tests/test_structure.py`), which fails once it is no longer needed. A new module goes in a layer of `LAYERS`, and on none of the lists for older code: the size ceilings and `ruff.toml`'s `UP031` lists only shrink. To split a module on those lists, first convert its `%` formatting in place and take it off the list, then move the code.
+**An exception** has a reason where it is listed: a ruff hit a `noqa` on its line; changed state, a changed parameter or output outside the controller an entry in `ALLOWED` (`tests/test_structure.py`), which fails once it is no longer needed. A new module goes in the folder that [layout.md](layout.md#where-a-module-goes) gives it, and on none of the lists for older code: the size ceilings and `ruff.toml`'s `UP031` lists only shrink. To split a module on those lists, first convert its `%` formatting in place and take it off the list, then move the code.
 
 **A comment** passes when it says what the code can't: how Git Bash, PowerShell, git or a client behaves, what an attacker could do, what a caller may rely on. One that explains why our own code is odd ("for now", "rare enough", "maybe a second copy of the module") marks code to fix, or an issue to file. The ceilings in `tests/test_comments.py` follow a module down; a pull request that raises one says why. A guard comment goes only with a change to the code it explains, or once a test shows what it says.
 

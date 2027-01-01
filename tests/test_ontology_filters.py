@@ -1,10 +1,10 @@
-"""ontology_filters.py: which stored questions filter on a term that is
+"""ontology/filters.py: which stored questions filter on a term that is
 optional for the type they ask about, on models alone. Where the notes show:
 test_ontology_check.py and test_ontology_graph.py."""
 
-import ontology
-import ontology_filters
 import pytest
+from wikiplugin.ontology import filters as ontology_filters
+from wikiplugin.ontology import ontology
 
 FILLER = [{"id": f"filler-{n}", "q": "Why?"} for n in "abcd"]
 

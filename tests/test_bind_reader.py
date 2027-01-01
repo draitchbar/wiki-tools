@@ -5,9 +5,9 @@ rules of (its frontmatter: test_agent_files.py)."""
 
 import re
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
 
 from conftest import PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 

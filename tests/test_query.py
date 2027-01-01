@@ -6,12 +6,10 @@ import dataclasses
 import json
 import os
 
-import ontology
-import pagelib
 import pytest
-import query
-import query_view
-from query import Conditions, Page, Wiki
+from wikiplugin.ontology import ontology, query, query_view
+from wikiplugin.ontology.query import Conditions, Page, Wiki
+from wikiplugin.shared import pagelib
 
 from conftest import TESTS, copytree, git, posix, write
 from test_ontology import GARDEN, document

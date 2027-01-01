@@ -1,8 +1,8 @@
 """pagefacts.py on plain values. What lint and `ontology check` make of
 them: test_lint_model.py, test_ontology_check.py."""
 
-import pagefacts
 import pytest
+from wikiplugin.shared import pagefacts
 
 NONE = {"title": "", "type": "", "created": "", "updated": "", "status_as_of": "", "as_of": ""}
 

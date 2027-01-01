@@ -16,12 +16,11 @@ file-snapshot prints. In-process (docs/adr.md, 6); made-up wiki and values."""
 import re
 import shutil
 
-import contract
-import file_snapshot
 import pytest
-import reader_checks
-import readers
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.ingest import file_snapshot
+from wikiplugin.shared import sourcelib
+from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, call_main, copytree, git, posix, write
 from test_guard_copilot_names import INST, claude, copilot, deciding

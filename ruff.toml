@@ -29,11 +29,13 @@ max-complexity = 10
 [lint.per-file-ignores]
 # Parsed by an old Python up to the version gate, or the guard's
 # (docs/adr.md, 4 and 16): % formatting stays for good.
-"plugins/wiki/scripts/{wiki,guard,guard_copilot,contract,hookjson}.py" = ["UP031"]
+"plugins/wiki/scripts/wiki.py" = ["UP031"]
+"plugins/wiki/scripts/wikiplugin/guard/{guard,copilot,contract,hookjson}.py" = ["UP031"]
 # The guard's code isn't rewritten for style (docs/adr.md, 16).
-"plugins/wiki/scripts/{guard,guard_copilot,contract,hookjson}.py" = ["PERF401"]
+"plugins/wiki/scripts/wikiplugin/guard/*.py" = ["PERF401"]
 "scripts/pii_check.py" = ["T20", "UP031"]  # stand-alone: prints its own report
 # From before UP031: % formatting stays. A new module goes on neither list;
 # names only leave them.
-"plugins/wiki/scripts/{cloud_update,copilot_allows,decode_download,expand_saved,file_snapshot,install_source,merge_rules,ocr,reader_checks,readers,save,save_merge,session_start,sourcelib,sources,sync_status,wiki_settings,wrapperlib}.py" = ["UP031"]
+"plugins/wiki/scripts/wrapperlib.py" = ["UP031"]
+"plugins/wiki/scripts/wikiplugin/{ingest/decode_download,ingest/expand_saved,ingest/file_snapshot,ingest/ocr,save/merge,save/merge_rules,save/save,session/cloud_update,session/start,setup/copilot_allows,shared/sourcelib,shared/wiki_settings,sources/install_source,sources/reader_checks,sources/readers,sources/sources,sources/sync_status}.py" = ["UP031"]
 "plugins/wiki/sources/{codebase/gh,codebase/git,codebase/gitcite,codebase/gitgrep,codebase/gitrepo,local-folder/read}.py" = ["UP031"]

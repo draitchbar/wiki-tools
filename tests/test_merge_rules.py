@@ -3,9 +3,9 @@ merge runs (issue #168). Text in, text out; no git."""
 
 import re
 
-import merge_rules as mr
 import pytest
-from merge_rules import RULE_DATES, RULE_INDEX, RULE_SYNC_LOG
+from wikiplugin.save import merge_rules as mr
+from wikiplugin.save.merge_rules import RULE_DATES, RULE_INDEX, RULE_SYNC_LOG
 
 
 def hunk(ours, theirs, base=None, label="HEAD"):

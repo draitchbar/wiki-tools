@@ -211,7 +211,7 @@ def path_item(written: str) -> PathItem:
 
 
 # --- frontmatter: pagelib.props's grammar ------------------------------------
-# Copied from plugins/wiki/scripts/pagelib.py and wikitext.py (_SP, _LINK);
+# Copied from plugins/wiki/scripts/wikiplugin/shared/pagelib.py and wikitext.py (_SP, _LINK);
 # tests/test_wiki_context_pages.py runs both readers over one table.
 
 _SP = " \t\n\v\f\r"
@@ -350,7 +350,7 @@ def value(page: Page, key: str) -> str:
 
 # --- sections and slugs ---------------------------------------------------------
 
-# A local copy of guard._CF_INVISIBLE's set (plugins/wiki/scripts/guard.py):
+# A local copy of guard._CF_INVISIBLE's set (plugins/wiki/scripts/wikiplugin/guard/guard.py):
 # letters and marks the guard refuses in a call, so no slug holds one.
 INVISIBLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0"
                        "\U000e0100-\U000e01ef]")

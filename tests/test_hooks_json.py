@@ -9,7 +9,7 @@ in real shells in test_hooks_e2e.py."""
 import re
 
 import pytest
-import session_start
+from wikiplugin.session import start as session_start
 
 from conftest import hooks_entries
 

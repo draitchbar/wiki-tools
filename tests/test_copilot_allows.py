@@ -15,11 +15,10 @@ import ntpath
 import os
 import sys
 
-import copilot_allows as CA
-import guard
-import hookjson
 import pytest
 import wiki
+from wikiplugin.guard import guard, hookjson
+from wikiplugin.setup import copilot_allows as CA
 
 from conftest import IS_WIN, SCRIPTS_P, call_main, git, posix, write
 

@@ -1,12 +1,12 @@
-"""ontology_migrate_model.py and its view: the arguments, git's output, each
+"""ontology/migrate_model.py and its view: the arguments, git's output, each
 rewrite, move, refusal and note, on texts alone. Files, git and interrupted
 runs: test_ontology_migrate.py."""
 
-import ontology_migrate_model as model_
-import ontology_migrate_view
-import pagelib
 import pytest
-from ontology import validate
+from wikiplugin.ontology import migrate_model as model_
+from wikiplugin.ontology import migrate_view as ontology_migrate_view
+from wikiplugin.ontology.ontology import validate
+from wikiplugin.shared import pagelib
 
 FIELDS = {"role": {"kind": "text"}, "held_on": {"kind": "date"}, "due_date": {"kind": "date"},
           "status": {"kind": "enum", "values": ["open", "on hold: x", "yes"],

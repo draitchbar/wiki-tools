@@ -5,9 +5,9 @@ lib-source section; the bash library itself went in step K)."""
 
 import re
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
 
 from conftest import TESTS, copytree, git, posix, write
 

@@ -8,9 +8,9 @@ the tests marked boundary also run through the call form, in both modes
 
 import json
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
 
 from conftest import (
     GMAIL_DENY,

@@ -72,7 +72,7 @@ flowchart TD
     start["save.py runs: /wiki:save<br/>or an unattended ingest"] --> checks{"Config, remote and<br/>host protection in order?"}
     checks -->|"no"| refused["Nothing pushed:<br/>the commits stay local"]
     checks -->|"yes"| merge["Fetch and merge<br/>the remote's branch"]
-    merge -->|"conflict"| rules["Fixed rules resolve what they decide<br/>(save_merge.py, merge_rules.py)"]
+    merge -->|"conflict"| rules["Fixed rules resolve what they decide<br/>(save/merge.py, merge_rules.py)"]
     rules --> claude["Claude resolves the rest,<br/>logs and commits the merge"]
     claude -->|"save again"| start
     merge -->|"no conflict"| paths{"Which paths<br/>changed?"}
