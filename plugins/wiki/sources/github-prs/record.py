@@ -61,8 +61,6 @@ Texts = Mapping[Version, str | NoText]
 _TICKET = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-[0-9]+")
 
 
-# --- what GitHub answers ---------------------------------------------------------
-
 @dataclass(frozen=True)
 class Flags:
     """GitHub's flags on a thread."""
@@ -80,8 +78,6 @@ class Reply:
     files: Sequence[str] = ()  # names, not necessarily all
     flags: Mapping[int, Flags] = field(default_factory=dict)  # by the id of a thread's first comment
 
-
-# --- the facts -----------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Shown(Generic[T]):
@@ -127,8 +123,6 @@ class Record:
     comments: Shown[Said]
 
 
-# --- the threads -------------------------------------------------------------------
-
 def _threads(reply: Reply) -> list[list[Node]]:
     """The comments on lines, each with its replies, oldest first. A reply
     names the thread's first comment, also when that one is gone: then the
@@ -151,8 +145,6 @@ def _is_silent(review: Node) -> bool:
     """A review that only carries line comments, which their threads show."""
     return review["state"] == "COMMENTED" and not _body(review)
 
-
-# --- who -------------------------------------------------------------------------
 
 def _authors(nodes: Iterable[Node]) -> list[Account]:
     return [who for who in (account(n["user"]) for n in nodes) if who]
@@ -184,8 +176,6 @@ def _title(reply: Reply, people: People, repo: str) -> str:
              | dict.fromkeys(_authors([reply.pull]), AUTHOR))
     return other_mentions_masked(People({}, people.team, masks_of(masks)).masker(repo)(reply.pull["title"]))
 
-
-# --- the change near a comment -----------------------------------------------------
 
 def _lines_of(first: Node) -> tuple[int, int] | None:
     """None: a comment on the whole file, which has no line."""
@@ -240,8 +230,6 @@ def _changes(reply: Reply, texts: Texts, mask: Callable[[str], str]) -> list[Cha
     return [change(first, pair) for first, pair in zip(firsts, pairs, strict=True)]
 
 
-# --- tickets and references ----------------------------------------------------------
-
 def _distinct(found: Iterable[str], without: Iterable[str]) -> tuple[str, ...]:
     left_out = {w.casefold() for w in without}
     return tuple(f for f in dict.fromkeys(found) if f.casefold() not in left_out)
@@ -258,8 +246,6 @@ def _references(texts: Iterable[str], repo: str) -> list[str]:
                            rf"|({_TICKET.pattern})")
     return [m[4] or f"#{m[1] or m[2] or m[3]}" for text in texts for m in reference.finditer(text)]
 
-
-# --- the record ------------------------------------------------------------------------
 
 def needed_texts(reply: Reply) -> list[Version]:
     """The distinct files `build` needs the text of."""
