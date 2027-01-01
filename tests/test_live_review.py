@@ -299,14 +299,11 @@ def test_sheets(tmp_path):
 
 
 @pytest.mark.checks("live-review/check-record")
-def test_check_record_reads_what_the_script_accepted(tmp_path):
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "review-record.sh").write_text(
-        'read -r line\n[ "$1 $2" = "check abc" ] && [ "$line" != bad ] || { echo "no record line" >&2; exit 1; }\n'
-        "echo verdict=findings health=worse\n", newline="\n")
-    text = "Hello.\n<!-- review-record v=1 head=abc rubric=def yes=H1 findings=L1:H1:open:x.py -->\n"
-    assert cal.check_record(tmp_path, text, "abc") == verdict("H1", "L1:H1:open:x.py", health="worse")
-    assert cal.check_record(tmp_path, "bad\n", "abc").problem == "no record line"
+def test_check_record_reads_what_the_script_accepted():
+    text = "Hello.\n<!-- review-record v=1 head=1a2b3c4 rubric=5d6e7f8 yes=H1,S1 findings=L1:H1:open:x.py,L2:S1:open:y.sh -->\n"
+    accepted = verdict("H1 S1", "L1:H1:open:x.py", "L2:S1:open:y.sh", health="worse")
+    assert cal.check_record(cal.ROOT, text, "1a2b3c4") == accepted
+    assert cal.check_record(cal.ROOT, "Hello.\n", "1a2b3c4").problem == "review-record: no record line"
 
 
 @pytest.mark.checks("live-review/ask")
