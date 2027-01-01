@@ -6,8 +6,8 @@ stands after its label, every later one after `|`, a changed line after `-`
 or `+`, and a character that could end a line or show it in another order is
 written as an escape.
 
-In `(x of y)` y is GitHub's count, so x is lower also where a review without
-a text, whose line comments stand in their threads, is left out.
+In `(x of y)` y counts what isn't shown too: changed files past the first
+hundred, and reviews without a text, whose line comments stand in their threads.
 """
 
 from __future__ import annotations
@@ -57,12 +57,8 @@ def title(record: Record) -> str:
 
 
 def _header(record: Record) -> list[str]:
-    issues = ", ".join(f"#{n}" for n in record.issues.items)
-    if len(record.issues.items) < record.issues.total:
-        issues = f"{issues} {_of(record.issues)}".strip()
-    tickets = "; ".join([*[", ".join(record.tickets)] * bool(record.tickets), *[f"issue {issues}"] * bool(issues)])
     return [f"#{record.number} {title(record)} (merged {record.merged})",
-            f"tickets: {tickets or '-'}",
+            f"tickets: {', '.join(record.tickets) or '-'}",
             f"refs: {', '.join(record.refs) or '-'}",
             f"files: {', '.join(map(_one_line, record.files.items)) or '-'} {_of(record.files)}"]
 
@@ -74,9 +70,9 @@ def _description(record: Record) -> list[str]:
 def _thread_facts(number: int, thread: Thread) -> list[str]:
     start, end = thread.lines or (0, 0)
     at = "" if not end else f":{end}" if start == end else f":{start}-{end}"
-    return [f"thread {number}: {_one_line(thread.path)}{at}",
-            (f"  resolved {'yes' if thread.resolved else 'no'}; outdated {'yes' if thread.outdated else 'no'}; "
-             f"reason {thread.reason}; resolved by {thread.resolver}; review {thread.review}")]
+    flags = "flags: unknown" if thread.flags is None else (
+        f"resolved {'yes' if thread.flags.resolved else 'no'}; outdated {'yes' if thread.flags.outdated else 'no'}")
+    return [f"thread {number}: {_one_line(thread.path)}{at}", f"  {flags}; review {thread.review}"]
 
 
 def _changed_line(sign: str, line: str) -> str:
@@ -102,14 +98,8 @@ def _change_lines(change: Change) -> list[str]:
 
 
 def _thread_lines(number: int, thread: Thread) -> list[str]:
-    comments = thread.comments
-    capped = [f"  comments {_of(comments)}:"] if len(comments.items) < comments.total else []
-    return [*_thread_facts(number, thread), *capped,
-            *(line for c in comments.items for line in _said_lines(c)), *_change_lines(thread.change)]
-
-
-def _threads_total(threads: Shown[Thread]) -> list[str]:
-    return [f"threads {_of(threads)}:"] if len(threads.items) < threads.total else []
+    return [*_thread_facts(number, thread),
+            *(line for c in thread.comments for line in _said_lines(c)), *_change_lines(thread.change)]
 
 
 def _section(name: str, shown: Shown[Said]) -> list[str]:
@@ -118,15 +108,15 @@ def _section(name: str, shown: Shown[Said]) -> list[str]:
 
 def render(record: Record) -> str:
     """The whole record: lines, each ending in a newline."""
-    lines = [*_header(record), *_description(record), *_threads_total(record.threads),
-             *(line for n, t in enumerate(record.threads.items, 1) for line in _thread_lines(n, t)),
+    lines = [*_header(record), *_description(record),
+             *(line for n, t in enumerate(record.threads, 1) for line in _thread_lines(n, t)),
              *_section("reviews", record.reviews), *_section("comments", record.comments)]
     return "\n".join(lines) + "\n"
 
 
 def _brief_header(record: Record) -> list[str]:
     first, tickets, refs, files = _header(record)
-    counted = [f"tickets: {len(record.tickets) + len(record.issues.items)}, in the full record",
+    counted = [f"tickets: {len(record.tickets)}, in the full record",
                f"refs: {len(record.refs)}, in the full record",
                f"files: {_of(record.files)}, in the full record"]
     return [first, *(line if len(line) <= BRIEF_LINE_MAX else short
@@ -149,6 +139,6 @@ def brief(record: Record) -> str:
     """The header and each thread's place and facts, without a quoted text or
     a change, for a record the caller writes to a file: under BRIEF_MAX
     characters, what is left out named."""
-    before = [*_brief_header(record), *_threads_total(record.threads)]
+    before = _brief_header(record)
     room = BRIEF_MAX - 1 - sum(len(line) + 1 for line in before)
-    return "\n".join([*before, *_brief_threads(record.threads.items, room)]) + "\n"
+    return "\n".join([*before, *_brief_threads(record.threads, room)]) + "\n"

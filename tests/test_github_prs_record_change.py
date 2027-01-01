@@ -4,13 +4,14 @@ compared. In-process, from made-up replies (github_prs_story.py)."""
 import pytest
 
 from github_prs_story import (
+    GONE,
     HEAD,
     OID,
     PATH,
-    blob,
+    UNREADABLE,
+    Version,
     built,
     line_comment,
-    nodes,
     printed,
     pull,
     record,
@@ -29,14 +30,13 @@ def row(id_, *values):
     return pytest.param(*values, id="github-prs-change/" + id_)
 
 
-def one(line=50, start=None, **facts):
-    first = {k: facts.pop(k) for k in ("oid",) if k in facts}
-    return pull(reviewThreads=nodes([thread(line_comment(REV, "Why?", line=line, start=start, **first), **facts)]))
+def one(line=50, start=None, side="RIGHT", **facts):
+    return pull(threads=[thread(line_comment(REV, "Why?", line=line, start=start, **facts), side=side)])
 
 
 def change(old, new, line=50, start=None):
     """The record's lines from `change near it` to the reviews."""
-    text = printed(one(line, start), sides(blob(old), blob(new)))
+    text = printed(one(line, start), sides(old, new))
     return text[text.index("  change near it"):text.index("reviews (")].splitlines()
 
 
@@ -87,7 +87,7 @@ def test_reversed_range():
 
 @pytest.mark.parametrize("start, first", [row("start-negative", -90, 1), row("start-zero", 0, 5)])
 def test_a_start_below_one(start, first):
-    assert built(one(5, start), sides(blob("a"), blob("a"))).threads.items[0].lines == (first, 5)
+    assert built(one(5, start), sides("a", "a")).threads[0].lines == (first, 5)
 
 
 @pytest.mark.checks("github-prs-change/order")
@@ -251,10 +251,10 @@ def test_one_budget_in_thread_order(monkeypatch):
     whole.get_opcodes()
     monkeypatch.setattr(record_change, "ALL_STEPS_MAX", 2 * (10**9 - whole.steps_left))
     paths = [f"{n}.py" for n in range(4)]
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "?", line=51), path=x) for x in paths]))
-    blobs = {k: v for x, (old, new) in zip(paths, texts, strict=True)
-             for k, v in sides(blob(old), blob(new), x).items()}
-    notes = [t.change.note for t in built(p, blobs).threads.items]
+    p = pull(threads=[thread(line_comment(REV, "?", line=51), path=x) for x in paths])
+    found = {k: v for x, (old, new) in zip(paths, texts, strict=True)
+             for k, v in sides(old, new, x).items()}
+    notes = [t.change.note for t in built(p, found).threads]
     assert notes == ["", "", record_change.UNCHANGED, "not compared (binary or too large)"]
 
 
@@ -285,20 +285,20 @@ LONG = "x\n" * 10_001
 
 
 @pytest.mark.parametrize("p, old, new, why", [
-    row("no-commit", one(oid=None), None, None, "commit gone"),
-    row("no-file-at-commit", one(), None, blob("a"), "commit gone"),
-    row("folder-at-commit", one(), {}, blob("a"), "commit gone"),
-    row("gone-on-both-sides", one(), None, None, "commit gone"),
-    row("gone-at-head", one(), blob("a"), None, "file gone or renamed at the head"),
-    row("folder-at-head", one(), blob("a"), {}, "file gone or renamed at the head"),
-    row("binary", one(), blob("a"), blob(None), "binary or too large"),
-    row("binary-before", one(), blob(None), blob("a"), "binary or too large"),
-    row("truncated", one(), blob("a", truncated=True), blob("a"), "binary or too large"),
-    row("too-long", one(), blob("a"), blob(LONG), "binary or too large"),
-    row("whole-file", one(line=None), None, None, "comment on the whole file"),
-    row("line-zero", one(line=0), None, None, "comment on the whole file"),
-    row("line-negative", one(line=-1, start=-3), None, None, "comment on the whole file"),
-    row("removed-line", one(diffSide="LEFT"), None, None, "comment on a removed line")])
+    row("no-commit", one(oid=None), GONE, GONE, "commit or file gone"),
+    row("no-file-at-commit", one(), GONE, "a", "commit or file gone"),
+    row("gone-on-both-sides", one(), GONE, GONE, "commit or file gone"),
+    row("gone-at-head", one(), "a", GONE, "commit or file gone"),
+    row("binary", one(), "a", UNREADABLE, "binary or too large"),
+    row("binary-before", one(), UNREADABLE, "a", "binary or too large"),
+    row("too-many", one(), record.NoText.TOO_MANY, record.NoText.TOO_MANY, "too many files"),
+    row("too-many-from-the-head-on", one(), "a", record.NoText.TOO_MANY, "too many files"),
+    row("too-long", one(), "a", LONG, "binary or too large"),
+    row("whole-file", one(line=None), GONE, GONE, "comment on the whole file"),
+    row("whole-file-with-a-line", one(line=1, subject="file"), GONE, GONE, "comment on the whole file"),
+    row("line-zero", one(line=0), GONE, GONE, "comment on the whole file"),
+    row("line-negative", one(line=-1, start=-3), GONE, GONE, "comment on the whole file"),
+    row("removed-line", one(side="LEFT"), GONE, GONE, "comment on a removed line")])
 def test_not_compared(p, old, new, why):
     assert f"\n  change near it: not compared ({why})\n" in printed(p, sides(old, new))
 
@@ -310,14 +310,14 @@ def test_longest_file_compared():
 
 
 @pytest.mark.parametrize("p", [row("exprs-no-commit", one(oid=None)), row("exprs-whole-file", one(line=None)),
-                               row("exprs-removed-line", one(diffSide="LEFT"))])
+                               row("exprs-removed-line", one(side="LEFT"))])
 def test_no_text_needed(p):
-    """No blob is read for a thread that can't be compared anyway."""
-    assert record.blob_exprs(p) == [] and built(p, {}).threads.items
+    """No file is read for a thread that can't be compared anyway."""
+    assert record.needed_texts(p) == [] and built(p, {}).threads
 
 
 @pytest.mark.checks("github-prs-change/unanswered-expression")
-def test_missing_blob_is_an_error():
+def test_missing_text_is_an_error():
     with pytest.raises(KeyError):
         built(one(), {})
 
@@ -326,10 +326,10 @@ def test_missing_blob_is_an_error():
 def test_each_pair_compared_once(monkeypatch):
     calls = matcher_calls(monkeypatch)
     other = "b" * 40
-    p = pull(reviewThreads=nodes([thread(line_comment(REV, "a", line=50)), thread(line_comment(REV, "b", line=51)),
-                                  thread(line_comment(REV, "c", line=50, oid=other))]))
-    exprs = [f"{OID}:{PATH}", f"{HEAD}:{PATH}", f"{other}:{PATH}"]
-    assert record.blob_exprs(p) == exprs
+    p = pull(threads=[thread(line_comment(REV, "a", line=50)), thread(line_comment(REV, "b", line=51)),
+                                  thread(line_comment(REV, "c", line=50, oid=other))])
+    exprs = [Version(OID, PATH), Version(HEAD, PATH), Version(other, PATH)]
+    assert record.needed_texts(p) == exprs
     new = edited((50, ["new"]))
-    text = record_view.render(built(p, dict(zip(exprs, (blob(BASE), blob(new), blob("other\n")), strict=True))))
+    text = record_view.render(built(p, dict(zip(exprs, (BASE, new, "other\n"), strict=True))))
     assert calls == [False] * 2 and text.count("    @@ -50,1 +50,1 @@") == 2

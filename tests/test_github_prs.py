@@ -1,26 +1,33 @@
 """github-prs' prs.py through main(argv): its arguments, the instance's
 parameters, the list's walk, fetch and resolve with their refusals. In-process
-(docs/adr.md, 6), with ghql's gh lookup, sign-in and `call` replaced by
-FakeGitHub, so nothing here can start a gh. The runner itself:
-test_github_prs_ghql.py; the record: test_github_prs_record*.py."""
+(docs/adr.md, 6), with rest.py's gh lookup and sign-in and wrapperlib's `run`
+replaced by FakeGitHub, so nothing here can start a gh. The calls themselves:
+test_github_prs_rest.py; the record: test_github_prs_record*.py."""
 
+import base64
+import json
 import os
+import re
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import unquote
 
 import pytest
-from wrapperlib import Refused
+import wrapperlib
 
 from conftest import IS_WIN, SCRIPTS_P, call_main, git, posix, write
 from github_prs_story import (
+    COPILOT_AGENT,
     HEAD,
     OID,
-    blob,
+    NoText,
+    Version,
+    bot,
     comment,
     line_comment,
-    nodes,
     pull,
+    record,
     record_view,
     review,
     sides,
@@ -29,8 +36,8 @@ from github_prs_story import (
 )
 
 with patch.dict(os.environ, {"WIKI_PLUGIN_SCRIPTS": SCRIPTS_P}):
-    import ghql
     import prs
+    import rest
 
 INSTANCE = {"repo": "acme/widgets", "gh_user": ["dev1", "dev2"], "team": ["dev1", "rev1", "helper[bot]"], "base": "main"}
 
@@ -47,58 +54,100 @@ def instance_text(params):
             + "state:\n  - last_checked\n  - cursor\n---\nmerged_before: words below the frontmatter\n")
 
 
-def merged(number, at, updated=None, who="dev1", title=None):
-    """A pull request as LIST answers it; `at` a day or a time."""
+def merged(number, at, updated=None, who="dev1", title=None, base="main"):
+    """A pull request as the list answers it; `at` a day or a time, None for one not merged."""
     def time(text):
         return text if "T" in text else text + "T08:00:00Z"
 
-    return {"number": number, "title": title or f"Change {number}", "mergedAt": time(at),
-            "updatedAt": time(updated or at), "author": who if isinstance(who, dict) or who is None else user(who)}
+    return {**pull().pull, "number": number, "title": title or f"Change {number}", "merged_at": at and time(at),
+            "updated_at": time(updated or at), "user": who if isinstance(who, dict) or who is None else user(who),
+            "base": {"ref": base}}
+
+
+CONSTANT = ["api", "--method", "GET", "--hostname", "github.com", "--include", "--header"]
+FLAGS_CONSTANT = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
+LISTED = {name: re.compile("repos/acme/widgets" + path) for name, path in {
+    "repository": "", "root": "/contents", "pulls": "/pulls", "pull": "/pulls/([0-9]+)",
+    "reviews": "/pulls/([0-9]+)/reviews", "line comments": "/pulls/([0-9]+)/comments",
+    "changed files": "/pulls/([0-9]+)/files", "comments": "/issues/([0-9]+)/comments",
+    "file": "/contents/([A-Za-z0-9_.~/%-]+)"}.items()}
+
+
+def replied(body, status=200, more=False):
+    """gh's exit code, output and errors for GitHub's answer, with `--include`."""
+    link = 'Link: <https://api.example.com/x?page=2>; rel="next", <https://api.example.com/x?page=9>; rel="last"\r\n' * more
+    out = f"HTTP/2.0 {status} X\nContent-Type: application/json\r\n{link}\r\n{json.dumps(body)}".encode()
+    return (0, out, b"") if status < 400 else (1, out, f"gh: {body['message']} (HTTP {status})\n".encode())
+
+
+def file_of(text):
+    """A file as GitHub's contents answer it."""
+    if text is NoText.UNREADABLE:
+        return {"type": "file", "encoding": "none", "content": ""}
+    return {"type": "file", "encoding": "base64", "content": base64.encodebytes(text.encode()).decode()}
 
 
 class FakeGitHub:
-    """Answers ghql's queries from plain values and keeps the calls."""
+    """GitHub behind gh: answers `run` from plain values and keeps the calls.
+    What isn't a GET of a listed path, or the flags' query, fails the test."""
 
     def __init__(self):
         self.pages, self.first_again = [[]], None
-        self.pulls, self.files = {}, {}
-        self.more_threads = {}  # cursor -> a page of threads
-        self.permission, self.default = "READ", "main"
-        self.fails = {}  # query -> gh's message
+        self.pulls, self.files = {}, {}  # {number: a story's Reply}, {Version: text}
+        self.threads = None  # the flags query's nodes
+        self.can_push, self.default = False, "main"
+        self.fails = {}  # {a call's name: GitHub's message, a 403}
         self.calls = []
 
-    def call(self, _gh, query, variables):
-        self.calls.append((query, variables))
-        assert (variables["o"], variables["r"]) == ("acme", "widgets")
-        if query in self.fails:
-            raise Refused(self.fails[query])
-        return {ghql.REPO: self.repo, ghql.LIST: self.list, ghql.PULL: self.pull, ghql.THREADS: self.threads,
-                ghql.BLOBS: self.blobs}[query](variables)
+    def run(self, argv, env, data=b"", timeout=None):
+        gh, *args = argv
+        assert gh == "fake-gh"
+        if args == FLAGS_CONSTANT:
+            self.calls.append(("flags", json.loads(data)["variables"]))
+            return self.flags()
+        assert args[:7] == CONSTANT and data == b"" and args[7].startswith("Accept:application/vnd.github")
+        path, fields = args[8], args[9:]
+        name, found = next((name, m) for name, form in LISTED.items() if (m := form.fullmatch(path)))
+        assert fields[::2] == ["--raw-field"] * (len(fields) // 2)
+        asked = dict(field.split("=", 1) for field in fields[1::2])
+        self.calls.append((name, asked))
+        if name in self.fails:
+            return replied({"message": self.fails[name]}, 403)
+        return self.answer(name, "".join(found.groups()), asked)
 
-    def repo(self, _):
-        return {"isPrivate": True, "viewerPermission": self.permission,
-                "defaultBranchRef": self.default and {"name": self.default}}
+    def answer(self, name, value, asked):
+        if name == "repository":
+            return replied({"private": True, "default_branch": self.default, "permissions": {"push": self.can_push}})
+        if name == "root":
+            return replied([])
+        if name == "pulls":
+            return self.list(int(asked["page"]))
+        if name == "file":
+            text = self.files.get(Version(asked["ref"], unquote(value)), NoText.GONE)
+            return replied({"message": "Not Found"}, 404) if text is NoText.GONE else replied(file_of(text))
+        reply = self.pulls.get(int(value))
+        if reply is None:
+            return replied({"message": "Not Found"}, 404)
+        if name == "pull":
+            return replied(reply.pull)
+        whole = {"reviews": reply.reviews, "line comments": reply.line_comments, "comments": reply.comments,
+                 "changed files": [{"filename": f} for f in reply.files]}[name]
+        end = int(asked["page"]) * int(asked["per_page"])
+        return replied(whole[end - int(asked["per_page"]):end], more=end < len(whole))
 
-    def list(self, v):
-        assert set(v) == {"o", "r", "b", "a"}
-        at = int(v["a"].removeprefix("page")) if v["a"] else 0
-        first_read = sum(q == ghql.LIST and not w["a"] for q, w in self.calls) == 1
-        page = self.pages[at] if at or first_read or self.first_again is None else self.first_again
-        more = at + 1 < len(self.pages)
-        return {"pullRequests": {"pageInfo": {"hasNextPage": more, "endCursor": f"page{at + 1}" if more else "end"},
-                                 "nodes": page}}
+    def list(self, page):
+        first_read = self.names().count("pulls") == 1
+        pulls = self.first_again if page == 1 and not first_read and self.first_again is not None else self.pages[page - 1]
+        return replied(pulls, more=page < len(self.pages))
 
-    def pull(self, v):
-        return {"pullRequest": self.pulls.get(v["n"])}
+    def flags(self):
+        if self.threads is None:
+            return 1, b"", b"gh: Forbidden (HTTP 403)\n"
+        body = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": self.threads}}}}}
+        return 0, json.dumps(body).encode(), b""
 
-    def threads(self, v):
-        return {"pullRequest": {"reviewThreads": self.more_threads[v["a"]]}}
-
-    def blobs(self, v):
-        return {f"b{i}": self.files.get(v[f"e{i}"]) for i in range(10)}
-
-    def sent(self, query):
-        return [v for q, v in self.calls if q == query]
+    def names(self):
+        return [name for name, _ in self.calls]
 
 
 @pytest.fixture(scope="module")
@@ -113,10 +162,10 @@ def wiki(tmp_path_factory):
 def ask(wiki, monkeypatch):
     """ask(*args, **instance parameters) -> Result; ask.github the fake."""
     github = FakeGitHub()
-    monkeypatch.setattr(ghql, "find", lambda: "fake-gh")
-    monkeypatch.setattr(ghql, "check_syntax", lambda _: None)
-    monkeypatch.setattr(ghql, "sign_in", lambda exe, users: (users[0], ghql.Gh(exe, {})))
-    monkeypatch.setattr(ghql, "call", github.call)
+    monkeypatch.setattr(rest, "find", lambda: "fake-gh")
+    monkeypatch.setattr(rest, "check_syntax", lambda _: None)
+    monkeypatch.setattr(rest, "sign_in", lambda exe, users: (users[0], rest.Gh(exe, {})))
+    monkeypatch.setattr(wrapperlib, "run", github.run)
 
     def _ask(*args, text=None, env=None, **params):
         write(wiki / "wiki/.claude/sources/instances/widgets.md", text or instance_text({**INSTANCE, **params}))
@@ -170,6 +219,7 @@ def test_refused_arguments(ask, args, said):
 
 @pytest.mark.parametrize("params, said", [
     case("repo-url", {"repo": "https://github.com/acme/widgets"}, "is not owner/name"),
+    case("repo-dots", {"repo": "../widgets"}, "is not owner/name"),
     case("repo-two", {"repo": ["acme/widgets", "acme/gears"]}, "repo takes one value"),
     case("gh-user-option", {"gh_user": ["dev1", "--web"]}, "gh_user '--web' is not a GitHub login"),
     case("team-in-one-line", {"team": "dev1, rev1"}, "team item 'dev1, rev1' is not a GitHub login"),
@@ -246,10 +296,10 @@ def test_accepted_parameters(ask, params):
 def test_check(ask):
     assert lines(ask("check")) == [
         "account: dev1",
-        "repository: acme/widgets (private), default branch main; GraphQL answers",
+        "repository: acme/widgets (private), default branch main; its files can be read",
         "base: main",
         "team: 3 logins"]
-    assert [q for q, _ in ask.github.calls] == [ghql.REPO]
+    assert ask.github.names() == ["repository", "root"]
 
 
 @pytest.mark.parametrize("args", [case("hold-out-none-" + args[0], args) for args in (
@@ -260,21 +310,26 @@ def test_none_changes_nothing(ask, args):
     assert lines(ask(*args, merged_before="none")) == lines(ask(*args))
 
 
-@pytest.mark.parametrize("permission, warned", [
-    case("check-read", "READ", False), case("check-triage", "TRIAGE", False), case("check-write", "WRITE", True),
-    case("check-maintain", "MAINTAIN", True), case("check-admin", "ADMIN", True)])
-def test_check_warns_of_a_token_that_can_push(ask, permission, warned):
-    ask.github.permission = permission
-    assert any(line.startswith("warning: ") for line in lines(ask("check"))) == warned
+@pytest.mark.parametrize("can_push", [case("check-read", False), case("check-write", True)])
+def test_check_warns_of_a_token_that_can_push(ask, can_push):
+    ask.github.can_push = can_push
+    assert any(line.startswith("warning: ") for line in lines(ask("check"))) == can_push
 
 
-@pytest.mark.parametrize("env, there", [case("check-in-cloud", {"CLAUDE_CODE_REMOTE": "true"}, True),
-                                        case("check-fails-locally", {}, False)])
-def test_check_when_graphql_is_refused(ask, env, there):
-    ask.github.fails[ghql.REPO] = "gh: Forbidden (HTTP 403)"
-    message = refusal(ask("check", env=env))
-    assert "gh: Forbidden (HTTP 403)" in message
-    assert message.startswith("not available in this session") == there
+@pytest.mark.parametrize("fails, said", [
+    case("check-no-access", "repository", "gh: Forbidden (HTTP 403)"),
+    case("check-no-contents", "root", "this account can't read the files of acme/widgets: gh: Forbidden (HTTP 403)")])
+def test_check_without_access(ask, fails, said):
+    ask.github.fails[fails] = "Forbidden"
+    assert refusal(ask("check")) == said
+
+
+@pytest.mark.parametrize("args", [case("cloud-" + args[0], args) for args in (
+    ["check"], ["list", "backfill"], ["fetch", 412], ["resolve", 412])])
+def test_nothing_runs_in_a_cloud_session(ask, args):
+    message = refusal(ask(*args, env={"CLAUDE_CODE_REMOTE": "true"}))
+    assert message == "not available in a cloud session yet: ingest this source on the user's machine."
+    assert ask.github.calls == []
 
 
 # --- list ------------------------------------------------------------------------------
@@ -305,10 +360,10 @@ def test_a_title_shows_no_login(ask):
 def test_list_filters(ask):
     ask.github.pages = [[
         merged(9, "2026-06-01T00:00:00Z"), merged(8, "2026-05-31T23:59:59Z"), merged(7, "2026-05-20", who="other1"),
-        merged(6, "2026-05-19", who={"login": "helper", "__typename": "Bot"}), merged(5, "2026-05-18", who="helper"),
+        merged(6, "2026-05-19", who=bot("helper[bot]")), merged(5, "2026-05-18", who="helper"),
         merged(4, "2026-05-17", who=None), merged(3, "2026-05-16", who="REV1")]]
     assert numbers(ask("list", "backfill")) == [3, 6, 8, 9]
-    assert numbers(ask("list", "backfill", team=["other1"])) == [7]
+    assert numbers(ask("list", "backfill", team=["other1", "helper[bot]"])) == [6, 7]
 
 
 @pytest.mark.checks("github-prs/list-cursor")
@@ -325,26 +380,46 @@ def test_an_empty_list(ask):
     assert (r.rc, r.out, r.err) == (0, b"", b"github-prs: no pull request to list.\n")
 
 
-@pytest.mark.checks("github-prs/list-base")
-def test_base(ask):
+@pytest.mark.parametrize("params, default, listed", [
+    case("list-base", {"base": "release/2"}, "main", [2]), case("list-default-base", {"base": ""}, "trunk", [3])])
+def test_base(ask, params, default, listed):
+    ask.github.default = default
+    ask.github.pages = [[merged(1, "2026-05-06"), merged(2, "2026-05-05", base="release/2"), merged(3, "2026-05-04", base="trunk")]]
+    assert numbers(ask("list", "backfill", **params)) == listed
+
+
+@pytest.mark.checks("github-prs/list-whole")
+def test_the_whole_list_is_asked_for(ask):
+    """Filtered by GitHub, one that leaves it would move the rest up a page's edge."""
+    ask.github.pages = [[merged(1, "2026-05-06")]]
     ask("list", "backfill", base="release/2")
-    assert [q for q, _ in ask.github.calls] == [ghql.LIST, ghql.LIST]
-    assert {v["b"] for v in ask.github.sent(ghql.LIST)} == {"release/2"}
+    assert ask.github.calls == [("pulls", {"state": "all", "sort": "updated", "direction": "desc", "per_page": "100", "page": "1"})] * 2
 
 
-@pytest.mark.checks("github-prs/list-default-base")
-def test_default_base(ask):
-    """Never null, which GitHub reads as every branch."""
-    ask.github.default = "trunk"
-    ask("list", "backfill", base="")
-    assert {v["b"] for v in ask.github.sent(ghql.LIST)} == {"trunk"}
-    ask.github.default = None
-    assert "has no default branch" in refusal(ask("list", "backfill", base=""))
+@pytest.mark.checks("github-prs/list-unmerged")
+def test_unmerged_ones_are_not_listed(ask):
+    ask.github.pages = [[merged(2, None, "2026-05-30"), merged(1, "2026-05-06")]]
+    assert numbers(ask("list", "backfill")) == [1]
+
+
+@pytest.mark.parametrize("args, params, count", [
+    case("bots-cursor", ["2026-05-05T08:00:00Z"], {}, 2), case("bots-backfill", ["backfill"], {}, 3),
+    case("bots-backfill-full", ["backfill"], {"backfill": "1"}, 1),
+    case("bots-listed", ["backfill"], {"team": ["dev1", "copilot-swe-agent[bot]", "lint[bot]"]}, 0)])
+def test_bots_not_on_the_team_list_are_counted(ask, args, params, count):
+    """Those merged into the base in the time listed."""
+    ask.github.pages = [[
+        merged(8, "2026-05-08", who=COPILOT_AGENT), merged(7, "2026-05-07"), merged(6, "2026-05-06", who=bot("lint[bot]")),
+        merged(5, "2026-05-05", who=bot("lint[bot]"), base="dev"), merged(4, None, "2026-05-05", who=bot("lint[bot]")),
+        merged(3, "2026-05-04", who=bot("lint[bot]")), merged(2, "2026-05-03", who="other1")]]
+    r = ask("list", *args, **params)
+    said = f"github-prs: not listed: {count} merged by bots that are not on the team list.\n" if count else ""
+    assert (r.rc, r.err.decode()) == (0, said)
 
 
 def read(ask):
-    """The pages read, by their cursors."""
-    return [v["a"] for v in ask.github.sent(ghql.LIST)]
+    """The pages read."""
+    return [int(asked["page"]) for name, asked in ask.github.calls if name == "pulls"]
 
 
 @pytest.mark.checks("github-prs/walk-cursor-stops")
@@ -353,7 +428,7 @@ def test_walk_stops_past_the_cursor(ask):
     ask.github.pages = [[merged(5, "2026-05-09"), merged(4, "2026-05-05")], [merged(3, "2026-05-05"), merged(2, "2026-05-04")],
                         [merged(1, "2026-05-03")]]
     assert numbers(ask("list", "2026-05-05T08:00:00Z")) == [3, 4, 5]
-    assert read(ask) == [None, "page1", None]
+    assert read(ask) == [1, 2, 1]
 
 
 @pytest.mark.checks("github-prs/walk-backfill-stops")
@@ -364,7 +439,7 @@ def test_walk_stops_past_the_backfill(ask):
                         [merged(4, "2026-05-08"), merged(3, "2026-05-07")], [merged(6, "2026-05-06"), merged(5, "2026-05-05")],
                         [merged(7, "2026-05-01")]]
     assert numbers(ask("list", "backfill", backfill="2")) == [3, 4]
-    assert read(ask) == [None, "page1", "page2", None]
+    assert read(ask) == [1, 2, 3, 1]
 
 
 @pytest.mark.checks("github-prs/walk-backfill-short")
@@ -373,7 +448,22 @@ def test_walk_reads_all_for_a_short_backfill(ask):
     ask.github.pages = [[merged(9, "2026-06-02", who="other1"), merged(4, "2026-05-08")], [merged(3, "2026-05-07", who="other1")],
                         [merged(2, "2026-05-06")]]
     assert numbers(ask("list", "backfill", backfill="3")) == [2, 4]
-    assert read(ask) == [None, "page1", "page2", None]
+    assert read(ask) == [1, 2, 3, 1]
+
+
+@pytest.mark.checks("github-prs/walk-unmerged-stops")
+def test_an_unmerged_one_stops_the_walk_too(ask):
+    ask.github.pages = [[merged(5, "2026-05-09"), merged(4, None, "2026-05-04")], [merged(3, "2026-05-03")]]
+    assert numbers(ask("list", "2026-05-05T08:00:00Z")) == [5]
+    assert read(ask) == [1, 1]
+
+
+@pytest.mark.checks("github-prs/walk-shifted")
+def test_one_seen_twice_is_listed_once(ask):
+    """A new one at the top moves the rest down over a page's edge."""
+    ask.github.pages = [[merged(5, "2026-05-09"), merged(4, "2026-05-08")], [merged(4, "2026-05-08"), merged(3, "2026-05-07")]]
+    ask.github.first_again = [merged(6, "2026-05-10"), merged(5, "2026-05-09")]
+    assert numbers(ask("list", "2026-05-01T00:00:00Z")) == [3, 4, 5, 6]
 
 
 @pytest.mark.checks("github-prs/walk-moved")
@@ -411,9 +501,9 @@ def test_default_backfill(ask):
 
 @pytest.mark.parametrize("node, said", [
     case("node-updated-early", merged(4, "2026-05-08", "2026-05-07"), "#4 was updated before it was merged"),
-    case("node-no-time", {**merged(4, "2026-05-08"), "mergedAt": None}, "#4 a merge or update time"),
+    case("node-no-time", {**merged(4, "2026-05-08"), "updated_at": ""}, "#4 a merge or update time"),
     case("node-other-time", merged(4, "2026-05-08T08:00:00.5Z"), "#4 a merge or update time"),
-    case("node-null", None, "leaves out a pull request"),
+    case("node-null", None, "a form this wrapper"),
 ])
 def test_a_node_the_walk_cannot_trust(ask, node, said):
     ask.github.pages = [[merged(5, "2026-05-09"), node]]
@@ -422,36 +512,36 @@ def test_a_node_the_walk_cannot_trust(ask, node, said):
 
 # --- fetch -----------------------------------------------------------------------------
 
-SECRET = {"title": "Hidden title", "author": user("stranger1")}
+SECRET = {"title": "Hidden title", "user": user("stranger1")}
 
 
 @pytest.mark.parametrize("facts, params, said", [
     case("fetch-missing", None, {}, "#412 is not a pull request of acme/widgets."),
-    case("fetch-open", {"mergedAt": None, **SECRET}, {}, "#412 is not merged."),
-    case("fetch-other-time", {"mergedAt": "yesterday", **SECRET}, {}, "GitHub gives #412 a merge time in a form this wrapper doesn't know."),
+    case("fetch-open", {"merged_at": None, **SECRET}, {}, "#412 is not merged."),
+    case("fetch-other-time", {"merged_at": "yesterday", **SECRET}, {}, "GitHub gives #412 a merge time in a form this wrapper doesn't know."),
     case("fetch-not-team", SECRET, {}, "#412 is not by a login on the team list."),
     case("fetch-left-team", {}, {"team": ["rev1"]}, "#412 is not by a login on the team list."),
-    case("fetch-no-account", {"author": None}, {}, "#412 is not by a login on the team list."),
-    case("fetch-other-base", {"baseRefName": "stranger1-dev"}, {}, "#412 was merged into another branch than base (main)."),
-    case("fetch-not-default-base", {"baseRefName": "old"}, {"base": ""}, "#412 was merged into another branch than base (main)."),
+    case("fetch-no-account", {"user": None}, {}, "#412 is not by a login on the team list."),
+    case("fetch-other-base", {"base": "stranger1-dev"}, {}, "#412 was merged into another branch than base (main)."),
+    case("fetch-not-default-base", {"base": "old"}, {"base": ""}, "#412 was merged into another branch than base (main)."),
 ])
 def test_fetch_refuses(ask, facts, params, said):
     """By a rule: no title, no account, no file text asked for."""
     write(ask.cache / "pr-412.txt", "an older record")
     ask.github.pulls = {} if facts is None else {412: pull(**facts)}
     assert refusal(ask("fetch", 412, **params)) == said
-    assert ask.github.sent(ghql.BLOBS) == []
+    assert not {"file", "reviews", "changed files"} & set(ask.github.names())
     assert not (ask.cache / "pr-412.txt").exists()
 
 
 def reviewed(*threads, **facts):
-    return pull(reviewThreads=nodes(threads), **facts)
+    return pull(threads, **facts)
 
 
 @pytest.mark.checks("github-prs/fetch-record")
 def test_fetch_prints_the_record(ask):
     ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "Limit this, @Dev1.", line=1)))}
-    ask.github.files = sides(blob("while True:\n"), blob("while early:\n"))
+    ask.github.files = sides("while True:\n", "while early:\n")
     text = "\n".join(lines(ask("fetch", 412)))
     assert text.startswith("#412 Retry the upload on a 503 (merged 2026-05-04)\n")
     assert "  [reviewer-1, team] Limit this, @author.\n" in text
@@ -459,61 +549,93 @@ def test_fetch_prints_the_record(ask):
     assert not (ask.cache / "pr-412.txt").exists()
 
 
-@pytest.mark.checks("github-prs/blobs-batches")
-def test_blobs_in_tens(ask):
-    """Six files, two sides each, one of them commented twice: 12 distinct
-    expressions in two calls, the rest of the second empty."""
-    paths = [f"core/f{n}.py" for n in range(6)]
+@pytest.mark.checks("github-prs/fetch-calls")
+def test_what_a_fetch_asks_for(ask):
+    """Three files, two sides each, one of them commented twice: six texts."""
+    paths = [f"core/f{n}.py" for n in range(3)]
     ask.github.pulls = {412: reviewed(*(thread(line_comment(user("rev1"), "x", line=1), path=p) for p in [*paths, paths[0]]))}
-    ask.github.files = {k: v for p in paths for k, v in sides(blob("a\n"), blob("b\n"), path=p).items()}
-    assert lines(ask("fetch", 412)).count("    +b") == 7
-    sent = [[v[f"e{i}"] for i in range(10)] for v in ask.github.sent(ghql.BLOBS)]
-    assert sorted(sum(sent, [])) == sorted([""] * 8 + [f"{o}:{p}" for o in (OID, HEAD) for p in paths])
-    assert sent[1][2:] == [""] * 8
+    ask.github.files = {k: v for p in paths for k, v in sides("a\n", "b\n", path=p).items()}
+    assert lines(ask("fetch", 412)).count("    +b") == 4
+    names = ask.github.names()
+    assert names[:6] == ["pull", "reviews", "line comments", "comments", "changed files", "flags"] and names[6:] == ["file"] * 6
+    assert sorted(asked["ref"] for name, asked in ask.github.calls if name == "file") == [OID] * 3 + [HEAD] * 3
 
 
-def thread_page(*names, after=None):
-    """One page of threads, one per file name, of 3 in all."""
-    return {**nodes([thread(line_comment(user("rev1"), "x", line=1), path=n) for n in names], 3),
-            "pageInfo": {"hasNextPage": bool(after), "endCursor": after}}
+@pytest.mark.checks("github-prs/fetch-said-pages")
+def test_reviews_and_comments_of_every_page(ask):
+    """250 comments in one thread and 101 general ones, all of them printed."""
+    said = [line_comment(user("rev1"), f"c{n}", line=1) for n in range(99)]
+    ask.github.pulls = {412: pull([thread(*said, path=f"{t}.py") for t in range(3)],
+                                  comments=[comment(user("rev1"), f"g{n}") for n in range(101)])}
+    r = ask("fetch", 412)
+    text = "\n".join(lines(r))
+    assert all(f"\n  [reviewer-1, team] {who}\n" in text for who in ("c98", "g0", "g99")) and text.endswith("] g100")
+    assert text.count("] c98\n") == 3 and "comments (101 of 101):" in text
 
 
-@pytest.mark.checks("github-prs/fetch-all-threads")
-def test_threads_of_every_page(ask):
-    """A later page's thread has its change too."""
-    ask.github.pulls = {412: pull(reviewThreads=thread_page("a.py", after="c1"))}
-    ask.github.more_threads = {"c1": thread_page("b.py", after="c2"), "c2": thread_page("c.py")}
-    ask.github.files = sides(blob("old\n"), blob("new\n"), path="c.py")
-    shown = lines(ask("fetch", 412))
-    assert [x for x in shown if x.startswith("thread")] == ["thread 1: a.py:1", "thread 2: b.py:1", "thread 3: c.py:1"]
-    assert "    +new" in shown
-    assert [v["a"] for v in ask.github.sent(ghql.THREADS)] == ["c1", "c2"]
+@pytest.mark.parametrize("part, what", [
+    case("fetch-many-reviews", "reviews", "reviews"), case("fetch-many-comments", "comments", "general comments")])
+def test_over_a_thousand_is_refused_by_a_rule(ask, part, what):
+    said = {"reviews": review(user("rev1"), "x"), "comments": comment(user("rev1"), "x")}[part]
+    ask.github.pulls = {412: pull(**{part: [said] * 1_001})}
+    assert refusal(ask("fetch", 412)) == f"#412 has over 1000 {what}, more than this wrapper reads."
 
 
-@pytest.mark.checks("github-prs/fetch-thread-pages-max")
-def test_thread_pages_have_a_limit(ask):
-    """What lies past it is counted, not hidden."""
-    ask.github.pulls = {412: pull(reviewThreads={**thread_page("a.py", after="c"), "totalCount": 9})}
-    ask.github.more_threads = {"c": thread_page("b.py", after="c")}
-    assert "threads (5 of 9):" in lines(ask("fetch", 412))
-    assert len(ask.github.sent(ghql.THREADS)) == ghql.THREAD_PAGES - 1
+@pytest.mark.checks("github-prs/fetch-thousand")
+def test_a_thousand_comments_are_read(ask):
+    ask.github.pulls = {412: pull(comments=[comment(user("rev1"), "x")] * 1_000)}
+    assert lines(ask("fetch", 412))[0].startswith("full record: ")
+    assert "\ncomments (1000 of 1000):\n" in (ask.cache / "pr-412.txt").read_text(encoding="utf-8")
 
 
-@pytest.mark.checks("github-prs/fetch-thread-page-fails")
-def test_a_thread_page_that_fails(ask):
-    """No record with a part of the threads."""
-    ask.github.pulls = {412: pull(reviewThreads=thread_page("a.py", after="c1"))}
-    ask.github.fails[ghql.THREADS] = "gh: rate limited"
-    assert refusal(ask("fetch", 412)) == "gh: rate limited"
+@pytest.mark.checks("github-prs/fetch-files-counted")
+def test_the_first_hundred_file_names(ask):
+    ask.github.pulls = {412: pull(files=[f"{n}.py" for n in range(130)])}
+    assert lines(ask("fetch", 412))[3].endswith(", 99.py (100 of 130)")
 
 
-@pytest.mark.checks("github-prs/blobs-missing")
-def test_a_missing_file_is_no_failure(ask):
+@pytest.mark.checks("github-prs/fetch-draft")
+def test_a_draft_is_not_shown(ask):
+    ask.github.pulls = {412: pull([thread(line_comment(user("rev1"), "draft point", review=8))],
+                                  [review(user("rev1"), "draft text", "PENDING", 8), review(user("rev2"), "Fine.", id=9)])}
+    text = "\n".join(lines(ask("fetch", 412)))
+    assert "draft" not in text and "thread" not in text and "reviews (1 of 1):" in text
+
+
+@pytest.mark.parametrize("threads, shown", [
+    case("flags", [{"isResolved": True, "isOutdated": False, "comments": {"nodes": [{"fullDatabaseId": "100"}]}}],
+         "  resolved yes; outdated no; review -"),
+    case("flags-refused", None, "  flags: unknown; review -")])
+def test_flags(ask, threads, shown):
     ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "x")))}
-    assert "  change near it: not compared (commit gone)" in lines(ask("fetch", 412))
+    ask.github.threads = threads
+    assert shown in lines(ask("fetch", 412))
 
 
-LONG = pull(comments=nodes([comment(user("rev1"), "word " * 250)] * 20))
+@pytest.mark.checks("github-prs/flags-not-asked")
+def test_no_flags_without_threads(ask):
+    ask.github.pulls = {412: pull()}
+    assert lines(ask("fetch", 412)) and "flags" not in ask.github.names()
+
+
+@pytest.mark.checks("github-prs/fetch-gone")
+def test_a_missing_file_is_no_failure(ask):
+    """As long as the repository's files can be read at all."""
+    ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "x")), thread(line_comment(user("rev1"), "y"), path="b.py"))}
+    assert lines(ask("fetch", 412)).count("  change near it: not compared (commit or file gone)") == 2
+    assert ask.github.names().count("root") == 1
+    ask.github.fails["root"] = "Forbidden"
+    assert refusal(ask("fetch", 412)) == "gh: Forbidden (HTTP 403)"
+
+
+@pytest.mark.checks("github-prs/fetch-lost-access")
+def test_lost_access_is_no_missing_pull_request(ask):
+    """A refusal by a rule would let the cursor pass it."""
+    ask.github.fails["repository"] = "Forbidden"
+    assert refusal(ask("fetch", 412)) == "gh: Forbidden (HTTP 403)"
+
+
+LONG = pull(comments=[comment(user("rev1"), "word " * 250)] * 20)
 
 
 @pytest.mark.checks("github-prs/fetch-long-record")
@@ -528,11 +650,13 @@ def test_a_long_record_goes_to_a_file(ask):
     path.unlink()
 
 
-@pytest.mark.parametrize("fails, over", [case("fetch-blobs-fail", ghql.BLOBS, {}), case("fetch-pull-fails", ghql.PULL, {}),
-                                         case("fetch-repo-fails", ghql.REPO, {"base": ""})])
+@pytest.mark.parametrize("fails, over", [
+    *(case("fetch-fails-" + name.replace(" ", "-"), name, {}) for name in (
+        "pull", "reviews", "line comments", "comments", "changed files", "file")),
+    case("fetch-fails-repository", "repository", {"base": ""})])
 def test_nothing_is_written_when_fetch_fails(ask, fails, over):
-    ask.github.pulls = {412: {**LONG, "reviewThreads": nodes([thread(line_comment(user("rev1"), "x"))])}}
-    ask.github.fails[fails] = "gh: Resource not accessible (HTTP 403)"
+    ask.github.pulls = {412: pull([thread(line_comment(user("rev1"), "x"))], comments=LONG.comments)}
+    ask.github.fails[fails] = "Resource not accessible"
     assert refusal(ask("fetch", 412, **over)) == "gh: Resource not accessible (HTTP 403)"
     assert not (ask.cache / "pr-412.txt").exists()
 
@@ -559,7 +683,7 @@ def test_a_record_that_cannot_be_saved(ask, monkeypatch):
     """Something put in its place since the old one went is not written to."""
     ask.github.pulls = {412: LONG}
     path = ask.cache / "pr-412.txt"
-    monkeypatch.setattr(ghql, "sign_in", lambda *_: write(path, "someone's") and ("dev1", ghql.Gh("fake-gh", {})))
+    monkeypatch.setattr(rest, "sign_in", lambda *_: write(path, "someone's") and ("dev1", rest.Gh("fake-gh", {})))
     assert "cannot write " in refusal(ask("fetch", 412))
     assert path.read_text(encoding="utf-8") == "someone's"
     path.unlink()
@@ -583,38 +707,38 @@ def test_a_link_in_the_records_place(ask, tmp_path):
 
 # --- a reply of another form ------------------------------------------------------------
 
-THREAD = thread(line_comment(user("rev1"), "x"))
+FORM = "GitHub's reply has a form this wrapper doesn't know."
 
 
 @pytest.mark.parametrize("facts", [
-    case("form-title", {"title": None}), case("form-title-type", {"title": 7}), case("form-merged", {"mergedAt": 7}),
-    case("form-author", {"author": "dev1"}), case("form-login", {"author": {"login": None}}),
-    case("form-head", {"headRefOid": None}), case("form-connection", {"reviews": []}),
-    case("form-count", {"comments": {"nodes": []}}), case("form-node", {"files": nodes(["a.py"])}),
-    case("form-thread-path", {"reviewThreads": nodes([{**THREAD, "path": None}])}),
-    case("form-thread-comments", {"reviewThreads": nodes([{**THREAD, "comments": None}])}),
-    case("form-line", {"reviewThreads": nodes([thread(line_comment(user("rev1"), "x", line="1"))])}),
-    case("form-commit", {"reviewThreads": nodes([thread(line_comment(user("rev1"), "x", oid=5))])}),
+    case("form-title", {"title": None}), case("form-title-type", {"title": 7}), case("form-merged", {"merged_at": 7}),
+    case("form-author", {"user": "dev1"}), case("form-login", {"user": {"login": None, "id": 1, "type": "User"}}),
+    case("form-head", {"head": {"ref": "x", "sha": None}}), case("form-count", {"changed_files": None}),
+    case("form-reviews", {"reviews": ["x"]}), case("form-review-state", {"reviews": [review(user("rev1"), state=None)]}),
+    case("form-comment", {"comments": [{"user": None}]}), case("form-file", {"files": [None]}),
+    case("form-thread-path", {"threads": [thread(line_comment(user("rev1"), "x"), path=None)]}),
+    case("form-line", {"threads": [thread(line_comment(user("rev1"), "x", line="1"))]}),
+    case("form-commit", {"threads": [thread(line_comment(user("rev1"), "x", oid=5))]}),
+    case("form-commit-text", {"threads": [thread(line_comment(user("rev1"), "x", oid="main"))]}),
 ])
 def test_a_pull_request_of_another_form(ask, facts):
     ask.github.pulls = {412: pull(**facts)}
-    assert refusal(ask("fetch", 412)) == "GitHub's reply has a form this wrapper doesn't know."
+    assert refusal(ask("fetch", 412)) == FORM
 
 
-@pytest.mark.parametrize("name", [case("form-lacks-" + n.lower(), n) for n in ("mergedAt", "author", "baseRefName", "reviews")])
+@pytest.mark.parametrize("name", [case("form-lacks-" + n.replace("_", "-"), n) for n in ("merged_at", "user", "base", "changed_files")])
 def test_a_missing_field_is_not_null(ask, name):
-    """Without mergedAt a pull request would pass for one not merged."""
-    ask.github.pulls = {412: {k: v for k, v in pull().items() if k != name}}
-    assert refusal(ask("fetch", 412)) == "GitHub's reply has a form this wrapper doesn't know."
+    """Without merged_at a pull request would pass for one not merged."""
+    reply = pull()
+    ask.github.pulls = {412: record.Reply({k: v for k, v in reply.pull.items() if k != name})}
+    assert refusal(ask("fetch", 412)) == FORM
 
 
 @pytest.mark.checks("github-prs/form-nulls")
 def test_every_null_github_allows(ask):
-    """A null connection, node or author is no failure."""
-    ask.github.pulls = {412: pull(
-        body=None, headRefName=None, closingIssuesReferences=None, files=None, reviews=nodes([None]),
-        comments=nodes([comment(None, None)]),
-        reviewThreads=nodes([None, thread(line_comment(None, None, line=None, oid=None, state=None), diffSide=None)]))}
+    """A null text, account, line, commit or review is no failure."""
+    ask.github.pulls = {412: pull([thread(line_comment(None, None, line=None, oid=None), side=None)], [review(None, None)],
+                                  [comment(None, None)], body=None)}
     assert lines(ask("fetch", 412))
 
 
@@ -626,14 +750,14 @@ def test_resolve(ask):
     ask.github.pulls = {412: reviewed(thread(line_comment(user("rev2"), "x")), title='Say "no" to C:\\ @rev2\n')}
     assert lines(ask("resolve", 412)) == [
         r'"GitHub PR widgets: #412 Say \"no\" to C:\\ @other\\u000a (merged 2026-05-04)"']
-    assert [q for q, _ in ask.github.calls] == [ghql.PULL]
+    assert ask.github.names() == ["pull", "reviews", "line comments", "comments"]
 
 
 @pytest.mark.checks("github-prs/one-title")
 def test_one_title(ask):
     """list, fetch and resolve print the same, whoever took part."""
     title, shown = "@late6 for @rev1, @dev1 and @nobody", "@other for @team-member, @author and @other"
-    ask.github.pulls = {412: pull(title=title, reviews=nodes([review(user("late6"), "x"), review(user("rev1"), "y")]))}
+    ask.github.pulls = {412: pull(title=title, reviews=[review(user("late6"), "x"), review(user("rev1"), "y")])}
     ask.github.pages = [[merged(412, "2026-05-04", title=title)]]
     assert lines(ask("list", "backfill"))[0].endswith(f"Z {shown}")
     for op in ("fetch", "resolve"):
@@ -648,7 +772,7 @@ def test_resolve_after_the_author_left(ask):
 
 @pytest.mark.parametrize("facts, said", [
     case("resolve-missing", None, "#412 is not a pull request of acme/widgets."),
-    case("resolve-open", {"mergedAt": None, **SECRET}, "#412 is not merged."),
+    case("resolve-open", {"merged_at": None, **SECRET}, "#412 is not merged."),
 ])
 def test_resolve_refuses(ask, facts, said):
     ask.github.pulls = {} if facts is None else {412: pull(**facts)}
@@ -664,7 +788,7 @@ def test_resolve_refuses(ask, facts, said):
     case("stop-backfill-same", "backfill", "2026-05-09T08:00:00Z", False),
 ])
 def test_reaches_back(what, updated, stops):
-    source = SimpleNamespace(team=["dev1"], backfill=1)
-    newest = ghql.Merged(5, "x", "2026-05-09T08:00:00Z", "2026-05-09T09:00:00Z", user("dev1"))
-    last = ghql.Merged(4, "x", "2026-05-01T08:00:00Z", updated, user("dev1"))
+    source = SimpleNamespace(team=["dev1"], backfill=1, base="main")
+    newest = rest.Listed(5, "2026-05-09T08:00:00Z", "2026-05-09T09:00:00Z", "main", {"user": user("dev1")})
+    last = rest.Listed(4, "2026-05-01T08:00:00Z", updated, "main", {"user": user("dev1")})
     assert prs._reaches_back(source, [newest, last], what) == stops

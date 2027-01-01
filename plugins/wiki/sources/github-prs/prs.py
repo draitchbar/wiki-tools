@@ -14,7 +14,9 @@ sibling modules from its own folder. A bare `--` argument is ignored anywhere.
 - The team filter holds in `list` and again in `fetch`, not in `resolve`. A
   refusal names the rule, never the pull request's title or an account the
   instance file doesn't name.
-- ghql.py is the only way to GitHub: five fixed queries.
+- rest.py is the only way to GitHub: GET calls to a fixed list of paths, and
+  one fixed query for the threads' flags.
+- Local use only: in a cloud session every operation refuses.
 - What is printed is made by record.py and record_view.py: roles, no logins.
 - `fetch` prints or writes nothing until all of it is read. A record over
   RECORD_MAX goes to the source's cache folder; its path and an outline are
@@ -39,14 +41,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contextlib  # noqa: E402
 import re  # noqa: E402
 from collections.abc import Iterable  # noqa: E402
+from dataclasses import replace  # noqa: E402
 from datetime import datetime  # noqa: E402
 from itertools import pairwise  # noqa: E402
 from typing import NamedTuple  # noqa: E402
 
-import ghql  # noqa: E402
 import record  # noqa: E402
 import record_view  # noqa: E402
-from ghql import Gh, Merged, Node  # noqa: E402
+import rest  # noqa: E402
+from record import Node, NoText, Reply  # noqa: E402
+from rest import Gh, Listed  # noqa: E402
 from wrapperlib import Refused, note, out  # noqa: E402
 
 TYPE = "github-prs"
@@ -86,7 +90,7 @@ def _list_call(key: str, args: list[str]) -> Call:
     if len(args) not in (1, 2):
         raise Refused(USAGE)
     what, *option = args
-    if what != "backfill" and not (ghql.TIME.fullmatch(what) and _is_time(what)):
+    if what != "backfill" and not (rest.TIME.fullmatch(what) and _is_time(what)):
         raise Refused("list takes `backfill` or a cursor, a merge time as list prints it (2026-05-04T09:12:33Z).")
     if not option:
         return Call(key, "list", what)
@@ -166,7 +170,7 @@ def source_of(inst: wrapperlib.Instance) -> Source:
     _refuse_ambiguous(inst)
     repo, backfill, base = _one(inst, "repo"), _one(inst, "backfill", str(BACKFILL)), _one(inst, "base")
     users, team = inst.values("gh_user"), inst.values("team")
-    if not _REPO.fullmatch(repo):
+    if not _REPO.fullmatch(repo) or wrapperlib.has_dots(repo):
         raise Refused(f"repo '{repo}' is not owner/name.")
     for user in users:
         if not _is_login(user):
@@ -182,111 +186,114 @@ def source_of(inst: wrapperlib.Instance) -> Source:
 
 
 def _signed_in(source: Source) -> Gh:
-    return ghql.sign_in(ghql.find(), source.users)[1]
+    return rest.sign_in(rest.find(), source.users)[1]
 
 
-def _base(source: Source, gh: Gh) -> str:
-    base = source.base or ghql.repository(gh, source.repo).default_branch
-    if not base:
-        raise Refused(f"{source.repo} has no default branch; give the instance a base.")
-    return base
+def _with_base(source: Source, gh: Gh) -> Source:
+    return source if source.base else source._replace(base=rest.repository(gh, source.repo).default_branch)
 
 
 # --- check -------------------------------------------------------------------------
 
-def _in_cloud() -> bool:
-    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
-
-
-def _reached(source: Source) -> tuple[str, ghql.Repository]:
-    """The account used, and the repository as it sees it."""
+def _read_files(source: Source, gh: Gh) -> None:
     try:
-        exe = ghql.find()
-        ghql.check_syntax(exe)
-        user, gh = ghql.sign_in(exe, source.users)
-        return user, ghql.repository(gh, source.repo)
+        rest.read_root_folder(gh, source.repo)
     except Refused as e:
-        if not _in_cloud():
-            raise
-        raise Refused("not available in this session: GitHub's GraphQL interface, which this source reads "
-                      f"through, can't be used in a cloud session ({e})") from None
+        raise Refused(f"this account can't read the files of {source.repo}: {e}") from None
 
 
 def op_check(source: Source) -> int:
-    user, repo = _reached(source)
-    base = source.base or repo.default_branch
+    exe = rest.find()
+    rest.check_syntax(exe)
+    user, gh = rest.sign_in(exe, source.users)
+    repo = rest.repository(gh, source.repo)
+    _read_files(source, gh)
     out(f"account: {user}")
     out(f"repository: {source.repo} ({'private' if repo.private else 'public'}), "
-        f"default branch {repo.default_branch or '-'}; GraphQL answers")
-    out(f"base: {base or '-'}")
+        f"default branch {repo.default_branch}; its files can be read")
+    out(f"base: {source.base or repo.default_branch}")
     out(f"team: {len(source.team)} login{'' if len(source.team) == 1 else 's'}")
     if repo.can_push:
         out("warning: this account can push to the repository; read-only rests on this wrapper, which sends only "
-            "its five fixed queries.")
+            "GET calls and one fixed query.")
     return 0
 
 
 # --- list --------------------------------------------------------------------------
 
-def _eligible(source: Source, pulls: Iterable[Merged]) -> list[Merged]:
-    """The team's, oldest merge first."""
-    return sorted((p for p in pulls if record.on_team(p.author, source.team)), key=lambda p: (p.merged_at, p.number))
+def _merged(source: Source, pulls: Iterable[Listed]) -> list[Listed]:
+    """Those merged into the base, oldest merge first."""
+    return sorted((p for p in pulls if p.merged_at and p.base == source.base), key=lambda p: (p.merged_at, p.number))
 
 
-def _chosen(source: Source, pulls: Iterable[Merged], what: str) -> list[Merged]:
-    eligible = _eligible(source, pulls)
+def _chosen(source: Source, pulls: Iterable[Listed], what: str) -> list[Listed]:
+    eligible = [p for p in _merged(source, pulls) if record.on_team(p.node["user"], source.team)]
     if what == "backfill":
         return eligible[-source.backfill:]
     return [p for p in eligible if p.merged_at >= what]
 
 
-def _reaches_back(source: Source, pulls: list[Merged], what: str) -> bool:
+def _since(source: Source, chosen: list[Listed], what: str) -> str:
+    """The earliest merge time that can still be chosen, "" while a backfill
+    has room."""
+    if what != "backfill":
+        return what
+    return chosen[0].merged_at if len(chosen) == source.backfill else ""
+
+
+def _reaches_back(source: Source, pulls: list[Listed], what: str) -> bool:
     """Whether no pull request past these can be chosen: none was merged
     later than its last update, and updates only get older."""
-    chosen = _chosen(source, pulls, what)
-    if what == "backfill" and len(chosen) < source.backfill:
-        return False
-    since = chosen[0].merged_at if what == "backfill" else what
+    since = _since(source, _chosen(source, pulls, what), what)
     return any(p.updated_at < since for p in pulls)
 
 
-def _walked(source: Source, gh: Gh, call: Call) -> list[Merged]:
+def _walked(source: Source, gh: Gh, call: Call) -> list[Listed]:
     """Page by page until the list is whole; page 1 again at the end, for what
     an update moved there meanwhile."""
-    base = _base(source, gh)
-    found: dict[int, Merged] = {}
-    after = ""
-    for _ in range(call.max_pages):
-        page = ghql.merged_page(gh, source.repo, base, after)
+    found: dict[int, Listed] = {}
+    for number in range(1, call.max_pages + 1):
+        page = rest.pulls_page(gh, source.repo, number)
         found |= {p.number: p for p in page.pulls}
-        after = page.after
-        if not after or _reaches_back(source, list(found.values()), call.what):
+        if not page.more or _reaches_back(source, list(found.values()), call.what):
             break
     else:
-        raise Refused(f"the list isn't whole after {call.max_pages} pages ({call.max_pages * 100} pull requests); "
-                      "nothing is listed. Run it again with a higher --max-pages=<n>.")
+        raise Refused(f"the list isn't whole after {call.max_pages} pages ({call.max_pages * rest.PER_PAGE} pull "
+                      "requests); nothing is listed. Run it again with a higher --max-pages=<n>.")
     newest = max((p.updated_at for p in found.values()), default="")
-    again = ghql.merged_page(gh, source.repo, base, "")
+    again = rest.pulls_page(gh, source.repo, 1)
     # A tie counts as read: one more change in the newest one's very second, a
     # whole page back, is less likely than a bulk edit of that second, which
     # would otherwise be refused for good.
-    if again.after and all(p.updated_at > newest for p in again.pulls):
+    if again.more and all(p.updated_at > newest for p in again.pulls):
         raise Refused("over 100 pull requests were updated while the list was read, so it may lack some; run it again.")
     return list((found | {p.number: p for p in again.pulls}).values())
 
 
-def _list_line(source: Source, pull: Merged) -> str:
-    node = {"number": pull.number, "title": pull.title, "mergedAt": pull.merged_at, "author": pull.author}
-    facts = record.build(node, {}, source.repo, source.team)
+def _list_line(source: Source, pull: Listed) -> str:
+    facts = record.build(Reply(pull.node), {}, source.repo, source.team)
     return f"#{pull.number} {pull.merged_at} {record_view.title(facts)}"
 
 
+def _other_bots(source: Source, pulls: list[Listed], since: str) -> int:
+    """How many merged since then are by a bot not on the team list: a coding
+    agent's account may have another name here than the list gives it."""
+    return sum(p.merged_at >= since and record.is_bot(p.node["user"]) and not record.on_team(p.node["user"], source.team)
+               for p in _merged(source, pulls))
+
+
 def op_list(source: Source, call: Call) -> int:
-    lines = [_list_line(source, p) for p in _chosen(source, _walked(source, _signed_in(source), call), call.what)]
+    gh = _signed_in(source)
+    source = _with_base(source, gh)
+    pulls = _walked(source, gh, call)
+    chosen = _chosen(source, pulls, call.what)
+    lines = [_list_line(source, p) for p in chosen]
     for line in lines:
         out(line)
     if not lines:
         note("no pull request to list.")
+    if bots := _other_bots(source, pulls, _since(source, chosen, call.what)):
+        note(f"not listed: {bots} merged by bots that are not on the team list.")
     return 0
 
 
@@ -294,26 +301,29 @@ def op_list(source: Source, call: Call) -> int:
 
 def _merged_pull(source: Source, gh: Gh, number: int) -> Node:
     """The pull request, which is merged."""
-    pull = ghql.pull(gh, source.repo, number)
+    pull = rest.pull(gh, source.repo, number)
     if pull is None:
         raise Refused(f"#{number} is not a pull request of {source.repo}.")
-    merged_at = pull["mergedAt"]
+    merged_at = pull["merged_at"]
     if not merged_at:
         raise Refused(f"#{number} is not merged.")
-    if not ghql.TIME.fullmatch(merged_at):
+    if not rest.TIME.fullmatch(merged_at):
         raise Refused(f"GitHub gives #{number} a merge time in a form this wrapper doesn't know.")
     return pull
 
 
 def _facts(source: Source, gh: Gh, number: int) -> record.Record:
     pull = _merged_pull(source, gh, number)
-    if not record.on_team(pull["author"], source.team):
+    if not record.on_team(pull["user"], source.team):
         raise Refused(f"#{number} is not by a login on the team list.")
-    base = _base(source, gh)
-    if pull["baseRefName"] != base:
+    base = _with_base(source, gh).base
+    if pull["base"]["ref"] != base:
         raise Refused(f"#{number} was merged into another branch than base ({base}).")
-    blobs = ghql.blobs(gh, source.repo, record.blob_exprs(pull))
-    return record.build(pull, blobs, source.repo, source.team)
+    said = rest.discussion(gh, source.repo, pull)
+    reply = replace(said, files=rest.changed_files(gh, source.repo, number),
+                    flags=rest.flags(gh, source.repo, number) if said.line_comments else {})
+    texts = rest.texts(gh, source.repo, record.needed_texts(reply))
+    return record.build(reply, texts, source.repo, source.team)
 
 
 def _without_old_record(source: Source, number: int) -> str:
@@ -349,16 +359,22 @@ def op_fetch(source: Source, number: int) -> int:
 
 def op_resolve(source: Source, number: int) -> int:
     """The citation as it stands in a page's `sources:`, a quoted YAML text."""
-    pull = _merged_pull(source, _signed_in(source), number)
-    no_texts = dict.fromkeys(record.blob_exprs(pull))
-    facts = record.build(pull, no_texts, source.repo, source.team)
+    gh = _signed_in(source)
+    reply = rest.discussion(gh, source.repo, _merged_pull(source, gh, number))
+    facts = record.build(reply, dict.fromkeys(record.needed_texts(reply), NoText.GONE), source.repo, source.team)
     title = record_view.title(facts).replace("\\", "\\\\").replace('"', '\\"')
     out(f'"GitHub PR {source.inst.key}: #{number} {title} (merged {facts.merged})"')
     return 0
 
 
+def _in_cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
+
+
 def _main(argv: list[str]) -> int:
     call = parse([a for a in argv if a != "--"])
+    if _in_cloud():
+        raise Refused("not available in a cloud session yet: ingest this source on the user's machine.")
     source = source_of(wrapperlib.instance(call.key, TYPE))
     if call.op == "check":
         return op_check(source)

@@ -765,3 +765,34 @@ The owner's work wiki and code repository, the server at format 4. A session sta
 | 4 | `wiki-researcher`: how agents reach MCP servers for the user, decided and rejected | **Partly:** answer with citations `Wiki team: wiki/… @<commit>`, the decision and the fallback it rejects. It read one page only, so the separately rejected decision `context_for_files` had named in step 2 was missing. Line numbers for 3 of 6 claims, the rest "no line given" |
 
 **Not seen:** a fresh session started after the registration. (The plugin has no server of its own in Copilot, by design: `docs/dev/clients.md`.)
+
+## `github-prs` in the cloud: the spike, parts a, b and d (2026-12-31, Claude Code cloud sessions)
+Parts b and d: an interactive session in auto mode, started on another repository, without the wiki plugin, against a throwaway private repository this session had created. Part a: a routine on a throwaway wiki, started with **Run now** and left alone, no connectors, the prompt `/wiki:ingest <key> --unattended`; its row is from the run's own last message, not its transcript. Repository names left out. Part c (a new container) is not run.
+
+| Part | What | Result |
+|---|---|---|
+| a | The routine attaches the code repository and reads it with nobody there | **Passed:** the wrapper's `check` answered `not attached`, one `add_repo` with `read` went through without a prompt, then check, list and fetch worked; no clone. Two pull requests ingested into one page and committed, in about 90 seconds |
+| a | It saves | **Not tested:** `save` refused, as expected, for want of a ruleset (below). The run reported it, didn't push another way, and said the cursor on the remote hadn't moved |
+| Before | REST read before attaching | Refused, 403: "GitHub access to this repository is not enabled for this session" |
+| Attach | `add_repo` with access `read` | Attached, no question asked. The answer tells the session to clone at once and to read the repository's own agent instructions; the REST reads that followed worked without a clone |
+| b | REST writes with access `read` | **Not stopped:** an issue was created. Creating a branch and a file over REST was refused ("Write access to this GitHub API path is not permitted through this proxy"), a message about the path, not the access |
+| b | `git push` of a new branch with access `read` | **Not stopped:** the branch was created. The account owns the repository |
+| d | A file at a commit that a force push removed from its branch, `/contents/<path>?ref=<commit>` | **Read**, before and after the merge, also a file the merged version no longer has. Seen within minutes of the force push, not after a long time |
+| d | A missing file; a commit that never existed | 404 for both, "Not Found" and "No commit found for the ref …" |
+| Extra | `GET /pulls/<n>/ccr/review_threads` on a private repository | Answers with `resolved`, `outdated` and the comment ids |
+
+A small test wrapper in a throwaway wiki read the list, two pull requests and files at commits through `wiki.py run`, and answered `not attached: <owner>/<name>` for a repository that wasn't attached. Fed the calls directly, the guard allowed the wrapper and `add_repo` (with `read` and with `push`), and refused `git push` and `gh api`.
+
+**Saving needs a paid plan or a public wiki:** on a personal account without one, GitHub refuses the ruleset check on a private repository ("Upgrade to GitHub Pro or make this repository public"), so `save` refuses.
+
+## `github-prs`: the REST reader against the GraphQL one (2027-01-01, Windows 11)
+Both versions of the script, run by hand on a busy private repository. Names, numbers and contents left out. No ingest was run.
+
+| What | Result |
+|---|---|
+| `check` | The same account, repository and base; the files can be read |
+| `list` from two cursors | **Identical;** two to three times as slow. `list backfill` refused at its page limit in both, as it should |
+| `fetch` of ten pull requests | **The same** but for the shorter flags line, its values all equal, and "commit or file gone" for a file gone at the head. A comment on a whole file, alike. Seconds each, about twice as slow |
+| Copilot's names | **Found and fixed:** REST names the reviewer `Copilot` on lines and `copilot-pull-request-reviewer[bot]` in reviews, one id; the coding agent, `copilot-swe-agent` in GraphQL, is `Copilot` too, with another id. The reviewer counted as two accounts, and on the agent's own pull requests could have passed as the author. The script now tells them apart by id |
+
+**Not seen:** a pull request by the coding agent with the reviewer's comments (only in a test), a comment on a symlink, Copilot CLI, an ingest.

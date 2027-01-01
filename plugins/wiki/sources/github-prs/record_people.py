@@ -20,6 +20,10 @@ from functools import reduce
 from typing import Any, NamedTuple
 
 AUTHOR, REVIEWER, OTHER, TEAM_MEMBER = "author", "reviewer", "other", "team-member"
+GHOST = "ghost"
+# REST names both of Copilot's accounts `Copilot`, the reviewer only on lines;
+# by these ids each keeps the one name it has elsewhere.
+_COPILOT = {175728472: "copilot-pull-request-reviewer[bot]", 198982749: "copilot-swe-agent[bot]"}
 
 _LETTER = r"[^\W\d_]"
 _COMMON_TLD = rf"(?:com|org|net|io|dev|example|invalid|test)(?!{_LETTER})"
@@ -68,15 +72,20 @@ def named(login: str, bot: bool) -> Account:
 
 
 def account(author: Mapping[str, Any] | None) -> Account | None:
-    """None: a deleted account."""
-    if not author or not author.get("login"):
+    """None: a deleted account, which GitHub also names `ghost`."""
+    if not author or author["login"].casefold() == GHOST:
         return None
-    return named(author["login"], author.get("__typename") == "Bot")
+    return named(_COPILOT.get(author["id"], author["login"]), author["type"] == "Bot")
+
+
+def is_bot(author: Mapping[str, Any] | None) -> bool:
+    who = account(author)
+    return who is not None and who.bot
 
 
 def on_team(author: Mapping[str, Any] | None, team: Iterable[str]) -> bool:
     """Whether a pull request's or comment's `author` is in the team list,
-    where a bot is `name[bot]` (GitHub leaves the ending out of a login)."""
+    where a bot is `name[bot]` (GitHub leaves the ending out of some logins)."""
     return account(author) in {named(t, bot=False) for t in team}
 
 
@@ -89,12 +98,8 @@ class People:
     def label(self, author: Mapping[str, Any] | None) -> str:
         who = account(author)
         if who is None:
-            return "ghost"
+            return GHOST
         return ", ".join([self.roles[who], *["bot"] * who.bot, *["team"] * (who in self.team)])
-
-    def resolver(self, by: Mapping[str, Any] | None) -> str:
-        who = account(by)
-        return re.sub(r"-[0-9]+$", "", self.roles.get(who, OTHER)) if who else "unknown"
 
     def _role(self, m: re.Match[str]) -> str:
         """What stands for the address, link, mention or branch folder found."""
