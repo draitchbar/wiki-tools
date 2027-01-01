@@ -6,12 +6,14 @@ with the case's arguments and stdin; a few start the script as its callers do.
 gh is a fake that prints a file a pull request, in the form of its @tsv."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
 
 from conftest import TESTS, posix, write
 
+RUBRIC = TESTS.parent / "docs" / "dev" / "review-rubric.md"
 SCRIPT = posix(TESTS.parent / "scripts" / "review-record.sh")
 HEAD = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
 BATCH = """
@@ -113,6 +115,8 @@ REFUSED = {
     "other-head": (record(head="ffffff0"), [f"the record is for commit ffffff0, not {HEAD}"]),
     "yes-without-finding": (record("B1,T1,H2"), [unheld("B1"), unheld("H2")]),
     "yes-with-fixed-finding": (record("H2", "F1:H2:fixed:a"), [unheld("H2")]),
+    "yes-with-withdrawn-finding": (record("H2", "F1:H2:withdrawn:a"), [unheld("H2")]),
+    "longer-head": (record(head=HEAD[:-1] + "ee"), [bad("head")]),
     "guide-differs": (health_row("🟢 better") + record(guide=GUIDE), [other_row("same")]),
     "older-guide-agrees": (health_row("⚪ same") + health_row("🟢 better") + record(guide=GUIDE), [other_row("same")]),
     "no-guide": (record(guide=GUIDE), [NO_ROW]),
@@ -148,6 +152,20 @@ def test_check_from_a_pipe(run):
     assert (r.rc, r.out, r.err) == (0, b"verdict=clear health=better\n", b"")
 
 
+def test_rubric_and_script_agree(run):
+    """The rubric asks each question the script knows, once, and its examples,
+    a CI record with the guide's health row and a local one, pass."""
+    rubric = RUBRIC.read_text(encoding="utf-8")
+    known = re.search(r"^ids='(.*)'$", Path(SCRIPT).read_text(encoding="utf-8"), re.M)
+    assert known
+    assert re.findall(r"^\| ([A-Z]\d+) \|", rubric, re.M) == known[1].split()
+    row, = re.findall(r"^\| \*\*Code base health\*\* .*$", rubric, re.M)
+    ci, local = re.findall(r"^<!-- review-record .*$", rubric, re.M)
+    r = run(["bash", "-c", 'bash "$1" check 1a2b3c4 <<< "$2"; bash "$1" check 0f9e8d7 <<< "$3"', "rubric",
+             SCRIPT, f"{row}\n{ci}", local])
+    assert (r.rc, r.out, r.err) == (0, b"verdict=findings health=same\n" * 2, b"")
+
+
 def test_usage(run):
     calls = ["", "check", "check HEAD", f"check {HEAD} x", "table", "table 1 x", "list 1"]
     r = run(["bash", "-c", 'for args in "${@:2}"; do bash "$1" $args </dev/null; echo $?; done', "usage", SCRIPT, *calls])
@@ -181,6 +199,12 @@ TABLE = {
     "6": (TWO_OPEN + comment("Again.\r\n" + record() + "\r\n"), "clear | same | - | - | 0 | 0 | 0 | 0 | 0"),
     "7": (comment("text\n<!-- review-answers -->\n- F1 declined: no", "alice", "OWNER") + TWO_OPEN,
           "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
+    "10": (TWO_OPEN + answers("- F1 declined: no", association="COLLABORATOR").replace(r"-->\n", r"-->\r\n"),
+           "findings | worse | one-source | low | 2 | 1 | 0 | 0 | 1"),
+    "11": (TWO_OPEN + answers("F1 declined: no", "* F1 declined: no", "- B1 declined: no", "- F2x declined: no"),
+           "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
+    "12": (TWO_OPEN + comment("<!-- review-answers -->\n" + record()),
+           "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
     "8": ("", "- | - | - | - | - | - | - | - | -"),
     "9": (comment(record(findings="F1:T1:open:$(id)")), "- | - | - | - | - | - | - | - | -"),
 }

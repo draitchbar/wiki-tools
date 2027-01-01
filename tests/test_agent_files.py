@@ -243,36 +243,6 @@ def test_review_steps_look_for_what_the_prompts_write():
     assert {t for t in texts if t not in prompts} == set()
 
 
-RUBRIC_IDS = ["B1", "B2", "B3", "B4", "T1", "T2", "T3", "S1", "S2", "S3", "S4", "S5", "D1", "D2", "D3", "D4",
-              "H1", "H2", "H3", "H4", "H5", "G1"]
-RECORD = re.compile(
-    r"<!-- review-record v=1 head=[0-9a-f]{7,40} rubric=[0-9a-f]{7,40} yes=(?P<yes>none|[A-Z]\d(?:,[A-Z]\d)*)"
-    r"(?P<impact> blast=(?:none|contributors|one-source|all-wikis|guard|irreversible) risk=(?:low|medium|high))?"
-    r" findings=(?P<findings>none|[^ ,]+(?:,[^ ,]+)*) -->")
-FINDING = re.compile(r"(?P<number>[FL]\d+):(?P<id>[A-Z]\d):(?:open|fixed|filed|declined|withdrawn):[A-Za-z0-9._/@+-]+")
-
-
-@pytest.mark.checks("agents/rubric-ids", "agents/rubric-record-examples")
-def test_rubric_ids_and_record_examples():
-    """The review rubric asks each question once, and its example record lines,
-    one for CI and one for a local run, have the form a judge must copy."""
-    rubric = (REPO / "docs" / "dev" / "review-rubric.md").read_text(encoding="utf-8")
-    assert re.findall(r"^\| ([A-Z]\d+) \|", rubric, re.M) == RUBRIC_IDS
-
-    lines = re.findall(r"^<!-- review-record .*$", rubric, re.M)
-    ci, local = (RECORD.fullmatch(line) for line in lines)
-    assert ci and local, lines
-    assert ci["impact"] and not local["impact"]
-    for record, prefix in ((ci, "F"), (local, "L")):
-        findings = [FINDING.fullmatch(f) for f in record["findings"].split(",")]
-        assert all(findings), record[0]
-        numbers = [f["number"] for f in findings if f]
-        assert all(n.startswith(prefix) for n in numbers) and len(set(numbers)) == len(numbers)
-        yes = record["yes"].split(",")
-        assert len(set(yes)) == len(yes)
-        assert {f["id"] for f in findings if f} <= set(yes) <= set(RUBRIC_IDS)
-
-
 # A model family or a model's id, as a word: the skills pick a tier, not a
 # model (docs/dev/agent-pr-flow.md, "Models"). `GEMINI.md`, the file, isn't one.
 MODEL_NAME = re.compile(r"\b(fable|opus|sonnet|haiku|gpt-?\d[\w.-]*|o\d-\w+|gemini(?!\.md)[\w.-]*)\b", re.IGNORECASE)

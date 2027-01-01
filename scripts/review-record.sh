@@ -15,7 +15,7 @@
 # It may run as `bash <(git show ...)`, so it looks for nothing beside itself.
 
 LC_ALL=C # a-z means those 26 letters, and emojis are plain bytes
-set -uf
+set -u
 
 ids=' B1 B2 B3 B4 T1 T2 T3 S1 S2 S3 S4 S5 D1 D2 D3 D4 H1 H2 H3 H4 H5 G1 '
 blasts=' none contributors one-source all-wikis guard irreversible '
@@ -31,7 +31,7 @@ problem() { problems+=("$1"); }
 
 print_problems() { printf "review-record: $1%s\n" "${problems[@]}" >&2; }
 
-among() { [[ $2 != *' '* && $1 == *" $2 "* ]]; }
+among() { [[ $1 == *" $2 "* ]]; }
 
 is_sha() { [[ $1 =~ ^[0-9a-f]{7,40}$ ]]; }
 
@@ -220,9 +220,11 @@ row() {
   while IFS=$'\t' read -r association login body; do
     printf -v body %b "$body"
     mapfile -t lines <<< "$body"
-    [ "$login" = 'claude[bot]' ] && scan "${lines[@]}"
-    [[ ${lines[0]%$'\r'} == '<!-- review-answers -->' && $association =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] &&
-      read_answers "${lines[@]}"
+    if [ "${lines[0]%$'\r'}" = '<!-- review-answers -->' ]; then
+      [[ $association =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] && read_answers "${lines[@]}"
+    elif [ "$login" = 'claude[bot]' ]; then
+      scan "${lines[@]}"
+    fi
   done <<< "$comments"
   parse_record
   if [ "${#problems[@]}" -gt 0 ]; then

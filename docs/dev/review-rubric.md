@@ -17,7 +17,7 @@ You read files and git; you don't run code or write files. CI runs the tests.
 2. Read the diff, then the code around it: callers, tests, and the decisions a question names (`docs/adr.md` is their index).
 3. Answer each question in the tables. First quote the evidence, `path:line` that you have read, then answer yes or no. Without evidence the answer is no. For something missing, the evidence is the place that needs it and where you searched.
 4. Before you report a yes, argue the author's side. If a caller, a test or an outside constraint makes the code right, the answer is no.
-5. Drop what is [not a finding](#not-a-finding) and apply the limit.
+5. Turn a yes that is [not a finding](#not-a-finding) into a no, and apply the limit.
 6. Work out the [code base health](#code-base-health) and write the [comment](#the-comment).
 
 **What each question covers**
@@ -25,7 +25,7 @@ You read files and git; you don't run code or write files. CI runs the tests.
 | Questions | On every run |
 |---|---|
 | H, G and B4 | the whole pull request at its head: `git diff origin/main...HEAD` |
-| All others | what changed since your last run, from the commit in its record's `head`; on the first run, everything |
+| All others | what changed since your last run, from the commit in its record's `head`; on the first run, or when that commit is gone, everything |
 
 A merge from `main` alone needs no new findings.
 
@@ -110,12 +110,12 @@ Your last run is your own newest comment with a [record line](#the-record-line);
 
 | State | When |
 |---|---|
-| `open` | nobody has answered it, or it is called fixed and isn't |
+| `open` | nobody has declined or filed it, and the cause is still there |
 | `fixed` | you have read the place at the new head and the cause is gone, whatever the answer says |
 | `declined`, `filed` | copied from the answers comment |
 | `withdrawn` | you were wrong; say why |
 
-**The answers comment** is the newest one that starts with `<!-- review-answers -->`. It has a bullet per finding: `- F1 fixed (abc1234)`, `- F2 declined: <reason>`, `- F3 filed <issue>`. Its L findings are from a local run. They stay out of your record and aren't reported again, except a B or H that still holds: that one gets an F number of its own, with the L finding's answer as its state.
+**The answers comment** is the newest one that starts with `<!-- review-answers -->`, by an `OWNER`, `MEMBER` or `COLLABORATOR`. It has a bullet per finding: `- F1 fixed (abc1234)`, `- F2 declined: <reason>`, `- F3 filed <issue>`. Its R entries answer another review. Its L findings are from a local run: they stay out of your record and aren't reported again, except a B or H that still holds and that none of yours names. That one gets an F number of its own: `declined` or `filed` if the answer says so, otherwise `open`.
 
 ## The comment
 
@@ -144,7 +144,7 @@ The last line of the comment, one line with single spaces and the keys in this o
 | `head` | the commit you judged, 7 to 40 hex digits |
 | `rubric` | this page's blob hash, 7 to 40 hex digits: as given to you, or from `git rev-parse --short origin/main:docs/dev/review-rubric.md` |
 | `yes` | the ids answered yes, each once, joined by commas, or `none`. Include G1, a yes the limit left out, and every question with a finding that is open, filed or declined |
-| `blast`, `risk` | the current guide's: `none`, `contributors`, `one-source`, `all-wikis`, `guard` or `irreversible`; `low`, `medium` or `high`. Leave out both when the guide is withheld |
+| `blast`, `risk` | the current guide's, with a hyphen for a space: `none`, `contributors`, `one-source`, `all-wikis`, `guard` or `irreversible`; `low`, `medium` or `high`. Leave out both when the guide is withheld |
 | `findings` | `<number>:<id>:<state>:<place>` for each finding, joined by commas, or `none` |
 
 The place is a path in the repo without a line number, or `pr` for the title or description.
@@ -153,7 +153,7 @@ The place is a path in the repo without a line number, or `pr` for the title or 
 
 Before the pull request there is no title, description or comment. The rules above hold, except:
 - Leave out B4. For T2 and H4, a reason in a commit message counts as one in the description.
-- Number the findings L1, L2.
+- Number the findings L1, L2. On a second run you are given the first one's findings: treat them as your earlier ones.
 - Write no reviewer guide, and leave `blast` and `risk` out of the record:
 
 ```
@@ -164,7 +164,7 @@ Before the pull request there is no title, description or comment. The rules abo
 
 For the human who approves the PR, first in the summary comment, under the heading "## Reviewer guide".
 
-- **When:** only while no blocking finding is open (none raised in this run, each earlier one fixed, answered or declined with a reason). Otherwise the comment starts with the one line "⏸️ Guide withheld: blocking findings open", and adds that the earlier guide is out of date if there is one.
+- **When:** only while no blocking finding is open (each is fixed, filed, declined or withdrawn in the record). Otherwise the comment starts with the one line "⏸️ Guide withheld: blocking findings open", and adds that the earlier guide is out of date if there is one.
 - The first such run writes the full guide, for the whole PR at its head; the delta-only rule above is for findings. A later run writes a new full guide only if the push changes one of its lines; if not, the one line "🔁 Guide unchanged:" with a link to the comment that holds the current guide.
 - Derive every line from the diff and the code around it (Read, Grep). The PR's title, description and commit messages are claims to check, not sources.
 - Be concise. Goal is in plain full sentences; everywhere else, sacrifice grammar for concision: fragments, e.g. "Msgs only, decisions untouched, fixtures pin each." No file:line, no findings, no merge advice.
@@ -192,7 +192,7 @@ Its sections, in this order, each under a "### " heading with its name:
 **Code base health:** the rating by [the rule](#code-base-health): 🟢 better, 🟡 worse or ⚪ same. Why says what made it so, and for a declined finding its reason. The row is written exactly so, with your rating and reason:
 
 ```
-| **Code base health** | 🟢 better | why |
+| **Code base health** | ⚪ same | why |
 ```
 
 ### The Demo section
