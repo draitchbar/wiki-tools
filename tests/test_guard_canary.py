@@ -6,9 +6,8 @@ side effect)."""
 
 import json
 
-import contract
-import guard
 import pytest
+from wikiplugin.guard import contract, guard
 
 from conftest import PLUGIN_P, TESTS, call_main, guard_verdict, posix
 from test_guard import gw_read, subst  # noqa: F401

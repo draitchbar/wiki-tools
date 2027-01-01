@@ -8,8 +8,8 @@ import os
 import shutil
 import time
 
-import expand_saved
 import pytest
+from wikiplugin.ingest import expand_saved
 
 import test_decode_download as tdd
 from conftest import norm, posix, write

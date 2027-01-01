@@ -7,9 +7,9 @@ import importlib
 import json
 import re
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
 
 from conftest import PLUGIN, SCRIPTS_P, git, guard_verdict, posix, write
 from wiki_context_story import (

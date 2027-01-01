@@ -14,8 +14,8 @@ import os
 import subprocess
 from unittest.mock import patch
 
-import contract
 import pytest
+from wikiplugin.guard import contract
 
 from codebase_story import CODEBASE, build, names, rev
 from conftest import git, story_assert, write

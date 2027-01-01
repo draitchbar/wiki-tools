@@ -1,4 +1,4 @@
-"""ontology.py and ontology_rules.py: what a well-formed ontology.md is, every
+"""ontology.py and ontology/rules.py: what a well-formed ontology.md is, every
 malformed one a list of named problems, the model's lookups, and `ontology
 show` on the made-up wiki in tests/ontology-wiki, recorded byte for byte."""
 
@@ -7,13 +7,11 @@ import dataclasses
 import json
 import re
 
-import ontology
-import ontology_rules
-import pagelib
 import pytest
-import sourcelib
-import wikitext
-from ontology import OntologyError
+from wikiplugin.ontology import ontology
+from wikiplugin.ontology import rules as ontology_rules
+from wikiplugin.ontology.ontology import OntologyError
+from wikiplugin.shared import pagelib, sourcelib, wikitext
 
 from conftest import PLUGIN, TESTS, copytree, git, posix, recorded, write
 

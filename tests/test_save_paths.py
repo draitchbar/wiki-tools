@@ -6,11 +6,10 @@ import itertools
 import os
 import shlex
 
-import guard
-import hookjson
 import pytest
-import save
-import save_merge
+from wikiplugin.guard import guard, hookjson
+from wikiplugin.save import merge as save_merge
+from wikiplugin.save import save
 
 import save_wiki
 from conftest import PLUGIN_P, git, guard_verdict, posix, write
@@ -267,7 +266,7 @@ def test_call_root_unicode_space(ch, linux):
     """A root with a Unicode space or an invisible character has a call
     form (inside '...'), as the session context's header says; only a quote mark
     (' or a typographic one) and control characters (Cc) have none."""
-    import session_start
+    from wikiplugin.session import start as session_start
     root = "/opt/a%sb/wiki" % ch
     assert save.call_root(root) == (root, "")
     assert save.call(root, ["CLAUDE.md"]) == _run(root, "CLAUDE.md")

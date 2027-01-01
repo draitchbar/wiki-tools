@@ -145,9 +145,9 @@ import sys
 import tempfile
 from collections.abc import Callable
 
-import contract
-import sourcelib
-from sourcelib import home
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
+from wikiplugin.shared.sourcelib import home
 
 ENV = "WIKI_PLUGIN_SCRIPTS"
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,38}", re.ASCII)

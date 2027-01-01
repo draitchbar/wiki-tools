@@ -9,10 +9,10 @@ In-process (docs/adr.md, 6): the core with a Session whose `which` is
 injected, the command through the `cli` fixture. Made-up servers, but for
 the cloud rules case (a paired connector)."""
 
-import contract
 import pytest
-import readers
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
+from wikiplugin.sources import readers
 
 from conftest import PLUGIN, cloud_on, git, posix, write
 

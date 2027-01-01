@@ -11,11 +11,10 @@ made-up ids."""
 import re
 import shutil
 
-import contract
 import pytest
-import reader_checks
-import readers
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
+from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
 from test_guard_copilot_names import INST, claude, copilot, deciding

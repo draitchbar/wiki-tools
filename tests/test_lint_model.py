@@ -1,10 +1,10 @@
-"""lint_model.py: lint's rules on plain values. Through the command, its
+"""lint/model.py: lint's rules on plain values. Through the command, its
 report and the files it reads: test_lint.py."""
 
-import lint_model
 import pytest
-import sourcelib
-from lint_model import Finding, LogEdit
+from wikiplugin.lint import model as lint_model
+from wikiplugin.lint.model import Finding, LogEdit
+from wikiplugin.shared import sourcelib
 
 TODAY, TOMORROW, DAY_90, DAY_91 = "2026-10-16", "2026-10-17", "2026-07-18", "2026-07-17"
 # The days up to TODAY; any other text is no date.

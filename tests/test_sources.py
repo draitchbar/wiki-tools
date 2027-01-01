@@ -12,11 +12,11 @@ wiki.py does (a launcher call is slow on Windows, #123)."""
 import re
 import sys
 
-import contract
 import pytest
-import sourcelib
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib
+from wikiplugin.sources import sources
 
-import sources
 from conftest import (
     IS_WIN,
     PLUGIN,

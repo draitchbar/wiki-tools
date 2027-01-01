@@ -16,9 +16,9 @@ import os
 import subprocess
 
 import pytest
-import save
-import sync_status
-import wiki_settings
+from wikiplugin.save import save
+from wikiplugin.shared import wiki_settings
+from wikiplugin.sources import sync_status
 
 from conftest import IS_WIN, NO_MAINTENANCE, PLUGIN_BASH, call_main, copytree, git, posix, write
 from save_wiki import Wiki, append, commit_at, fakebin, file_url  # noqa: F401

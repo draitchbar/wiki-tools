@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 
 import pytest
-import wiki_settings
+from wikiplugin.shared import wiki_settings
 
 from conftest import git
 from wiki_context_story import (

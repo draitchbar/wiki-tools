@@ -22,8 +22,8 @@ CONTENTS = "**Contents**"
 # A named complex part and the page that holds its diagram.
 PARTS = {
     "architecture": "docs/dev/architecture.md",
+    "folders": "docs/dev/architecture.md",
     "guard": "docs/guard.md",
-    "layers": "docs/dev/architecture.md",
     "review": "docs/dev/agent-pr-flow.md",
     "save": "docs/skills.md",
     "source": "docs/sources.md",

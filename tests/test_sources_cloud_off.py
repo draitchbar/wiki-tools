@@ -11,8 +11,8 @@ import json
 import sys
 
 import pytest
-import readers
-import sourcelib
+from wikiplugin.shared import sourcelib
+from wikiplugin.sources import readers
 
 from conftest import (
     GMAIL_DENY,

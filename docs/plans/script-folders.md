@@ -1,13 +1,13 @@
 # Plan: folders for the plugin's scripts
 
-Status: design 2027-01-01, reviewed and approved by the owner. Phase 1 is built; the move is next.
+Status: design 2027-01-01, reviewed and approved by the owner. Phases 1 and 2 are built; `tests/` is next.
 
 **TL;DR**
 - The Python in `plugins/wiki/scripts/` moves into one package, `wikiplugin/`, with nine folders: the guard, a shared base and seven features.
 - A folder imports only itself and the folders below it. A test checks that.
 - `wiki.py`, `wrapperlib.py` and the two `.sh` files stay where they are, so wikis, hooks and allow rules notice nothing.
 - Names lose a prefix their folder repeats. No function body, message or exit code changes.
-- Three phases: prepare, move in one pull request, then the same folders for `tests/`.
+- Three phases: prepare and move, both built, then the same folders for `tests/`.
 - After the move, rebuild the cloud environments' snapshots.
 
 ## Goal
@@ -117,7 +117,7 @@ No spike: a prototype ran all that could change the design.
 - The tests: those that list `scripts/*.py` recurse and fail when they find too few; helpers load modules by dotted name; lists are keyed by path. Unchanged, `test_shared_helpers.py` would read 2 files instead of all, and still pass.
 - Alone, for the owner's review: `.github/workflows/claude-review.yml` says "the guard's modules" without file names. Here and not in phase 2, because the review doesn't run on a pull request that changes its workflow.
 
-**Phase 2, the move** (one pull request, `--e2e`): the folders and names, import lines, `wiki.py`'s table, the five paths, `test_structure.py`, lists keyed by file name (`test_code_size.py`, `test_comments.py`, `test_source_neutral.py`, the copied mini-plugins), `ruff.toml` (its exemptions list the new paths, in the `{a,b}` form the test reads), sorted imports outside `guard/`, and the files under [Rules and docs](#rules-and-docs-this-changes). In one, because every half-moved state is another cloud window and needs a test that knows both layouts.
+**Phase 2, the move** (built; one pull request, `--e2e`): the folders and names, import lines, `wiki.py`'s table, the five paths, `test_structure.py`, lists keyed by file name (`test_code_size.py`, `test_comments.py`, `test_source_neutral.py`, the copied mini-plugins), `ruff.toml` (its exemptions list the new paths, in the `{a,b}` form the test reads), sorted imports outside `guard/`, and the files under [Rules and docs](#rules-and-docs-this-changes). In one, because every half-moved state is another cloud window and needs a test that knows both layouts.
 
 Found in phase 1, easy to miss because the tests would stay green:
 - `output_places` in `test_structure.py` knows `sourcelib` and `wrapperlib` by their flat names: it must know `from wikiplugin.shared import sourcelib` too.

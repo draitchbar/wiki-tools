@@ -15,16 +15,18 @@ import subprocess
 import sys
 import time
 
-import cloud_update
 import pytest
 import wiki
+from wikiplugin.session import cloud_update
 
 from conftest import NO_MAINTENANCE, PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
 from save_wiki import append, commit_at, out
 
 REMOTE = {"CLAUDE_CODE_REMOTE": "true"}
 # The clone's scripts: the hook as hooks.json starts it.
-FILES = {n: (SCRIPTS / n).read_bytes() for n in ("wiki.py", "cloud_update.py")}
+CLOUD_UPDATE = "wikiplugin/session/cloud_update.py"
+FILES = {n: (SCRIPTS / n).read_bytes() for n in (
+    "wiki.py", CLOUD_UPDATE, "wikiplugin/__init__.py", "wikiplugin/session/__init__.py")}
 FAILED = "wiki plugin: update check failed; this session runs %s\n"
 
 
@@ -160,7 +162,7 @@ def test_self_overwrite(run, cu, size):
     """The merge replaces the running files (wiki.py, cloud_update.py);
     Python has read its own before, so neither a larger nor a smaller new
     version changes this run."""
-    bad = {"wiki.py": b"print('BAD')\n", "cloud_update.py": b"print('BAD')\n"}
+    bad = {"wiki.py": b"print('BAD')\n", CLOUD_UPDATE: b"print('BAD')\n"}
     if size == "larger":
         bad = {n: b * 2000 + FILES[n] for n, b in bad.items()}
     new = commit(cu["work"], {"plugins/wiki/scripts/" + n: b for n, b in bad.items()}, "new scripts")
@@ -294,7 +296,9 @@ def test_internal_error(hook, monkeypatch):
 @pytest.mark.checks("cloud-update/import-fails")
 def test_import_fails(monkeypatch):
     """cloud_update.py can't be imported (a broken update): silent, exit 0."""
-    monkeypatch.setitem(sys.modules, "cloud_update", None)
+    monkeypatch.setitem(sys.modules, "wikiplugin.session.cloud_update", None)
+    monkeypatch.delattr(sys.modules["wikiplugin.session"], "cloud_update")  # where the import looks first
+    monkeypatch.setattr(cloud_update, "main", lambda argv: pytest.fail("the import worked"))
     r = call_main(wiki.main, ["hook", "cloud-update"], env=REMOTE)
     assert (r.rc, r.out, r.err) == (0, b"", b"")
 
@@ -447,7 +451,7 @@ def test_env_kept(monkeypatch):
 def test_standalone():
     """Everything is imported before the merge may replace the files: the
     module imports only the standard library, at its top."""
-    tree = ast.parse(FILES["cloud_update.py"].decode())
+    tree = ast.parse(FILES[CLOUD_UPDATE].decode())
     imports = [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
     names = {a.name if isinstance(n, ast.Import) else n.module for n in imports for a in n.names}
     assert names == {"__future__", "os", "subprocess", "sys"}

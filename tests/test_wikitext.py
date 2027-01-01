@@ -1,12 +1,12 @@
 """wikitext.py: a page's link targets. What counts as the same page is lint's
 rule, tested through its report too (test_lint)."""
 
-import lint_model
-import merge_rules
-import ontology_check
 import pytest
-import query
-import wikitext
+from wikiplugin.lint import model as lint_model
+from wikiplugin.ontology import check as ontology_check
+from wikiplugin.ontology import query
+from wikiplugin.save import merge_rules
+from wikiplugin.shared import wikitext
 
 
 @pytest.mark.parametrize("text, want", [

@@ -9,8 +9,8 @@ import os
 import sys
 import tempfile
 
-import decode_download
 import pytest
+from wikiplugin.ingest import decode_download
 
 from conftest import IS_WIN, SCRIPTS_P, git, norm, posix, write
 
@@ -265,7 +265,7 @@ def test_decode_at_file_refused(args, files, msg, dd, dw, at):
 @pytest.mark.checks("decode-download/at-file-outside-link")
 def test_core_at_file_link(dw, tmp_path, monkeypatch):
     """A path file that is a link to a file outside the wiki is refused."""
-    import sourcelib
+    from wikiplugin.shared import sourcelib
     monkeypatch.setenv("HOME", posix(dw / "home"))
     out = write(tmp_path / "secret.txt", "x\n")
     link = dw / "iw/_link.txt"

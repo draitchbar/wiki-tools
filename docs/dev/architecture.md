@@ -5,7 +5,7 @@ How wiki-tools is built, for people and coding agents about to change it: the pa
 **Contents**
 - [Overview](#overview)
 - [The parts](#the-parts)
-- [Code layers](#code-layers)
+- [Code folders](#code-folders)
 - [One entry point](#one-entry-point)
 - [Sources](#sources)
 - [Readers](#readers)
@@ -54,29 +54,30 @@ All of the plugin is under `plugins/wiki/`. A file-by-file list: [layout.md](lay
 
 A wiki keeps its own side: pages in `wiki/`, collected material and state in `raw/`, its sources in `.claude/sources/`, the permission rules in `.claude/settings.json` and optional features in `.claude/settings.wiki.json`.
 
-## Code layers
+## Code folders
 
-The modules in `plugins/wiki/scripts/`. Each imports only its own layer or lower ones. The lowest is pure: values in, values out, no I/O ([decision 16](../adr.md)).
+The Python of the `wiki` plugin is one package, `wikiplugin/` in `plugins/wiki/scripts/`. Each folder imports only itself and the folders below it ([decision 34](../adr.md)). `wiki.py` beside the package starts the commands.
 
 ```mermaid
 flowchart TD
-  %% part: layers
-  entry["entry: wiki.py"]
-  commands["commands: lint.py, save.py, sources.py, query.py, wrapperlib.py and the others"]
-  checks["reader checks: reader_checks.py"]
-  readers["readers: readers.py"]
-  shared["shared: sourcelib.py, pagelib.py, wiki_settings.py"]
-  guard["guard: guard.py"]
-  copilot["guard, Copilot: guard_copilot.py"]
-  contract["contract: contract.py"]
-  files["files: filelib.py"]
-  pure["pure: hookjson.py, wikitext.py, pagefacts.py, callform.py, merge_rules.py, ontology_rules.py, ontology_filters.py, ontology_check_view.py, lint_model.py, lint_view.py, query_view.py, ontology_graph_model.py, ontology_graph_view.py, ontology_migrate_model.py, ontology_migrate_lines.py, ontology_migrate_links.py, ontology_migrate_view.py, wiki_check_model.py, wiki_check_view.py"]
-  entry --> commands --> checks --> readers --> shared --> guard --> copilot --> contract --> files --> pure
+  %% part: folders
+  entry["wiki.py"]
+  setup["setup/: wiki_check.py, wiki_check_model.py, wiki_check_view.py, copilot_allows.py"]
+  session["session/: start.py, clone_state.py, cloud_update.py, filelib.py"]
+  ingest["ingest/: decode_download.py, expand_saved.py, file_snapshot.py, ocr.py"]
+  sources["sources/: sources.py, readers.py, reader_checks.py, install_source.py, sync_status.py"]
+  save["save/: save.py, merge.py, merge_rules.py"]
+  lint["lint/: lint.py, model.py, view.py"]
+  ontology["ontology/: ontology.py, rules.py, filters.py, history.py, check.py, check_view.py, graph.py, graph_model.py, graph_view.py, migrate.py, migrate_lines.py, migrate_links.py, migrate_model.py, migrate_view.py, query.py, query_view.py"]
+  shared["shared/: sourcelib.py, wiki_settings.py, pagelib.py, pagefacts.py, wikitext.py, callform.py"]
+  guard["guard/: guard.py, copilot.py, contract.py, hookjson.py"]
+  entry --> setup --> session --> ingest --> sources --> save --> lint --> ontology --> shared --> guard
 ```
 
 - **A command** is a model that returns values, a thin controller (`main`) and, for a report, a view ([decision 30](../adr.md)).
-- **A source's wrapper** (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder; `wiki_context.py` and its `wc_*.py` (the MCP server, below) import only each other. `scripts/pii_check.py` imports nothing of the plugin.
-- **The check:** `tests/test_structure.py` holds the list (`LAYERS`) and checks every import. What else it checks: [development.md, "Principles"](development.md#principles).
+- **A source's wrapper** (`sources/<type>/*.py`) imports only `wrapperlib.py` and its own folder, and `wrapperlib.py` only `guard/` and `shared/`; `wiki_context.py` and its `wc_*.py` (the MCP server, below) import only each other. `scripts/pii_check.py` imports nothing of the plugin.
+- **A pure module** takes values and returns values, no I/O ([decision 16](../adr.md)): every `model.py`, `view.py`, `*_model.py` and `*_view.py`, and the others in the list `PURE`.
+- **The check:** `tests/test_structure.py` holds the lists (`FOLDERS`, `PURE`) and checks every import. What else it checks: [development.md, "Principles"](development.md#principles).
 
 ## One entry point
 
@@ -193,7 +194,7 @@ Break one only with a new or changed decision.
 | Rule | Checked by |
 |---|---|
 | The core names no source type, server or tool, but in its two data files | `tests/test_source_neutral.py`; review for prose |
-| Imports go down the layers only; pure modules do no I/O | `tests/test_structure.py` |
+| Imports go down the folders only; pure modules do no I/O | `tests/test_structure.py` |
 | `wiki_context.py` and `wc_*.py` import no module of the repo but each other | `tests/test_structure.py` |
 | The plugin uses the Python standard library only | review |
 | Modules run only through `wiki.py`; wrappers only through `wiki.py run`; one MCP server, `wiki_context.py`, outside it ([decision 4](../adr.md)) | the guard, for a session's calls |

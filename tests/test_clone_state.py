@@ -14,11 +14,11 @@ import sys
 import time
 from types import SimpleNamespace
 
-import clone_state
 import pytest
-import session_start
-import sync_status
 import wiki
+from wikiplugin.session import clone_state
+from wikiplugin.session import start as session_start
+from wikiplugin.sources import sync_status
 
 from conftest import NO_MAINTENANCE, TESTS, call_main, copytree, git, posix, write
 from save_wiki import append, commit_at

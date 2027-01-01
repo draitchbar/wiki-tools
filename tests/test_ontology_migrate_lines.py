@@ -1,11 +1,11 @@
-"""ontology_migrate_lines.py: a list's replaced items, through the plan of
-ontology_migrate_model.py, on texts alone."""
+"""ontology/migrate_lines.py: a list's replaced items, through the plan of
+ontology/migrate_model.py, on texts alone."""
 
-import ontology_migrate_model as model_
-import ontology_migrate_view
-import pagelib
 import pytest
-from ontology import validate
+from wikiplugin.ontology import migrate_model as model_
+from wikiplugin.ontology import migrate_view as ontology_migrate_view
+from wikiplugin.ontology.ontology import validate
+from wikiplugin.shared import pagelib
 
 TYPES = {"plant": {"def": "d", "folder": "plants", "required": [], "optional": ["season"]}}
 MODEL = validate({

@@ -46,7 +46,7 @@ import sys
 import types
 
 import pytest
-import save
+from wikiplugin.save import save
 
 from conftest import IS_WIN, NO_MAINTENANCE, PLUGIN_BASH, TESTS, call_main, git, norm, posix, write
 

@@ -12,9 +12,9 @@ import json
 import re
 import sys
 
-import install_source
 import pytest
-from wiki_settings import CLOUD_NOTE
+from wikiplugin.shared.wiki_settings import CLOUD_NOTE
+from wikiplugin.sources import install_source
 
 from conftest import (
     GMAIL_READER,

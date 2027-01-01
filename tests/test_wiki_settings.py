@@ -5,7 +5,7 @@ import json
 import subprocess
 
 import pytest
-import wiki_settings
+from wikiplugin.shared import wiki_settings
 
 from conftest import PLUGIN, cloud_on, git, write
 

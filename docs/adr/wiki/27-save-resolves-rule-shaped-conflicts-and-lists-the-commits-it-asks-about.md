@@ -1,5 +1,5 @@
 # 27. Save resolves rule-shaped conflicts and lists the commits it asks about
-**Decision.** Save's merge resolves the hunks of content files that fixed rules decide (`merge_rules.py`, git glue in `save_merge.py`), stages the files it resolved whole and never commits the merge; a permission refusal lists the commits behind it; sync-status warns of unsaved local commits to protected paths, read-only and without network (18).
+**Decision.** Save's merge resolves the hunks of content files that fixed rules decide (`merge_rules.py`, git glue in `save/merge.py`), stages the files it resolved whole and never commits the merge; a permission refusal lists the commits behind it; sync-status warns of unsaved local commits to protected paths, read-only and without network (18).
 
 **Why.**
 - Editing long table rows by hand glued two history rows together, and finding the commits took a `git log` by hand every time (#168).

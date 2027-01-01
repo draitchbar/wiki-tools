@@ -7,7 +7,7 @@ old one, under the fixed name; the page's lines, and its type as shown, stay
 as written.
 
 The keys are those the core's `query` accepts for the page's type
-(plugins/wiki/scripts/query.py, same_names; this server never imports the
+(plugins/wiki/scripts/wikiplugin/ontology/query.py, same_names; this server never imports the
 core, and tests/test_wiki_context_names.py holds the two equal). One
 difference: a page's type is compared case folded.
 
@@ -156,7 +156,7 @@ class Names:
 
 
 # --- reading the file --------------------------------------------------------------
-# The core's reading (plugins/wiki/scripts/ontology.py) of the same text.
+# The core's reading (plugins/wiki/scripts/wikiplugin/ontology/ontology.py) of the same text.
 
 _CONFLICT = (re.compile(r"^<<<<<<< ", re.MULTILINE), re.compile(r"^>>>>>>> ", re.MULTILINE))
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*")

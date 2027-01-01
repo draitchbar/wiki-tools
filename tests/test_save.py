@@ -6,7 +6,7 @@ import json
 import subprocess
 
 import pytest
-import save
+from wikiplugin.save import save
 
 import save_wiki
 from conftest import PLUGIN, cloud_on, git, posix, write
@@ -335,7 +335,7 @@ def test_hooks_folder_refused(files, why, tmp_path, monkeypatch):
     folder = tmp_path / save.HOOKS_DIR
     for name in files:
         write(folder / name, "")
-    monkeypatch.setattr(save, "__file__", str(tmp_path / "scripts" / "save.py"))
+    monkeypatch.setattr(save, "__file__", str(tmp_path / "scripts/wikiplugin/save/save.py"))
     with pytest.raises(save.Refused) as e:
         save.hooks_dir()
     assert e.value.reason == why % posix(folder)

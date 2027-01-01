@@ -1,4 +1,4 @@
-"""session_start.py, the SessionStart context hooks (`wiki.py hook
+"""session/start.py, the SessionStart context hooks (`wiki.py hook
 session-start <part>`), in-process (docs/adr.md, 6): the JSON shape with
 both clients' keys, the context header (marker, plugin root, the {wiki}
 line, the arguments rule) on Linux and Windows, the commit in the marker,
@@ -13,10 +13,10 @@ import subprocess
 import sys
 
 import pytest
-import session_start
-import sync_status
 import wiki
-import wiki_settings
+from wikiplugin.session import start as session_start
+from wikiplugin.shared import wiki_settings
+from wikiplugin.sources import sync_status
 
 from conftest import GMAIL_READER, PLUGIN, TESTS, call_main, cloud_on, git, posix, write
 
@@ -540,7 +540,7 @@ def test_status_cloud_before_marker(tmp_path, monkeypatch):
     """A failure before the wiki is confirmed (project_root raising, git
     unusable so there is no top folder) is not a wiki: today's output, no
     stop line."""
-    import sourcelib
+    from wikiplugin.shared import sourcelib
     _fake_status(monkeypatch)
     w = _cloud_wiki(tmp_path)
 
