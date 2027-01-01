@@ -80,6 +80,24 @@ def test_unlinked_pages():
         ("orphan", "a.md"), ("not-in-index", "b.md"), ("orphan", "c.md"), ("not-in-index", "c.md")]
 
 
+def of_length(lines, text=""):
+    """text padded to this many lines."""
+    return text + "x\n" * (lines - text.count("\n"))
+
+
+@pytest.mark.parametrize("name, text, found", [
+    pytest.param("a", of_length(400, page()), [], id="lint-model/long-page-at-limit"),
+    pytest.param("a", of_length(401, page()), [Finding("long-page", "a.md", (401,))], id="lint-model/long-page"),
+    pytest.param("a", of_length(401), [Finding("long-page", "a.md", (401,))], id="lint-model/long-page-no-frontmatter"),
+    pytest.param("a", of_length(401, page(as_of=DAY_91)), [], id="lint-model/long-page-as-of"),
+    pytest.param("index", of_length(300), [], id="lint-model/long-index-at-limit"),
+    pytest.param("index", of_length(301), [Finding("long-index", "index.md", (301,))], id="lint-model/long-index"),
+    pytest.param("log", of_length(401), [], id="lint-model/long-log"),
+])
+def test_long_files(name, text, found):
+    assert list(lint_model.long_files(wiki(**{name: text}))) == found
+
+
 HEAD = "| Page | Summary | Updated |\n|---|---|---|\n"
 
 

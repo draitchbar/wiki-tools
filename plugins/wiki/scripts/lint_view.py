@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import MappingProxyType
 
 import lint_model
-from lint_model import QUESTION_DAYS, STALE_DAYS, Finding, Problem, Rule
+from lint_model import INDEX_LINES, PAGE_LINES, QUESTION_DAYS, STALE_DAYS, Finding, Problem, Rule
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -30,6 +30,8 @@ LINES: Mapping[Rule | Problem, str] = MappingProxyType({
     "updated-before-created": "- `{0}`: updated ({1}) is before created ({2})",
     "stale-words": "- `{0}`: updated {1} days ago and still says: {2:,}",
     "stale-status": "- `{0}` ({1}): status_as_of {2} is {3} days old",
+    "long-page": "- `{0}`: too long ({1} lines)",
+    "long-index": "- `{0}`: too long ({1} lines)",
     "old-question": "- `{0}` raised {1} ({2} days ago)",
     "marker-not-an-id": "- `{0}`: marker `{1}` is not a question ID (q-YYYY-MM-DD-<slug>)",
     "marker-without-question": "- `{0}`: marker {1} has no question in open-questions.md",
@@ -59,6 +61,8 @@ SECTIONS: tuple[tuple[str, tuple[Rule, ...]], ...] = (
     ("no sources", ("no-sources",)),
     ("bad dates", ("not-a-date", "future-date", "updated-before-created")),
     (f"possibly stale (not updated in {STALE_DAYS}+ days)", ("stale-words", "stale-status")),
+    (f"pages over {PAGE_LINES} lines (split, with links between the parts)", ("long-page",)),
+    (f"index.md over {INDEX_LINES} lines (shorten summaries or merge pages)", ("long-index",)),
     (f"open questions older than {QUESTION_DAYS} days", ("old-question",)),
     ("open question markers that don't match",
      ("marker-not-an-id", "marker-without-question", "question-without-marker")),

@@ -21,7 +21,7 @@ schema in schema/wiki-layout.md):
          Updated date differs from the page's updated: (only in tables of
          the one format /wiki:init writes: header `| Page | Summary |
          Updated |`, Page a [[link]], Updated a YYYY-MM-DD date; any other
-         table or row is skipped)
+         table or row is skipped), index.md over 300 lines, pages over 400 (not with as_of:),
          open questions (open-questions.md) raised more than 30 days ago,
          ^[open: <id>] markers below wiki/ (not in log.md) with no question
          and questions no file marks, a malformed open-questions.md
@@ -170,6 +170,7 @@ def report(root: str, plugin: str | None, history: list[LogEdit] | None = None) 
         *lint_model.broken_links(wiki),
         *lint_model.unlinked_pages(wiki),
         *lint_model.index_dates(wiki, age),
+        *lint_model.long_files(wiki),
         *lint_model.old_questions(questions, age),
         *lint_model.marker_findings(questions),
         *lint_model.bad_questions(questions, {p.slug for p in wiki.pages}, age),

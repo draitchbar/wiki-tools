@@ -45,7 +45,7 @@ Deduplicate the findings in your own context. Then **spot-check** them before th
 **Finding keys.** Every finding has a key, `<pages> | <kind> | <short text>`, so a later lint can match a decision on it exactly:
 - `<pages>`: the paths under `wiki/` of the pages the finding names, sorted, joined with ` + ` (for a Phase 1 finding without a page, the file it names).
 - `<kind>`: the subagent type (`contradiction`, `vat-ambiguity`, `missing-xref`, `superseded`, `banner`, `privacy`, `note`), or for a Phase 1 finding its section heading as the script prints it, without the count (e.g. `WARN: orphan pages`).
-- `<short text>`: for a contradiction or VAT ambiguity, the two values as quoted (`"<value a>" vs "<value b>"`); for `missing-xref`, `no link`; for `superseded` or `banner`, the overtaken statement as quoted; for `privacy`, the kind of data; for a `note`, a few words naming the problem; for a Phase 1 finding, its line as the script prints it, without the leading `- ` and without any number that changes from run to run: an age or day count (`updated N days ago`, `is N days old`, `(N days ago)`) or a count of changed log lines (`N line(s)`), keeping the rest of the line.
+- `<short text>`: for a contradiction or VAT ambiguity, the two values as quoted (`"<value a>" vs "<value b>"`); for `missing-xref`, `no link`; for `superseded` or `banner`, the overtaken statement as quoted; for `privacy`, the kind of data; for a `note`, a few words naming the problem; for a Phase 1 finding, its line as the script prints it, without the leading `- ` and without any number that changes from run to run: an age or day count (`updated N days ago`, `is N days old`, `(N days ago)`), a count of changed log lines (`N line(s)`) or a file's line count (`N lines`), keeping the rest of the line.
 
 A grouped missing cross-reference has one key per page pair. Write keys verbatim, and never reword one that is carried forward.
 
@@ -114,6 +114,8 @@ Offer concrete fixes grouped by kind, and show the exact change before writing e
 - **Stale pages:** list them with the sources to re-check. Don't change status text without a source.
 - **Superseded analyses** (research written before a later event): rather than rewriting them, add `as_of: YYYY-MM-DD` and a banner, as wiki-layout describes.
 - **Banner suggestions:** add or update the `as_of` page's banner so its "Since then" line names the newer page. Leave the rest of the page as it is.
+- **Long pages:** propose a split into parts that link each other and show it; apply only what the user accepts, and give each new page its `wiki/index.md` row.
+- **Long index:** propose shorter summaries or merging pages. Never split `wiki/index.md`.
 - **Other notes:** show the change within the page.
 - **Privacy:** remove the data, or replace it with a reference to where it is kept outside the wiki. Show the change.
 - **Open questions** (`open-questions.md`): for old ones, suggest `/wiki:clarify`. For a marker without a question, offer to remove the marker (show the line) or to raise the question again with the user's words. For a question without a marker, offer to put the marker back on the page it names, or leave it to `/wiki:clarify` to dismiss. For a malformed file, show the fix line by line; a duplicate ID gets a new one for the newer block, and its markers are rewritten.
