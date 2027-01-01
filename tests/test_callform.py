@@ -1,8 +1,8 @@
 """callform.py on plain values. That the guard refuses the same characters:
 test_guard_header.py."""
 
-import callform
 import pytest
+from wikiplugin.shared import callform
 
 
 @pytest.mark.parametrize("root", [

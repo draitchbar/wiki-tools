@@ -11,10 +11,9 @@ test_copilot_reads, unchanged."""
 
 import json
 
-import contract
-import guard
 import pytest
-import sourcelib
+from wikiplugin.guard import contract, guard
+from wikiplugin.shared import sourcelib
 
 from conftest import PLUGIN, TESTS, copytree, posix, write
 from test_guard_copilot_names import ARCHIVE, _inst, _wiki, claude, copilot, outcome

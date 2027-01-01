@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import pytest
-import save
+from wikiplugin.save import save
 
 import save_wiki
 from conftest import IS_WIN, PLUGIN_BASH, PLUGIN_P, SCRIPTS_P, call_main, git, write

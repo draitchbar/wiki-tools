@@ -16,9 +16,8 @@ import json
 import shutil
 from pathlib import Path
 
-import guard
-import hookjson
 import pytest
+from wikiplugin.guard import guard, hookjson
 
 from conftest import TESTS, call_main, copytree, git, guard_verdict, posix, write
 
@@ -1225,7 +1224,7 @@ def test_settings_broken(name, raw, why, dw, guard_run):
     and write calls refused, naming the file; the read-only diagnostics
     pass, and so does Read; every unopened dashed name is refused.
     wiki-check's reader (wiki_settings) finds the same file broken."""
-    import wiki_settings
+    from wikiplugin.shared import wiki_settings
     path = dw / ".claude" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(raw)
@@ -1322,7 +1321,7 @@ def test_settings_parity(text, tmp_path):
     invalid UTF-8, a non-string item or a lone surrogate, reads only
     permissions.deny, decodes \\u escapes and keeps a duplicate key's last
     value."""
-    import sourcelib
+    from wikiplugin.shared import sourcelib
     write(tmp_path / ".claude/settings.json", text)
     s = _sources()
     s.deny_patterns = {}
@@ -1342,7 +1341,7 @@ def test_settings_enforced_forms_agree(rule, tmp_path):
     """wiki-check's list of the deny lines the guard doesn't enforce
     (wiki_settings) reads a rule as the guard's add_settings does; an MCP
     rule only as a whole rule (not mcp__ inside Read(...))."""
-    import wiki_settings
+    from wikiplugin.shared import wiki_settings
     write(tmp_path / ".claude/settings.json", json.dumps({"permissions": {"deny": [rule]}}))
     s = _sources()
     s.deny_patterns = {}

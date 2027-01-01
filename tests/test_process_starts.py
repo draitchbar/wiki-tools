@@ -34,11 +34,13 @@ def test_far_under():
 
 def test_run_fails_over_the_ceiling(tmp_path):
     """A run whose tests pass fails for one start too many. The starts are
-    counted in an xdist worker, over a fixture and two tests; conftest.py's
-    own setup adds some, so the runs are compared."""
+    counted in an xdist worker, over a fixture and two tests, and not what
+    starts before collection."""
     pytest.importorskip("xdist")
     (tmp_path / "low_limit.py").write_text(
-        "import os\nimport process_starts\nprocess_starts.LIMIT = int(os.environ['LOW_LIMIT'])\n", encoding="utf-8")
+        "import os, subprocess, sys\nimport process_starts\nprocess_starts.LIMIT = int(os.environ['LOW_LIMIT'])\n\n"
+        "def pytest_sessionstart():\n    subprocess.run([sys.executable, '-I', '-S', '-c', ''], check=True)\n",
+        encoding="utf-8")
     (tmp_path / "test_few.py").write_text(
         "import subprocess, sys\nimport pytest\n\n"
         "def start():\n    subprocess.run([sys.executable, '-I', '-S', '-c', ''], check=True)\n\n"
@@ -59,5 +61,5 @@ def test_run_fails_over_the_ceiling(tmp_path):
         assert (r.returncode == 1) == (m is not None), r.stdout
         return int(m[1]) if m else None
     both, first = run(0), run(0, "-k", "test_a")
-    assert first >= 2 and both == first + 1
+    assert (both, first) == (3, 2)
     assert run(both) is None

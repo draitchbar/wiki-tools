@@ -1,4 +1,4 @@
-"""save (save.py, save_merge.py): the merge's rule-shaped conflicts resolved
+"""save (save.py, save/merge.py): the merge's rule-shaped conflicts resolved
 by save itself (merge_rules.py), exit 3 still.
 
 The setup is in save_wiki.py; every case with exact markers sets
@@ -8,10 +8,9 @@ diff3 or zdiff3 can't change them."""
 import os
 import subprocess
 
-import merge_rules
 import pytest
-import save
-import save_merge
+from wikiplugin.save import merge as save_merge
+from wikiplugin.save import merge_rules, save
 
 import save_wiki
 from conftest import IS_WIN, call_main, git, posix, write

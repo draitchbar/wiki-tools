@@ -4,7 +4,7 @@
 **Why.** A model that prints can't be reused, or tested without reading stderr. `argparse` would change usage text, exit codes and option abbreviation, which callers and the guard's call-form grammar rely on.
 
 **Consequences.**
-- A split-off `<command>_model.py` or `<command>_view.py` is a pure module (16).
+- A split-off `model.py` or `*_model.py`, and the same for views, is in the command's folder and pure (16).
 - The scripts share `sourcelib.run_main`, one `Die` and `contract.plugin_arg`; `sync_status` and `save` keep their own `main`.
 - Messages and exit codes are an interface: a split leaves them as they are.
 - Reconsider a framework at the first command with several combinable options.

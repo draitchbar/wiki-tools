@@ -222,9 +222,9 @@ def test_same_floor():
     assert re.findall(r"^_de_floor=(.*)$", de, re.M) == [FLOOR]
     tup = "(%s)" % FLOOR.replace(".", ", ")
     assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki.py").read_text()
-    assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wiki_check_model.py").read_text()
+    assert "\nFLOOR = %s\n" % tup in (SCRIPTS / "wikiplugin/setup/wiki_check_model.py").read_text()
     assert "\nFLOOR = %s\n" % tup in (REPO / "plugins" / "wiki-context-mcp" / "server" / "wiki_context.py").read_text()
-    assert "sys.version_info < %s" % tup in (SCRIPTS / "guard.py").read_text()
+    assert "sys.version_info < %s" % tup in (SCRIPTS / "wikiplugin/guard/guard.py").read_text()
 
 
 @pytest.mark.checks("dev-env/override-bad-value")

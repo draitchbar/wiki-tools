@@ -10,12 +10,10 @@ PATH. Made-up servers only (`ex_*`, paired in a test plugin's
 connectors.md, and the plugin server `rdr`); the real plugin only where
 today's output is pinned."""
 
-import contract
 import pytest
-import reader_checks
-import readers
-import sourcelib
-import wiki_settings
+from wikiplugin.guard import contract
+from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, posix, write
 

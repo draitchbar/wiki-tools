@@ -11,12 +11,10 @@ import json
 import os
 import re
 
-import callform
-import contract
-import guard
-import hookjson
 import pytest
-import session_start
+from wikiplugin.guard import contract, guard, hookjson
+from wikiplugin.session import start as session_start
+from wikiplugin.shared import callform
 
 from conftest import IS_WIN, call_main, guard_verdict, posix
 from test_guard import _long_short, _place, gw_read  # noqa: F401

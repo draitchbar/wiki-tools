@@ -1,4 +1,4 @@
-"""ontology_graph_model.py and its view: where the drawing of a data model has
+"""ontology/graph_model.py and its view: where the drawing of a data model has
 its boxes, arrows and labels, and the SVG and texts made of it, on models
 alone. The command and its files: test_ontology_graph.py."""
 
@@ -7,10 +7,10 @@ import re
 import xml.etree.ElementTree as ET
 from itertools import combinations, pairwise
 
-import ontology
-import ontology_graph_model as graph
-import ontology_graph_view as view
 import pytest
+from wikiplugin.ontology import graph_model as graph
+from wikiplugin.ontology import graph_view as view
+from wikiplugin.ontology import ontology
 
 from conftest import PLUGIN, TESTS
 

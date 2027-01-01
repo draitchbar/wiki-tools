@@ -13,10 +13,10 @@ import os
 import re
 import sys
 
-import contract
 import pytest
+from wikiplugin.guard import contract
+from wikiplugin.sources import sources
 
-import sources
 from conftest import PLUGIN, PLUGIN_BASH, TESTS, call_main, copytree, git, posix, write
 
 FIXTURES = TESTS / "fixtures" / "contract"

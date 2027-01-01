@@ -1,7 +1,7 @@
 """filelib.py: with_file."""
 
-import filelib
 import pytest
+from wikiplugin.session import filelib
 
 
 @pytest.mark.checks("filelib/with-file")

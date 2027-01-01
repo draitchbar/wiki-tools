@@ -10,9 +10,9 @@ import os
 import stat
 import subprocess
 
-import ontology_migrate
 import pytest
-from ontology_migrate_model import Change
+from wikiplugin.ontology import migrate as ontology_migrate
+from wikiplugin.ontology.migrate_model import Change
 
 from conftest import IS_WIN, TESTS, copytree, git, posix, write
 

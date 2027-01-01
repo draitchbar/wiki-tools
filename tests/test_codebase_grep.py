@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-import guard
+from wikiplugin.guard import guard
 from codebase_story import CODEBASE, build, doc_regex_forms, names, rev
 import gitgrep  # git.py put its folder on sys.path (codebase_story loads it)
 from conftest import git, spellings, story_assert, write

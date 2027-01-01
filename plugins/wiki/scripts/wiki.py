@@ -113,11 +113,12 @@ HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 sys.path.insert(0, HERE)
 
 # Command -> the module whose main(argv) it runs.
-MODULES = {"sources": "sources", "lint": "lint", "wiki-check": "wiki_check", "save": "save",
-           "file-snapshot": "file_snapshot", "sync-status": "sync_status",
-           "decode-download": "decode_download", "expand-saved": "expand_saved", "ocr": "ocr",
-           "ontology": "ontology", "query": "query",
-           "copilot-allows": "copilot_allows"}
+MODULES = {"sources": "wikiplugin.sources.sources", "lint": "wikiplugin.lint.lint",
+           "wiki-check": "wikiplugin.setup.wiki_check", "save": "wikiplugin.save.save",
+           "file-snapshot": "wikiplugin.ingest.file_snapshot", "sync-status": "wikiplugin.sources.sync_status",
+           "decode-download": "wikiplugin.ingest.decode_download", "expand-saved": "wikiplugin.ingest.expand_saved",
+           "ocr": "wikiplugin.ingest.ocr", "ontology": "wikiplugin.ontology.ontology",
+           "query": "wikiplugin.ontology.query", "copilot-allows": "wikiplugin.setup.copilot_allows"}
 # The variable `run` sets for every wrapper: this folder (wrapperlib's).
 WRAPPER_ENV = "WIKI_PLUGIN_SCRIPTS"
 
@@ -210,8 +211,8 @@ def _run(args: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
     if bad or len(args) < 2:
         return _usage("usage: wiki.py run [--] <type> <wrapper> [<arg>...]", bad and "run: " + bad)
     t, wrapper, rest = args[0], args[1], args[2:]
-    import contract
-    import sourcelib
+    from wikiplugin.guard import contract
+    from wikiplugin.shared import sourcelib
     root = sourcelib.toplevel(None)
     if not root:
         return _fail("run", "not inside a git repo; run from a wiki.")
@@ -240,7 +241,7 @@ def _install(args: list[str]) -> int:
     if bad or len(args) not in (1, 2) or not _TARGET.fullmatch(args[0]) or "" in args:
         return _usage("usage: wiki.py install-source-file [--] instances/<key>.md | "
                       "types/<type>/<file> [<file>]", bad and "install-source-file: " + bad)
-    import install_source
+    from wikiplugin.sources import install_source
     rc: int = install_source.main(["terminal", *args])
     return rc
 
@@ -262,7 +263,7 @@ def _hook(args: list[str]) -> int:
         # Fail closed: a guard that can't be imported, or that fails in a
         # way its own run() doesn't catch, exits 2 (the call is blocked).
         try:
-            import guard
+            from wikiplugin.guard import guard
             guard.run()
         except SystemExit:
             raise
@@ -273,7 +274,7 @@ def _hook(args: list[str]) -> int:
             finally:
                 os._exit(2)
     if args[:1] == ["session-start"]:
-        import session_start
+        from wikiplugin.session import start as session_start
         return session_start.main(args[1:])
     if args[:1] == ["cloud-update"]:
         # Exit 0 on every path, bad usage too: a SessionStart hook that
@@ -281,7 +282,7 @@ def _hook(args: list[str]) -> int:
         if args[1:]:
             return 0
         try:
-            import cloud_update
+            from wikiplugin.session import cloud_update
         except Exception:  # noqa: BLE001  # a hook that fails open (docs/adr.md, 19)
             return 0
         return cloud_update.main([])
@@ -297,7 +298,8 @@ def main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
         return _usage("", bad)
     cmd, args = argv[0], argv[1:]
     if cmd in MODULES:
-        mod = __import__(MODULES[cmd])
+        import importlib  # not on the guard's path
+        mod = importlib.import_module(MODULES[cmd])
         rc: int = mod.main(args)
         return rc
     if cmd == "run":

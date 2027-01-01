@@ -1,10 +1,10 @@
 """pagelib.py: the frontmatter reader (props, raw_props) as a table. The page
 list and slugs are lint's, tested through its report (test_lint)."""
 
-import lint
-import lint_model
-import pagelib
 import pytest
+from wikiplugin.lint import lint
+from wikiplugin.lint import model as lint_model
+from wikiplugin.shared import pagelib
 
 
 def page(*lines):

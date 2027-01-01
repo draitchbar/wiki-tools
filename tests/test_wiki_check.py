@@ -19,14 +19,12 @@ import shutil
 import subprocess
 import sys
 
-import lint
 import pytest
-import save
-import session_start
-import wiki_check
-import wiki_check_model
-import wiki_check_view
-from wiki_check_model import Finding, Tracked
+from wikiplugin.lint import lint
+from wikiplugin.save import save
+from wikiplugin.session import start as session_start
+from wikiplugin.setup import wiki_check, wiki_check_model, wiki_check_view
+from wikiplugin.setup.wiki_check_model import Finding, Tracked
 
 from conftest import (
     GMAIL_READER,

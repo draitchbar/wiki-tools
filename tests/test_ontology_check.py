@@ -10,12 +10,12 @@ case, and only point HEAD at theirs."""
 import json
 import subprocess
 
-import ontology
-import ontology_check
-import ontology_filters
-import ontology_history
-import pagelib
 import pytest
+from wikiplugin.ontology import check as ontology_check
+from wikiplugin.ontology import filters as ontology_filters
+from wikiplugin.ontology import history as ontology_history
+from wikiplugin.ontology import ontology
+from wikiplugin.shared import pagelib
 
 from conftest import TESTS, copytree, git, posix, write
 from test_ontology import document, garden

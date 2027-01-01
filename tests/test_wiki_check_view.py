@@ -2,8 +2,8 @@
 the recorded cases of test_lint.py."""
 
 import pytest
-import wiki_check_view
-from wiki_check_model import Finding
+from wikiplugin.setup import wiki_check_view
+from wikiplugin.setup.wiki_check_model import Finding
 
 
 @pytest.mark.checks("wiki-check-view/report")

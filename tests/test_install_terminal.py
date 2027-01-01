@@ -13,9 +13,9 @@ import shutil
 import subprocess
 import sys
 
-import install_source
 import pytest
 import wiki
+from wikiplugin.sources import install_source
 
 from conftest import (
     GMAIL_READER,

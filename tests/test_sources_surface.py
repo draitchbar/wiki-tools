@@ -9,13 +9,11 @@ wiki plugin). Every case runs in-process (docs/adr.md, 6). Made-up servers
 only; shell items name a command that is on no PATH, so nothing here
 depends on the machine (their states are test_readers.py's)."""
 
-import install_source
 import pytest
-import sourcelib
 import wiki as wiki_py
-import wiki_settings
+from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.sources import install_source, sources
 
-import sources
 from conftest import GMAIL_READER, PLUGIN_BASH, call_main, cloud_on, git, posix, write
 
 COPILOT = {"COPILOT_CLI": "1"}

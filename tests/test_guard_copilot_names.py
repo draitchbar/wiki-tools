@@ -15,9 +15,8 @@ import json
 import shutil
 from pathlib import Path
 
-import guard
-import hookjson
 import pytest
+from wikiplugin.guard import guard, hookjson
 
 from conftest import TESTS, call_main, copytree, guard_verdict, write
 

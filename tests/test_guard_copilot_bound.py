@@ -15,8 +15,8 @@ prefix case); block-copilot-github-mcp-server is a JSON fixture
 bound cases need a wiki of their own. Made-up servers only (docs/adr.md,
 6); in-process."""
 
-import guard_copilot
 import pytest
+from wikiplugin.guard import copilot as guard_copilot
 
 from conftest import guard_verdict, posix, write
 from test_guard_copilot_names import _inst, _wiki, claude, copilot, deciding, outcome
@@ -119,8 +119,7 @@ def test_unknown_broken(tmp_path, guard_run):
 def test_outside_wiki_root(tmp_path, monkeypatch):
     """Outside a wiki root (no project folder, the cwd no git repo), a
     dashed name passes; one holding github is still refused."""
-    import guard
-    import hookjson
+    from wikiplugin.guard import guard, hookjson
 
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     for tool, want in (("acme-get_page", None), ("github-list", "known_tool")):
@@ -215,7 +214,7 @@ def test_two_instances_one_unbound(tmp_path, guard_run):
 def test_instance_servers(reader, marker, want, tmp_path):
     """guard_copilot.instance_servers, the per-operation rule and the
     servers it supplies; wiki-check calls it too."""
-    import contract
+    from wikiplugin.guard import contract
 
     contract._cache.clear()
     text = _inst("a", reader)
@@ -266,7 +265,7 @@ def test_known_server_case(cp, tmp_path, guard_run):
 
 def _reads_plugin(tmp_path, monkeypatch, text):
     """The plugin with copilot-reads.md replaced by text (None: removed)."""
-    import contract
+    from wikiplugin.guard import contract
 
     from test_copilot_reads import _plugin
 

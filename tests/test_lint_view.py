@@ -1,12 +1,12 @@
-"""lint_view.py: the report from findings. Its text on real wikis:
+"""lint/view.py: the report from findings. Its text on real wikis:
 test_lint.py, with the recorded cases."""
 
 from typing import get_args
 
-import lint_view
 import pytest
-from lint_model import Finding, Problem, Report, Rule, severity
-from ontology_check import LintPart
+from wikiplugin.lint import view as lint_view
+from wikiplugin.lint.model import Finding, Problem, Report, Rule, severity
+from wikiplugin.ontology.check import LintPart
 
 
 @pytest.mark.checks("lint-view/every-rule-worded")

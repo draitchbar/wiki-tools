@@ -7,9 +7,8 @@ test_wiki_context_core.py's."""
 import copy
 import importlib
 
-import ontology
 import pytest
-import query
+from wikiplugin.ontology import ontology, query
 
 from test_ontology import GARDEN, MALFORMED, MALFORMED_2, changed, deprecated
 from wiki_context_story import MODEL, md, ontology_md, wc_pages

@@ -15,25 +15,18 @@ import sys
 import tempfile
 from pathlib import Path
 
-import contract
-import copilot_allows
-import decode_download
-import expand_saved
-import file_snapshot
-import guard
-import hookjson
-import install_source
-import lint
-import lint_model
-import ocr
 import pytest
-import save
-import sourcelib
-import wiki_check
-from sourcelib import home
+from wikiplugin.guard import contract, guard, hookjson
+from wikiplugin.ingest import decode_download, expand_saved, file_snapshot, ocr
+from wikiplugin.lint import lint
+from wikiplugin.lint import model as lint_model
+from wikiplugin.save import save
+from wikiplugin.setup import copilot_allows, wiki_check
+from wikiplugin.shared import sourcelib
+from wikiplugin.shared.sourcelib import home
+from wikiplugin.sources import install_source, sources
 
 import conftest
-import sources
 from conftest import (
     IS_WIN,
     SCRIPTS,
@@ -754,16 +747,16 @@ def test_no_copies():
     """The shared helpers are defined once (wiki_settings.py the one home of
     clean_env and CONFIG), nor written out inline. Who may import whom:
     test_structure.py."""
-    own = {"hookjson.py": {"lower"}, "contract.py": {"plugin_arg"}, "wiki_settings.py": {"clean_env", "CONFIG"},
-           "sourcelib.py": {"read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
+    own = {"wikiplugin/guard/hookjson.py": {"lower"}, "wikiplugin/guard/contract.py": {"plugin_arg"}, "wikiplugin/shared/wiki_settings.py": {"clean_env", "CONFIG"},
+           "wikiplugin/shared/sourcelib.py": {"read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
                             "contracts_of"}}
     shared = {"lower", "_text", "read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
               "clean_env", "CONFIG", "plugin_arg", "contracts_of"}
     # guard.py refuses --plugin; sources.py's one loop goes over types, not instances;
     # contract.py (read_lines) is loaded by the guard and can't import sourcelib.py.
-    inline = {"contract.py": ["plugin_arg", "read_text"], "guard.py": ["plugin_arg"],
-              "sourcelib.py": ["contracts_of", "read_text"],
-              "sources.py": ["contracts_of"]}
+    inline = {"wikiplugin/guard/contract.py": ["plugin_arg", "read_text"], "wikiplugin/guard/guard.py": ["plugin_arg"],
+              "wikiplugin/shared/sourcelib.py": ["contracts_of", "read_text"],
+              "wikiplugin/sources/sources.py": ["contracts_of"]}
     for name, f in script_modules().items():
         tree = ast.parse(f.read_text(encoding="utf-8"))
         defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
@@ -775,17 +768,19 @@ def test_no_copies():
 
 @pytest.mark.checks("shared/guard-copilot-imports")
 def test_guard_copilot_imports():
-    """guard_copilot.py, a guard-side module guard.py imports: at run time
-    it imports only contract and hookjson of the plugin's modules, never
-    guard (no circular import); guard's names only under TYPE_CHECKING."""
-    tree = ast.parse((SCRIPTS / "guard_copilot.py").read_text(encoding="utf-8"))
+    """guard/copilot.py, which guard.py imports: at run time it imports only
+    contract and hookjson of the plugin's modules, never guard (no circular
+    import); guard's names only under TYPE_CHECKING."""
+    tree = ast.parse((SCRIPTS / "wikiplugin/guard/copilot.py").read_text(encoding="utf-8"))
     mods = set()
     for n in tree.body:
         if isinstance(n, ast.If):
             continue  # if TYPE_CHECKING: annotation-only imports
         mods |= {a.name for a in n.names} if isinstance(n, ast.Import) else set()
-        mods |= {n.module} if isinstance(n, ast.ImportFrom) else set()
-    assert mods <= {"__future__", "re", "contract", "hookjson"}, mods
+        mods |= {"%s.%s" % (n.module, a.name) for a in n.names} if isinstance(n, ast.ImportFrom) else set()
+    assert {m for m in mods if not m.startswith("wikiplugin.")} <= {"__future__.annotations", "re"}, mods
+    assert {".".join(m.split(".")[:3]) for m in mods if m.startswith("wikiplugin.")} == {
+        "wikiplugin.guard.contract", "wikiplugin.guard.hookjson"}, mods
     assert all(isinstance(n.test, ast.Name) and n.test.id == "TYPE_CHECKING"
                for n in tree.body if isinstance(n, ast.If))
 

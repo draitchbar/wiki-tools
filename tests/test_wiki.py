@@ -15,9 +15,9 @@ import signal
 import subprocess
 import sys
 
-import contract
 import pytest
 import wiki
+from wikiplugin.guard import contract
 
 from conftest import (
     IS_WIN,
@@ -147,7 +147,7 @@ def test_posix_help(flag):
 def test_posix_end_of_options_module(monkeypatch):
     """-- before the command is discarded; a module's arguments are its
     own, -- among them passed on unchanged."""
-    import lint
+    from wikiplugin.lint import lint
     seen = []
     monkeypatch.setattr(lint, "main", lambda argv: seen.append(argv) or 0)
     assert wk("--", "lint", "--", "x").rc == 0
@@ -165,7 +165,7 @@ def test_posix_canary(args):
 @pytest.fixture
 def fake_install(monkeypatch):
     """The calls of install_source.main, exit code 6; bash never looked for."""
-    import install_source
+    from wikiplugin.sources import install_source
     calls = []
     monkeypatch.setattr(install_source, "main", lambda argv: calls.append(argv) or 6)
     monkeypatch.setattr(wiki, "find_bash", lambda: pytest.fail("looked for bash"))
@@ -182,7 +182,7 @@ def test_posix_install_end(fake_install):
 @pytest.mark.checks("wiki/posix-hook-end")
 def test_posix_hook_end(monkeypatch):
     """hook -- <hook> and -- hook <hook> run the hook as without --."""
-    import session_start
+    from wikiplugin.session import start as session_start
     seen = []
     monkeypatch.setattr(session_start, "main", lambda argv: seen.append(argv) or 0)
     assert wk("hook", "--", "session-start", "status").rc == 0
@@ -205,7 +205,7 @@ def test_canary(args):
                                      ("guard/ask-wiki-save-allow-non-ascii", "push/block-truncated-json")])
 def test_hook_guard(fixture, tmp_path):
     """hook guard is guard.main: the same reply and exit code."""
-    import guard
+    from wikiplugin.guard import guard
     gw = posix(copytree(TESTS / "guard-wiki", tmp_path / "gw"))
     git(gw, "init", "-q")  # a wiki.py call (ask-wiki-...) runs only in the wiki
     data = ((TESTS / "fixtures" / (fixture + ".json")).read_text(encoding="utf-8")
@@ -331,7 +331,7 @@ def test_spawn_signal():
 # WIKI_PLUGIN_SCRIPTS to the file named in WIKI_TEST_OUT.
 PY_WRAPPER = r'''import json, os, sys
 try:
-    import contract  # noqa: F401
+    from wikiplugin.guard import contract  # noqa: F401
     imp = True
 except ImportError:
     imp = False

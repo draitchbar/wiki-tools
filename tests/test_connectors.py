@@ -10,13 +10,12 @@ form, and test_boundary_internal_error always does (docs/adr.md, 6)."""
 
 import sys
 
-import install_source
 import pytest
-import sourcelib
-import wiki_check
-from wiki_settings import CLOUD_NOTE
+from wikiplugin.setup import wiki_check
+from wikiplugin.shared import sourcelib
+from wikiplugin.shared.wiki_settings import CLOUD_NOTE
+from wikiplugin.sources import install_source, sources
 
-import sources
 from conftest import (
     GMAIL_DENY,
     GMAIL_OPS,

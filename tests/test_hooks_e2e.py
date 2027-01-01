@@ -29,7 +29,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-import session_start
+from wikiplugin.session import start as session_start
 
 from conftest import (
     BASH,
@@ -242,7 +242,7 @@ def test_guard_hook_crash(run, wiki, tmp_path, hook_python, e2e):
     """A guard that crashes (os._exit(2)): its own message, then the tail's;
     under PRIMARY's shells, every shell with --e2e."""
     plug = copytree(Path(PLUGIN_P), tmp_path / "plug")
-    hj = plug / "scripts" / "hookjson.py"
+    hj = plug / "scripts/wikiplugin/guard/hookjson.py"
     write(hj, hj.read_text() + "\n\ndef parse(data):\n    raise RuntimeError('boom')\n")
     env = dict(_env(hook_python, wiki), CLAUDE_PLUGIN_ROOT=posix(plug))
     for kind, name, exe in [p.values for p in shells("crash") if e2e or p.values[1] in PRIMARY]:

@@ -8,19 +8,19 @@ questions each have a case through the command; the other cases call the
 function that decides them (report, raw_unchanged, questions_line)."""
 
 import datetime
-import shutil
 import sys
 
-import contract
-import pagelib
 import pytest
-import sourcelib
-import sync_status
+from wikiplugin.guard import contract
+from wikiplugin.shared import pagelib, sourcelib
+from wikiplugin.sources import sync_status
 
-from conftest import SCRIPTS, TESTS, git, posix, reset_modules, write
+from conftest import TESTS, copy_scripts, git, posix, reset_modules, write
 
 ENV = {"CLAUDE_PROJECT_DIR": ""}
-SS_FILES = ("wiki.py", "sync_status.py", "sourcelib.py", "contract.py", "wiki_settings.py")  # sourcelib imports wiki_settings
+SOURCELIB = "wikiplugin/shared/sourcelib.py"
+SS_FILES = ("wiki.py", "wikiplugin/sources/sync_status.py", SOURCELIB, "wikiplugin/guard/contract.py",
+            "wikiplugin/shared/wiki_settings.py")  # sourcelib imports wiki_settings
 
 
 def text(r):
@@ -78,9 +78,7 @@ def test_research_skipped(ss):
 def test_plugin_note(ss, run):
     t, w, _ = ss
     pt = t / "pt" / "plugins" / "wiki" / "scripts"
-    pt.mkdir(parents=True)
-    for f in SS_FILES:
-        shutil.copy(SCRIPTS / f, pt / f)
+    copy_scripts(SS_FILES, pt)
     write(t / "pt/.gitignore", "__pycache__/\n")  # as wiki-tools' own
     git(t / "pt", "init", "-q")
     git(t / "pt", "add", "-A")
@@ -93,13 +91,11 @@ def test_plugin_note(ss, run):
 
     o = note(pt / "wiki.py")
     assert "runs from the working tree" not in o and "Wiki sync status" in o
-    write(pt / "sourcelib.py", (pt / "sourcelib.py").read_bytes() + b"\n")
+    write(pt / SOURCELIB, (pt / SOURCELIB).read_bytes() + b"\n")
     o = note(pt / "wiki.py")
     assert o.index("runs from the working tree") < o.index("sourcelib.py") < o.index("Wiki sync status")
     pc = t / "pc" / "scripts"
-    pc.mkdir(parents=True)
-    for f in SS_FILES:
-        shutil.copy(SCRIPTS / f, pc / f)
+    copy_scripts(SS_FILES, pc)
     assert "runs from the working tree" not in note(pc / "wiki.py", {"GIT_CEILING_DIRECTORIES": posix(t)})
 
 

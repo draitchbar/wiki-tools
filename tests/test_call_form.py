@@ -36,8 +36,8 @@ import re
 import shutil
 import subprocess
 
-import guard
 import pytest
+from wikiplugin.guard import guard
 
 from codebase_story import doc_regex_forms
 from conftest import BASH, IS_WIN, PLUGIN_P, TESTS, call_main, git, guard_verdict, posix, write
@@ -318,7 +318,7 @@ def _guard(gw, command, cwd=None, plugin=None, env=None, monkeypatch=None, tool=
     """The guard in-process on a Bash call of command, in the guard wiki gw
     (a git repository), HOME /home/u; plugin: contract.PLUGIN for this run;
     agent: the call's agent_id (a subagent's call), else the main session."""
-    import contract
+    from wikiplugin.guard import contract
     if plugin is not None:
         monkeypatch.setattr(contract, "PLUGIN", posix(plugin))
     if not (gw / ".git").exists():
@@ -382,7 +382,7 @@ def test_root_posix(path, want, monkeypatch):
     """Off Windows the whole path must be <plugin>/scripts/wiki.py exactly:
     case and backslashes name another file there (the Linux branch run
     on any system, os.name set to posix, the plugin /opt/plug)."""
-    import hookjson
+    from wikiplugin.guard import hookjson
     call = hookjson.parse(json.dumps({"tool_name": "Bash", "tool_input": {"command": "x"}}).encode())
     ctx = guard.Context(call)
     ctx.plugin = "/opt/plug"

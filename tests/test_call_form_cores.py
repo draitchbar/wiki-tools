@@ -18,14 +18,13 @@ import importlib.util
 import os
 from unittest.mock import patch
 
-import contract
-import decode_download
-import ocr
 import pytest
-import save
-import sourcelib
 import wiki
-from sourcelib import Die
+from wikiplugin.guard import contract
+from wikiplugin.ingest import decode_download, ocr
+from wikiplugin.save import save
+from wikiplugin.shared import sourcelib
+from wikiplugin.shared.sourcelib import Die
 
 from conftest import PLUGIN, SCRIPTS_P, call_main, git, posix, write
 

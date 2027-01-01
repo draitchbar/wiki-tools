@@ -8,9 +8,9 @@ the call form, in both modes (docs/adr.md, 6)."""
 import datetime
 import re
 
-import lint
 import pytest
-import sourcelib
+from wikiplugin.lint import lint
+from wikiplugin.shared import sourcelib
 
 from conftest import GMAIL_READER, TESTS, copytree, git, home_env, norm, posix, recorded, write
 

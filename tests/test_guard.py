@@ -27,10 +27,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import contract
-import guard
-import hookjson
 import pytest
+from wikiplugin.guard import contract, guard, hookjson
 
 from conftest import (
     IS_WIN,
@@ -991,11 +989,19 @@ def test_no_typing_at_run_time():
     """AGENTS.md's run-time rule: the guard's modules import `typing` only
     under TYPE_CHECKING, so a hook never pays for it. Imported as
     the hooks run the guard (-I -S -X utf8)."""
-    code = ("import sys; sys.path.insert(0, sys.argv[1]); import guard; "
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from wikiplugin.guard import guard; "
             "sys.exit(1 if 'typing' in sys.modules else 0)")
     r = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", "-c", code, str(SCRIPTS)],
                        capture_output=True)
     assert (r.returncode, r.stderr) == (0, b"")
+
+
+@pytest.mark.checks("guard/started-as-a-file")
+def test_started_as_a_file():
+    """guard.py started without wiki.py fails; it never exits 0 unanswered."""
+    r = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", str(SCRIPTS / "wikiplugin/guard/guard.py")],
+                       input=b'{"tool_name": "Bash", "tool_input": {"command": "ls"}}', capture_output=True)
+    assert r.returncode == 1 and r.stdout == b"" and b"No module named 'wikiplugin'" in r.stderr, r
 
 
 # --- guard-broken: fails closed on source files it can't use --------------

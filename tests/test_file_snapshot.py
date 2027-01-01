@@ -11,8 +11,8 @@ import os
 import re
 import sys
 
-import file_snapshot
 import pytest
+from wikiplugin.ingest import file_snapshot
 
 from conftest import PLUGIN, call_main, git, norm, posix, write
 
@@ -567,7 +567,7 @@ def test_core_compare_state():
 def test_contract_snapshot_key(tmp_path):
     """reader_checks refuses a `snapshot:` other than cache or repo; an
     unknown key validates (an older plugin copy reads the new key so)."""
-    import reader_checks
+    from wikiplugin.sources import reader_checks
     src = (PLUGIN / "sources/onenote/SOURCE.md").read_text(encoding="utf-8")
     src = re.sub(r"^snapshot:.*\n", "", src, flags=re.M).replace("type: onenote\n", "type: x\n", 1)
 
