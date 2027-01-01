@@ -21,6 +21,7 @@ FAKE = TESTS / "sources/github-prs/fake_gh.py"
 WIDGETS = "repos/acme/widgets"
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 CALLERS = {"GH_HOST": "ghe.example.com", "GH_REPO": "acme/other", "GH_TOKEN": "callers-token", "GITHUB_TOKEN": "callers-token"}
+UNSET = dict.fromkeys(("GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "NO_COLOR"))
 
 
 def check(name):
@@ -50,7 +51,7 @@ def prs_run(run, tmp_path_factory):
         log.mkdir()
         r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "run", "github-prs", "prs.py",
                  "widgets", *args], cwd=t / "wiki",
-                env={**CALLERS, "PATH": path, "HOME": posix(t / "home"), "FAKE_GH_LOG": posix(log), "FAKE_GH_MODE": mode,
+                env={**UNSET, **CALLERS, "PATH": path, "HOME": posix(t / "home"), "FAKE_GH_LOG": posix(log), "FAKE_GH_MODE": mode,
                      **(env or {})})
         return r, [json.loads(call.read_text(encoding="utf-8")) for call in sorted(log.iterdir())]
 
