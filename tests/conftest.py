@@ -53,6 +53,7 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 PLUGIN = (TESTS.parent / "plugins" / "wiki").resolve()
 SCRIPTS = PLUGIN / "scripts"
+FEWEST_SCRIPTS = 45  # a scan of the plugin's modules that finds fewer has stopped looking
 IS_WIN = os.name == "nt"
 # The Python floor, as wiki.py's FLOOR and dev-env.sh's _de_floor (a test
 # checks they agree).
@@ -71,6 +72,13 @@ import process_starts  # noqa: E402
 def posix(p):
     """A path with forward slashes, as tests hand it to scripts."""
     return str(p).replace("\\", "/")
+
+
+def script_modules():
+    """{path below scripts/: file} of the plugin's Python modules, in folders too."""
+    found = {posix(f.relative_to(SCRIPTS)): f for f in sorted(SCRIPTS.rglob("*.py"))}
+    assert len(found) >= FEWEST_SCRIPTS, f"only {len(found)} modules below {SCRIPTS}"
+    return found
 
 
 def msys(p):
@@ -783,10 +791,6 @@ def _launcher_args(name, args):
     return list(args)
 
 
-_MODULES = {"lint": "lint", "wiki-check": "wiki_check", "sync-status": "sync_status",
-            "sources": "sources", "sourcelib": "sourcelib", "save": "save"}
-
-
 @pytest.fixture(scope="session")
 def cli(request, run, hook_python, tmp_path_factory):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
@@ -820,8 +824,7 @@ def cli(request, run, hook_python, tmp_path_factory):
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
             return r
         if name == "sourcelib":
-            mod = __import__(_MODULES[name])
-            return call_main(mod.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+            return call_main(sourcelib.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
         # The command, through wiki.py's dispatcher as the call form runs it.
         import wiki
         return call_main(wiki.main, [name] + _launcher_args(name, args), cwd=cwd, env=env, input=input)

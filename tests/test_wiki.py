@@ -6,6 +6,7 @@ Bash, real arguments) is in test_run_wrapper.py; the call form's boundary
 runs are each command's own BOUNDARY cases."""
 
 import ast
+import importlib
 import json
 import os
 import runpy
@@ -53,7 +54,7 @@ def wk(*argv, cwd=None, env=None, input=b""):
 def test_dispatch(cmd, module, monkeypatch):
     """Each module command calls its module's main with argv unchanged
     (a --plugin included) and returns its exit code."""
-    mod = __import__(module)
+    mod = importlib.import_module(module)
     seen = []
     monkeypatch.setattr(mod, "main", lambda argv: seen.append(argv) or 7)
     args = ["--plugin", "/c/odd plugin", "x", "--flag", "æøå"]

@@ -34,7 +34,19 @@ from sourcelib import home
 
 import conftest
 import sources
-from conftest import IS_WIN, SCRIPTS, call_main, cloud_on, git, msys, norm, posix, short_name, write
+from conftest import (
+    IS_WIN,
+    SCRIPTS,
+    call_main,
+    cloud_on,
+    git,
+    msys,
+    norm,
+    posix,
+    script_modules,
+    short_name,
+    write,
+)
 
 pytestmark = pytest.mark.usefixtures("real_git")
 
@@ -752,13 +764,13 @@ def test_no_copies():
     inline = {"contract.py": ["plugin_arg", "read_text"], "guard.py": ["plugin_arg"],
               "sourcelib.py": ["contracts_of", "read_text"],
               "sources.py": ["contracts_of"]}
-    for f in sorted(SCRIPTS.glob("*.py")):
+    for name, f in script_modules().items():
         tree = ast.parse(f.read_text(encoding="utf-8"))
         defs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
         defs |= {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
                  for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
-        assert defs & shared == own.get(f.name, set()), f.name
-        assert inline_copies(tree) == inline.get(f.name, []), f.name
+        assert defs & shared == own.get(name, set()), name
+        assert inline_copies(tree) == inline.get(name, []), name
 
 
 @pytest.mark.checks("shared/guard-copilot-imports")

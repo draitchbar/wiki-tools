@@ -35,7 +35,7 @@ import tomllib
 
 import pytest
 
-from conftest import TESTS
+from conftest import FEWEST_SCRIPTS, TESTS
 from test_code_size import modules
 from test_docs import DIAGRAM, PART, PARTS
 
@@ -79,30 +79,35 @@ OUTPUT = {"out", "err", "note"}
 SETS_SYS_PATH = {"wiki.py"}
 STARTS = {"wiki.py", "guard.py"}
 
-# The exceptions to checks 3 to 5, "module.name": why. For check 3 the name
+# The exceptions to checks 3 to 5, "file:name": why. For check 3 the name
 # is the state's, for 4 and 5 the function's.
 _CACHE = "a cache: read once per process"
 _GUARD = "the guard's code isn't rewritten for style (docs/adr.md, 16)"
-ALLOWED = {
-    "contract._cache": _CACHE,
-    "guard._DENY_PATTERNS": _CACHE,
-    "sourcelib._pairs": _CACHE,
-    "sourcelib._shown": "the paths native() converted, shown again as the user gave them",
-    "sourcelib._sink": "err()'s redirect while quietly() runs, which puts it back",
-    "wiki_settings._cloud": _CACHE,
-    "guard.Sources.add_deny": _GUARD,
-    "guard.Sources.add_settings": _GUARD,
-    "guard._iter_words": _GUARD,
-    "guard.decide": _GUARD,
-}
+ALLOWED = {SCRIPTS + name: why for name, why in {
+    "contract.py:_cache": _CACHE,
+    "guard.py:_DENY_PATTERNS": _CACHE,
+    "sourcelib.py:_pairs": _CACHE,
+    "sourcelib.py:_shown": "the paths native() converted, shown again as the user gave them",
+    "sourcelib.py:_sink": "err()'s redirect while quietly() runs, which puts it back",
+    "wiki_settings.py:_cloud": _CACHE,
+    "guard.py:Sources.add_deny": _GUARD,
+    "guard.py:Sources.add_settings": _GUARD,
+    "guard.py:_iter_words": _GUARD,
+    "guard.py:decide": _GUARD,
+}.items()}
 
 # The modules on ruff.toml's UP031 lists for good, and the older ones: names
 # only leave.
-UP031_KEPT = {"contract", "guard", "guard_copilot", "hookjson", "pii_check", "wiki"}
-UP031_OLDER = {"cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot", "gh", "git",
-               "gitcite", "gitgrep", "gitrepo", "install_source", "merge_rules", "ocr",
-               "read", "reader_checks", "readers", "save", "save_merge", "session_start",
-               "sourcelib", "sources", "sync_status", "wiki_settings", "wrapperlib"}
+UP031_KEPT = {"scripts/pii_check.py",
+              *(f"{SCRIPTS}{name}.py" for name in ("contract", "guard", "guard_copilot", "hookjson", "wiki"))}
+UP031_OLDER = {
+    *(f"{SCRIPTS}{name}.py" for name in (
+        "cloud_update", "copilot_allows", "decode_download", "expand_saved", "file_snapshot", "install_source",
+        "merge_rules", "ocr", "reader_checks", "readers", "save", "save_merge", "session_start", "sourcelib",
+        "sources", "sync_status", "wiki_settings", "wrapperlib")),
+    *(f"{SOURCES}{name}.py" for name in (
+        "codebase/gh", "codebase/git", "codebase/gitcite", "codebase/gitgrep", "codebase/gitrepo",
+        "local-folder/read"))}
 
 
 def stem(path):
@@ -248,22 +253,22 @@ def changes(fn, shadowed=frozenset()):
 
 
 def parameter_changes(path, text):
-    """{"module.function": what it changes}."""
+    """{"file:function": what it changes}."""
     found = {}
     for name, fn in functions(ast.parse(text)):
         bound = bindings(fn)
         for line, changed in changes(fn):
             if changed in parameters(fn) and line <= bound.get(changed, line):
-                found["%s.%s" % (stem(path), name)] = "%s:%d: %s() changes its parameter %s" % (path, line, name, changed)
+                found[f"{path}:{name}"] = "%s:%d: %s() changes its parameter %s" % (path, line, name, changed)
     return found
 
 
 def state_changes(path, text):
-    """{"module.state": where a function changes it}."""
+    """{"file:state": where a function changes it}."""
     tree = ast.parse(text)
     state = {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
              for t in ast.walk(n) if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Store)}
-    return {"%s.%s" % (stem(path), changed): "%s:%d: %s() changes the module's %s" % (path, line, name, changed)
+    return {f"{path}:{changed}": "%s:%d: %s() changes the module's %s" % (path, line, name, changed)
             for name, fn in functions(tree, nested=False)
             for line, changed in changes(fn, parameters(fn) | set(bindings(fn))) if changed in state}
 
@@ -281,7 +286,7 @@ def output_names(tree):
 
 
 def output_places(path, text):
-    """{"module.function": the output it writes, though it is no controller}."""
+    """{"file:function": the output it writes, though it is no controller}."""
     tree = ast.parse(text)
     names, holders = output_names(tree)
     owner = {id(n): name for name, fn in functions(tree, nested=False) for n in ast.walk(fn)}
@@ -291,7 +296,7 @@ def output_places(path, text):
             isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.attr in holders.get(n.value.id, ()))
         name = owner.get(id(n), "<module>")
         if writes and name not in ("main", "_main") and not name.startswith("op_"):
-            found["%s.%s" % (stem(path), name)] = "%s:%d: %s writes output: leave it to main or op_*" % (path, n.lineno, name)
+            found[f"{path}:{name}"] = "%s:%d: %s writes output: leave it to main or op_*" % (path, n.lineno, name)
     return found
 
 
@@ -326,7 +331,7 @@ def up031_files(config):
 
 def list_problems(layers, up031, paths):
     names = [n for layer in layers.values() for n in layer]
-    exempt = {stem(f) for f in up031}
+    exempt = set(up031)
     bad = ["LAYERS: %s is in two layers" % n for n in sorted(set(names)) if names.count(n) > 1]
     bad += ["LAYERS: no file for %s" % n for n in sorted(names) if SCRIPTS + n + ".py" not in paths]
     bad += ["ruff.toml, UP031: no file %s" % f for f in up031 if f not in paths]
@@ -358,6 +363,7 @@ def up031():
 
 @pytest.mark.checks("structure/files-found")
 def test_scan_finds_the_modules(code):
+    assert sum(path.startswith(SCRIPTS) for path in code) >= FEWEST_SCRIPTS
     assert {SCRIPTS + "wiki.py", SOURCES + "codebase/git.py", SERVER + "wc_git.py", "scripts/pii_check.py"} <= set(code)
 
 
@@ -484,24 +490,24 @@ def test_unit_test_problems(text, flagged):
 
 
 @pytest.mark.parametrize("text, names", [
-    ("S = {}\ndef f():\n    S[1] = 2", {"m.S"}),
-    ("S: list = []\nclass C:\n    def f(self):\n        S.append(1)", {"m.S"}),
-    ("S = set()\ndef f():\n    def g():\n        S.add(1)", {"m.S"}),
+    ("S = {}\ndef f():\n    S[1] = 2", {"S"}),
+    ("S: list = []\nclass C:\n    def f(self):\n        S.append(1)", {"S"}),
+    ("S = set()\ndef f():\n    def g():\n        S.add(1)", {"S"}),
     ("S = {}\nS[1] = 2\ndef f():\n    return S.get(1), S[1]", set()),
     ("S = {}\ndef f():\n    S = {}\n    S[1] = 2", set()),
     ("S = {}\ndef f(S):\n    def g():\n        S.clear()", set()),
 ], ids=["structure/state-item", "structure/state-method", "structure/state-nested", "structure/state-read",
         "structure/state-local", "structure/state-parameter"])
 def test_state_changes(text, names):
-    assert set(state_changes("a/m.py", text)) == names
+    assert set(state_changes("a/m.py", text)) == {f"a/m.py:{n}" for n in names}
 
 
 @pytest.mark.parametrize("text, names", [
-    ("def f(p):\n    p.append(1)", {"m.f"}),
-    ("def f(*, p):\n    del p[0]", {"m.f"}),
-    ("def f(p):\n    p.x.y = 1", {"m.f"}),
-    ("def f(p):\n    def g():\n        p.add(1)", {"m.f"}),
-    ("class C:\n    def f(self, p):\n        p[0] += 1", {"m.C.f"}),
+    ("def f(p):\n    p.append(1)", {"f"}),
+    ("def f(*, p):\n    del p[0]", {"f"}),
+    ("def f(p):\n    p.x.y = 1", {"f"}),
+    ("def f(p):\n    def g():\n        p.add(1)", {"f"}),
+    ("class C:\n    def f(self, p):\n        p[0] += 1", {"C.f"}),
     ("def f(p):\n    q = []\n    q.append(p)\n    return sorted(p), p.index(1), p[0]", set()),
     ("def f(p):\n    p = list(p)\n    p.append(1)", set()),
     ("def f(p):\n    def g():\n        p = []\n        p.append(1)", set()),
@@ -510,21 +516,21 @@ def test_state_changes(text, names):
         "structure/parameter-in-nested", "structure/parameter-of-method", "structure/parameter-read",
         "structure/parameter-copied", "structure/parameter-shadowed", "structure/parameter-self"])
 def test_parameter_changes(text, names):
-    assert set(parameter_changes("a/m.py", text)) == names
+    assert set(parameter_changes("a/m.py", text)) == {f"a/m.py:{n}" for n in names}
 
 
 @pytest.mark.parametrize("text, names", [
-    ("def f():\n    print(1)", {"m.f"}),
-    ("import sourcelib as s\ndef f():\n    s.err('')", {"m.f"}),
-    ("from wrapperlib import note as n\ndef f():\n    n('')", {"m.f"}),
-    ("import sys\nclass C:\n    def main(self):\n        sys.stdout.write('')", {"m.C.main"}),
-    ("print(1)", {"m.<module>"}),
+    ("def f():\n    print(1)", {"f"}),
+    ("import sourcelib as s\ndef f():\n    s.err('')", {"f"}),
+    ("from wrapperlib import note as n\ndef f():\n    n('')", {"f"}),
+    ("import sys\nclass C:\n    def main(self):\n        sys.stdout.write('')", {"C.main"}),
+    ("print(1)", {"<module>"}),
     ("import sourcelib\ndef main():\n    sourcelib.out('')\ndef op_a():\n    def g():\n        print(1)", set()),
     ("import sys, sourcelib\ndef f(out, err):\n    out.append(err)\n    sourcelib.git(sys.argv)", set()),
 ], ids=["structure/output-print", "structure/output-err", "structure/output-note", "structure/output-stdout",
         "structure/output-top-level", "structure/output-controllers", "structure/output-near-miss"])
 def test_output_places(text, names):
-    assert set(output_places("a/m.py", text)) == names
+    assert set(output_places("a/m.py", text)) == {f"a/m.py:{n}" for n in names}
 
 
 @pytest.mark.parametrize("text, flagged", [
@@ -556,7 +562,7 @@ def test_exception_problems(found, allowed, flagged):
     assert bool(exception_problems(found, allowed)) == flagged
 
 
-OLDER = [n + ".py" for n in sorted(UP031_OLDER)]
+OLDER = sorted(UP031_OLDER)
 A, GUARD = SCRIPTS + "a.py", SCRIPTS + "guard.py"
 
 
@@ -567,10 +573,12 @@ A, GUARD = SCRIPTS + "a.py", SCRIPTS + "guard.py"
     ({"pure": {"a"}}, [*OLDER[1:], "gone.py"], True),
     ({"pure": {"a"}}, [*OLDER, A], True),
     ({"pure": {"a"}}, OLDER[1:], True),
+    ({"pure": {"a"}}, [*OLDER, "a/" + OLDER[0].rsplit("/", 1)[1]], True),
 ], ids=["structure/lists-ok", "structure/lists-two-layers", "structure/lists-layer-gone",
-        "structure/lists-file-gone", "structure/lists-one-more", "structure/lists-one-less"])
+        "structure/lists-file-gone", "structure/lists-one-more", "structure/lists-one-less",
+        "structure/lists-same-name-elsewhere"])
 def test_list_problems(layers, up031, flagged):
-    assert bool(list_problems(layers, up031, [*OLDER, A, GUARD])) == flagged
+    assert bool(list_problems(layers, up031, [*OLDER, A, GUARD, "a/" + OLDER[0].rsplit("/", 1)[1]])) == flagged
 
 
 @pytest.mark.parametrize("diagram, flagged", [
