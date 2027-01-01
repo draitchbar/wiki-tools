@@ -112,16 +112,22 @@ def test_what_may_be_attached():
     assert f"Call the tool `{ATTACH}` once" in SECTIONS["top"]
 
 
-@pytest.fixture(scope="module")
-def denying(tmp_path_factory):
-    """A wiki with the source, its settings carrying the contract's denies."""
+@pytest.fixture(scope="module", params=[check("settings", True), check("no-settings", False)])
+def denying(request, tmp_path_factory):
+    """A wiki with the source, its settings carrying the contract's denies or
+    not: the guard reads them from the contract too."""
     t = tmp_path_factory.mktemp("ghprsc")
     git(t, "init", "-q", "w")
     write(t / "w/.claude/sources/instances/widgets.md", instance(INSTANCE))
     rules = [line.removeprefix("deny\t") for line in sourcelib.type_rules(SOURCE) if line.startswith("deny\t")]
     assert set(CLOUD_DENIES) <= set(rules)
-    write(t / "w/.claude/settings.json", json.dumps({"permissions": {"deny": rules}}))
+    if request.param:
+        write(t / "w/.claude/settings.json", json.dumps({"permissions": {"deny": rules}}))
     return t / "w"
+
+
+def attach(owner="acme", repo="widgets", **access):
+    return {"owner": owner, "repo": repo, **(access or {"access": "read"})}
 
 
 WIKI_PY = f"python3 -I -S -X utf8 '{SCRIPTS_P}/wiki.py'"
@@ -135,6 +141,12 @@ WIKI_PY = f"python3 -I -S -X utf8 '{SCRIPTS_P}/wiki.py'"
     check("allows-save", "Bash", {"command": f"{WIKI_PY} save"}, "allow"),
     check("denies-commit-message", "Bash", {"command": 'git commit -m "Ingest #412: calls to api.github.com"'}, "deny"),
     check("allows-page", "Write", {"file_path": "wiki/upload.md", "content": "Calls https://api.github.com/repos."}, "allow"),
+    check("attaches-its-repository", ATTACH, attach(), "allow"),
+    check("attaches-any-case", ATTACH, attach("Acme", "Widgets"), "allow"),
+    check("no-other-repository", ATTACH, attach(repo="gadgets"), "deny"),
+    check("no-other-owner", ATTACH, attach("rival"), "deny"),
+    check("no-push", ATTACH, attach(access="push"), "deny"),
+    check("no-open-access", ATTACH, {"owner": "acme", "repo": "widgets"}, "deny"),
 ])
 def test_the_denies_in_a_wiki(denying, guard_run, tool, given, decision):
     if "file_path" in given:
