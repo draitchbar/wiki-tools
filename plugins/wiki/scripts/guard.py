@@ -27,6 +27,8 @@ this wiki (.claude/sources/types/*/SOURCE.md) and every instance
   readers      the reader bindings of access: tools instances (their
                reader lists, docs/adr.md, 11).
   denies       reader_deny and forbidden_tools (source denies, below).
+  limited      the contracts' limited_tools: MCP tools and the values
+               their inputs must have (docs/adr.md, 33).
 A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
 reader_deny item of a form this copy can't read, a name that isn't a
@@ -44,6 +46,11 @@ used, an MCP tool named in any reader list is refused too, since its
 limits are unknown. A reader item of a form newer than this copy (an
 unknown <word>: or @<word>) is valid but unread: the MCP tools it names
 (local and cloud names) are refused unless another item binds them.
+A contract's limited_tools item limits a tool for each instance of its
+type: the call must give every input of one entry its value, whatever a
+reader binding says of the tool. An item that doesn't parse, or whose
+parameter an instance lacks, is a source file that can't be used; while
+one can't, every contract's limited tools are refused.
 
 Copilot CLI names an MCP tool <server>-<tool> (kind unknown; the code is
 in guard_copilot.py). A name that equals the Copilot name of a bound mcp:
@@ -1582,16 +1589,20 @@ class Sources:
     the roots of filesystem instances (and of agent_only ones among them),
     raw_roots the roots as the instances give them, each with True for an
     agent_only one (for their realpath forms, Context.roots), the reader
-    bindings (limits: {tool: {(field, value): [keys]}}, free:
+    bindings (limits: {tool: {entry: [keys]}}, an entry the pairs
+    (field, value, False) a call must all have, one pair each here, free:
     tools bound without a limit, named: every MCP tool a reader list names,
-    even in an item that doesn't parse, unread: those of newer-form items,
+    even in an item that doesn't parse, and every contract's limited
+    tools, unread: those of newer-form items,
     with their cloud names, bound: the tools of free and limits, each with
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
     holds "github"; servers: the known servers (every mcp: item's, the
     denied ones), unbound_for_copilot: the access: tools instances not bound for
-    Copilot, instance_servers; copilot_bound: none is), the source denies
+    Copilot, instance_servers; copilot_bound: none is), limited: as limits,
+    from the limited_tools of each instance's contract (add_limited; never
+    in free or bound), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools;
@@ -1600,7 +1611,7 @@ class Sources:
     the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "limited", "free", "named", "unread",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
                  "bound", "copilot", "copilot_open", "servers", "unbound_for_copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
@@ -1608,7 +1619,8 @@ class Sources:
     roots: list[str]
     agent_roots: list[str]
     raw_roots: list[tuple[str, bool]]
-    limits: dict[str, dict[tuple[str, str], list[str]]]
+    limits: dict[str, dict[tuple[tuple[str, str, bool], ...], list[str]]]
+    limited: dict[str, dict[tuple[tuple[str, str, bool], ...], list[str]]]
     free: set[str]
     named: set[str]
     unread: set[str]
@@ -1629,6 +1641,7 @@ class Sources:
         self.agent_roots = []
         self.raw_roots = []
         self.limits = {}
+        self.limited = {}
         self.free = set()
         self.named = set()
         self.unread = set()
@@ -1658,6 +1671,7 @@ class Sources:
                 self.set_broken(c, "no frontmatter block (%s)" % first_line(c))
                 continue
             self.guard_words += [lower(w) for w in C.list_(c, "guard_words")]
+            self.named.update(n for it in C.list_(c, "limited_tools") for n in C.mcp_names(it))
         if not wiki_root:
             return
         d = C.instance_dir(wiki_root)
@@ -1687,6 +1701,7 @@ class Sources:
                 seen.add(c)
                 for r in C.list_(c, "forbidden_tools"):
                     self.add_deny(r, "'%s' in the forbidden_tools of type %s" % (r, t), mcp, forbidden=True)
+            self.add_limited(c, f, k)
             access = C.field(c, "access")
             if access == "tools":
                 self.add_reader(f, k)
@@ -1725,6 +1740,19 @@ class Sources:
         self.deny_patterns.setdefault(p, why)
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
+
+    def add_limited(self, c: str, f: str, k: str) -> None:
+        """The limited_tools of contract c for its instance k (file f), into
+        limited: per item one entry, its parameters f's. An item that
+        doesn't parse breaks c, a parameter that is missing or doesn't
+        split breaks f (fail closed: reader_tools refuses named)."""
+        for it in C.list_(c, "limited_tools"):
+            e = C.limited_entry(it)
+            pairs = e if isinstance(e, str) else C.limited_pairs(e[1], f)
+            if isinstance(e, str) or isinstance(pairs, str):
+                self.set_broken(c if isinstance(e, str) else f, str(pairs))
+            else:
+                self.limited.setdefault(e[0], {}).setdefault(tuple(pairs), []).append(k)
 
     def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
         """The permissions.deny lines of the wiki's settings file root/f, if
@@ -1887,7 +1915,7 @@ class Sources:
             if kind == C.MCP and cp and "github" not in lower(cp.rpartition("-")[0]):
                 self.copilot_open.add(cp)
             if fld:
-                self.limits.setdefault(tool, {}).setdefault((fld, val), []).append(k)
+                self.limits.setdefault(tool, {}).setdefault(((fld, val, False),), []).append(k)
             else:
                 self.free.add(tool)
 
@@ -2487,9 +2515,17 @@ def agent_only_ops(call: HookCall, ctx: Context) -> str | None:
             % (wop or "?", name, " ".join(ops)))
 
 
+_LIMITED = ("limited_tools in the contract of %s). Give each of these inputs that value; the guard refuses any "
+            "other call of it.")
+_BOUND = "reader binding of %s). Call it only for the operations the source's binding names."
+
+
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
-    with none of their values."""
+    with none of their values; or to a tool a contract limits
+    (Sources.limited), matching none of its entries, bound free or not.
+    An entry matches when every pair's input is a string with its value:
+    exactly, or for a parameter's value without regard to ASCII case."""
     if call.kind != "mcp" or not ctx.wiki_root:
         return None
     s, tool = ctx.sources, call.tool
@@ -2497,16 +2533,15 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
         return s.broken
     if tool in s.unread and tool not in s.free and tool not in s.limits:
         return _UNREAD % tool
-    lim = s.limits.get(tool)
-    if not lim or tool in s.free:
-        return None
-    if any(call.inputs.get(fld) == val for fld, val in lim):
-        return None
-    allowed = sorted(set(lim), key=lambda p: C.bytes_key(p[0] + "=" + p[1]))
-    keys = sorted({k for ks in lim.values() for k in ks}, key=C.bytes_key)
-    return ("%s may be called here only with %s (the reader binding of %s). Call it only for the "
-            "operations the source's binding names." % (
-                tool, " or ".join("%s=%s" % p for p in allowed), ", ".join(keys)))
+    for lim, why in ((s.limited.get(tool), _LIMITED), (None if tool in s.free else s.limits.get(tool), _BOUND)):
+        if not lim or any(all(fld in call.inputs and (lower(call.inputs[fld]) == lower(val) if fold
+                                                       else call.inputs[fld] == val)
+                              for fld, val, fold in entry) for entry in lim):
+            continue
+        allowed = sorted({" ".join("%s=%s" % p[:2] for p in entry) for entry in lim}, key=C.bytes_key)
+        keys = sorted({k for ks in lim.values() for k in ks}, key=C.bytes_key)
+        return "%s may be called here only with %s (the %s" % (tool, " or ".join(allowed), why % ", ".join(keys))
+    return None
 
 
 def reader_inputs(call: HookCall, ctx: Context) -> str | None:
