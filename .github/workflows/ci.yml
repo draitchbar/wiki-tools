@@ -78,9 +78,10 @@ jobs:
         # run about 16 % faster than under TEMP on C: (#123). TEMP itself
         # stays: Git Bash mounts /tmp on it, and only C: makes the 8.3 names
         # some guard tests need (conftest's short_names_tmp).
-        # The timeout is a last stop, about twice the slowest runner's time;
-        # tests/process_starts.py holds the time down.
-        timeout-minutes: 5
+        # The timeout is a last stop, past tests/time_limits.py's limit for
+        # the whole run, so that its line comes first; the ceilings in
+        # tests/process_starts.py hold the time down.
+        timeout-minutes: 7
         run: |
           args=(${{ matrix.mode == 'e2e' && '--e2e' || '' }})
           if [ "$RUNNER_OS" = Windows ]; then
