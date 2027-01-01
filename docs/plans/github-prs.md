@@ -39,7 +39,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 ## The design in brief
 
 - A standard type, `access: script`, `mode: ingest`, with one call-form wrapper, `prs.py`, and its sibling modules (section 6).
-- **One module reaches GitHub**, `rest.py`: `gh api --method GET --hostname github.com` to a fixed list of paths, and one constant GraphQL query for the resolved and outdated flags, which REST lacks and no record depends on.
+- **One module reaches GitHub**, `rest.py`: `gh api --method GET --hostname github.com` to a fixed list of paths, and, outside a cloud session, one constant GraphQL query for the resolved and outdated flags, which REST lacks and no record depends on.
 - **Filters enforced in code**: the team filter holds in `list` and again in `fetch`, so a session can't fetch a non-team PR by number.
 - **Facts out, rule in one place**: the wrapper prints roles, each thread's raw facts and the code change near it; the contract's `## Evidence` section judges, and calibration edits only that.
 - **Shared `gh` account handling** moves from `codebase/gitrepo.py` into `wrapperlib.py` (accepted by the owner, 2026-12-24).
@@ -72,7 +72,7 @@ Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` li
 
 All arguments fit the call form's word grammar (`docs/dev/guard-internals.md`, "How the guard works"). A call-form wrapper needs no permission rule; the guard lets `run` through only for a script the contract lists (`guard.py`, `run_problem`).
 
-- **check**: gh found and its help still shows the options used (as `gh.py`'s `check_syntax`); the account picked; the repository visible (private or public, default branch; a warning when the token can push, since read-only then rests on the wrapper); its files readable. In a cloud session every operation refuses: "not available in a cloud session yet". A misspelt team login shows only as no PRs from it.
+- **check**: gh found and its help still shows the options used (as `gh.py`'s `check_syntax`); the account picked; the repository visible (private or public, default branch; a warning when the token can push, since read-only then rests on the wrapper); its files readable. In a cloud session it uses the session's own GitHub sign-in, and every operation answers `not attached` until the repository is attached ([the cloud plan](github-prs-cloud.md)). A misspelt team login shows only as no PRs from it.
 - **list backfill**: the newest `backfill` team PRs merged into `base`. **list '<cursor>'**: every team PR with `mergedAt` at or after the cursor, oldest first; inclusive, the session drops numbers its history rows name.
   - Mechanism: the repository's whole list, all states and bases, newest update first, page by page, filtered in code. Since `updatedAt >= mergedAt` (checked per node: one that breaks it makes the call exit 1 naming it): with a cursor, stop at the first node whose `updatedAt` is before the cursor; for the backfill, keep the newest `n` team candidates and stop once `updatedAt` falls below the oldest of them. Page 1 is read again at the end and the list is merged with it, so a PR updated during the walk isn't lost (more than a page of updates meanwhile: exit 1, run it again). At most 30 pages (3,000 PRs of any state) per call; past that, exit 1 naming `--max-pages`, never a partial list that could move the cursor wrongly. No search API: it caps at 1,000 results and can't sort by merge time.
   - List line: `#<n> <mergedAt> <title>`. No logins; a last line on stderr counts PRs merged by bots not on the team list: an `@name` in the title that isn't the author's or a team member's becomes `@other`, since the list doesn't say who took part.
@@ -188,7 +188,7 @@ A fix made only in another file shows as `none near` and is dropped.
 | Failure | Behaviour |
 |---|---|
 | gh missing, no token for any `gh_user`, help text changed | refusal with `codebase`'s wording (`gh.py`, `check_syntax`, `_token`) |
-| Cloud session | every operation says "not available in a cloud session yet"; `/wiki:ingest all` reports the source as failed with that line; no core change |
+| Cloud session, the repository not attached | every operation says `not attached: <owner>/<name>`; Claude attaches it and repeats the call, and if that fails the source fails with that message ([the cloud plan](github-prs-cloud.md)) |
 | 404, 403 (rate limit, SSO authorisation) | gh's message; nothing recorded; cursor unmoved |
 | Team login misspelt or renamed | no PRs from it; the user checks the list when a member's PRs are missing |
 | More than 3,000 PRs to walk | refusal naming `--max-pages` |
@@ -201,7 +201,7 @@ A fix made only in another file shows as `none near` and is dropped.
 
 ## 8. Platforms and clients
 
-Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), one call-form line in every shell; no bash, no jq, no hook. Not for cloud sessions yet.
+Linux and Windows, Claude Code and Copilot CLI: Python behind `wiki.py run` (ADR 4), one call-form line in every shell; no bash, no jq, no hook. Cloud sessions: [the cloud plan](github-prs-cloud.md), built, not yet tested live.
 
 ## 9. Existing wikis and migration
 
@@ -247,7 +247,7 @@ S3 to S5 (where review findings land, the length of the walk, the host and sign-
 
 Phase 2 fixed the parameters, state lines, the Cite form and the output; no later phase changes them.
 
-**Later: cloud ingest** has its own plan, [`github-prs` on a schedule in the cloud](github-prs-cloud.md) (2026-12-30). It replaces the GitHub MCP route once kept here: one REST reader for local and cloud use.
+**Cloud ingest** (built, not yet tested live) has its own plan, [`github-prs` on a schedule in the cloud](github-prs-cloud.md) (2026-12-30). It replaces the GitHub MCP route once kept here: one REST reader for local and cloud use.
 
 ## 13. Removed or simplified
 
