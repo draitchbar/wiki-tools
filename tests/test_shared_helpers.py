@@ -73,6 +73,19 @@ def test_read_text(tmp_path):
     assert sourcelib.read_text(str(tmp_path)) == ""
 
 
+@pytest.mark.parametrize("make", [
+    pytest.param(lambda p: None, id="shared/unreadable-missing"),
+    pytest.param(lambda p: p.mkdir(parents=True), id="shared/unreadable-folder"),
+])
+def test_unreadable_is_empty(tmp_path, monkeypatch, make):
+    """A sync log or user settings file that can't be read gives no keys, no rules."""
+    monkeypatch.setattr(contract, "raw_home", lambda: posix(tmp_path))
+    make(tmp_path / "raw/sync-log.md")
+    make(tmp_path / ".claude/settings.json")
+    assert sourcelib.manual_keys(posix(tmp_path)) == []
+    assert sourcelib.user_rules() == []
+
+
 @pytest.mark.checks("shared/replace-file")
 def test_replace_file(tmp_path, monkeypatch):
     p = write(tmp_path / "f", "old\n")
@@ -657,16 +670,47 @@ def _skips_contract_error(loop):
                for t in ast.walk(loop) if isinstance(t, ast.Try) for h in t.handlers)
 
 
+def _is_empty(value):
+    """A literal "", [], () or {}. Not None, which tells a file that can't be
+    read from an empty one; read_text() can't."""
+    return ((isinstance(value, ast.Constant) and value.value == "")
+            or (isinstance(value, (ast.List, ast.Tuple)) and not value.elts)
+            or (isinstance(value, ast.Dict) and not value.keys))
+
+
+def _reads_text(block):
+    """A `try:` that opens a file "rb" and decodes with surrogateescape, and
+    whose OSError handler only returns or assigns an empty value."""
+    calls = [n for s in block.body for n in ast.walk(s) if isinstance(n, ast.Call)]
+    opens = any(isinstance(c.func, ast.Name) and c.func.id == "open" and "'rb'" in map(ast.unparse, c.args) for c in calls)
+    decodes = any(isinstance(c.func, ast.Attribute) and c.func.attr == "decode" and "surrogateescape" in ast.unparse(c)
+                  for c in calls)
+    return opens and decodes and any(
+        h.type is not None and "OSError" in ast.unparse(h.type) and len(h.body) == 1
+        and isinstance(h.body[0], (ast.Return, ast.Assign)) and _is_empty(h.body[0].value) for h in block.handlers)
+
+
 def inline_copies(tree):
     """The helpers written out in a module, one entry per place: the text
-    "--plugin", a loop that skips unreadable contracts."""
+    "--plugin", a loop that skips unreadable contracts, a whole file read as
+    text where one that can't be read counts as empty."""
     found = []
     for n in ast.walk(tree):
         if isinstance(n, ast.Constant) and n.value == "--plugin":
             found.append("plugin_arg")
         elif isinstance(n, ast.For) and _skips_contract_error(n):
             found.append("contracts_of")
+        elif isinstance(n, ast.Try) and _reads_text(n):
+            found.append("read_text")
     return sorted(found)
+
+
+READ = """try:
+    with open(p, "rb") as fh:
+        text = fh.read().decode("utf-8", errors="surrogateescape")
+except OSError:
+    %s
+"""
 
 
 @pytest.mark.parametrize("text, want", [
@@ -682,6 +726,12 @@ def inline_copies(tree):
                  id="shared/inline-contracts-nested"),
     pytest.param("for k in keys:\n    try:\n        c = load(k)\n    except contract.ContractError:\n"
                  "        out(k)\n        continue\n    use(c)\n", [], id="shared/inline-contracts-near-miss"),
+    pytest.param(READ % "return []", ["read_text"], id="shared/inline-read-text"),
+    pytest.param(READ % 'text = ""', ["read_text"], id="shared/inline-read-text-assigned"),
+    pytest.param('with open(p, "rb") as fh:\n    text = fh.read().decode("utf-8", errors="surrogateescape")\n', [],
+                 id="shared/inline-read-text-no-try"),
+    pytest.param(READ % "raise Die(p) from None", [], id="shared/inline-read-text-raises"),
+    pytest.param(READ % "return None", [], id="shared/inline-read-text-none"),
 ])
 def test_inline_copies(text, want):
     assert inline_copies(ast.parse(text)) == want
@@ -697,8 +747,10 @@ def test_no_copies():
                             "contracts_of"}}
     shared = {"lower", "_text", "read_text", "replace_file", "git", "git_out", "toplevel", "run_main", "Die", "home", "cache_dir",
               "clean_env", "CONFIG", "plugin_arg", "contracts_of"}
-    # guard.py refuses --plugin; sources.py's one loop goes over types, not instances.
-    inline = {"contract.py": ["plugin_arg"], "guard.py": ["plugin_arg"], "sourcelib.py": ["contracts_of"],
+    # guard.py refuses --plugin; sources.py's one loop goes over types, not instances;
+    # contract.py (read_lines) is loaded by the guard and can't import sourcelib.py.
+    inline = {"contract.py": ["plugin_arg", "read_text"], "guard.py": ["plugin_arg"],
+              "sourcelib.py": ["contracts_of", "read_text"],
               "sources.py": ["contracts_of"]}
     for f in sorted(SCRIPTS.glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
