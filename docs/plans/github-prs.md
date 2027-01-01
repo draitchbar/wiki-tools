@@ -4,7 +4,7 @@ Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the 
 
 **TL;DR**
 - A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
-- One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally. The code enforces the team filter and prints roles, never logins.
+- One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally or in a cloud session. The code enforces the team filter and prints roles, never logins.
 - It keeps general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
 - The guard is unchanged.
 - Four phases: shared `gh` helpers and the type (both built), then calibration and the team wiki's first ingest.
@@ -31,7 +31,7 @@ Owner's requirements (2026-12-24):
   | Anything else | Nothing, and no list of near misses |
 
 - **No names** of authors or reviewers on pages.
-- **Reader**: `gh`, run locally (at first with GraphQL); cloud ingest later (owner).
+- **Reader**: `gh`, run locally (at first with GraphQL); cloud ingest later (owner; built since, [the cloud plan](github-prs-cloud.md)).
 - Linux and Windows (Git Bash; Copilot runs hooks in PowerShell), Claude Code and Copilot CLI.
 
 Page shape (team-wiki.md, owner 2026-12-24): `component` pages with a `paths` list; `decision` pages with `explains`, `supersedes`, `status` (`current | rejected | superseded`), `status_as_of`; component sections `## Decisions`, `## Conventions`, `## Pitfalls`; cite `GitHub PR <key>: #<n> <title> (merged YYYY-MM-DD)` in `sources:`, inline `(GitHub PR <key> #<n>, <path>)`.

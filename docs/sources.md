@@ -211,7 +211,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 - **Several accounts** may stand in `gh_user`; they are tried in order. The scripts name the account per call and never switch the active one.
 - **A shallow clone** works, with history only from its boundary.
 - **Copilot on Windows** needs no Git Bash for it: the scripts are Python.
-- **Not in a cloud session:** the clone would be a second repository, and `gh` has no login there.
+- **Not in a cloud session:** it needs a clone, which would be a second repository, and its scripts use only a local `gh` sign-in.
 
 ### github-prs
 
