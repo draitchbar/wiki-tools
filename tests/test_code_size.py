@@ -33,20 +33,20 @@ def lines(name):
     return (REPO / name).read_bytes().count(b"\n")
 
 
-def problems(sizes, ceilings):
-    """What breaks the limits, given {module: lines} and {module: ceiling}."""
+def problems(sizes, ceilings, limit=lambda name: LIMIT, slack=SLACK, what="lines", fix="split it by responsibility"):
+    """What breaks the limits, given {module: size} and {module: ceiling}."""
     bad = []
     for name, n in sorted(sizes.items()):
-        top = ceilings.get(name)
+        top, most = ceilings.get(name), limit(name)
         if top is None:
-            if n > LIMIT:
-                bad.append("%s: %d lines, over %d (split it by responsibility)" % (name, n, LIMIT))
-        elif n <= LIMIT:
-            bad.append("%s: %d lines, at or under %d: remove its ceiling" % (name, n, LIMIT))
+            if n > most:
+                bad.append("%s: %d %s, over %d (%s)" % (name, n, what, most, fix))
+        elif n <= most:
+            bad.append("%s: %d %s, at or under %d: remove its ceiling" % (name, n, what, most))
         elif n > top:
-            bad.append("%s: %d lines, over its ceiling %d" % (name, n, top))
-        elif n < top - SLACK:
-            bad.append("%s: %d lines, more than %d under its ceiling %d: lower it" % (name, n, SLACK, top))
+            bad.append("%s: %d %s, over its ceiling %d (%s)" % (name, n, what, top, fix))
+        elif n < top - slack:
+            bad.append("%s: %d %s, more than %d under its ceiling %d: lower it" % (name, n, what, slack, top))
     bad.extend("%s: has a ceiling but no file" % name for name in sorted(set(ceilings) - set(sizes)))
     return bad
 
