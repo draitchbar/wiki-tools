@@ -91,7 +91,7 @@ First add the source: [Adding a source](#adding-a-source), steps 1 to 3. The sec
 | [`raw`](#raw) | files in the wiki's `raw/` | none | committed text only |
 | [`local-folder`](#local-folder) | a folder on your machine | none | no |
 | [`codebase`](#codebase) | a git clone | none | no |
-| [`github-prs`](#github-prs) | merged pull requests and reviews | none | no |
+| [`github-prs`](#github-prs) | merged pull requests and reviews | none | built, not tested |
 | [`gmail`](#gmail) | mail threads | connector or Google's server | with the connector |
 | [`google-drive`](#google-drive) | files in Drive folders | Google's server or connector | not yet |
 | [`ms-teams`](#ms-teams) | channels, chats, files | connector or Work IQ | with the connector |
@@ -211,7 +211,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 - **Several accounts** may stand in `gh_user`; they are tried in order. The scripts name the account per call and never switch the active one.
 - **A shallow clone** works, with history only from its boundary.
 - **Copilot on Windows** needs no Git Bash for it: the scripts are Python.
-- **Not in a cloud session:** the clone would be a second repository, and `gh` has no login there.
+- **Not in a cloud session:** it needs a clone, which would be a second repository, and its scripts use only a local `gh` sign-in.
 
 ### github-prs
 
@@ -226,7 +226,7 @@ Everything else is dropped. Pages name no authors or reviewers.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own script | Claude Code | partly | not tested | no |
+| the type's own script | Claude Code | partly | not tested | not tested |
 | the type's own script | Copilot CLI | not tested | not tested | no |
 
 **Filters**
@@ -244,7 +244,7 @@ Everything else is dropped. Pages name no authors or reviewers.
    ```bash
    gh auth login
    ```
-2. Add the source ([Adding a source](#adding-a-source)). Claude asks for the parameters above and for `gh_user`, the account from step 1. For several machines or people, list several; the first that is signed in is used.
+2. Add the source ([Adding a source](#adding-a-source)). Claude asks for the parameters above and for `gh_user`, the account from step 1. For several machines or people, list several; the first that is signed in is used. For cloud sessions, also list the account of Claude's GitHub connection.
 3. Type `/wiki:ingest <key>`. The first time, stay with it: Claude shows the list of pull requests, and settles with you which parts of the code get a page. Finish this first round in one go: until it is done, each newly merged pull request pushes out the oldest on the list.
 
 **To change the team,** ask Claude for a new version of the instance file and install it ([Adding a source](#adding-a-source), step 2). Ingest what is waiting before you remove someone. A new member's pull requests count from the newest pull request already ingested on. Raising `backfill` later brings in nothing older.
@@ -260,7 +260,14 @@ Everything else is dropped. Pages name no authors or reviewers.
 - **The account's token can usually write.** The script only reads, and it warns when the token could push.
 - **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.
 - **Only github.com,** one repository per source.
-- **Not in a cloud session yet:** the script refuses to run there.
+
+**In a cloud session or routine** (built, not yet tested live)
+
+- The session starts with the wiki as its only repository. Claude then attaches the code repository itself, with read access and without a clone. The guard allows no other repository.
+- Claude's GitHub connection must reach the code repository, and its account must be in `gh_user`. Otherwise the source stops with a message.
+- Read access doesn't stop writes there, so an account that can only read the code repository is safer. The script warns when the account can push.
+- Claude can't check lessons against the code there, since `codebase` doesn't run in the cloud. If the wiki has a `codebase` source for the repository, do the first round on your own machine.
+- Whether a review thread was resolved or outdated isn't shown. Nothing Claude keeps depends on it.
 
 ### gmail
 

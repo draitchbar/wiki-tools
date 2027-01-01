@@ -347,7 +347,10 @@ def test_empty_prefix_refuses_every_shell_call(dw, guard_run):
     pytest.param("Bash(bash * *)", ("bash",), id="only-blank-between"),
     # Inner stars: every literal part, spaces kept but before a final *.
     pytest.param("Bash(bash */plugins/onenote/scripts/onenote.sh signin*)",
-                 ("bash ", "/plugins/onenote/scripts/onenote.sh signin"), id="onenote"),
+                 ("bash ", "/plugins/onenote/scripts/onenote.sh signin", ""), id="onenote"),
+    pytest.param("Bash(notes-cli wipe*)", ("notes-cli wipe", ""), id="glued-star"),
+    pytest.param("Bash(*api.example.com*)", ("", "api.example.com", ""), id="glued-star-both-ends"),
+    pytest.param("Bash(notes-cli wipe\t*)", ("notes-cli wipe",), id="star-after-tab"),
     pytest.param("Bash(bash */x.sh signin:*)", ("bash ", "/x.sh signin"), id="inner-and-colon-star"),
     pytest.param("PowerShell(*Remove-Notes  -Force)", ("", "remove-notes -force"), id="leading-star"),
     pytest.param("Bash(* --help *)", ("", " --help"), id="both-ends"),
@@ -366,7 +369,8 @@ def test_deny_pattern(rule, want):
                  id="star-any-text"),
     pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh page --id 1", False, id="read"),
     pytest.param("bash --version", False, id="bash-alone"),
-    pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh signins", False, id="right-boundary"),
+    pytest.param("bash /home/u/x/plugins/onenote/scripts/onenote.sh signins", True, id="glued-no-right-boundary"),
+    pytest.param("/opt/remove-notes -forced", True, id="glued-no-right-boundary-leading-star"),
     pytest.param("mybash /home/u/x/plugins/onenote/scripts/onenote.sh signin", False, id="left-boundary"),
     pytest.param("/home/u/x/plugins/onenote/scripts/onenote.sh signin; bash", False, id="order"),
     pytest.param("/opt/remove-notes -force", True, id="after-leading-star"),
@@ -449,7 +453,7 @@ def test_onenote_helper_old_form(shape, dw_read, guard_run):
 def test_onenote_message(dw_read):
     check, reason = decide(bash("bash %s signin" % ONENOTE), str(dw_read))
     assert reason == (
-        "command matches 'bash */plugins/onenote/scripts/onenote.sh signin', denied by "
+        "command matches 'bash */plugins/onenote/scripts/onenote.sh signin*', denied by "
         "'Bash(bash */plugins/onenote/scripts/onenote.sh signin*)' in the reader_deny of instance onenote. "
         "The guard matches the command's text whatever the shell, so a commit message naming it is refused "
         "too: leave it out (to search for it, write the pattern without it, e.g. "
@@ -471,7 +475,7 @@ def test_whole_pattern_forbidden_tools(dw, guard_run):
                "guard_words_write")
     check_case(guard_run, claude("Write", {"file_path": txt, "content": "tasker list\n"}), dw, "allow")
     check, reason = decide(bash("tasker x purge"), str(dw))
-    assert reason.startswith("command matches 'tasker * purge', denied by 'Bash(tasker * purge*)' in the "
+    assert reason.startswith("command matches 'tasker * purge*', denied by 'Bash(tasker * purge*)' in the "
                              "forbidden_tools of type tasker."), reason
     assert "e.g. 'tasker.*.purge'" in reason, reason
 
@@ -1054,7 +1058,7 @@ def test_settings_known_server_message(sw_read):
 
 
 # A * glued to a word (Bash(rm*)) has no right boundary, as in Claude
-# (Bash(ls*) matches lsof); a source deny's keeps it (notes-cli wipe*).
+# (Bash(ls*) matches lsof); a source deny's alike (notes-cli wipe*).
 @pytest.mark.parametrize("cmd,want", [
     pytest.param("rmdir x", "source_denies", id="glued-longer-word"),
     pytest.param("rm x", "source_denies", id="glued-word"),
@@ -1071,17 +1075,37 @@ def test_settings_glued_star(cmd, want, dw, guard_run):
 
 
 def test_source_deny_star_boundary_and_settings_copy(dw, guard_run):
-    """A source deny's trailing * keeps its right boundary (unchanged); once
-    sources settings has copied it into the settings, the copy matches as
-    Claude does, glued, so wider, with the settings message."""
+    """A source deny's final * glued to a word has no right boundary, as
+    its copy in the settings has (sources settings) and as Claude reads
+    it; the source deny keeps its own message beside the copy."""
     write(dw / INST / "w.md", "---\nkey: w\ntype: onenote\nreader_deny:\n  - Bash(notes-cli wipe*)\n---\n")
     check_case(guard_run, bash("notes-cli wipe all"), dw, "source_denies")
-    check_case(guard_run, bash("notes-cli wipeout"), dw, "allow")
+    check_case(guard_run, bash("notes-cli wipeout"), dw, "source_denies")
+    check_case(guard_run, bash("notes-cli wiper"), dw, "source_denies")
+    check_case(guard_run, bash("my-notes-cli wipe"), dw, "allow")
     _settings(dw, ["Bash(notes-cli wipe*)"])
     check_case(guard_run, bash("notes-cli wipeout"), dw, "source_denies")
-    assert "denied by the wiki's settings (.claude/settings.json: Bash(notes-cli wipe*))" in decide(
-        bash("notes-cli wipeout"), str(dw))[1]
-    assert "in the reader_deny of instance w" in decide(bash("notes-cli wipe all"), str(dw))[1]
+    assert "in the reader_deny of instance w" in decide(bash("notes-cli wipeout"), str(dw))[1]
+
+
+@pytest.mark.parametrize("cmd,want", [
+    pytest.param("curl https://api.example.com/repos/x", "source_denies", id="glued-host-then-path"),
+    pytest.param("grep api.example.com x", "source_denies", id="glued-host-alone"),
+    pytest.param("curl https://api.example.community/x", "source_denies", id="glued-longer-word"),
+    pytest.param("curl https://myapi.example.com/x", "allow", id="glued-left-boundary-kept"),
+    pytest.param("tasker open 7", "allow", id="other"),
+])
+def test_forbidden_glued_star(cmd, want, dw, guard_run):
+    """A contract's forbidden_tools item ending in a * glued to a word
+    (Bash(*api.example.com*)): no right boundary, so a path after the host
+    is refused too; in non-Markdown write content as well."""
+    f = dw / ".claude/sources/types/tasker/SOURCE.md"
+    text = f.read_text(encoding="utf-8")
+    assert "forbidden_tools:\n" in text
+    write(f, text.replace("forbidden_tools:\n", "forbidden_tools:\n  - Bash(*api.example.com*)\n"))
+    check_case(guard_run, bash(cmd), dw, want)
+    check_case(guard_run, claude("Write", {"file_path": "/home/u/wikis/mywiki/n.sh", "content": cmd + "\n"}), dw,
+               "guard_words_write" if want != "allow" else "allow")
 
 
 @pytest.mark.parametrize("rule", ["Bash(rm\t*)", "Bash(rm\n*)", "Bash(rm\f*)", "Bash(rm :*)"])

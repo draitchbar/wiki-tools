@@ -66,7 +66,10 @@ def merged(number, at, updated=None, who="dev1", title=None, base="main"):
 
 CONSTANT = ["api", "--method", "GET", "--hostname", "github.com", "--include", "--header"]
 FLAGS_CONSTANT = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
-LISTED = {name: re.compile("repos/acme/widgets" + path) for name, path in {
+# The cloud proxy's words.
+NOT_ENABLED = ("GitHub access to this repository is not enabled for this session. If this is the new name of a "
+               "repository, attach it again.")
+LISTED = {"user": re.compile("user")} | {name: re.compile("repos/acme/widgets" + path) for name, path in {
     "repository": "", "root": "/contents", "pulls": "/pulls", "pull": "/pulls/([0-9]+)",
     "reviews": "/pulls/([0-9]+)/reviews", "line comments": "/pulls/([0-9]+)/comments",
     "changed files": "/pulls/([0-9]+)/files", "comments": "/issues/([0-9]+)/comments",
@@ -97,11 +100,13 @@ class FakeGitHub:
         self.threads = None  # the flags query's nodes
         self.can_push, self.default = False, "main"
         self.fails = {}  # {a call's name: GitHub's message, a 403}
-        self.calls = []
+        self.account, self.attached = "dev1", True  # a cloud session's
+        self.calls, self.envs = [], []
 
     def run(self, argv, env, data=b"", timeout=None):
         gh, *args = argv
         assert gh == "fake-gh"
+        self.envs.append(env)
         if args == FLAGS_CONSTANT:
             self.calls.append(("flags", json.loads(data)["variables"]))
             return self.flags()
@@ -113,9 +118,13 @@ class FakeGitHub:
         self.calls.append((name, asked))
         if name in self.fails:
             return replied({"message": self.fails[name]}, 403)
+        if name != "user" and not self.attached:
+            return replied({"message": NOT_ENABLED}, 403)
         return self.answer(name, "".join(found.groups()), asked)
 
     def answer(self, name, value, asked):
+        if name == "user":
+            return replied({"login": self.account, "id": 1})
         if name == "repository":
             return replied({"private": True, "default_branch": self.default, "permissions": {"push": self.can_push}})
         if name == "root":
@@ -218,9 +227,9 @@ def test_refused_arguments(ask, args, said):
 
 
 @pytest.mark.parametrize("params, said", [
-    case("repo-url", {"repo": "https://github.com/acme/widgets"}, "is not owner/name"),
+    case("repo-url", {"repo": "https://github.com/acme/widgets"}, "doesn't validate"),
     case("repo-dots", {"repo": "../widgets"}, "is not owner/name"),
-    case("repo-two", {"repo": ["acme/widgets", "acme/gears"]}, "repo takes one value"),
+    case("repo-two", {"repo": ["acme/widgets", "acme/gears"]}, "doesn't validate"),
     case("gh-user-option", {"gh_user": ["dev1", "--web"]}, "gh_user '--web' is not a GitHub login"),
     case("team-in-one-line", {"team": "dev1, rev1"}, "team item 'dev1, rev1' is not a GitHub login"),
     case("team-at", {"team": ["dev1", "@rev1"]}, "team item '@rev1'"),
@@ -324,12 +333,112 @@ def test_check_without_access(ask, fails, said):
     assert refusal(ask("check")) == said
 
 
-@pytest.mark.parametrize("args", [case("cloud-" + args[0], args) for args in (
-    ["check"], ["list", "backfill"], ["fetch", 412], ["resolve", 412])])
-def test_nothing_runs_in_a_cloud_session(ask, args):
-    message = refusal(ask(*args, env={"CLAUDE_CODE_REMOTE": "true"}))
-    assert message == "not available in a cloud session yet: ingest this source on the user's machine."
+# --- a cloud session ---------------------------------------------------------------------
+
+CLOUD = {"CLAUDE_CODE_REMOTE": "true", "GH_TOKEN": "fake-token", "GITHUB_TOKEN": None}
+EVERY_OPERATION = (["check"], ["list", "backfill"], ["fetch", 412], ["resolve", 412])
+
+
+@pytest.mark.parametrize("args", [case("cloud-" + args[0], args) for args in EVERY_OPERATION])
+def test_every_operation_in_a_cloud_session(ask, args):
+    """As on the user's machine, but for the sign-in: `user` first, then the same calls."""
+    ask.github.pulls, ask.github.pages = {412: pull()}, [[merged(412, "2026-05-04")]]
+    local, calls = lines(ask(*args)), ask.github.calls[:]
+    ask.github.calls.clear()
+    cloud = lines(ask(*args, env=CLOUD))
+    assert cloud == [line + ", from this cloud session" if line == "account: dev1" else line for line in local]
+    assert ask.github.calls == [("user", {}), *calls]
+
+
+@pytest.mark.parametrize("tokens, used", [
+    case("cloud-gh-token", {}, "fake-token"), case("cloud-both-tokens", {"GITHUB_TOKEN": "other-token"}, "fake-token"),
+    case("cloud-github-token", {"GH_TOKEN": None, "GITHUB_TOKEN": "other-token"}, "other-token"),
+    case("cloud-empty-gh-token", {"GH_TOKEN": "", "GITHUB_TOKEN": "other-token"}, "other-token")])
+def test_the_cloud_sessions_token(ask, tokens, used):
+    r = ask("check", env={**CLOUD, **tokens})
+    assert lines(r) and b"-token" not in r.out
+    assert ask.github.envs and all(e["GH_TOKEN"] == used and "GITHUB_TOKEN" not in e for e in ask.github.envs)
+
+
+@pytest.mark.parametrize("token", [case("cloud-no-token", None), case("cloud-empty-token", "")])
+def test_a_cloud_session_without_a_token(ask, token):
+    message = refusal(ask("check", env={**CLOUD, "GH_TOKEN": token}))
+    assert message == "this cloud session has no GitHub sign-in: neither GH_TOKEN nor GITHUB_TOKEN is set."
     assert ask.github.calls == []
+
+
+@pytest.mark.checks("github-prs/cloud-account")
+def test_the_cloud_sessions_account(ask):
+    """Any of gh_user, whatever the case; another one is named, to be added."""
+    ask.github.account = "DEV2"
+    assert lines(ask("check", env=CLOUD))[0] == "account: DEV2, from this cloud session"
+    ask.github.account = "dev3"
+    ask.github.calls.clear()
+    assert refusal(ask("check", env=CLOUD)) == (
+        "this cloud session uses the GitHub account 'dev3', which is not in gh_user: add it there, or connect Claude "
+        "to an account that is.")
+    assert ask.github.names() == ["user"]
+
+
+@pytest.mark.parametrize("args", [case("not-attached-" + args[0], args) for args in EVERY_OPERATION])
+def test_a_repository_that_is_not_attached(ask, args):
+    ask.github.attached = False
+    assert refusal(ask(*args, env=CLOUD)) == "not attached: acme/widgets"
+
+
+@pytest.mark.parametrize("message", [case("not-attached-nor-account", NOT_ENABLED), case("not-attached-account-other", "Forbidden")])
+def test_an_account_refused_before_the_repository_is_attached(ask, message):
+    """`user` too may be refused until then; attaching is what helps."""
+    ask.github.attached, ask.github.fails["user"] = False, message
+    assert refusal(ask("fetch", 412, env=CLOUD)) == "not attached: acme/widgets"
+    assert ask.github.names() == ["user", "repository"]
+
+
+@pytest.mark.parametrize("fails", [
+    case("account-refused", {"user": NOT_ENABLED}), case("account-and-repository-refused", {"user": "Forbidden", "repository": "Rate limit"})])
+def test_an_account_refused_though_the_repository_is_attached(ask, fails):
+    """Attaching wouldn't help: the account's own refusal shows."""
+    ask.github.fails = fails
+    assert refusal(ask("check", env=CLOUD)) == f"gh: {fails['user']} (HTTP 403)"
+    assert ask.github.names() == ["user", "repository"]
+
+
+@pytest.mark.parametrize("args, fails", [
+    case("access-lost-root", ["check"], "root"), case("access-lost-list", ["list", "backfill"], "pulls"),
+    *(case("access-lost-" + name.replace(" ", "-"), ["fetch", 412], name) for name in (
+        "pull", "reviews", "line comments", "comments", "changed files", "file"))])
+def test_access_lost_during_a_run(ask, args, fails):
+    """The same words from every call, and nothing of the record."""
+    ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "x")))}
+    ask.github.fails[fails] = NOT_ENABLED
+    assert refusal(ask(*args, env=CLOUD)) == "not attached: acme/widgets"
+
+
+@pytest.mark.parametrize("env, fails, message", [
+    case("forbidden-rate-limit", CLOUD, "repository", "API rate limit exceeded for user ID 1."),
+    case("forbidden-permission", CLOUD, "repository", "Resource not accessible by integration"),
+    case("forbidden-path", CLOUD, "repository", "Write access to this GitHub API path is not permitted through this proxy"),
+    case("forbidden-locally", {}, "repository", NOT_ENABLED)])
+def test_another_403_is_no_missing_attachment(ask, env, fails, message):
+    """Attaching wouldn't help, so gh's own message shows."""
+    ask.github.fails[fails] = message
+    assert refusal(ask("check", env=env)) == f"gh: {message} (HTTP 403)"
+
+
+@pytest.mark.checks("github-prs/cloud-flags")
+def test_no_flags_are_asked_for_in_a_cloud_session(ask):
+    ask.github.pulls = {412: reviewed(thread(line_comment(user("rev1"), "x")))}
+    ask.github.threads = [{"isResolved": True, "isOutdated": False, "comments": {"nodes": [{"fullDatabaseId": "100"}]}}]
+    assert "  flags: unknown; review -" in lines(ask("fetch", 412, env=CLOUD))
+    assert "flags" not in ask.github.names()
+
+
+@pytest.mark.parametrize("env, sent", [
+    case("warning-local", {}, "GET calls and one fixed query."), case("warning-cloud", CLOUD, "GET calls.")])
+def test_what_the_push_warning_says(ask, env, sent):
+    ask.github.can_push = True
+    assert lines(ask("check", env=env))[-1] == (
+        "warning: this account can push to the repository; read-only rests on this wrapper, which sends only " + sent)
 
 
 # --- list ------------------------------------------------------------------------------

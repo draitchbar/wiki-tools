@@ -1,13 +1,13 @@
 # Plan: `github-prs` on a schedule in the cloud, with one REST reader
 
-Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) has answered its question: attaching works with nobody there. Saving after it and a new container (part c) move to the gate (owner, 2026-12-31). **Phase 3, the REST reader for local use, is built (2026-12-31),** and old and new records were compared on a real repository (2027-01-01, `tests/live/results.md`). Next is the cloud (phase 4). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
+Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) has answered its question: attaching works with nobody there. Saving after it and a new container (part c) move to the gate (owner, 2026-12-31). **Phase 3, the REST reader for local use, is built (2026-12-31),** and old and new records were compared on a real repository (2027-01-01, `tests/live/results.md`). **Phase 4, the cloud, is built (2027-01-01),** not yet run live. Next is the gate (phase 5). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
 
 **TL;DR**
 - A Claude Code routine ingests a private repository's merged pull requests with nobody there.
-- `prs.py` reads through GitHub's REST interface (built; locally only until phase 4). The GraphQL reader is gone: GraphQL is refused in cloud sessions, and nothing needs it since the hold-out went.
+- `prs.py` reads through GitHub's REST interface (built). The GraphQL reader is gone: GraphQL is refused in cloud sessions, and nothing needs it since the hold-out went.
 - The session starts with the wiki alone and attaches the code repository itself, `read` only, without a clone. The guard allows no other repository.
 - The hold-out date (`merged_before`) is removed (built).
-- A spike decides first: does attaching work with nobody there? If not, the hold-out's removal is all that ships.
+- A spike decided first that attaching works with nobody there.
 
 ## Goal and requirements
 1. Unattended and scheduled in the cloud; no machine of the user's on. The first ingest may be attended.
@@ -19,6 +19,14 @@ Status: design 2026-12-30, reviewed in two rounds, approved by the owner with bo
 7. Failures are loud; no pull request is lost silently.
 
 Owner's decisions (2026-12-30): the hold-out is over-designed and goes, locally too. Docker-hosted wikis have [their own plan](wiki-docker.md) and are the fallback. The reader does without the sidebar-only issue links; the thread flags are an optional lookup (phase 3).
+
+## Decided in phase 4
+Where the plan left a point open (2027-01-01):
+- An account with only the Read role is **not required** (owner). `check` warns when the account can push and never refuses for that. The setup guide recommends such an account where practical, and branch protection on the code repository.
+- No thread flags in the cloud: `flags: unknown`, and no GraphQL call is made there. The only cloud route is undocumented, and no evidence rule rests on the flags.
+- No allow rule in the setup guide: the spike showed no prompt.
+- This plan and its roadmap item stay until the gate has passed.
+- The tool is `mcp__claude-code-remote__add_repo`, with the string inputs `owner`, `repo` and `access` (`read` or `push`); the one that loads a repository's own instructions is `mcp__claude-code-remote__register_repo_root`. Before attaching, REST through the session's proxy answers 403, "GitHub access to this repository is not enabled for this session".
 
 ## What was checked (cloud sessions, 2026-12-30)
 | Check | Result |
@@ -68,7 +76,7 @@ The contract checks a finding against today's code through a `codebase` source. 
     - mcp__claude-code-remote__add_repo owner/repo={repo} access=read
   ```
   Every value of one entry must match, repository names without regard to case (the guard's own `lower`); a missing input, a malformed entry or a broken source file refuses. Two instances give two entries. Today's reader limits hold one pair each, any of which may match (`guard.py:2500`, `:1889`), so they become sets of pairs, and their fixtures are checked for no change. Limited tools stay out of the guard's connector-bound tools (`guard.py:1710`), whose inputs it reads as paths. The core names no tool or type. A wiki with no such source behaves as today.
-- **Allow rule, only if the spike shows a prompt.** It can't look at inputs, so it ships only with the guard's limit. It is not in the contract, which would print it for local wikis too (`sourcelib.py:956`): `cloud/SETUP.md` has the user add the one line by hand in the scheduled wiki. No code.
+- **Allow rule, only if the spike shows a prompt** (it showed none: no rule). It can't look at inputs, so it ships only with the guard's limit. It is not in the contract, which would print it for local wikis too (`sourcelib.py:956`): `cloud/SETUP.md` has the user add the one line by hand in the scheduled wiki. No code.
 - **Contract denies,** no code: the tool that would load the code repository's own instructions into the session, and shell commands naming GitHub's API host.
 - **What stays open.** The session reads text written by others and may hold an account that can write to the code repository. Text rules can be got around (`docs/dev/guard-internals.md`). The strong protection is a connected GitHub account with only the Read role there; `check` warns when it can push.
 
@@ -94,10 +102,10 @@ For a scheduled wiki, after the normal cloud setup: give Claude's GitHub connect
    - **c.** Folder, settings and guard after the session gets a new container. **Moved to the gate.**
    - **d.** A file at a commit that a force push removed. **Done 2026-12-31: it can still be read.**
    - If a fails both ways, the plan ends here: today's reader stays for local use, and scheduled runs go to Docker.
-3. **REST reader,** for local use: **built 2026-12-31;** in a cloud session every operation refuses. Ships alone. Before the merge the owner compares old and new records of about ten pull requests, privately: only flags, linked issues and counts may differ. Needs a live look at Windows speed, Copilot's account names and a whole-file comment.
-   - **Try to get the thread flags back** (resolved, outdated), as an extra lookup that a record never depends on: in the cloud the session proxy's `GET /pulls/<n>/ccr/review_threads`, which gave both flags with the comment ids on a public pull request but is undocumented; locally one small constant GraphQL query. Without an answer the record says `flags: unknown` and nothing fails. The evidence rule still treats a flag as no proof. Keep it only if it stays small and both sides give the same flags for the same pull request; otherwise ship without it and say why in the pull request. **Kept for local use:** one query, about 15 lines, matched by the id of a thread's first comment, for the first 100 threads. Whether the cloud route gives the same flags is phase 4's to check.
-4. **Cloud:** attach text, `limited_tools`, the guard's limit, setup docs, decisions. One pull request, since the allow rule needs the limit.
-5. **Gate,** its runs started or scheduled by the user: one attended cloud run, then two scheduled ones with nobody there, one of them with something new, saved. Also the spike's part c. The evidence rule's calibration ([github-prs](github-prs.md), phase 3) comes before a real wiki's routine.
+3. **REST reader,** for local use: **built 2026-12-31;** in a cloud session every operation refused until phase 4. Ships alone. Before the merge the owner compares old and new records of about ten pull requests, privately: only flags, linked issues and counts may differ. Needs a live look at Windows speed, Copilot's account names and a whole-file comment.
+   - **Try to get the thread flags back** (resolved, outdated), as an extra lookup that a record never depends on: in the cloud the session proxy's `GET /pulls/<n>/ccr/review_threads`, which gave both flags with the comment ids on a public pull request but is undocumented; locally one small constant GraphQL query. Without an answer the record says `flags: unknown` and nothing fails. The evidence rule still treats a flag as no proof. Keep it only if it stays small and both sides give the same flags for the same pull request; otherwise ship without it and say why in the pull request. **Kept for local use:** one query, about 15 lines, matched by the id of a thread's first comment, for the first 100 threads. The cloud route isn't used (**Decided in phase 4**).
+4. **Cloud: built 2027-01-01.** Attach text, `limited_tools`, the guard's limit, setup docs, decisions. One pull request, since the allow rule needs the limit.
+5. **Gate,** its runs started or scheduled by the user. First, whether `user` answers before the repository is attached (the sign-in asks it first). Then one attended cloud run, then two scheduled ones with nobody there, one of them with something new, saved. Also the spike's part c. The evidence rule's calibration ([github-prs](github-prs.md), phase 3) comes before a real wiki's routine.
 
 **Tests:** every call is a GET of a listed form, but for the flag lookup's one constant query if it is kept; grouping, paging, a list that shifts, folder, submodule, binary, lost access, odd file names, both sign-ins; an old date refused in every operation; the guard's limit: right values, other repository, `push`, missing access, mixed case, two sources, none.
 
@@ -109,7 +117,7 @@ For a scheduled wiki, after the normal cloud setup: give Claude's GitHub connect
 Who resolved a thread and why, sidebar-linked issues, and speed on large pull requests: about eight times the calls, some 25 s at the 400-file limit. A backfill of 100 large ones comes near GitHub's 5,000 calls an hour. At most two subagents fetch at once. The list holds unmerged pull requests and other bases too, so a backfill in a busy repository may need a higher `--max-pages`. They gain whole threads, and a `check` that notices missing access to file contents.
 
 ## Rule changes
-The owner accepted both on 2026-12-30. Their text changes in phase 4, once the spike has passed.
+The owner accepted both on 2026-12-30. Their text changed in phase 4 (decisions 20 and 33).
 
 | Rule | Change | If no |
 |---|---|---|

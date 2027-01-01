@@ -3,7 +3,7 @@ keep Claude away from the guard machinery, and block git push. Exit 0 is a
 decision: allow (no output; hookjson's JSON allow for a wiki.py call in the
 call form, below), or a refusal or question (hookjson's JSON deny or ask on
 stdout). Any other exit is a failure, which the hook's launcher turns into
-exit 2, a block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
+exit 2, a block.
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
 of call: shell, write, read, harmless (a Monitor WebSocket watch), mcp or
@@ -27,6 +27,7 @@ this wiki (.claude/sources/types/*/SOURCE.md) and every instance
   readers      the reader bindings of access: tools instances (their
                reader lists, docs/adr.md, 11).
   denies       reader_deny and forbidden_tools (source denies, below).
+  limited      the contracts' limited_tools (docs/adr.md, 33).
 A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
 reader_deny item of a form this copy can't read, a name that isn't a
@@ -35,15 +36,12 @@ every shell and write call (fail closed), except read-only diagnostics:
 git status/log/diff/show and wiki.py sources list/show/contract. The
 message names the first such file.
 
-MCP tools pass, except as the reader bindings say: a tool bound only with
-a limit (`<field>=<value>`, a dispatcher's operation name) runs only with
-one of its bindings' values in that input field, which no settings rule
-can express (docs/adr.md, 3 and 11); an mcp:<server>/<tool> item binds
-its mcp__<server>__<tool> as a literal does. While a source file can't be
-used, an MCP tool named in any reader list is refused too, since its
-limits are unknown. A reader item of a form newer than this copy (an
-unknown <word>: or @<word>) is valid but unread: the MCP tools it names
-(local and cloud names) are refused unless another item binds them.
+MCP tools pass, except as the reader bindings and limited_tools say: a
+limited tool runs only with the input values one of its entries gives
+(docs/adr.md, 3, 11 and 33). While a source file can't be used, every tool
+those lists name is refused, since its limits are unknown. A reader item
+of a form newer than this copy (an unknown <word>: or @<word>) is unread:
+the MCP tools it names are refused unless another item binds them.
 
 Copilot CLI names an MCP tool <server>-<tool> (kind unknown; the code is
 in guard_copilot.py). A name that equals the Copilot name of a bound mcp:
@@ -84,8 +82,9 @@ found in the command's text (normalised, runs of whitespace as one
 space, .exe/.cmd/.ps1 dropped at a word's end), and in it again with
 quotes and escapes dropped (gh au''th, 'gh' auth), at a boundary on each
 side (left: the start, whitespace, a shell character, a quote or "/";
-right: the end, whitespace, a shell character or a quote), so "through
-api" is not "gh api"; options with their values may stand between its
+right: the end, whitespace, a shell character or a quote; none for an
+item ending in a * glued to a word, as in Claude: rm*), so "through api"
+is not "gh api"; options with their values may stand between its
 words (gh -R o/r auth, notes-cli --verbose delete). The arguments of a
 plain call of an allowed script or of a valid wiki.py call are data, not
 matched (unless PowerShell would run something in them); an empty prefix
@@ -423,21 +422,23 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     normalised (norm, runs of whitespace as one space). With no * but at
     its end, one part: the prefix, a trailing space or : dropped
     (notes-cli move:* is notes-cli move; Bash(*) the empty prefix, every
-    command), so such a rule matches as it always did. Otherwise the
-    parts between its *s, in order, empty ones dropped but a first one,
-    which stands for a leading * (*x.sh signin* is ("", "x.sh signin"));
-    spaces inside the rule are kept, as they are part of it (bash */x.sh
-    is bash then a space), but before a trailing * a space or : is
-    dropped as in a prefix (x.sh signin:* ends in signin). So
-    bash */x.sh signin* is never the prefix bash."""
-    pieces = _WS_RUN.sub(" ", norm(rule[rule.index("(") + 1:-1])).split("*")
+    command). Otherwise the parts between its *s, empty ones dropped but a
+    first one, which stands for a leading * (*x.sh signin* starts with "");
+    spaces inside the rule are kept (bash */x.sh is bash then a space), but
+    before a trailing * a space or : is dropped as in a prefix. A final *
+    glued to a word (rm*) adds an empty last part: no right boundary, as in
+    Claude (rmdir)."""
+    inner = rule[rule.index("(") + 1:-1]
+    last = inner.rstrip("*")[-1:]  # whitespace (as _WS_RUN) or : before a final * is dropped below
+    glued = ("",) if inner.endswith("*") and last and not re.fullmatch(WS + "|:", last) else ()
+    pieces = _WS_RUN.sub(" ", norm(inner)).split("*")
     rest = [p for p in pieces[1:] if p]
     if rest and not pieces[-1]:
         rest[-1] = rest[-1].rstrip(" :")
     rest = [p for p in rest if p]
     if not rest:
-        return (pieces[0].rstrip(" :"),)
-    return (pieces[0].lstrip(" "),) + tuple(rest)  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
+        return (pieces[0].rstrip(" :"),) + glued  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
+    return (pieces[0].lstrip(" "),) + tuple(rest) + glued  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
 
 
 def deny_shown(parts: tuple[str, ...]) -> str:
@@ -447,13 +448,13 @@ def deny_shown(parts: tuple[str, ...]) -> str:
 
 def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     """A deny pattern's regex (Sources.shell_hit). A prefix: at a boundary
-    on each side, up to six options between its words. A pattern with
-    inner *s: each part in order with any text (_DENY_STAR) between them,
+    on each side, up to six options between its words. With inner *s: each
+    part in order with any text (_DENY_STAR) between them,
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
-    the last part, as a prefix has, but for an empty last part (a settings
-    rule's glued *, Sources.add_settings)."""
+    the last part, as a prefix has, but for an empty last part (a glued
+    final *, deny_pattern)."""
     rx = ""
     for i, part in enumerate(parts):
         if not part:
@@ -1582,10 +1583,12 @@ class Sources:
     the roots of filesystem instances (and of agent_only ones among them),
     raw_roots the roots as the instances give them, each with True for an
     agent_only one (for their realpath forms, Context.roots), the reader
-    bindings (limits: {tool: {(field, value): [keys]}}, free:
-    tools bound without a limit, named: every MCP tool a reader list names,
-    even in an item that doesn't parse, unread: those of newer-form items,
-    with their cloud names, bound: the tools of free and limits, each with
+    bindings (limits: {tool: {entry: [keys]}}, an entry the (input, value,
+    from a parameter) a call must all match; limited: the same from the
+    contracts' limited_tools; free: tools bound without a limit, named:
+    every MCP tool these lists name, even in an item that doesn't parse,
+    unread: those of newer-form items, with their cloud names, bound: the
+    tools of free and limits (limited's alone are not), each with
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
@@ -1600,7 +1603,7 @@ class Sources:
     the instances: add_settings), and broken, the message for the first
     file that can't be used ("" if none)."""
 
-    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "free", "named", "unread",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
+    __slots__ = ("broken", "guard_words", "roots", "agent_roots", "raw_roots", "limits", "limited", "free", "named", "unread",  # noqa: RUF023  # no style-only change here (docs/adr.md, 16)
                  "bound", "copilot", "copilot_open", "servers", "unbound_for_copilot", "deny_patterns", "forbidden_patterns", "deny_tools", "deny_servers")
 
     broken: str
@@ -1608,7 +1611,8 @@ class Sources:
     roots: list[str]
     agent_roots: list[str]
     raw_roots: list[tuple[str, bool]]
-    limits: dict[str, dict[tuple[str, str], list[str]]]
+    limits: dict[str, dict[tuple[tuple[str, str, bool], ...], list[str]]]
+    limited: dict[str, dict[tuple[tuple[str, str, bool], ...], list[str]]]
     free: set[str]
     named: set[str]
     unread: set[str]
@@ -1629,6 +1633,7 @@ class Sources:
         self.agent_roots = []
         self.raw_roots = []
         self.limits = {}
+        self.limited = {}
         self.free = set()
         self.named = set()
         self.unread = set()
@@ -1656,8 +1661,10 @@ class Sources:
         for c in contracts:
             if not C.has_fm(c):
                 self.set_broken(c, "no frontmatter block (%s)" % first_line(c))
+                self.named.update(n for ln in C.read_lines(c) for n in C.mcp_names(ln))
                 continue
             self.guard_words += [lower(w) for w in C.list_(c, "guard_words")]
+            self.named.update(n for it in C.limited_items(c) for n in C.mcp_names(it))
         if not wiki_root:
             return
         d = C.instance_dir(wiki_root)
@@ -1687,6 +1694,7 @@ class Sources:
                 seen.add(c)
                 for r in C.list_(c, "forbidden_tools"):
                     self.add_deny(r, "'%s' in the forbidden_tools of type %s" % (r, t), mcp, forbidden=True)
+            self.add_limited(c, f, k)
             access = C.field(c, "access")
             if access == "tools":
                 self.add_reader(f, k)
@@ -1726,13 +1734,21 @@ class Sources:
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
 
+    def add_limited(self, contract: str, instance: str, key: str) -> None:
+        for item in C.limited_items(contract):
+            e = C.limited_entry(item)
+            pairs = e if isinstance(e, str) else C.limited_pairs(e[1], instance)
+            if isinstance(e, str) or isinstance(pairs, str):
+                self.set_broken(contract if isinstance(e, str) else instance, str(pairs))
+            else:
+                self.limited.setdefault(e[0], {}).setdefault(tuple(pairs), []).append(key)
+
     def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
         """The permissions.deny lines of the wiki's settings file root/f, if
         it is a regular file (not a FIFO, which open would wait on), as source
         denies; not allow or ask. A rule that fullmatches an MCP rule
         (_SETTINGS_MCP) into mcp, for add_tool_names; a Bash(...) or
-        PowerShell(...) rule a pattern (deny_pattern), with no right boundary
-        when its final * is glued to a word, as in Claude (Bash(rm*): rmdir);
+        PowerShell(...) rule a pattern (deny_pattern, as a source deny);
         any other rule is Claude's alone. A file that isn't UTF-8 JSON (a BOM,
         NaN, an empty file too), or whose permissions.deny isn't a list of
         UTF-8 strings, makes the wiki broken; its valid lines still hold."""
@@ -1754,10 +1770,7 @@ class Sources:
             if m:
                 mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
             elif C.SHELL_RULE.match(r):
-                inner = r[r.index("(") + 1:-1]
-                last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
-                glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
-                self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
+                self.deny_patterns.setdefault(deny_pattern(r), why)
         if not isinstance(deny, list) or len(good) != len(deny):
             self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
                             settings=True)
@@ -1887,7 +1900,7 @@ class Sources:
             if kind == C.MCP and cp and "github" not in lower(cp.rpartition("-")[0]):
                 self.copilot_open.add(cp)
             if fld:
-                self.limits.setdefault(tool, {}).setdefault((fld, val), []).append(k)
+                self.limits.setdefault(tool, {}).setdefault(((fld, val, False),), []).append(k)
             else:
                 self.free.add(tool)
 
@@ -2487,9 +2500,15 @@ def agent_only_ops(call: HookCall, ctx: Context) -> str | None:
             % (wop or "?", name, " ".join(ops)))
 
 
+_LIMITED = ("limited_tools in the contract of %s). Give each of these inputs that value; the guard refuses any "
+            "other call of it.")
+_BOUND = "reader binding of %s). Call it only for the operations the source's binding names."
+
+
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
-    with none of their values."""
+    with none of their values, or to one a contract limits, bound free or
+    not, matching none of its entries (a parameter's value in any case)."""
     if call.kind != "mcp" or not ctx.wiki_root:
         return None
     s, tool = ctx.sources, call.tool
@@ -2497,16 +2516,15 @@ def reader_tools(call: HookCall, ctx: Context) -> str | None:
         return s.broken
     if tool in s.unread and tool not in s.free and tool not in s.limits:
         return _UNREAD % tool
-    lim = s.limits.get(tool)
-    if not lim or tool in s.free:
-        return None
-    if any(call.inputs.get(fld) == val for fld, val in lim):
-        return None
-    allowed = sorted(set(lim), key=lambda p: C.bytes_key(p[0] + "=" + p[1]))
-    keys = sorted({k for ks in lim.values() for k in ks}, key=C.bytes_key)
-    return ("%s may be called here only with %s (the reader binding of %s). Call it only for the "
-            "operations the source's binding names." % (
-                tool, " or ".join("%s=%s" % p for p in allowed), ", ".join(keys)))
+    for lim, why in ((s.limited.get(tool), _LIMITED), (None if tool in s.free else s.limits.get(tool), _BOUND)):
+        if not lim or any(all(fld in call.inputs and (lower(call.inputs[fld]) == lower(val) if fold
+                                                       else call.inputs[fld] == val)
+                              for fld, val, fold in entry) for entry in lim):
+            continue
+        allowed = sorted({" ".join("%s=%s" % p[:2] for p in entry) for entry in lim}, key=C.bytes_key)
+        keys = sorted({k for ks in lim.values() for k in ks}, key=C.bytes_key)
+        return "%s may be called here only with %s (the %s" % (tool, " or ".join(allowed), why % ", ".join(keys))
+    return None
 
 
 def reader_inputs(call: HookCall, ctx: Context) -> str | None:

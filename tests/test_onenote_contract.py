@@ -178,6 +178,10 @@ REFUSE = [
     pytest.param('curl -d refresh_token=x "https://login.microsoftonline.com/t/oauth2/v2.0/token"',
                  id="token-host-quoted"),
     pytest.param("curl -d refresh_token=x https://login.microsoftonline.com/common/oauth2/token", id="token-host-v1"),
+    # The final * is glued to `token`: no right boundary (guard.deny_pattern).
+    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token?x=1", id="token-query"),
+    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token/", id="token-slash"),
+    pytest.param("python3 %s signin-device" % PY, id="py-signin-glued"),
     # The stated false positive: the host, then the word `token` later in any text.
     pytest.param('git commit -m "login.microsoftonline.com/ named; token notes"', id="token-false-positive"),
 ]
@@ -187,10 +191,8 @@ PASS = [
     pytest.param("ls %s && echo refresh done" % CACHE_DIR, id="ls-cache"),
     pytest.param('git commit -m "onenote: token refresh notes"', id="commit-token"),
     pytest.param("curl https://login.microsoftonline.com/", id="token-host-no-token-path"),
-    # The stated gap (the contract's `## Bind`): a token URL followed by `?`
-    # or `/`, and other endpoints, aren't matched; a guardrail only.
-    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token?x=1", id="gap-token-query"),
-    pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/token/", id="gap-token-slash"),
+    # The stated gap (the contract's `## Bind`): other endpoints aren't
+    # matched; a guardrail only.
     pytest.param("curl https://login.microsoftonline.com/t/oauth2/v2.0/devicecode", id="gap-devicecode"),
 ]
 # Claude's Bash and PowerShell tools; Copilot's shell tool arrives as Bash

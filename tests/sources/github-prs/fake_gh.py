@@ -13,6 +13,8 @@ $FAKE_GH_MODE:
           thread's
   help    api --help no longer shows --include
   errors  a GET answers 403, exit 1
+  unattached  as errors for a repository's paths, as a cloud session's proxy
+          says it; `user` answers
 """
 
 import base64
@@ -32,6 +34,7 @@ PULL = {"number": 412, "title": "Retry the upload, også ved 503", "body": "", "
 LINE_COMMENT = {"id": 7, "user": DEV, "body": "Limit it.", "path": "kode/blå {owner} & 100%.py", "side": "RIGHT",
                 "original_commit_id": "a" * 40, "pull_request_review_id": None, "original_line": 1}
 REPLIES = {
+    "user": DEV,
     REPO: {"private": True, "default_branch": "main", "permissions": {"push": False}}, f"{REPO}/contents": [],
     f"{REPO}/pulls": [PULL], f"{REPO}/pulls/412": PULL, f"{REPO}/pulls/412/reviews": [],
     f"{REPO}/pulls/412/comments": [LINE_COMMENT], f"{REPO}/pulls/412/files": [{"filename": "a.py"}],
@@ -72,6 +75,9 @@ elif args[:3] != ["api", "--method", "GET"]:
 elif mode == "errors":
     answer({"message": "Resource not accessible"}, "403 Forbidden")
     fail("gh: Resource not accessible (HTTP 403)")
+elif mode == "unattached" and args[8] != "user":
+    answer({"message": "GitHub access to this repository is not enabled for this session."}, "403 Forbidden")
+    fail("gh: GitHub access to this repository is not enabled for this session. (HTTP 403)")
 elif args[8] == f"{REPO}/contents/{FILE}":
     text = {"ref=" + "a" * 40: "while True:\n", "ref=" + "f" * 40: "while early:\n"}[args[10]]
     answer({"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode()).decode()})

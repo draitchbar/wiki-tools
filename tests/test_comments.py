@@ -70,7 +70,7 @@ BANNERS = {
     "scripts/pii_check.py": 3,
 }
 HISTORY = {
-    "plugins/wiki/scripts/contract.py": 3,
+    "plugins/wiki/scripts/contract.py": 1,
     "plugins/wiki/scripts/decode_download.py": 1,
     "plugins/wiki/scripts/install_source.py": 1,
     "plugins/wiki/scripts/sourcelib.py": 2,

@@ -1,21 +1,16 @@
 """contract.py: read source-type contracts and source instances.
 
 What the guard and the commands read (speed plan, step 2b): has_fm,
-field, list_, values, contract, instances, expand, is_abs, has_dots. They
-began as the Python side of the bash source library's functions, with
-the same rules, results and messages; that library went in step K, and
-what its readers printed for the edge cases is kept in tests/fixtures/contract/.
+field, list_, values, contract, instances, expand, is_abs, has_dots. What
+they give for the edge cases is kept in tests/fixtures/contract/.
 
 The frontmatter of SOURCE.md and instance files is flat `key: value` lines
 and `- item` lists, between a first line `---` and the next `---`. Files
 are read as UTF-8 with surrogateescape, so any byte survives a round trip,
-and one CR is stripped from each line end, as the bash library's awk did.
-Whitespace around values and before list items is any Unicode whitespace:
-the hooks run in the user's locale, where sed (and gawk in Git Bash) match
-e.g. U+2003 with [[:space:]], so a root written "/home/u/Scans<U+2003>" is
-still /home/u/Scans. Python's set is a little larger than glibc's (it has
-U+00A0), which only makes the guard stricter. The `---` fences take ASCII
-whitespace only, as mawk does.
+and one CR is stripped from each line end. Whitespace around values and
+before list items is any Unicode whitespace, so a root written
+"/home/u/Scans<U+2003>" is still /home/u/Scans. The `---` fences take
+ASCII whitespace only.
 
 sections splits a contract into `top` (the frontmatter and the body before
 the first `## ` heading) and its `## <name>` sections, headings inside
@@ -33,8 +28,7 @@ Imported by the Python hooks. Also a small command line for the tests:
   contract.py [--plugin DIR] expand|is-abs|has-dots PATH
   contract.py [--plugin DIR] parity FILE KEY...   has-fm and values per key
 
-Output matches what the bash functions printed, byte for byte. --plugin
-names the plugin folder (default: this script's).
+--plugin names the plugin folder (default: this script's).
 """
 
 from __future__ import annotations  # noqa: I001  # the guard's modules get no style-only change (docs/adr.md, 16)
@@ -393,6 +387,52 @@ def is_form(rule: str) -> bool:
     """True if rule starts with a `<word>:` form or ends with an `@<word>`
     marker (a form newer than a plain rule)."""
     return bool(_FORM.match(rule) or _MARK.search(rule))
+
+
+# `limited_tools:` (docs/adr.md, 33), its syntax: docs/dev/source-reference.md.
+_LIMITED_PAIR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:/([A-Za-z_][A-Za-z0-9_]*))?="
+                           r"(?:\{([a-z_]+)\}|([A-Za-z0-9_.:-]+))\Z", re.ASCII)
+_BAD_LIMITED = ("limited_tools item '%s' must be 'mcp__<server>__<tool> <input>=<value> [<input>=<value>...]' "
+                "(a value a literal of letters, digits and '_ . : -', or {<parameter>}; "
+                "<input>/<input>={<parameter>} for a parameter split at its one '/'; no input twice)")
+
+
+def limited_items(path: str) -> list[str]:
+    """The `limited_tools` items, a value on the key's own line too."""
+    pre = "limited_tools:"
+    return [s for s in (ln[len(pre):].strip() for ln in fm(path) if ln.startswith(pre)) if s] + list_(path, "limited_tools")
+
+
+def limited_entry(item: str) -> tuple[str, list[tuple[str, str, str, str]]] | str:
+    """A `limited_tools` item as (tool, its pairs), a pair (input, second
+    input, parameter, literal), "" for none; or what is wrong with it."""
+    tool, *rest = item.split(" ")
+    pairs = [(m.group(1), m.group(2) or "", m.group(3) or "", m.group(4) or "")
+             for m in map(_LIMITED_PAIR.fullmatch, rest) if m and not (m.group(2) and m.group(4))]
+    inputs = [n for a, b, _, _ in pairs for n in (a, b) if n]
+    if (not _MCP_TOOL.match(tool) or not copilot_name(tool) or not rest or len(pairs) != len(rest)
+            or len(set(inputs)) != len(inputs)):
+        return _BAD_LIMITED % item
+    return (tool, pairs)
+
+
+def limited_pairs(pairs: list[tuple[str, str, str, str]], f: str) -> list[tuple[str, str, bool]] | str:
+    """limited_entry's pairs for instance file f as (input, value, from a
+    parameter); or what is wrong with f's parameter."""
+    out: list[tuple[str, str, bool]] = []
+    for a, b, param, literal in pairs:
+        if not param:
+            out.append((a, literal, False))
+            continue
+        vs = values(f, param)
+        if len(vs) != 1:
+            return "limited_tools needs the parameter '%s' with exactly one value; it has %d" % (param, len(vs))
+        inputs = (a, b) if b else (a,)
+        parts = vs[0].split("/") if b else vs
+        if len(parts) != len(inputs) or not all(parts):
+            return "limited_tools needs the parameter '%s' as <%s>/<%s>, with one '/': '%s' isn't" % (param, a, b, vs[0])
+        out += [(n, p, True) for n, p in zip(inputs, parts, strict=True)]
+    return out
 
 
 # Command line: --plugin for every command that takes it, the rest for the tests.

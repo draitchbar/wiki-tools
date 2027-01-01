@@ -75,6 +75,11 @@ How to fill this contract
     (e.g. a label that marks an item as ingested).
   - forbidden_tools: permission rules to deny: every write, send, delete or
     share the connector or CLI offers.
+  - limited_tools (optional): `mcp__<server>__<tool> <input>=<value> ...`
+    items: an MCP tool of the session the source needs, and the values its
+    inputs must have, a literal or `{<parameter>}` of the instance
+    (`<input>/<input>={<parameter>}` splits it at its one `/`). The guard
+    refuses any other call of the tool.
   - guard_words: words the guard blocks in Bash and in non-Markdown files
     (e.g. the CLI's binary name), so the CLI is reached only through `scripts`.
   - scripts: file names of wrapper scripts next to this file that the guard

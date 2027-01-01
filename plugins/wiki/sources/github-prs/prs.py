@@ -13,10 +13,12 @@ sibling modules from its own folder. A bare `--` argument is ignored anywhere.
 
 - The team filter holds in `list` and again in `fetch`, not in `resolve`. A
   refusal names the rule, never the pull request's title or an account the
-  instance file doesn't name.
+  instance file doesn't name, but for a cloud session's own.
 - rest.py is the only way to GitHub: GET calls to a fixed list of paths, and
   one fixed query for the threads' flags.
-- Local use only: in a cloud session every operation refuses.
+- In a cloud session (CLAUDE_CODE_REMOTE=true) the session's own account is
+  used, no flags are asked for, and every operation answers `not attached:
+  <owner>/<name>` until the session has attached the repository.
 - What is printed is made by record.py and record_view.py: roles, no logins.
 - `fetch` prints or writes nothing until all of it is read. A record over
   RECORD_MAX goes to the source's cache folder; its path and an outline are
@@ -185,8 +187,16 @@ def source_of(inst: wrapperlib.Instance) -> Source:
     return Source(inst, repo, users, team, int(backfill), base)
 
 
+def _in_cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
+
+
+def _sign_in(exe: str, source: Source) -> tuple[str, Gh]:
+    return rest.cloud_sign_in(exe, source.users, source.repo) if _in_cloud() else rest.sign_in(exe, source.users)
+
+
 def _signed_in(source: Source) -> Gh:
-    return rest.sign_in(rest.find(), source.users)[1]
+    return _sign_in(rest.find(), source)[1]
 
 
 def _with_base(source: Source, gh: Gh) -> Source:
@@ -198,6 +208,8 @@ def _with_base(source: Source, gh: Gh) -> Source:
 def _read_files(source: Source, gh: Gh) -> None:
     try:
         rest.read_root_folder(gh, source.repo)
+    except rest.NotAttached:
+        raise
     except Refused as e:
         raise Refused(f"this account can't read the files of {source.repo}: {e}") from None
 
@@ -205,17 +217,17 @@ def _read_files(source: Source, gh: Gh) -> None:
 def op_check(source: Source) -> int:
     exe = rest.find()
     rest.check_syntax(exe)
-    user, gh = rest.sign_in(exe, source.users)
+    user, gh = _sign_in(exe, source)
     repo = rest.repository(gh, source.repo)
     _read_files(source, gh)
-    out(f"account: {user}")
+    out(f"account: {user}{', from this cloud session' if gh.cloud else ''}")
     out(f"repository: {source.repo} ({'private' if repo.private else 'public'}), "
         f"default branch {repo.default_branch}; its files can be read")
     out(f"base: {source.base or repo.default_branch}")
     out(f"team: {len(source.team)} login{'' if len(source.team) == 1 else 's'}")
     if repo.can_push:
         out("warning: this account can push to the repository; read-only rests on this wrapper, which sends only "
-            "GET calls and one fixed query.")
+            f"GET calls{'' if gh.cloud else ' and one fixed query'}.")
     return 0
 
 
@@ -367,14 +379,8 @@ def op_resolve(source: Source, number: int) -> int:
     return 0
 
 
-def _in_cloud() -> bool:
-    return os.environ.get("CLAUDE_CODE_REMOTE", "").lower() == "true"
-
-
 def _main(argv: list[str]) -> int:
     call = parse([a for a in argv if a != "--"])
-    if _in_cloud():
-        raise Refused("not available in a cloud session yet: ingest this source on the user's machine.")
     source = source_of(wrapperlib.instance(call.key, TYPE))
     if call.op == "check":
         return op_check(source)
