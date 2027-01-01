@@ -217,12 +217,12 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **The wiki reads** the merged pull requests of one GitHub repository, with their reviews, into pages about the parts of the code and the decisions behind them. It keeps:
 
+- a design decision that a review thread or the description states or settles: how the part is meant to work, also when no code changed;
 - a lesson from a review comment that was fixed in the code, if it holds beyond that case and is likely to come up again;
 - a follow-up that was agreed but not yet done, as a known pitfall;
-- a proposal a person declined with a reason, as a rejected decision;
-- a choice explained in a pull request's description, as a decision.
+- a proposal a person declined with a reason, as a rejected decision.
 
-Everything else is dropped. Pages name no authors or reviewers.
+Everything else is dropped, also small details of one fix, general good practice and features that are simply not built yet. Pages name no authors or reviewers.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|

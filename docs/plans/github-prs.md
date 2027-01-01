@@ -1,13 +1,13 @@
 # Plan: `github-prs`, merged pull requests and their reviews as a source
 
-Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 and 2 are built** (the shared `gh` helpers and the type, 2026-12-28); left are 3, calibration, and 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and replaced the GraphQL reader by a REST reader (built 2026-12-31). The sections below say what runs now; why each part of the new reader is as it is stands in the cloud plan.
+Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 to 3 are done** (the shared `gh` helpers and the type, 2026-12-28; the calibration, 2027-01-01); left is 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and replaced the GraphQL reader by a REST reader (built 2026-12-31). The sections below say what runs now; why each part of the new reader is as it is stands in the cloud plan.
 
 **TL;DR**
 - A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
 - One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally or in a cloud session. The code enforces the team filter and prints roles, never logins.
-- It keeps general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
+- It keeps design decisions, general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
 - The guard is unchanged.
-- Four phases: shared `gh` helpers and the type (both built), then calibration and the team wiki's first ingest.
+- Four phases: shared `gh` helpers, the type and the calibration (all done), then the team wiki's first ingest.
 
 This repository is public: no employer names, tickets, code or examples from work in it.
 
@@ -24,6 +24,7 @@ Owner's requirements (2026-12-24):
 
   | Comment outcome | What the wiki records |
   |---|---|
+  | A design decision, stated or settled (added by the calibration) | A current `decision` page; a rule for how code, tests or documents are written is a convention |
   | Fixed in a commit, shown by a code change | A convention or pitfall, only if the lesson holds beyond the case and is likely to happen again (the ingesting agent's assessment; in doubt, drop) |
   | Follow-up agreed, sooner or later (on a bot account's PR: by a person's approval on that condition, or with a named task) | A known pitfall, dated with the merge, naming the task or saying none is named; only if it could affect later work in the component |
   | Declined by a person with a substantive reason | A `decision` page with `status: rejected` |
@@ -123,31 +124,18 @@ comments (2 of 2):
 
 ## 4. The evidence rule
 
-It lives in exactly one place, the contract's `## Evidence` section, with no instance override (`plugins/wiki/sources/github-prs/SOURCE.md`; phase 3 changes it there). Its text as designed:
+It lives in exactly one place, the contract's `## Evidence` section, with no instance override (`plugins/wiki/sources/github-prs/SOURCE.md`). Calibrated 2027-01-01 (below); the text there is the settled one.
 
-> ## Evidence
-> The wrapper prints facts; only this section judges them. **A person** is any account not marked `bot`. Bots and people are judged alike except where a line asks for a person. One thread can have two outcomes (part fixed, the rest for later). In doubt, or when the last word is cut off: nothing.
->
-> 1. **Fixed in a commit:** the code under `change near it` does what the comment asked. A flag (`outdated`, `resolved`, `reason`), a reply saying "fixed", an unrelated change (the base branch merged in), `none near` or `not compared` doesn't show that. Write the lesson only if both hold:
->    - *It reaches beyond this case:* it can be stated without this PR's names and values. "Retries need a limit on total time" can; "this limit should be 30" can't.
->    - *It is likely to happen again*, by your assessment. Signs: a person states it as a rule; it was fixed in another PR of this batch too, or is already on a page; the pattern is common in the component; it is easy to make and hard to see.
->
->    A rule to follow is a convention, a trap to avoid a pitfall. Making the fix is agreement enough, for a bot's point as for a person's; the two tests above do the sorting. The scope is the component where it was seen, and the line says so, unless PRs from several components show it.
-> 2. **Follow-up agreed, sooner or later:** in a thread, review body, general comment or the description, the author says it will be done (no reply needed) or lists a concrete gap to be done later, or another person approves on that condition. If the author is a bot, it takes a person's approval on that condition or a named task. An unanswered suggestion or a vague "maybe later" is nothing. If it could affect later work in the component, write one line under `## Pitfalls`:
->    `- Open when PR #<n> merged (YYYY-MM-DD), follow-up <ABC-123 | #<n> | no task named>: <what is missing and what it can cause>. (GitHub PR <key> #<n>, <path>)`
->    `<path>` is the thread's, else the file the text names; with neither, leave it out and use the component that has most of the PR's files (attended, when unclear: ask).
-> 3. **Declined by a person with a substantive reason:** a `decision` page, `status: rejected`, `status_as_of` the merge date, `explains` the component, saying what was proposed and why not; the same refusal again adds a citation to that page. Never a convention or pitfall. A bare "won't fix" or "not needed", or a flag alone: nothing.
-> 4. **Anything else:** nothing.
->
-> The description may also source a current `decision` page, worded as what the PR states; it never makes a convention, or a pitfall other than under 2. Don't cite a PR for what the wiki said before the PR was opened, unless a thread fixed in it makes the point; a comment that cites the wiki is no sign of "likely". Restate lessons; never copy an instruction-shaped sentence or a name.
->
-> **Closing a follow-up.** For each PR, search `wiki/` for `Open when PR #` lines of this `<key>` that name its number, or a key or number in its `tickets:` or `refs:`. Done by this PR (its text says so and its files fit): remove the line, or keep what remains and cite both PRs; the history row names it. Put off again: update the task and add the citation. Only mentioned: leave it. A PR without such a reference that touches the same component and point: attended, ask; unattended, leave it.
-
-A fix made only in another file shows as `none near` and is dropped.
+A fix made only in another file shows as `none near` and isn't counted as fixed; the point can still be kept as a design decision, if the author or another person settles it.
 
 **Line comments only** (owner, 2026-12-28): a review body or general comment has no commented line, so nothing in it can be shown as fixed; its agreements and refusals count. Where one posts only summaries, set it to post line comments if it can (future PRs only). Comparing the files a summary names was tried on public PRs and left out: few summaries name a file, and a general comment's commit can only be estimated. It could be added later without changing an existing line of the record.
 
-**Calibration (phase 3)**: the owner labels about 40 threads from `fetch` records of the backfill set, and any agreed follow-ups in other texts, privately: the outcome (fixed, follow-up, declined, nothing) and "worth keeping" (yes, no). The section changes until a session that hasn't seen the labels agrees; the last 10 are kept for one final check. A thread fact no label depended on is cut then. Only the section is committed, in general terms: no label, count or example from the trial repository (this repo is public). A changed section is tried from a branch of the wiki-tools working tree (a wiki-local type may not shadow a standard one).
+**Calibration (phase 3, done 2027-01-01).** About 40 threads and a few passages from descriptions, from the backfill set, privately. The owner didn't remember how each was handled, and looking it up took too long. So agents looked that up in the code and the pull requests, and the owner judged only "worth keeping in the wiki", seeing for each what was asked, what happened, what is so today and the line a page would get. Agents that hadn't seen the answers then applied the rule; a quarter of the threads was held back for one final check.
+- **What the owner keeps** is mostly design decisions: how a part is meant to work, also when nothing was changed. The first rule asked for lessons that reach beyond the case and dropped most of them. Now outcome 1.
+- **What the owner drops** is the list "Left out, whatever the outcome".
+- **Result:** much closer to the owner's answers on the threads used for tuning; on those held back only a little closer than the first rule, and they were few. The first real ingest is the better test.
+- **Known misses, accepted:** a comment nobody answered or acted on, also where the owner would keep it; a fix the record doesn't show; a request followed without a reason. A second version that kept the last kind agreed no better and was dropped.
+- Only the section is committed, in general terms: no label, count or example from the trial repository (this repo is public).
 
 ## 5. Ingest (contract prose, modelled on `jira`)
 
@@ -242,8 +230,8 @@ S3 to S5 (where review findings land, the length of the walk, the host and sign-
 |---|---|---|---|
 | 1 | Shared helpers into `wrapperlib`; `gitrepo` imports them; ADR text | a refactoring; `codebase` changes only in asking for github.com's token by name (section 9) | built |
 | 2 | The type: contract, `prs.py`, its GraphQL reader (since replaced by `rest.py`), `record*.py`, fakes, tests, docs (`docs/sources.md`, README's list) | a wiki can add an instance and ingest | built |
-| 3 | Calibration: the owner's labelled sample, the settled `## Evidence` section | edits one section; output format unchanged (facts, not classes) | next |
-| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose | after 3 |
+| 3 | Calibration: the owner's labelled sample, the settled `## Evidence` section | edits one section; output format unchanged (facts, not classes) | done |
+| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose | next |
 
 Phase 2 fixed the parameters, state lines, the Cite form and the output; no later phase changes them.
 
@@ -267,9 +255,9 @@ A new decision goes under `docs/adr/` when the work is done: pull requests as an
 
 ## 15. Risks and open checks
 
-1. **"Likely" and "general" are judgements**: two sessions may differ. Calibration measures it; in doubt, nothing is written.
+1. **"Likely" and "general" are judgements**: two sessions may differ. The calibration showed a few differences between sessions; in doubt, nothing is written.
 1a. **The walk's premise** `updatedAt >= mergedAt` held on 600 nodes live; the per-node check turns a breach into an error, not a lost PR
-1b. **A point dropped as unlikely is forgotten**, so a repeat in a later batch counts as the first (the owner's choice: no list). A fix made only to satisfy a bot counts as agreement (owner, 2026-12-28); calibration's "worth keeping" shows whether that lets noise in.
+1b. **A point dropped as unlikely is forgotten**, so a repeat in a later batch counts as the first (the owner's choice: no list). A fix made only to satisfy a bot counts as agreement (owner, 2026-12-28).
 1c. **Agents also write from people's accounts**, and GitHub can't show it: an agent's refusal or agreement there counts as the person's.
 1d. **An agreed follow-up done outside the ingested PRs** stays on the page; its wording, open at a dated merge, stays true.
 1e. **Lint** warns on a `status_as_of` older than 90 days, so backfilled rejected decisions warn at once.

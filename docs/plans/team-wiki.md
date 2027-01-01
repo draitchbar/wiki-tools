@@ -5,7 +5,7 @@ Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reorde
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?
 - Coding agents and other wikis' agents read it through one read-only MCP server, `wiki-context`.
-- Order: the ontology's P1 and P2, the `github-prs` type and the server are built; the server came early (owner, 2026-12-29). Next: calibration, first ingest, a quick check with `--add-dir`, then two weeks of normal use.
+- Order: the ontology's P1 and P2, the `github-prs` type and the server are built; the server came early (owner, 2026-12-29). The calibration is done. Next: first ingest, a quick check with `--add-dir`, then two weeks of normal use.
 - A container, gap reports, nightly research and team use come only if that shows value.
 - Pages name no people. Which code repository to use is still open.
 
@@ -46,7 +46,7 @@ Use the team wiki as a test case. Competency questions:
 Candidate page types: `component`, `decision`, `convention`, `pitfall`. Candidate relations: `applies_to`, and the planned `supersedes`.
 
 ### 2. Pull request source (`github-prs`)
-Design: [`github-prs`](github-prs.md). The type is built; its calibration and this wiki's first ingest are left. Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
+Design: [`github-prs`](github-prs.md). The type is built and its evidence rule calibrated; this wiki's first ingest is left. Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
 
 ### 3. Quick check
 In the code repository, run `claude --add-dir <wiki folder>` on a few real tasks, with a line in its `AGENTS.md` or `CLAUDE.md`: check the wiki's index before changing code, never edit the wiki from here. (`--add-dir` also allows edits, so only that line and the permission prompts prevent them.)
