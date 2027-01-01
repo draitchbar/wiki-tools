@@ -102,7 +102,7 @@ def test_the_discussions_gets(run):
 def test_the_list_of_forms():
     """A new one is a decision, not a slip."""
     assert set(rest.FORMS) == {
-        "repos/{repo}", "repos/{repo}/contents", "repos/{repo}/contents/{path}", "repos/{repo}/pulls",
+        "user", "repos/{repo}", "repos/{repo}/contents", "repos/{repo}/contents/{path}", "repos/{repo}/pulls",
         "repos/{repo}/pulls/{number}", "repos/{repo}/pulls/{number}/reviews", "repos/{repo}/pulls/{number}/comments",
         "repos/{repo}/pulls/{number}/files", "repos/{repo}/issues/{number}/comments"}
 

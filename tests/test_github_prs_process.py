@@ -13,11 +13,12 @@ import sys
 import pytest
 import wrapperlib
 
-from conftest import IS_WIN, SCRIPTS_P, TESTS, call_main, git, posix, write
+from conftest import IS_WIN, SCRIPTS_P, TESTS, call_main, cloud_on, git, posix, write
 from test_github_prs import CONSTANT, FLAGS_CONSTANT, INSTANCE, instance_text, rest
 
 FAKE = TESTS / "sources/github-prs/fake_gh.py"
 WIDGETS = "repos/acme/widgets"
+CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 CALLERS = {"GH_HOST": "ghe.example.com", "GH_REPO": "acme/other", "GH_TOKEN": "callers-token", "GITHUB_TOKEN": "callers-token"}
 
 
@@ -27,7 +28,7 @@ def check(name):
 
 @pytest.fixture(scope="module")
 def prs_run(run, tmp_path_factory):
-    """prs_run(*args, mode=) -> (Result, the fake gh's calls)."""
+    """prs_run(*args, mode=, env=) -> (Result, the fake gh's calls)."""
     t = tmp_path_factory.mktemp("ghprsp")
     launcher = t / "bin" / ("gh.cmd" if IS_WIN else "gh")
     write(launcher, f'@"{sys.executable}" "{FAKE}" %*\r\n' if IS_WIN else
@@ -35,6 +36,7 @@ def prs_run(run, tmp_path_factory):
     path = str(t / "bin") + os.pathsep + os.environ.get("PATH", "")
     git(t, "init", "-q", "wiki")
     write(t / "wiki/.claude/sources/instances/widgets.md", instance_text({**INSTANCE, "gh_user": ["dev9", "dev1"], "base": ""}))
+    cloud_on(t / "wiki")
     (t / "home").mkdir()
     found = []
     call_main(lambda _: found.append(wrapperlib.tool("gh")), [], cwd=t / "wiki", env={"PATH": path})
@@ -42,11 +44,12 @@ def prs_run(run, tmp_path_factory):
         pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run github-prs tests against a real gh.", 3)
     log = t / "gh.log"
 
-    def _run(*args, mode="ok"):
+    def _run(*args, mode="ok", env=None):
         log.unlink(missing_ok=True)
         r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "run", "github-prs", "prs.py",
                  "widgets", *args], cwd=t / "wiki",
-                env={**CALLERS, "PATH": path, "HOME": posix(t / "home"), "FAKE_GH_LOG": posix(log), "FAKE_GH_MODE": mode})
+                env={**CALLERS, "PATH": path, "HOME": posix(t / "home"), "FAKE_GH_LOG": posix(log), "FAKE_GH_MODE": mode,
+                     **(env or {})})
         return r, [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
     return _run
@@ -106,3 +109,21 @@ def test_changed_help(prs_run):
 def test_a_refused_get(prs_run):
     r, _ = prs_run("fetch", "412", mode="errors")
     assert (r.rc, r.out, r.err) == (1, b"", b"github-prs: gh: Resource not accessible (HTTP 403)\n")
+
+
+@check("cloud")
+def test_a_cloud_session(prs_run):
+    """The environment's own token, given back to gh and never shown; only GETs."""
+    r, calls = prs_run("fetch", "412", env=CLOUD)
+    assert (r.rc, r.err) == (0, b""), r
+    assert b"\n  flags: unknown; review -\n" in r.out and b"callers-token" not in r.out
+    assert all(c["args"][:7] == CONSTANT for c in calls)
+    assert [c["args"][8] for c in calls[:2]] == ["user", f"{WIDGETS}/pulls/412"]
+    assert all(c["env"] == {"GH_TOKEN": "callers-token", "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
+                            "NO_COLOR": "1"} for c in calls)
+
+
+@check("not-attached")
+def test_a_repository_not_attached(prs_run):
+    r, _ = prs_run("check", mode="unattached", env=CLOUD)
+    assert (r.rc, r.out, r.err) == (1, b"", b"github-prs: not attached: acme/widgets\n")

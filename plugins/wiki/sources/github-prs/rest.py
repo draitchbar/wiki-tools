@@ -8,12 +8,17 @@ FORMS, its values checked and percent-encoded, since gh would fill in
 `{owner}` itself; query values go as `-f` fields, so that no `&` reaches a gh
 that is a batch file. `flags` sends the one query, a constant, its body on
 stdin; a record never depends on its answer. Refusals are wrapperlib's.
+
+In a cloud session GitHub is reached through the session's proxy: it refuses
+GraphQL, so no query is sent, and answers for attached repositories only
+(NotAttached).
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -38,6 +43,7 @@ ARGUMENTS = ("api", "--method", "GET", "--hostname", "github.com", "--include")
 JSON = "application/vnd.github+json"
 OBJECT = "application/vnd.github.object+json"  # a folder as an object too
 
+USER = "user"  # the session's account, asked in a cloud session only
 REPOSITORY = "repos/{repo}"
 ROOT_FOLDER = "repos/{repo}/contents"
 PULLS = "repos/{repo}/pulls"
@@ -47,7 +53,7 @@ LINE_COMMENTS = "repos/{repo}/pulls/{number}/comments"
 CHANGED_FILES = "repos/{repo}/pulls/{number}/files"
 COMMENTS = "repos/{repo}/issues/{number}/comments"
 FILE = "repos/{repo}/contents/{path}"
-FORMS = (REPOSITORY, ROOT_FOLDER, PULLS, PULL, REVIEWS, LINE_COMMENTS, CHANGED_FILES, COMMENTS, FILE)
+FORMS = (USER, REPOSITORY, ROOT_FOLDER, PULLS, PULL, REVIEWS, LINE_COMMENTS, CHANGED_FILES, COMMENTS, FILE)
 
 FLAGS_ARGUMENTS = ("api", "graphql", "--hostname", "github.com", "--input", "-")
 FLAGS = """\
@@ -63,6 +69,7 @@ _VALUES = {"repo": re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"),
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _STATUS = re.compile(rb"HTTP/[0-9.]+ ([0-9]{3})\b")
 _NEXT_PAGE = re.compile(rb'^link:.*rel="next"', re.IGNORECASE | re.MULTILINE)
+_NOT_ATTACHED = re.compile(rb"not enabled for this session", re.IGNORECASE)  # the cloud proxy's words
 _UNKNOWN_FORM = "GitHub's reply has a form this wrapper doesn't know."
 _SHOWN_MAX = 300  # characters of gh's message
 
@@ -125,9 +132,14 @@ def _all_formed(found: object, form: Node) -> list[Node]:
     return [_formed(node, form) for node in found]
 
 
+class NotAttached(Refused):
+    """The cloud session has no access to the repository until it attaches it."""
+
+
 class Gh(NamedTuple):
     exe: str
     env: dict[str, str]
+    cloud: bool = False  # in a cloud session, behind its proxy
 
 
 class Repository(NamedTuple):
@@ -176,17 +188,50 @@ def check_syntax(exe: str) -> None:
                           "output and review rest.py before using it.")
 
 
+def _env(token: str) -> dict[str, str]:
+    return wrapperlib.gh_env(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1", GH_TOKEN=token)
+
+
 def sign_in(exe: str, users: list[str]) -> tuple[str, Gh]:
     """The first of the accounts gh has a token for, and gh as that account."""
     picked = wrapperlib.pick_account(exe, users)
     if picked:
         user, token = picked
-        return user, Gh(exe, wrapperlib.gh_env(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1",
-                                               GH_TOKEN=token))
+        return user, Gh(exe, _env(token))
     hint = "(gh auth status lists the accounts; the user logs in with gh auth login)."
     if len(users) == 1:
         raise Refused(f"gh has no token for account '{users[0]}' {hint}")
     raise Refused(f"gh has no token for any of the accounts {', '.join(map(repr, users))} {hint}")
+
+
+def _session_login(gh: Gh, repo: str) -> str:
+    """The account's login. GitHub may refuse even that until the repository
+    is attached, which is then what to say."""
+    answer = ask(gh, USER)
+    if answer.refusal:
+        try:
+            ask(gh, REPOSITORY, repo=repo)
+        except NotAttached:
+            raise
+        except Refused:
+            pass
+        raise Refused(answer.refusal)
+    login: str = _formed(answer.body, {"login": str})["login"]
+    return login
+
+
+def cloud_sign_in(exe: str, users: list[str], repo: str) -> tuple[str, Gh]:
+    """The cloud session's own account, which must be one of the accounts, and
+    gh with the token the session's environment holds."""
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise Refused("this cloud session has no GitHub sign-in: neither GH_TOKEN nor GITHUB_TOKEN is set.")
+    gh = Gh(exe, _env(token), cloud=True)
+    login = _session_login(gh, repo)
+    if login.casefold() not in map(str.casefold, users):
+        raise Refused(f"this cloud session uses the GitHub account {login!a}, which is not in gh_user: "
+                      "add it there, or connect Claude to an account that is.")
+    return login, gh
 
 
 # --- one call --------------------------------------------------------------------
@@ -226,10 +271,15 @@ def _path(form: str, values: dict[str, str]) -> str:
 
 
 def ask(gh: Gh, form: str, *fields: str, accept: str = JSON, **values: str) -> Answer:
-    """GitHub's answer to a GET of one of FORMS, a refusal included."""
+    """GitHub's answer to a GET of one of FORMS, a refusal included, but for
+    a repository that isn't attached."""
     argv = [gh.exe, *ARGUMENTS, "--header", f"Accept:{accept}", _path(form, values)]
     asked = [part for field in fields for part in ("--raw-field", field)]
-    return _answer(*wrapperlib.run([*argv, *asked], gh.env, timeout=TIMEOUT))
+    code, out, err = wrapperlib.run([*argv, *asked], gh.env, timeout=TIMEOUT)
+    answer = _answer(code, out, err)
+    if gh.cloud and "repo" in values and answer.status == 403 and _NOT_ATTACHED.search(out + err):
+        raise NotAttached(f"not attached: {values['repo']}")
+    return answer
 
 
 def _get(gh: Gh, form: str, *fields: str, **values: str) -> Answer:
@@ -322,7 +372,9 @@ def changed_files(gh: Gh, repo: str, number: int) -> list[str]:
 
 def flags(gh: Gh, repo: str, number: int) -> dict[int, Flags]:
     """The first 100 threads' flags by the id of the thread's first comment;
-    none without a usable answer, whatever the reason."""
+    none without a usable answer, whatever the reason, nor in a cloud session."""
+    if gh.cloud:
+        return {}
     owner, name = repo.split("/")
     body = json.dumps({"query": FLAGS, "variables": {"o": owner, "r": name, "n": number}}).encode("ascii")
     try:
