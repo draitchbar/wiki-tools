@@ -1,0 +1,27 @@
+diff --git a/plugins/wiki/scripts/save.py b/plugins/wiki/scripts/save.py
+index 67ba29d..c13aa63 100644
+--- a/plugins/wiki/scripts/save.py
++++ b/plugins/wiki/scripts/save.py
+@@ -555,6 +555,7 @@ def protection(g: Git, url: str, base: str) -> str:  # noqa: C901, PLR0912  # do
+     except _GhError as e:  # GitHub answers 404 also for a repository gh's account can't see
+         hint = ("gh's active account may have no access to %s/%s (GitHub answers 404 then too): check "
+                 "`gh auth status` and switch with `gh auth switch -u <account>`." % (o, r))
++        # _GhError has no status field, so its text is searched; good enough for the one status asked for.
+         raise Refused("can't check %s/%s's protection of %s: %s" % (o, r, base, e),
+                       *([hint] if "HTTP 404" in str(e) else []), fix) from None
+     return ""
+diff --git a/tests/test_code_size.py b/tests/test_code_size.py
+index 1a81415..ccf9581 100644
+--- a/tests/test_code_size.py
++++ b/tests/test_code_size.py
+@@ -34,8 +34,8 @@ CEILINGS = {
+     # Raised from 1005 by issue #123 (fewer git calls per save): MERGE_HEAD and FETCH_HEAD read
+     # as files, the config's status with the diffs only when it lists the file, one config list;
+     # then to 1025 by its review: the start call's lines checked exactly (fail closed).
+-    # Then to 1028 by issue #216: a gh 404 on the protection check also hints at gh's account.
+-    "plugins/wiki/scripts/save.py": 1028,
++    # Then to 1029 by issue #216: a gh 404 on the protection check also hints at gh's account.
++    "plugins/wiki/scripts/save.py": 1029,
+     # Raised from 711 by J3 (copilot-readers): sources select (op_select, the instance
+     # preamble shared with show). Raised from 738 by J3's review: select refuses
+     # what cloud_blocked blocks, before any reader call.

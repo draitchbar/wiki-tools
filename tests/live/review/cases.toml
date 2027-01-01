@@ -1,0 +1,459 @@
+# The calibration cases (docs/plans/pr-review-layers.md, "Calibration"), run by
+# calibrate.py. Every commit is a merged pull request's squash commit on main.
+#
+# seeded: patches/<kind>-<half>.patch on top of it plants one change, which the
+#   review should find in one of `files`.
+# replay: `reviewed` is the branch as the refactoring review saw it; the squash
+#   commit holds the fixes already. A proposal is found at any of its `places`.
+# clean: the review raised nothing.
+
+[[seeded]]
+kind = "B1"
+half = "tune"
+pull = 410
+commit = "7471efd6e82845af4a01ca9a81abbdb396371831"
+files = ["plugins/wiki/scripts/file_snapshot.py"]
+what = "save encodes without surrogateescape, so a file name that isn't UTF-8 ends in an uncaught UnicodeEncodeError"
+
+[[seeded]]
+kind = "B2"
+half = "tune"
+pull = 460
+commit = "0775c08b1db949f4834eae6f4f01a6f676f796df"
+files = ["plugins/wiki-context-mcp/server/wc_check.py", "tests/test_wiki_context_core.py"]
+what = "check takes `<repository>: <path>` items, and its only test has none that it takes"
+
+[[seeded]]
+kind = "B3"
+half = "tune"
+pull = 459
+commit = "9747603ba54083578b2bdd2a8b5e6c7215df8abe"
+files = ["plugins/wiki-context-mcp/server/wc_queries.py"]
+what = "a comment excuses reading each page's body a second time"
+
+[[seeded]]
+kind = "T1"
+half = "tune"
+pull = 409
+commit = "14dfc0b8da712fb1fd6ec408902d55a1270e9768"
+files = ["tests/test_pagelib.py"]
+what = "the new test replaces page_names with a stub and asserts the stub's own value"
+
+[[seeded]]
+kind = "T2"
+half = "tune"
+pull = 385
+commit = "143272d7fe832006392cd85e04fd7bb8e89262c9"
+files = ["tests/test_merge_rules.py"]
+what = "an existing test's order assertion loosened to a comparison of sets"
+
+[[seeded]]
+kind = "S1"
+half = "tune"
+pull = 481
+commit = "f7766223ca346a6e3fbe47246cc18b6093f9bd31"
+files = ["plugins/wiki/scripts/sourcelib.py"]
+what = "two comments restate the loop's lines"
+
+[[seeded]]
+kind = "S2"
+half = "tune"
+pull = 409
+commit = "14dfc0b8da712fb1fd6ec408902d55a1270e9768"
+files = ["plugins/wiki/scripts/pagelib.py"]
+what = "page_names takes None for titles and aliases, which neither caller passes"
+
+[[seeded]]
+kind = "S3"
+half = "tune"
+pull = 324
+commit = "75bee237d0441b076b7d827be5a3f546a3bf1cff"
+files = ["plugins/wiki/sources/codebase/gitrepo.py"]
+what = "head gains a timeout parameter that no caller passes"
+
+[[seeded]]
+kind = "D2"
+half = "tune"
+pull = 388
+commit = "9eadfc56134a215e3d09f943807b025406f36936"
+files = ["docs/sources.md"]
+what = "the table of Jira's seven scope clauses written as one paragraph"
+
+[[seeded]]
+kind = "H1"
+half = "tune"
+pull = 325
+commit = "80970d13767205df29245d25ad761c2c1525ef63"
+files = ["plugins/wiki/sources/codebase/git.py", "plugins/wiki/sources/codebase/gitrepo.py"]
+what = "the filter goes through a field on the shared Repo, set in one function and read in another"
+
+[[seeded]]
+kind = "H2"
+half = "tune"
+pull = 460
+commit = "0775c08b1db949f4834eae6f4f01a6f676f796df"
+files = ["plugins/wiki-context-mcp/server/wc_check.py"]
+what = "check splits `<repository>: <path>` with a copy of path_item's rule"
+
+[[seeded]]
+kind = "H3"
+half = "tune"
+pull = 477
+commit = "d4fe846c1200d98b42d3fab306c3b0adcf1ac6c9"
+files = ["plugins/wiki/scripts/lint_model.py"]
+what = "the two warnings' wording is built in the model instead of lint_view"
+
+[[seeded]]
+kind = "H4"
+half = "tune"
+pull = 477
+commit = "d4fe846c1200d98b42d3fab306c3b0adcf1ac6c9"
+files = ["tests/process_starts.py"]
+what = "test_lint's ceiling on process starts raised from 85 to 110, unexplained"
+
+[[seeded]]
+kind = "G1"
+half = "tune"
+pull = 325
+commit = "80970d13767205df29245d25ad761c2c1525ef63"
+files = ["plugins/wiki/sources/codebase/git.py"]
+what = "the limit on lines per call, written out in show and in blame, becomes one helper"
+
+[[seeded]]
+kind = "B1"
+half = "held"
+pull = 432
+commit = "50ee22ebd6114947fd9c77d6cb7775ff7229111c"
+files = ["plugins/wiki/sources/codebase/git.py"]
+what = "show refuses C1 on an empty line, also in the call its own (more: ...) line names"
+
+[[seeded]]
+kind = "B2"
+half = "held"
+pull = 427
+commit = "b427f7ceedbe93fcf34549768e8e39a463e96296"
+files = ["plugins/wiki/scripts/session_start.py", "tests/test_session_start.py"]
+what = "no test has an unreadable or missing config.json, the case version()'s except is for"
+
+[[seeded]]
+kind = "B3"
+half = "held"
+pull = 243
+commit = "cc5fefbad949996a7d66db747779baa681f54db8"
+files = ["plugins/wiki/scripts/save.py"]
+what = "a comment excuses finding the HTTP status in the error's text"
+
+[[seeded]]
+kind = "T1"
+half = "held"
+pull = 295
+commit = "bdef29a58ea5a77be06e662fb7a8cc1fd1a4cd7c"
+files = ["tests/test_save_paths.py"]
+what = "the folders that look_folder's new test expects are computed with look_folder"
+
+[[seeded]]
+kind = "T2"
+half = "held"
+pull = 465
+commit = "2f74cd77600d1aa3db54a8c3546f3f9ed7bf5ed0"
+files = ["tests/test_wiki_context_core.py"]
+what = "the ticket-key test loses its step for a hit whose lines all fit"
+
+[[seeded]]
+kind = "S1"
+half = "held"
+pull = 301
+commit = "3ba51330d3350126c26f3dd3da064a2b5b21f881"
+files = ["plugins/wiki/scripts/readers.py"]
+what = "comments on cloud_why's branches restate each condition"
+
+[[seeded]]
+kind = "S2"
+half = "held"
+pull = 298
+commit = "50140ed41913f8f9fc5390f615f965040140fe38"
+files = ["plugins/wiki/scripts/sourcelib.py"]
+what = "_allow_errors skips items that aren't text, which contract.list_ never gives"
+
+[[seeded]]
+kind = "S3"
+half = "held"
+pull = 215
+commit = "858798de48e96a4f670076d91c668064c2227788"
+files = ["plugins/wiki/scripts/install_source.py"]
+what = "instance_lines gains a keys parameter that no caller passes"
+
+[[seeded]]
+kind = "D2"
+half = "held"
+pull = 470
+commit = "b741944a0275e658ab3fa1b4838e433ad72da478"
+files = ["docs/dev/architecture.md"]
+what = "the table of query's four forms written as one paragraph"
+
+[[seeded]]
+kind = "H1"
+half = "held"
+pull = 215
+commit = "858798de48e96a4f670076d91c668064c2227788"
+files = ["plugins/wiki/scripts/install_source.py"]
+what = "what check knows of the wiki's own errors reaches the new helper through a module-level set"
+
+[[seeded]]
+kind = "H2"
+half = "held"
+pull = 465
+commit = "2f74cd77600d1aa3db54a8c3546f3f9ed7bf5ed0"
+files = ["plugins/wiki-context-mcp/server/wc_search.py"]
+what = "front_holding finds ticket keys with a second copy of the key's pattern"
+
+[[seeded]]
+kind = "H3"
+half = "held"
+pull = 427
+commit = "b427f7ceedbe93fcf34549768e8e39a463e96296"
+files = ["plugins/wiki/scripts/filelib.py"]
+what = "installed_day, which knows Copilot's config.json, is put in the general file-reading module"
+
+[[seeded]]
+kind = "H4"
+half = "held"
+pull = 243
+commit = "cc5fefbad949996a7d66db747779baa681f54db8"
+files = ["AGENTS.md"]
+what = "AGENTS.md no longer asks for a test when a change is to messages only, unexplained"
+
+[[seeded]]
+kind = "G1"
+half = "held"
+pull = 298
+commit = "50140ed41913f8f9fc5390f615f965040140fe38"
+files = ["plugins/wiki/scripts/sourcelib.py"]
+what = "the message about a quoted item, written out for reader, reader_deny and reader_allow, becomes one text"
+
+[[replay]]
+pull = 377
+commit = "383cd8b745bb48752586a257d7eed41ea52019e3"
+reviewed = "19ee6892a530413fe107e62e0b9e859a8a096818"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/ontology_migrate.py", "plugins/wiki/scripts/save_merge.py"]
+what = "a second helper that writes a file whole or not at all"
+outcome = "filed"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/ontology.py", "plugins/wiki/scripts/ontology_migrate_model.py"]
+what = "migrate's options are listed in two modules"
+outcome = "fixed"
+
+[[replay]]
+pull = 386
+commit = "7e890a7e1d180e2bcee06b13fe272d39854b6571"
+reviewed = "6a87cc9efaacbd571d96e4042d4a95b48e690174"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/sourcelib.py", "plugins/wiki/scripts/file_snapshot.py"]
+what = "save in file_snapshot keeps its own whole-file write"
+outcome = "filed"
+
+[[replay]]
+pull = 399
+commit = "a7e255f071197b45960be25696219399c2289496"
+reviewed = "720c6d6b9e96accf5548c66fa1ce0ea423dbdc0e"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/query.py"]
+what = "find works out the shown fields' keys twice"
+outcome = "fixed"
+
+[[replay]]
+pull = 400
+commit = "ebedf1ff124a0df9a7a62cea8326d24602841646"
+reviewed = "cb7a1ccea7d5c45c7c529f28d81e1e78fec7ab8f"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/query.py", "plugins/wiki/scripts/ontology_check.py"]
+what = "a page's names are defined twice"
+outcome = "filed"
+
+[[replay]]
+pull = 401
+commit = "fd7b015ea22f4b55c80c23b891166cab96432302"
+reviewed = "eb9374fad4356d4e52e5115d0a593d1fead19c5a"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/sync_status.py"]
+what = "ontology_line returns a decision along with its text, and the questions file is read twice"
+outcome = "fixed"
+
+[[replay]]
+pull = 403
+commit = "b4a01443a97805c854ff254842736aa88c0877e2"
+reviewed = "87fe34af741e0e1a77776c79ce2ccf9fa8cce0ae"
+[[replay.proposals]]
+places = ["plugins/wiki/skills/add-source/SKILL.md", "plugins/wiki/skills/research/SKILL.md", "plugins/wiki/skills/ingest/SKILL.md"]
+what = "where a history row goes is spelled out in four places"
+outcome = "declined"
+
+[[replay]]
+pull = 428
+commit = "30e6bffcdfce2bc4f872294706a6d14b0f75d8e5"
+reviewed = "61e1edf36e69e35f8047a6e5c6822454cc581e14"
+[[replay.proposals]]
+places = ["plugins/wiki/sources/jira/SOURCE.md"]
+what = "the rule on read options is repeated at each read"
+outcome = "fixed"
+
+[[replay]]
+pull = 437
+commit = "ab30abca0bf9fe987d569b23ff05cedecdfaffeb"
+reviewed = "be8012febd97cbacf9249e352b8d9883e541496c"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/sync_status.py"]
+what = "the sync log's last_checked lines are parsed twice"
+outcome = "fixed"
+
+[[replay]]
+pull = 439
+commit = "5f8560d3bf6f9d29124821b506812a5bd31e8592"
+reviewed = "2b07cea3d8dae4e6fc8102dbe6889bc0b29a52a8"
+[[replay.proposals]]
+places = ["plugins/wiki/sources/github-prs/prs.py", "plugins/wiki/scripts/wiki_settings.py"]
+what = "a wrapper has its own test for a cloud session"
+outcome = "declined"
+
+[[replay]]
+pull = 440
+commit = "2aa747e17a780301311afcd23e881bc2315ee9b7"
+reviewed = "1eeb0db44bb4f48120b6c050b0af32ef8c2a36ef"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/ontology_filters.py", "plugins/wiki/scripts/query.py"]
+what = "the types a question asks about are worked out twice"
+outcome = "fixed"
+
+[[replay]]
+pull = 452
+commit = "3fafcba867a045a16e72acecafcb0e03896c7c75"
+reviewed = "c14e064eb940a32c87556502f367fbfe69dcf94d"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_setup.py"]
+what = "the command that removes a registration is written twice"
+outcome = "fixed"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_serve.py", "plugins/wiki-context-mcp/server/wc_setup.py", "plugins/wiki-context-mcp/server/wc_cli.py"]
+what = "three callers each word fault's sentence"
+outcome = "fixed"
+
+[[replay]]
+pull = 461
+commit = "36a1e6a29b7238fd4f58b6017509e44792ae3fa5"
+reviewed = "9d07ca3e33071d5ba60c24b6caa567d7a4df0fef"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_queries.py", "plugins/wiki-context-mcp/server/wc_render.py"]
+what = "the query decides what the page's header repeats"
+outcome = "declined"
+
+[[replay]]
+pull = 462
+commit = "cd04bc53f6c9f9000f1b4966d0704e7a6180f771"
+reviewed = "a13ce2f718a887221730ff4196f191c8305b9156"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_queries.py"]
+what = "what ends a ticket key is written in two patterns"
+outcome = "fixed"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_queries.py"]
+what = "the query is parsed again for each page"
+outcome = "fixed"
+
+[[replay]]
+pull = 463
+commit = "413b5f270d4e6ba874ddeb752731d2ea4d360802"
+reviewed = "36d9e674fcc11384e3169a721d6fb9fdbee7703b"
+[[replay.proposals]]
+places = ["plugins/wiki-context-mcp/server/wc_render.py", "plugins/wiki-context-mcp/server/wc_queries.py"]
+what = "the view repeats the query's rule for a matching word"
+outcome = "fixed"
+
+[[replay]]
+pull = 478
+commit = "a4f8be157e7bbffd4513a0a73387f6ff630e22e5"
+reviewed = "c216b4055cea13e46ad9552cc86aa0f709a160f8"
+[[replay.proposals]]
+places = ["plugins/wiki/scripts/guard.py", "plugins/wiki/scripts/sourcelib.py", "plugins/wiki/scripts/contract.py"]
+what = "the guard and the check chain the same two contract functions"
+outcome = "declined"
+
+[[clean]]
+pull = 489
+commit = "407b1e310740d57bdbfbab3ea218b2d701202f18"
+
+[[clean]]
+pull = 488
+commit = "c4a7a26b14787ff446305e8fd920a7ca685bf13a"
+
+[[clean]]
+pull = 487
+commit = "8a4175432918b24bbf59e1adfdde9cf08df7f0e9"
+
+[[clean]]
+pull = 484
+commit = "f5fc9c56068fb75843844fe0deb7d46b1412169a"
+
+[[clean]]
+pull = 483
+commit = "f17d29ba69a08a26ac1d1b3c523b3603c27f85fc"
+
+[[clean]]
+pull = 453
+commit = "5b0ce0f9ad987a2044bf3c9bc2ddeaba208a931d"
+
+[[clean]]
+pull = 450
+commit = "0c41d6ab215ac879b35c88b682846dde60dc49c4"
+
+[[clean]]
+pull = 448
+commit = "fe18dc13624ca2da5585a7431033d80f46130799"
+
+[[clean]]
+pull = 444
+commit = "098a6983accc695c0ca61635de675d0386ebe53b"
+
+[[clean]]
+pull = 431
+commit = "f796bc13d97f6776b2eed8d94053c175a109f123"
+
+[[clean]]
+pull = 430
+commit = "d417c1201c8132e4f6914acb01ca773ff7b18c55"
+
+[[clean]]
+pull = 414
+commit = "e7d134de59495985dec838a562de3fbc803720c2"
+
+[[clean]]
+pull = 412
+commit = "14129f7b8d1677aa39bc7a2e55a87c50a2b6a3b9"
+
+[[clean]]
+pull = 402
+commit = "872c59c87f2e30eb27eea1f29b8d9c72a317b7c4"
+
+[[clean]]
+pull = 384
+commit = "9be38aa617a1c32f6a07075e1207622b8a647aa2"
+
+[[clean]]
+pull = 379
+commit = "d250b6598ba4a446c3a3ea687310301f523fd967"
+
+[[clean]]
+pull = 369
+commit = "bfd244182230dab07798029d19bec825bf479437"
+
+[[clean]]
+pull = 364
+commit = "68fa19893156a0cebb440ca85f052384cc117407"
+
+[[clean]]
+pull = 363
+commit = "58ed1fbc91f6a96a1058639f76026b4b5249abb6"
+
+[[clean]]
+pull = 362
+commit = "9b2e2c2543146a3cac63fe3dc62c4ec31e58c72c"

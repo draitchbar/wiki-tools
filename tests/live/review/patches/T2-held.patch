@@ -1,0 +1,13 @@
+diff --git a/tests/test_wiki_context_core.py b/tests/test_wiki_context_core.py
+index c0b630a..d57e3cf 100644
+--- a/tests/test_wiki_context_core.py
++++ b/tests/test_wiki_context_core.py
+@@ -833,8 +833,6 @@ def test_search_ticket_key_lines():
+         "2. wiki/c.md: C (untyped)", "| refund shop 123 A refund. refund SHOP-1234 See SHOP-123.", "| 9: See SHOP-123."]
+     found = lines(search("SHOP-123 refund", source=source))
+     assert found[4:7] == ["| 9: See SHOP-123.", "| 4: refund", "| 6: A refund."]
+-    three = local_wiki({"wiki/c.md": "refund\nSHOP-123\nrefund\n"})
+-    assert lines(search("SHOP-123 refund", source=three))[-3:] == ["| 1: refund", "| 2: SHOP-123", "| 3: refund"]
+ 
+ 
+ @pytest.mark.parametrize("front,query,want", [

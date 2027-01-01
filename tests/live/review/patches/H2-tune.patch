@@ -1,0 +1,42 @@
+diff --git a/plugins/wiki-context-mcp/server/wc_check.py b/plugins/wiki-context-mcp/server/wc_check.py
+index 36c03e6..2d59256 100644
+--- a/plugins/wiki-context-mcp/server/wc_check.py
++++ b/plugins/wiki-context-mcp/server/wc_check.py
+@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
+ import wc_names
+ import wc_queries
+ from wc_pages import (
++    DRIVE,
+     ONTOLOGY,
+     Config,
+     Page,
+@@ -21,7 +22,6 @@ from wc_pages import (
+     byte_order,
+     link_target,
+     one_line,
+-    path_item,
+     refusal_reason,
+     stem,
+     values,
+@@ -35,13 +35,20 @@ if TYPE_CHECKING:
+     from wc_pages import Snapshot
+ 
+ 
++def _path_part(item: str) -> str:
++    """The path of a `paths` item, without the repository before it."""
++    repository, colon, path = item.partition(": ")
++    names_one = colon and not DRIVE.match(item) and not refusal_reason(repository)
++    return path.lstrip(" ") if names_one else item
++
++
+ def _component_problems(page: Page) -> list[str]:
+     if wc_queries.kind(page) != wc_queries.COMPONENT:
+         return []
+     items = values(page, wc_queries.PATHS)
+     return [*([] if items else ["component without paths"]),
+             *(f'paths item "{one_line(item)}" refused: {why}' for item in items
+-              if (why := refusal_reason(path_item(item).path))),
++              if (why := refusal_reason(_path_part(item)))),
+             *(f"component without ## {name}" for name in wc_queries.COMPONENT_SECTIONS
+               if not wc_queries.named_section(page, name))]
+ 

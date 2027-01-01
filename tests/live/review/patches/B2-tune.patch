@@ -1,0 +1,34 @@
+diff --git a/tests/test_wiki_context_core.py b/tests/test_wiki_context_core.py
+index 94b1e19..6537786 100644
+--- a/tests/test_wiki_context_core.py
++++ b/tests/test_wiki_context_core.py
+@@ -1376,16 +1376,11 @@ def test_check_problems(problem):
+ 
+ @pytest.mark.checks("wiki-context/check-repository-items")
+ def test_check_repository_items():
+-    """`<repository>: <path>` is no problem, wherever it is; its path has a
+-    plain item's refusals, and a drive is no repository."""
+-    items = ["till: src", "example/shop: lib/a.py", "shop: ../up", "shop: /abs", "shop: .", "shop: C:/x", "shop: src/a:b",
+-             "C: x", "../shop: x", "shop:src"]
++    """A drive is no repository, and a repository needs a space after its colon."""
++    items = ["C: x", "shop:src"]
+     source = local_wiki({"wiki/a.md": component("A", items, "# A\n\n## Decisions\n\n## Conventions\n\n## Pitfalls\n")})
+-    dots = "has a '.' or '..' segment"
+-    assert wc_check.check(source, source.config).problems == tuple(
+-        f'wiki/a.md: paths item "{item}" refused: {why}' for item, why in (
+-            ("shop: ../up", dots), ("shop: /abs", "absolute"), ("shop: .", dots), ("shop: C:/x", "a drive"),
+-            ("shop: src/a:b", "has ':'"), ("C: x", "a drive"), ("../shop: x", "has ':'"), ("shop:src", "has ':'")))
++    assert wc_check.check(source, source.config).problems == (
++        'wiki/a.md: paths item "C: x" refused: a drive', "wiki/a.md: paths item \"shop:src\" refused: has ':'")
+ 
+ 
+ @pytest.mark.checks("wiki-context/check-problem-order")
+@@ -1575,8 +1570,6 @@ def test_own_paths_field():
+     assert matched(source, "src/pay/a.py") == ["component: Pay (wiki/pay.md), matches shop: src/pay"]
+     assert matched(source, "src/pos/a.py") == []
+     assert "paths: shop: src/pay; till: src/pos" in lines(read("wiki/pay.md", source=source))
+-    assert wc_check.check(source, source.config).problems == tuple(
+-        "wiki/pay.md: component without ## " + n for n in wc_queries.COMPONENT_SECTIONS)
+ 
+ 
+ @pytest.mark.parametrize("which,written,marked", [

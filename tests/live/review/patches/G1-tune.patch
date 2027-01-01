@@ -1,0 +1,41 @@
+diff --git a/plugins/wiki/sources/codebase/git.py b/plugins/wiki/sources/codebase/git.py
+index 2d2546b..42c8cc9 100644
+--- a/plugins/wiki/sources/codebase/git.py
++++ b/plugins/wiki/sources/codebase/git.py
+@@ -273,6 +273,14 @@ def op_fetch(r: Repo, args: list[str]) -> int:
+         gone(cache + "/fetch-running")
+ 
+ 
++def _lines_asked(span: str) -> tuple[int, int]:
++    """The range, at most SHOW_MAX lines."""
++    x, y = gitrepo.rng(span)
++    if y - x + 1 > SHOW_MAX:
++        raise Refused("at most %d lines per call." % SHOW_MAX)
++    return x, y
++
++
+ def op_show(r: Repo, args: list[str]) -> int:
+     sha = r.rev(args[0])
+     given, span = args[1], args[2:]
+@@ -287,9 +295,7 @@ def op_show(r: Repo, args: list[str]) -> int:
+     p = r.path_ok(given)
+     if not r.is_blob(sha, p):
+         raise Refused("'%s' is not a file at %s (a folder? use ls)." % (p, sha[:12]))
+-    x, y = gitrepo.rng(span[0]) if span else (1, SHOW_DEFAULT)
+-    if y - x + 1 > SHOW_MAX:
+-        raise Refused("at most %d lines per call." % SHOW_MAX)
++    x, y = _lines_asked(span[0]) if span else (1, SHOW_DEFAULT)
+     rc, o, e = r.g("cat-file", "blob", "%s:%s" % (sha, p))
+     err(e)
+     body = lines(o)
+@@ -364,9 +370,7 @@ def op_log(r: Repo, args: list[str], opts: list[gitgrep.Opt]) -> int:
+ def op_blame(r: Repo, args: list[str]) -> int:
+     sha = r.rev(args[0])
+     p = r.path_ok(args[1])
+-    x, y = gitrepo.rng(args[2])
+-    if y - x + 1 > SHOW_MAX:
+-        raise Refused("at most %d lines per call." % SHOW_MAX)
++    x, y = _lines_asked(args[2])
+     if not r.is_blob(sha, p):
+         raise Refused("'%s' is not a file at %s." % (p, sha[:12]))
+     out("@%s blame %s#L%d-L%d" % (sha[:12], p, x, y))

@@ -1,0 +1,39 @@
+diff --git a/plugins/wiki/scripts/install_source.py b/plugins/wiki/scripts/install_source.py
+index 92ba0a7..29b7302 100644
+--- a/plugins/wiki/scripts/install_source.py
++++ b/plugins/wiki/scripts/install_source.py
+@@ -149,6 +149,15 @@ def instance_lines(w: str, plugin: str) -> dict[str, list[str]]:
+     return res
+ 
+ 
++# The errors the wiki has as it is: check fills it, _cause reads it.
++_before: set[str] = set()
++
++
++def _cause(line: str) -> str:
++    """The mark on an error that this install causes, "" on an older one."""
++    return "" if line in _before else " (caused by this file)"
++
++
+ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
+     target, kind, tk, name = parse_target(target_arg, plugin)
+     root = wiki_root()
+@@ -210,14 +219,15 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
+     # Every instance must still validate (the new file included). The
+     # target's own errors refuse; another file's only if this install
+     # causes them (not there before it), else they are a note.
+-    before = {ln for ls in instance_lines(root, plugin).values() for ln in ls}
++    _before.clear()
++    _before.update(ln for ls in instance_lines(root, plugin).values() for ln in ls)
+     noted = ""
+     for k, ls in instance_lines(sw, plugin).items():
+         for ln in ls:
+             if (kind == "instance" and k == tk) or "is listed but missing" in ln:
+                 add_err(ln)
+-            elif ln not in before:
+-                add_err(ln + " (caused by this file)")
++            elif cause := _cause(ln):
++                add_err(ln + cause)
+             elif ln not in noted:
+                 noted += "\n  - %s (already there, not from this file; fix that file next)" % ln
+     if errs:

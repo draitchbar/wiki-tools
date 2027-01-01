@@ -1,0 +1,15 @@
+diff --git a/plugins/wiki/scripts/sourcelib.py b/plugins/wiki/scripts/sourcelib.py
+index 5e6830b..3339fbf 100644
+--- a/plugins/wiki/scripts/sourcelib.py
++++ b/plugins/wiki/scripts/sourcelib.py
+@@ -947,8 +947,10 @@ def manual_keys(root: str) -> list[str]:
+     """src_manual_keys: keys with a last_checked_<key> line in
+     raw/sync-log.md but no instance file (other than raw), C order."""
+     keys: set[str] = set()
++    # Go through the sync log line by line.
+     for ln in read_text(root + "/raw/sync-log.md").split("\n"):
+         m = re.match(r"last_checked_([A-Za-z0-9_-]*):", ln, re.ASCII)
++        # Add the key when the line matches.
+         if m:
+             keys.add(m.group(1))
+     idir = contract.instance_dir(root)
