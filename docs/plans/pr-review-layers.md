@@ -129,9 +129,9 @@ The agent that follows the pull request answers in one comment, where the owner 
 - a test's setup, call or teardown may take twice the slowest seen, rounded up to 5 s: one default, and a ceiling for each slower module;
 - the whole run may take 1.5 times the slowest seen on that platform.
 
-| Limit | Seconds, from 14 CI runs | Slowest seen |
+| Limit | Seconds, from the runs so far | Slowest seen |
 |---|---|---|
-| A phase of any test | 20 | 10 or less, outside the modules below |
+| A phase of any test | 20 | 9.1 |
 | `test_github_prs_record_change` | 50 | 24.9 |
 | `test_codebase` | 50 | 23.3 |
 | `test_codebase_fetch` | 40 | 17.9 |

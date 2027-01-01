@@ -10,7 +10,7 @@ from process_starts import CEILINGS, LIMIT, far_under, over
 
 
 def test_ceilings_name_modules_over_the_limit():
-    assert not [m for m in CEILINGS if not (TESTS / (m + ".py")).is_file()]
+    assert not set(CEILINGS) - {f.stem for f in TESTS.rglob("test_*.py")}
     assert not [m for m, n in CEILINGS.items() if n <= LIMIT]
 
 
@@ -42,6 +42,7 @@ def test_run_fails_over_the_ceiling(tmp_path):
         "def start():\n    subprocess.run([sys.executable, '-I', '-S', '-c', ''], check=True)\n\n"
         "@pytest.fixture(scope='module')\ndef one():\n    start()\n\n"
         "def test_a(one):\n    start()\n\ndef test_b():\n    start()\n", encoding="utf-8")
+
     def run(limit, *args):
         r = inner_pytest(tmp_path, "low_limit", *args, env={"LOW_LIMIT": str(limit)})
         m = re.search(r"FAILED test_few starts (\d+) processes, over its ceiling of %d " % limit, r.stdout)

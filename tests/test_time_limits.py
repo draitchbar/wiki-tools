@@ -8,7 +8,7 @@ from time_limits import MODULES, PHASE, over, run_limit, run_over
 
 
 def test_limits_name_modules_over_the_default():
-    assert not [m for m in MODULES if not (TESTS / (m + ".py")).is_file()]
+    assert not set(MODULES) - {f.stem for f in TESTS.rglob("test_*.py")}
     assert not [m for m, s in MODULES.items() if s <= PHASE]
 
 
@@ -39,7 +39,7 @@ def test_run_reports_and_passes(tmp_path):
         "import time_limits\ntime_limits.PHASE = time_limits.RUN_LINUX = time_limits.RUN_WINDOWS = 0.1\n",
         encoding="utf-8")
     (tmp_path / "test_slow.py").write_text(
-        "import time\n\ndef test_quick():\n    pass\n\ndef test_slow():\n    time.sleep(0.3)\n", encoding="utf-8")
+        "import time\n\ndef test_quick():\n    pass\n\ndef test_slow():\n    time.sleep(0.6)\n", encoding="utf-8")
     r = inner_pytest(tmp_path, "low_limit", "--durations=1")
     assert r.returncode == 0 and " 2 passed in " in r.stdout, r.stdout + r.stderr
     assert r.stdout.count("test_slow test_slow (call) took ") == 1, r.stdout
