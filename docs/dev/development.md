@@ -93,7 +93,7 @@ What is checked, and what review looks at:
 | Functional by default | `tests/test_structure.py`: pure modules, module state, changed parameters; ruff `PLW0603`, `PLW2901`, `C4`, `PERF401`, `SIM`, `FURB` | which loops are stateful |
 | Exceptions | ruff `TRY201`, `TRY203`, `TRY301`, `BLE001`, `S110`, `S112` | whether an outcome was expected |
 | Names before comments | ruff `ERA001`, `N`, `FBT003`; `tests/test_comments.py`: comments and docstrings at most a fifth of a module, no section banners, no history | a comment that restates code; one that excuses a shortcut blocks (code review) |
-| Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests, in its folder of `tests/scripts/`; one without a test file is listed | the layer of any other case |
+| Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests, in its folder of `tests/scripts/` (a `wiki-context` module's directly in `tests/`); one without a test file is listed | the layer of any other case |
 | Refactor what you touch | | what the change leaves behind (refactoring review, and the agent following the pull request) |
 | Short decisions, docs that scan | `tests/test_adr_refs.py`, `tests/test_docs.py` | whether a diagram is still right |
 
