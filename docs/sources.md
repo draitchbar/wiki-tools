@@ -224,6 +224,8 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 Everything else is dropped, also small details of one fix, general good practice and features that are simply not built yet. Pages name no authors or reviewers.
 
+**Rules for the whole repository** belong in its own guidelines, such as `AGENTS.md` or `CONTRIBUTING.md`. The wiki keeps one only while it is missing there. They all stand on one page, `Rules to add to <owner>/<name>`, grouped by subject, so you can add them to the repository in one go; the next ingest that finds new pull requests then removes them from the page. This comparison needs a [`codebase`](#codebase) source for the same repository, and isn't done in a cloud session.
+
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
 | the type's own script | Claude Code | partly | not tested | not tested |
