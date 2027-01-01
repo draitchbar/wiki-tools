@@ -19,6 +19,8 @@ A function in a guard module isn't on this list. Where a split reads worse than 
 
 ## Phase 4. Splitting `sourcelib.py`
 
+After the move in [script-folders.md](script-folders.md), which says in which folder each new module goes; its folder order then replaces `LAYERS`.
+
 First `sourcelib.py`'s `%` formatting is converted in place, output unchanged, and its name leaves `ruff.toml`'s `UP031` list: a new module is on no list. Then a pure move, reviewed as one: names move, bodies don't, and each new module gets a row in `LAYERS` (`tests/test_structure.py`). Then, in their own pull requests, the splits of `validate_contract`, `validate_instance` and `settings_rules` (`settings_rules` last: a parser can stay one state machine, with its `noqa` and a comment saying so, if splitting it reads worse).
 
 **By responsibility, function by function,** not along the file's comment sections: those depend on each other in a cycle (connector names call permission rules, which call validation, which calls connector names). The shared helpers stay in `sourcelib.py`, and everything else moves out. The scripts import those helpers at about 90 call sites (`out` 17, `err` 16, `words` 12, `quietly` 12, `toplevel` 10, `native` 9, `git` and `git_out` 9), against about 25 for validation. The other way round, keeping validation and the CLI in `sourcelib.py`, would rewrite the 90 and leave the helpers in a module named after what it no longer holds; this way `lib-source.sh`'s one `_pr_call sourcelib` line changes, which needs a green `--e2e`.
