@@ -29,6 +29,9 @@ def test_every_rule():
     pytest.param(Finding("bad-question", "Q", ((Finding("no-raised"),),)), "- `Q`: no raised", id="lint-view/line-no-raised"),
     pytest.param(Finding("unknown-source", "{0}.md", ("{1} %s",)), "- `{0}.md`: source `{1} %s` matches no source of this wiki",
                  id="lint-view/line-braces"),
+    pytest.param(Finding("long-page", "a.md", (401,)), "- `a.md`: too long (401 lines)", id="lint-view/line-long-page"),
+    pytest.param(Finding("long-index", "index.md", (301,)), "- `index.md`: too long (301 lines)",
+                 id="lint-view/line-long-index"),
 ])
 def test_line(finding, want):
     assert lint_view.line(finding) == want

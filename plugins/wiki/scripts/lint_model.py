@@ -29,6 +29,8 @@ INDEX, LOG = "index.md", "log.md"
 NOT_PAGES = (INDEX, LOG)
 STALE_DAYS = 90
 QUESTION_DAYS = 30
+PAGE_LINES = 400
+INDEX_LINES = 300
 REQUIRED = ("title", "type", "sources", "created", "updated")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 # Words that suggest a claim goes out of date (English and Danish).
@@ -50,7 +52,7 @@ _SKIP_SRC = ("raw/", "raw:", "Local file: raw/", "local file: raw/", "User state
 Rule = Literal[
     "no-frontmatter", "missing-fields", "broken-link", "log-uncommitted", "log-commit",
     "orphan", "not-in-index", "index-date", "no-sources", "not-a-date", "future-date", "updated-before-created",
-    "stale-words", "stale-status", "old-question", "marker-not-an-id", "marker-without-question",
+    "stale-words", "stale-status", "long-page", "long-index", "old-question", "marker-not-an-id", "marker-without-question",
     "question-without-marker", "conflict-lines", "bad-question",
     "no-status", "unknown-source"]
 # What can be wrong with one question: the values of a bad-question.
@@ -333,6 +335,16 @@ def index_dates(wiki: Wiki, age: Age) -> Iterator[Finding]:
             updated = pages[slug].fields["updated"]
             if age(updated) is not None and updated != date:
                 yield Finding("index-date", pages[slug].path, (date, updated))
+
+
+def long_files(wiki: Wiki) -> Iterator[Finding]:
+    """Pages and index.md over their line limit; not log.md, which only grows."""
+    for page in wiki.pages:
+        lines = len(text_lines(page.text))
+        if lines > PAGE_LINES and not page.fields["as_of"]:  # a dated analysis isn't rewritten
+            yield Finding("long-page", page.path, (lines,))
+    if (lines := len(text_lines(wiki.index))) > INDEX_LINES:
+        yield Finding("long-index", INDEX, (lines,))
 
 
 def unknown_sources(cited: Mapping[str, Iterable[str]], prefixes: Iterable[str]) -> Iterator[Finding]:
