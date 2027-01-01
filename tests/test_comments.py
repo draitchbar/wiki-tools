@@ -66,9 +66,7 @@ BANNERS = {
     "plugins/wiki/scripts/wiki_check_model.py": 7,
     "plugins/wiki/sources/codebase/git.py": 1,
     "plugins/wiki/sources/codebase/gitgrep.py": 4,
-    "plugins/wiki/sources/github-prs/ghql.py": 4,
     "plugins/wiki/sources/github-prs/prs.py": 5,
-    "plugins/wiki/sources/github-prs/record.py": 6,
     "scripts/pii_check.py": 3,
 }
 HISTORY = {
