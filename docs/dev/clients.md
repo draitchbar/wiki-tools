@@ -22,7 +22,7 @@ How the two clients differ, what was tested, and the routes rejected. For changi
 The plugin is one set of files for both clients (`docs/adr.md`, 23), so a new plugin file is written for both:
 
 - **Hooks:** each has a `command` line (bash: Claude everywhere, Copilot on Linux) and a `powershell` line (Copilot on Windows) with the same arguments (`docs/dev/development.md`, "Tests", "The hooks' own boundary").
-- **Session context:** each part is one JSON object with the same text under both clients' keys; the first opens with the guard's marker, the plugin's folder and the `{wiki}` line. `tests/test_session_start.py` checks it.
+- **Session context:** each part is one JSON object with the same text under both clients' keys; the first opens with the guard's marker, the plugin's folder and the `{wiki}` line. `tests/scripts/session/test_session_start.py` checks it.
 - **Skills and agents** name the plugin as `{plugin}` and its call as `{wiki}`, never by a variable only one client fills in or a fixed path. A skill with an `argument-hint` has the `Arguments:` line ("What agent files may use").
 - **A deny that must hold in both clients** is one the guard enforces: Copilot reads none of Claude's settings rules (`docs/dev/guard-internals.md`, "Source denies" and "Settings denies").
 
@@ -57,7 +57,7 @@ Also seen: the input has Claude's field names (`hook_event_name`, `session_id`, 
 
 ## The plugin in both clients
 
-From the first Copilot spike (`tests/live/results.md`): Copilot CLI 1.0.112 and Claude Code 2.1.326 on Linux, 2026-11-17, in a disposable container (`tests/live/`) with a capture hook beside the real guard. The container has none of the dev tools and stays outside `uv.lock`: the repo's own tests and lint are not run there (with tools installed by hand, `WIKI_TOOLS_DEV_VENV=off` runs them from PATH). The payloads, normalized, are in `tests/fixtures/clients/` (the Copilot PreToolUse payloads run as guard fixtures, `tests/fixtures/guard/*-copilot-*`, with the parity test in `tests/test_guard_parity.py`), one line per run in `tests/live/results.md`. Copilot CLI 1.0.113 reviewed it; rows marked "(review)" come from that review and Copilot's docs, not from a run. Windows was not part of it.
+From the first Copilot spike (`tests/live/results.md`): Copilot CLI 1.0.112 and Claude Code 2.1.326 on Linux, 2026-11-17, in a disposable container (`tests/live/`) with a capture hook beside the real guard. The container has none of the dev tools and stays outside `uv.lock`: the repo's own tests and lint are not run there (with tools installed by hand, `WIKI_TOOLS_DEV_VENV=off` runs them from PATH). The payloads, normalized, are in `tests/fixtures/clients/` (the Copilot PreToolUse payloads run as guard fixtures, `tests/fixtures/guard/*-copilot-*`, with the parity test in `tests/scripts/guard/test_guard_parity.py`), one line per run in `tests/live/results.md`. Copilot CLI 1.0.113 reviewed it; rows marked "(review)" come from that review and Copilot's docs, not from a run. Windows was not part of it.
 
 | | Claude Code | Copilot CLI |
 |---|---|---|
