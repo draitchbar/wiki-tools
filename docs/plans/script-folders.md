@@ -1,6 +1,6 @@
 # Plan: folders for the plugin's scripts
 
-Status: design 2027-01-01, reviewed and approved by the owner. Nothing is built.
+Status: design 2027-01-01, reviewed and approved by the owner. Phase 1 is built; the move is next.
 
 **TL;DR**
 - The Python in `plugins/wiki/scripts/` moves into one package, `wikiplugin/`, with nine folders: the guard, a shared base and seven features.
@@ -112,12 +112,17 @@ Given up: the order of modules within a folder (`readers` below `reader_checks`)
 
 No spike: a prototype ran all that could change the design.
 
-**Phase 1, prepare** (flat names, three pull requests):
+**Phase 1, prepare** (built; flat names, three pull requests):
 - The code: `pagefacts.py` and `callform.py`, each with its row in `LAYERS` and a test file; the `sys.path` lines, the 15 `__main__` blocks and the imports only they used go, with a check that neither comes back.
 - The tests: those that list `scripts/*.py` recurse and fail when they find too few; helpers load modules by dotted name; lists are keyed by path. Unchanged, `test_shared_helpers.py` would read 2 files instead of all, and still pass.
 - Alone, for the owner's review: `.github/workflows/claude-review.yml` says "the guard's modules" without file names. Here and not in phase 2, because the review doesn't run on a pull request that changes its workflow.
 
 **Phase 2, the move** (one pull request, `--e2e`): the folders and names, import lines, `wiki.py`'s table, the five paths, `test_structure.py`, lists keyed by file name (`test_code_size.py`, `test_comments.py`, `test_source_neutral.py`, the copied mini-plugins), `ruff.toml` (its exemptions list the new paths, in the `{a,b}` form the test reads), sorted imports outside `guard/`, and the files under [Rules and docs](#rules-and-docs-this-changes). In one, because every half-moved state is another cloud window and needs a test that knows both layouts.
+
+Found in phase 1, easy to miss because the tests would stay green:
+- `output_places` in `test_structure.py` knows `sourcelib` and `wrapperlib` by their flat names: it must know `from wikiplugin.shared import sourcelib` too.
+- The empty `__init__.py` files don't count toward `FEWEST_SCRIPTS`.
+- `broken_guard` in `test_run_wrapper.py` must break the guard in its new folder: with the old path the guard still fails closed, but for a missing package.
 
 Its description proves that it only moves:
 1. A script compares each module's syntax tree before and after, import lines aside. Only the five paths and `wiki.py`'s dispatch may differ.

@@ -53,7 +53,7 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 PLUGIN = (TESTS.parent / "plugins" / "wiki").resolve()
 SCRIPTS = PLUGIN / "scripts"
-FEWEST_SCRIPTS = 45  # a scan of the plugin's modules that finds fewer has stopped looking
+FEWEST_SCRIPTS = 50  # a scan of the plugin's modules that finds fewer has stopped looking
 IS_WIN = os.name == "nt"
 # The Python floor, as wiki.py's FLOOR and dev-env.sh's _de_floor (a test
 # checks they agree).
