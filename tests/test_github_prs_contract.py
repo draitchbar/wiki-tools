@@ -188,7 +188,7 @@ def test_calls():
     check("attach-fetch", "Fetch", "`not attached` in a cloud session: **Attaching**"),
     check("attach-delegated", "Delegating Fetch", "Never attach the repository yourself. This replaces what **Fetch** says"),
     check("attach-then-rest", "Delegating Fetch", "The main session then attaches the repository"),
-    check("cloud-backfill", "Pages", "unattended, go on, skip the check and report it"),
+    check("cloud-backfill", "List new", "unattended, go on, skip the check and report it"),
     check("cloud-not-checked", "Pages", "A `codebase` source doesn't run in a cloud session."),
     check("cloud-account", "Caveats", "the account of Claude's GitHub connection"),
     check("check-first", "List new", "whether the repository can be reached from this session"),
@@ -204,6 +204,12 @@ def test_calls():
     check("nothing-found", "Pages", "A PR that gives nothing appears only in the history row"),
     check("still-true", "Pages", "check each finding against the code at that instance's ref"),
     check("outside-the-code", "Pages", "do something outside the code"),
+    check("same-point", "Pages", "In doubt whether two points are the same, keep two lines."),
+    check("points-disagree", "Pages", "keep the old line and raise a `conflict` question"),
+    check("repository-rules", "List new", "The wiki keeps it only while it is missing there"),
+    check("repository-rules-wins", "List new", "They conflict: the repository wins"),
+    check("repository-rules-not-compared", "List new", "write the rules, remove none"),
+    check("repository-rules-no-component", "List new", '"Which component" (**Pages**) never picks this page.'),
     check("row-names-all", "Mark ingested", "names every PR number of the batch"),
     check("cursor-not-past", "Mark ingested", "never past a listed PR that isn't handled yet"),
     check("cursor-late", "Mark ingested", "stays empty until every PR of the backfill is handled"),
@@ -225,7 +231,7 @@ def test_says(section, said):
 def test_evidence_outcomes():
     """The outcomes, in order, and nowhere else in the contract."""
     outcomes = re.findall(r"^\d\. \*\*(.+?):\*\*", SECTIONS["Evidence"], re.M)
-    assert outcomes == ["Fixed in a commit", "Follow-up agreed, sooner or later",
+    assert outcomes == ["A design decision, stated or settled", "Fixed in a commit", "Follow-up agreed, sooner or later",
                         "Declined by a person with a substantive reason", "Anything else"]
     rest = "\n".join(text for name, text in SECTIONS.items() if name != "Evidence")
     assert [o for o in outcomes if f"**{o}:**" in rest] == []
@@ -234,6 +240,10 @@ def test_evidence_outcomes():
 @pytest.mark.parametrize("said", [
     check("person", "**A person** is any account not marked `bot`"),
     check("doubt", "In doubt, or when the last word is cut off: nothing."),
+    check("settled", "A question or a proposal that nobody answered settles nothing."),
+    check("matters-again", "*It will matter again:*"),
+    check("left-out", "**Left out, whatever the outcome:**"),
+    check("backlog", "that is a task in the backlog"),
     check("general", "*It reaches beyond this case:*"),
     check("likely", "*It is likely to happen again*"),
     check("bot-follow-up", "a person's approval on that condition or a named task"),
@@ -258,6 +268,10 @@ def test_evidence_is_whole():
 
 PATH = "core/upload/retry.py"
 CONVENTION = "- In uploads, bound retries by total time, not by count. (GitHub PR widgets #412, core/upload/retry.py)"
+
+
+RULES_PAGE = "Rules to add to acme/widgets"
+RULE = "- Give every test its own data. (GitHub PR widgets #398, core/upload/test_retry.py; GitHub PR widgets #412)"
 
 
 def pitfall(task):
@@ -285,7 +299,9 @@ def served(task):
             f"## Conventions\n\n{CONVENTION}\n\n## Pitfalls\n\n{pitfall(task)}\n"), extra=sources),
         "wiki/decisions/retry-forever.md": decision(
             "Retry forever", 'explains: ["[[upload]]"]\nstatus: rejected\nstatus_as_of: 2026-05-04\n' + sources,
-            "Refused: a stuck upload would hide an outage. (GitHub PR widgets #412, core/upload/retry.py)\n")}
+            "Refused: a stuck upload would hide an outage. (GitHub PR widgets #412, core/upload/retry.py)\n"),
+        "wiki/components/rules-to-add.md": component(RULES_PAGE, ["core", "docs"], (
+            f"# {RULES_PAGE}\n\n## Decisions\n\n## Conventions\n\n### Tests\n\n{RULE}\n\n## Pitfalls\n"), extra=sources)}
     sha = "e5" * 20
     entries = tuple((REGULAR, "blob", path, text) for path, text in sorted(pages.items()))
     source = FakeSource({sha: FakeCommit("2026-05-10", (), entries)}, {"HEAD": sha}, [], wc_pages.Config(folder=FOLDER))
@@ -298,6 +314,23 @@ def test_lines_are_served_for_their_files():
     assert text.index("pitfalls (") < text.index(pitfall("ABC-131"))
     assert text.index("conventions (") < text.index(CONVENTION)
     assert "- [REJECTED] Retry forever, 2026-05-04" in text
+
+
+@pytest.mark.parametrize("path, components", [
+    check("rules-after-component", PATH, ["Upload", RULES_PAGE]),
+    check("rules-without-component", "docs/setup.md", [RULES_PAGE]),
+])
+def test_rules_for_the_repository_are_served_for_any_file(path, components):
+    """The file's own component first: its `paths` item is the longer one."""
+    text = wc_queries.context_for_files(served("ABC-131"), [path]).text
+    assert re.findall(r"^component: (.+) \(", text, re.M) == components
+    assert RULE in text
+
+
+@pytest.mark.checks("github-prs/contract-rules-title")
+def test_rules_page_has_the_contracts_title():
+    title = re.search(r"titled `(.+?)`", SECTIONS["List new"])[1]
+    assert title.replace("<owner>/<name>", INSTANCE["repo"]) == RULES_PAGE
 
 
 @pytest.mark.parametrize("task", [check("search-ticket", "ABC-131"), check("search-issue", "#398"),
