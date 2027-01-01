@@ -1734,15 +1734,14 @@ class Sources:
         if forbidden:
             self.forbidden_patterns.setdefault(p, why)
 
-    def add_limited(self, c: str, f: str, k: str) -> None:
-        """Contract c's limited_tools for its instance k (file f), into limited."""
-        for it in C.limited_items(c):
-            e = C.limited_entry(it)
-            pairs = e if isinstance(e, str) else C.limited_pairs(e[1], f)
+    def add_limited(self, contract: str, instance: str, key: str) -> None:
+        for item in C.limited_items(contract):
+            e = C.limited_entry(item)
+            pairs = e if isinstance(e, str) else C.limited_pairs(e[1], instance)
             if isinstance(e, str) or isinstance(pairs, str):
-                self.set_broken(c if isinstance(e, str) else f, str(pairs))
+                self.set_broken(contract if isinstance(e, str) else instance, str(pairs))
             else:
-                self.limited.setdefault(e[0], {}).setdefault(tuple(pairs), []).append(k)
+                self.limited.setdefault(e[0], {}).setdefault(tuple(pairs), []).append(key)
 
     def add_settings(self, root: str, f: str, mcp: dict[str, str]) -> None:
         """The permissions.deny lines of the wiki's settings file root/f, if
