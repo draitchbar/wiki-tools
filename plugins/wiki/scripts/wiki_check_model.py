@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 
-from lint_model import text_lines
+from pagefacts import text_lines
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

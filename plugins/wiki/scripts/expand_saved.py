@@ -45,11 +45,7 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import time
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import decode_download
 import sourcelib
@@ -172,7 +168,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("expand-saved", _main, argv, internal=1)  # never a half-told failure
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

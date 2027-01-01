@@ -11,6 +11,7 @@ import json
 import os
 import re
 
+import callform
 import contract
 import guard
 import hookjson
@@ -132,9 +133,9 @@ def test_header_posix_parse(root, monkeypatch):
 
 @pytest.mark.checks("guard-header/root-chars-agree")
 def test_root_chars_agree():
-    """The session header (session_start.unquotable) and the guard
+    """The session header (callform.unquotable) and the guard
     (guard.bad_root_char) refuse exactly the same plugin-root characters,
     over every code point of the Basic Multilingual Plane."""
     differ = [hex(i) for i in range(0x10000) if not 0xD800 <= i <= 0xDFFF
-              and session_start.unquotable(chr(i)) != guard.bad_root_char(chr(i))]
+              and callform.unquotable(chr(i)) != guard.bad_root_char(chr(i))]
     assert differ == []

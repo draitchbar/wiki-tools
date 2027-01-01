@@ -84,9 +84,7 @@ import sys
 import unicodedata
 from typing import Any, TextIO
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
+import callform
 import contract
 import wiki_settings
 from wiki_settings import CONFIG, clean_env
@@ -762,15 +760,14 @@ def call_root(plugin: str) -> tuple[str, str]:
     call can name it), as the session context's header decides: forward
     slashes, on Windows a Git Bash /c/... as C:/...; never a root holding
     a quote mark (', or a typographic one PowerShell reads as a quote:
-    session_start.unquotable) or a control character (Unicode Cc), and on
+    callform.unquotable) or a control character (Unicode Cc), and on
     Windows only a drive path (the guard takes no //server/share or //?/
     root). Other characters (U+00A0, U+3000 and the like) go in '...'."""
     root = plugin.replace("\\", "/")
     m = _GIT_BASH_DRIVE.match(root) if os.name == "nt" else None
     if m:
         root = m.group(1).upper() + ":" + root[2:]
-    import session_start
-    if session_start.unquotable(root):
+    if callform.unquotable(root):
         return "", "holds a quote mark (' or a typographic one) or a control character"
     if os.name == "nt" and not _CF_DRIVE.match(root):
         return "", "is not on a drive (a network or \\\\?\\ path)"
@@ -1088,7 +1085,3 @@ def _report_conflict(e: Conflict, warnings: list[str]) -> int:
     for w in warnings:
         _warn(w)
     return 3
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

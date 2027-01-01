@@ -42,7 +42,7 @@ test suite on both), except:
 - keys match literally where bash's grep took them as a regex;
 - the "nothing new in raw/" note is an addition, not in bash.
 
-  sync_status.py [--plugin DIR]
+  wiki.py sync-status [--plugin DIR]
 
 Environment: CLAUDE_PROJECT_DIR (set by Claude Code for hooks) is the wiki;
 else the git toplevel of the current directory.
@@ -55,9 +55,6 @@ import json
 import os
 import re
 import sys
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
@@ -444,7 +441,3 @@ def main(argv: list[str]) -> int:
     sys.stdout.flush()
     sys.stdout.buffer.flush()
     return rc
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

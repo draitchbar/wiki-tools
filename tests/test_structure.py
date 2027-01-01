@@ -12,7 +12,9 @@ of every tracked .py under plugins/ and scripts/:
 4. no function changes one of its parameters;
 5. in a module that isn't on ruff.toml's UP031 lists, only `main`, `_main` and
    `op_*` write output;
-6. every name in LAYERS, ALLOWED and those lists exists, an entry that is no
+6. in the plugin's scripts only wiki.py touches sys.path, and only it and
+   guard.py have a `__main__` block;
+7. every name in LAYERS, ALLOWED and those lists exists, an entry that is no
    longer needed fails, and docs/dev/architecture.md's diagram draws LAYERS.
 
 Not seen: an alias of a parameter or of module state, a parameter after the
@@ -22,8 +24,10 @@ class or in another module, or changed by a module-level lambda; I/O through
 an object passed in (allowed: the caller chose it) or a builtin fetched with
 getattr, an import by string; output by os.write, logging, a child process or
 a helper imported from elsewhere than sourcelib or wrapperlib; files a pure
-module's test reaches through other names than IMPURE_TEST_NAMES. Cycles
-between commands aren't checked."""
+module's test reaches through other names than IMPURE_TEST_NAMES; sys.path
+reached through another module or by string, a `__main__` block that compares
+with a variable. Cycles between commands
+aren't checked."""
 
 import ast
 import re
@@ -42,9 +46,9 @@ SERVER = "plugins/wiki-context-mcp/server/"
 
 # Lowest first.
 LAYERS = {
-    "pure": {"hookjson", "lint_model", "lint_view", "merge_rules", "ontology_check_view", "ontology_filters", "ontology_graph_model", "ontology_graph_view",
+    "pure": {"callform", "hookjson", "lint_model", "lint_view", "merge_rules", "ontology_check_view", "ontology_filters", "ontology_graph_model", "ontology_graph_view",
              "ontology_migrate_lines", "ontology_migrate_links", "ontology_migrate_model", "ontology_migrate_view",
-             "ontology_rules", "query_view", "wiki_check_model", "wiki_check_view", "wikitext"},
+             "ontology_rules", "pagefacts", "query_view", "wiki_check_model", "wiki_check_view", "wikitext"},
     "files": {"filelib"},
     "contract": {"contract"},
     "guard, Copilot": {"guard_copilot"},
@@ -69,6 +73,11 @@ MUTATORS = {"add", "append", "appendleft", "clear", "difference_update", "discar
             "insert", "intersection_update", "move_to_end", "pop", "popitem", "popleft", "remove", "reverse",
             "rotate", "setdefault", "sort", "subtract", "symmetric_difference_update", "update"}
 OUTPUT = {"out", "err", "note"}
+
+# Files below SCRIPTS: what sets sys.path, and what answers when started as a
+# file (guard.py without its block would exit 0 and say nothing).
+SETS_SYS_PATH = {"wiki.py"}
+STARTS = {"wiki.py", "guard.py"}
 
 # The exceptions to checks 3 to 5, "module.name": why. For check 3 the name
 # is the state's, for 4 and 5 the function's.
@@ -292,6 +301,20 @@ def exception_problems(found, allowed):
         "ALLOWED: %s no longer needs its entry" % name for name in sorted(set(allowed) - set(found))]
 
 
+def touches_sys_path(text):
+    tree = ast.parse(text)
+    names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == "sys"}
+    return any(
+        isinstance(n, ast.Attribute) and n.attr == "path" and isinstance(n.value, ast.Name) and n.value.id in names
+        or isinstance(n, ast.ImportFrom) and n.module == "sys" and any(a.name == "path" for a in n.names)
+        for n in ast.walk(tree))
+
+
+def has_main_block(text):
+    return any(isinstance(n, ast.Compare) and any(isinstance(c, ast.Constant) and c.value == "__main__"
+                                                  for c in (n.left, *n.comparators)) for n in ast.walk(ast.parse(text)))
+
+
 def up031_files(config):
     """The files ruff.toml's per-file-ignores exempt from UP031."""
     for pattern, rules in config["lint"]["per-file-ignores"].items():
@@ -367,6 +390,13 @@ def test_only_the_allowed_exceptions(code, up031):
             found |= output_places(path, text)
     bad = exception_problems(found, ALLOWED)
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("structure/one-entry-point")
+def test_one_entry_point(code):
+    scripts = {path.removeprefix(SCRIPTS): text for path, text in code.items() if path.startswith(SCRIPTS)}
+    assert {name for name, text in scripts.items() if touches_sys_path(text)} == SETS_SYS_PATH
+    assert {name for name, text in scripts.items() if has_main_block(text)} == STARTS
 
 
 @pytest.mark.checks("structure/lists-true")
@@ -495,6 +525,26 @@ def test_parameter_changes(text, names):
         "structure/output-top-level", "structure/output-controllers", "structure/output-near-miss"])
 def test_output_places(text, names):
     assert set(output_places("a/m.py", text)) == names
+
+
+@pytest.mark.parametrize("text, flagged", [
+    ("import os, sys\nsys.path.insert(0, os.getcwd())", True),
+    ("import sys as s\ndef f():\n    s.path = []", True),
+    ("from sys import path", True),
+    ("import os, sys\nos.path.join(sys.prefix, 'sys.path')", False),
+], ids=["structure/sys-path-insert", "structure/sys-path-alias", "structure/sys-path-from",
+        "structure/sys-path-near-miss"])
+def test_touches_sys_path(text, flagged):
+    assert touches_sys_path(text) == flagged
+
+
+@pytest.mark.parametrize("text, flagged", [
+    ("if __name__ == '__main__':\n    main()", True),
+    ("if '__main__' == __name__:\n    main()", True),
+    ("'Not a __main__ block.'\nLOG = __name__", False),
+], ids=["structure/main-block", "structure/main-block-reversed", "structure/main-block-near-miss"])
+def test_has_main_block(text, flagged):
+    assert has_main_block(text) == flagged
 
 
 @pytest.mark.parametrize("found, allowed, flagged", [

@@ -35,9 +35,6 @@ import shutil
 import sys
 from typing import NamedTuple
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contract
 import sourcelib
 import wiki_settings

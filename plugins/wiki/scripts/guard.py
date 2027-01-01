@@ -218,9 +218,6 @@ if sys.version_info < (3, 11):
                      % (sys.executable, sys.version_info[0], sys.version_info[1]))
     sys.exit(2)
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import json  # noqa: I001  # no style-only change here (docs/adr.md, 16)
 import re
 

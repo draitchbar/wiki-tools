@@ -1,15 +1,16 @@
 """sourcelib.py: contract and instance validation, the rules a wiki's
-sources need, and settings parsing, imported by the commands. Its command
-line below has no caller in the plugin (the bash bridge that used it went
-in step K); the tests use it as a seam, and its edge cases are recorded in
-tests/fixtures/lib-source/ (tests/test_lib_source_edge.py). Built on
+sources need, and settings parsing, imported by the commands. Built on
 contract.py, which stays the guard's lean import.
 
-  sourcelib.py [--plugin DIR] validate-contract FILE     errors on stderr, exit 0|1
-  sourcelib.py [--plugin DIR] validate-instance ROOT KEY errors on stderr, exit 0|1
-  sourcelib.py [--plugin DIR] needed-rules ROOT          "<list>\t<rule>\t<as written>"
-  sourcelib.py [--plugin DIR] settings-rules FILE        "<list>\t<rule>", or ERROR line, exit 1
-  sourcelib.py [--plugin DIR] missing-rules ROOT FILE    "<list>\t<rule>" the settings lack
+`main` is a seam for the tests, called in-process with these arguments; its
+edge cases are recorded in tests/fixtures/lib-source/
+(tests/test_lib_source_edge.py).
+
+  [--plugin DIR] validate-contract FILE     errors on stderr, exit 0|1
+  [--plugin DIR] validate-instance ROOT KEY errors on stderr, exit 0|1
+  [--plugin DIR] needed-rules ROOT          "<list>\t<rule>\t<as written>"
+  [--plugin DIR] settings-rules FILE        "<list>\t<rule>", or ERROR line, exit 1
+  [--plugin DIR] missing-rules ROOT FILE    "<list>\t<rule>" the settings lack
 
 missing-rules is the one coverage check for sources check-settings,
 wiki-check and install-source-file: a needed rule is
@@ -26,7 +27,7 @@ off, only those denies, which the guard has no counterpart for (docs/adr.md,
 25). Counted only from the wiki's own .claude/settings.json, which is all a
 cloud session reads. The table is read when a binding has an mcp__ rule.
 
---plugin names the plugin folder (default: this script's). Exit 3: an internal error (a bug, an unreadable settings
+--plugin names the plugin folder (default: this module's). Exit 3: an internal error (a bug, an unreadable settings
 file, or a Git Bash path on Windows), never "invalid". Exit 1 from
 needed-rules and missing-rules: the wiki's bindings name one connector
 under its local and its cloud name (BindingMixError), message on stderr.
@@ -45,18 +46,14 @@ counts bytes (only the quoted character in `unexpected "c"` can differ).
 
 from __future__ import annotations
 
-import os
-import sys
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contextlib
 import datetime
 import difflib
 import json
+import os
 import re
 import subprocess
+import sys
 import tempfile
 from typing import NamedTuple
 
@@ -1418,7 +1415,3 @@ def _main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
 def main(argv: list[str]) -> int:
     # BindingMixError: the wiki's bindings, not a bug; an internal error is never "invalid".
     return run_main("sourcelib", _main, argv, refusals=(BindingMixError,))
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

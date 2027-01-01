@@ -58,11 +58,7 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import sourcelib
@@ -293,7 +289,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("decode-download", _main, argv, internal=1)  # never a half-told failure
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

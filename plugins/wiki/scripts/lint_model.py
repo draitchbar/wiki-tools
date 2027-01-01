@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from hookjson import lower
+from pagefacts import facts, missing_fields, text_lines
 from wikitext import _SP, links_of
 
 TYPE_CHECKING = False
@@ -31,18 +32,12 @@ STALE_DAYS = 90
 QUESTION_DAYS = 30
 PAGE_LINES = 400
 INDEX_LINES = 300
-REQUIRED = ("title", "type", "sources", "created", "updated")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 # Words that suggest a claim goes out of date (English and Danish).
 STALE_WORDS = re.compile("pending|awaiting|not yet|currently|latest|expected|upcoming|"
                          "afventer|venter på|endnu ikke", re.IGNORECASE)
 
-_FENCE = re.compile(r"---[ \t\n\v\f\r]*")
-_KEY = re.compile(r"[A-Za-z_]+:", re.ASCII)
-_VAL_HEAD = re.compile(r"[^:]*:[ \t\n\v\f\r]*")
-_VAL_QUOTES = re.compile(r"^[\"']|[\"'][ \t\n\v\f\r]*$")
 _DQ_ESC = re.compile(r'\\(["\\])')  # \" and \\ in a double-quoted YAML string
-_SRC_ITEM = re.compile(r"[ \t\n\v\f\r]+-[ \t\n\v\f\r]*[^ \t\n\v\f\r]")
 _LOG_OLD = re.compile(r"--- (a/|/dev/null)")
 _IDX_CELL = re.compile(r"(?<!\\)\|")
 _IDX_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
@@ -137,59 +132,11 @@ def byte_order(s: str) -> bytes:
 
 # --- reading the texts -------------------------------------------------------
 
-def text_lines(text: str) -> list[str]:
-    """awk's records: split on newline, no empty record after a final one."""
-    ls = text.split("\n")
-    if ls[-1] == "":
-        ls.pop()
-    return ls
-
-
 def has_status_field(template: str) -> bool:
     """Whether the template's frontmatter has status_as_of."""
     first, *rest = text_lines(template.replace("\r", "")) or [""]
     fields = rest[:rest.index("---")] if "---" in rest else rest
     return first == "---" and any(ln.startswith("status_as_of:") for ln in fields)
-
-
-def _val(s: str) -> str:
-    m = _VAL_HEAD.match(s)
-    assert m is not None  # the caller's _KEY match guarantees the ':'
-    s = s[m.end():]
-    return _VAL_QUOTES.sub("", s)
-
-
-def facts(text: str) -> tuple[bool, dict[str, str], int]:
-    """has_fm, the frontmatter values and the number of sources (-1: no
-    sources key). Lint's own reading, not contract.py's: one CR is stripped
-    per line, any `key:` line of [A-Za-z_] sets the current key, one quote is
-    stripped at each end of a value, and an inline `sources: a, b` counts its
-    commas."""
-    f = {"title": "", "type": "", "created": "", "updated": "", "status_as_of": "", "as_of": ""}
-    ls = [ln.removesuffix("\r") for ln in text_lines(text)]
-    if not ls or not _FENCE.fullmatch(ls[0]):
-        return False, f, -1
-    nsrc, seen, cur = 0, False, ""  # cur: the current key ("": none yet)
-    for ln in ls[1:]:
-        if _FENCE.fullmatch(ln):
-            break
-        if _KEY.match(ln):
-            key = ln.split(":", 1)[0]
-            cur = key
-            if key in f:
-                f[key] = _val(ln)
-            elif key == "sources":
-                v, seen = _val(ln), True
-                if v not in ("", "[]"):
-                    nsrc += v.count(",") + 1
-        elif cur == "sources" and _SRC_ITEM.match(ln):
-            nsrc += 1
-    return True, f, (nsrc if seen else -1)
-
-
-def missing_fields(f: Mapping[str, str], nsrc: int) -> list[str]:
-    """The REQUIRED fields that facts() found no value for; of sources, no key."""
-    return [k for k in REQUIRED if (nsrc == -1 if k == "sources" else not f[k])]
 
 
 def body_lines(text: str) -> list[str]:

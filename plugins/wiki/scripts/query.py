@@ -44,9 +44,6 @@ from itertools import groupby
 from types import MappingProxyType
 from typing import NamedTuple
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import ontology
 import query_view
 import sourcelib
@@ -581,7 +578,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("query", _main, argv)
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

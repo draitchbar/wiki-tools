@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from lint_model import REQUIRED
 from ontology_rules import BUILTIN
+from pagefacts import REQUIRED
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

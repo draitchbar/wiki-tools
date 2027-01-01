@@ -17,12 +17,8 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 import unicodedata
 from typing import NamedTuple
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 from hookjson import lower

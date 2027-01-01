@@ -18,11 +18,7 @@ a picture that can't be written or a git that fails; 2 for bad usage.
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ontology
 import ontology_filters

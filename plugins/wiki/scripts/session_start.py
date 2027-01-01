@@ -73,6 +73,7 @@ import sys
 import unicodedata
 from datetime import datetime
 
+from callform import unquotable
 from filelib import with_file
 
 # The plugin folder, forward slashes.
@@ -89,15 +90,6 @@ _COPILOT_COPY = re.compile(r"(.+)/installed-plugins/([^/]+)/([^/]+)")
 _COMMENT_LINE = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
 # The guard takes a call form's root on Windows only as a drive path.
 _DRIVE = re.compile(r"[A-Za-z]:/")
-# Quote marks PowerShell reads as quotes besides ' (the call form's own
-# list: U+2018-U+201F, U+00AB, U+00BB); a root holding one can't be quoted.
-TYPO_QUOTES = frozenset("‘’‚‛“”„‟«»")  # noqa: RUF001  # the marks themselves
-
-
-def unquotable(root: str) -> bool:
-    """True when no call can name root in '...': it holds a ', a typographic
-    quote mark or a control character (Unicode Cc)."""
-    return any(c == "'" or c in TYPO_QUOTES or unicodedata.category(c) == "Cc" for c in root)
 
 
 def commit(plugin: str) -> str:

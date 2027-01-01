@@ -5,14 +5,14 @@ byte for byte, messages (`sources: ...`) and exit codes as the bash version
 (checked by a dual run and real use on both machines, then deleted; the
 dual run's edge cases are kept in tests/fixtures/sources/edge.out):
 
-  sources.py [--plugin DIR] list
-  sources.py [--plugin DIR] show <key>
-  sources.py [--plugin DIR] select <key> [<name>...]
-  sources.py [--plugin DIR] due
-  sources.py [--plugin DIR] catalog
-  sources.py [--plugin DIR] contract <type> [--section <name>]...
-  sources.py [--plugin DIR] settings [<type>... [--key <key>]]
-  sources.py [--plugin DIR] check-settings
+  wiki.py sources [--plugin DIR] list
+  wiki.py sources [--plugin DIR] show <key>
+  wiki.py sources [--plugin DIR] select <key> [<name>...]
+  wiki.py sources [--plugin DIR] due
+  wiki.py sources [--plugin DIR] catalog
+  wiki.py sources [--plugin DIR] contract <type> [--section <name>]...
+  wiki.py sources [--plugin DIR] settings [<type>... [--key <key>]]
+  wiki.py sources [--plugin DIR] check-settings
 
 --plugin names the plugin folder (the tests'; the call form never passes
 it, so it is wiki.py's own): messages and filled-in contracts use that spelling, files are opened
@@ -51,9 +51,6 @@ import datetime
 import os
 import re
 import sys
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import reader_checks
@@ -778,7 +775,3 @@ def _main(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     # An internal error is never a refusal.
     return sourcelib.run_main("sources", _main, argv, refusals=(sourcelib.BindingMixError,))
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
