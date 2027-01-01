@@ -19,10 +19,6 @@ them (nor the guard) imports it. No command line.
 from __future__ import annotations
 
 import os
-import sys
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import readers

@@ -56,9 +56,6 @@ import os
 import re
 import sys
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contract
 import sourcelib
 import wiki_settings
@@ -444,7 +441,3 @@ def main(argv: list[str]) -> int:
     sys.stdout.flush()
     sys.stdout.buffer.flush()
     return rc
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

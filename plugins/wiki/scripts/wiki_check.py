@@ -25,9 +25,6 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contract
 import copilot_allows
 import guard_copilot
@@ -334,7 +331,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("wiki-check", _main, argv)  # an internal error is never a pass
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

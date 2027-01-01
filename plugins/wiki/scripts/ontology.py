@@ -33,15 +33,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from types import MappingProxyType
 from typing import NamedTuple
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import sourcelib
 from ontology_rules import BUILTIN as BUILTIN
@@ -503,7 +499,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("ontology", _main, argv, refusals=(OntologyError,))
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

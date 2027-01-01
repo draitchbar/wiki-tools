@@ -5,12 +5,7 @@ the model is compared, so the `format` number plays no part.
 
 from __future__ import annotations
 
-import os
 import re
-import sys
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ontology
 import sourcelib

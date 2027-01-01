@@ -51,11 +51,7 @@ from __future__ import annotations
 
 import datetime
 import os
-import sys
 from functools import partial
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import contract
 import lint_model
@@ -200,7 +196,3 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("lint", _main, argv)  # an internal error is never a finding
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

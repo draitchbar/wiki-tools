@@ -52,9 +52,6 @@ import os
 import re
 import sys
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contract
 import reader_checks
 import readers
@@ -778,7 +775,3 @@ def _main(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     # An internal error is never a refusal.
     return sourcelib.run_main("sources", _main, argv, refusals=(sourcelib.BindingMixError,))
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

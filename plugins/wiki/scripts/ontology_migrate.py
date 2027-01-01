@@ -21,12 +21,8 @@ from __future__ import annotations
 
 import os
 import stat
-import sys
 from types import MappingProxyType
 from typing import NamedTuple
-
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ontology
 import ontology_check

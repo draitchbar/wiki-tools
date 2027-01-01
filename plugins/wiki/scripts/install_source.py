@@ -67,9 +67,6 @@ import sys
 import tempfile
 from typing import BinaryIO
 
-# -I leaves this folder off sys.path.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import contract
 import reader_checks
 import sourcelib
@@ -453,7 +450,3 @@ def _interruptible(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     return sourcelib.run_main("install-source-file", _interruptible, argv)
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

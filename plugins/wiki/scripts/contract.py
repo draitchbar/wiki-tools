@@ -17,18 +17,18 @@ the first `## ` heading) and its `## <name>` sections, headings inside
 fenced code not counted, for `sources contract --section` (issue #228);
 the guard never calls it.
 
-Imported by the Python hooks. Also a small command line for the tests:
+Imported by the hooks. `_cli`, called in-process, is a seam for the tests:
 
-  contract.py [--plugin DIR] field FILE KEY
-  contract.py [--plugin DIR] list FILE KEY
-  contract.py [--plugin DIR] values FILE KEY
-  contract.py [--plugin DIR] has-fm FILE          exit 0 or 1
-  contract.py [--plugin DIR] contract ROOT TYPE   path, or message and exit 1
-  contract.py [--plugin DIR] instances ROOT
-  contract.py [--plugin DIR] expand|is-abs|has-dots PATH
-  contract.py [--plugin DIR] parity FILE KEY...   has-fm and values per key
+  [--plugin DIR] field FILE KEY
+  [--plugin DIR] list FILE KEY
+  [--plugin DIR] values FILE KEY
+  [--plugin DIR] has-fm FILE          exit 0 or 1
+  [--plugin DIR] contract ROOT TYPE   path, or message and exit 1
+  [--plugin DIR] instances ROOT
+  [--plugin DIR] expand|is-abs|has-dots PATH
+  [--plugin DIR] parity FILE KEY...   has-fm and values per key
 
---plugin names the plugin folder (default: this script's).
+--plugin names the plugin folder (default: this module's).
 """
 
 from __future__ import annotations  # noqa: I001  # the guard's modules get no style-only change (docs/adr.md, 16)
@@ -488,7 +488,3 @@ def _cli(argv: list[str]) -> int:  # noqa: C901, PLR0911, PLR0912  # docs/adr.md
         sys.stderr.write("usage: see the docstring of contract.py\n")
         return 2
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(_cli(sys.argv[1:]))

@@ -70,6 +70,8 @@ plugins/wiki/
     lint.py                       `wiki.py lint`: deterministic wiki checks for /wiki:lint (read-only); reads the wiki, git and the clock
     lint_model.py, lint_view.py   lint's rules, from the pages' texts to findings, and the report's wording and section order; pure
     wikitext.py                   the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
+    pagefacts.py                  what a page's text says about itself: its lines, its frontmatter fields, the required ones it lacks, for lint, `ontology check` and wiki-check; pure
+    callform.py                   which plugin roots a `{wiki}` call can't name, for the session header and save's messages; pure
     filelib.py                    with_file: a file's bytes handed to a function, its result returned
     pagelib.py                    reading the wiki's pages, for lint, ontology, query and sync-status (only their number): the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands
     ontology.py                   `wiki.py ontology check|show|graph|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
