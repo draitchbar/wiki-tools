@@ -74,8 +74,8 @@ elif mode == "errors":
     answer({"message": "Resource not accessible"}, "403 Forbidden")
     fail("gh: Resource not accessible (HTTP 403)")
 elif mode == "unattached" and args[8] != "user":
-    answer({"message": "GitHub access to this repository is not enabled for this session"}, "403 Forbidden")
-    fail("gh: GitHub access to this repository is not enabled for this session (HTTP 403)")
+    answer({"message": "GitHub access to this repository is not enabled for this session."}, "403 Forbidden")
+    fail("gh: GitHub access to this repository is not enabled for this session. (HTTP 403)")
 elif args[8] == f"{REPO}/contents/{FILE}":
     text = {"ref=" + "a" * 40: "while True:\n", "ref=" + "f" * 40: "while early:\n"}[args[10]]
     answer({"type": "file", "encoding": "base64", "content": base64.b64encode(text.encode()).decode()})

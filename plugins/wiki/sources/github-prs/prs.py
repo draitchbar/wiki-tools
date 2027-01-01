@@ -192,7 +192,7 @@ def _in_cloud() -> bool:
 
 
 def _sign_in(exe: str, source: Source) -> tuple[str, Gh]:
-    return (rest.cloud_sign_in if _in_cloud() else rest.sign_in)(exe, source.users)
+    return rest.cloud_sign_in(exe, source.users, source.repo) if _in_cloud() else rest.sign_in(exe, source.users)
 
 
 def _signed_in(source: Source) -> Gh:

@@ -69,7 +69,7 @@ _VALUES = {"repo": re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"),
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _STATUS = re.compile(rb"HTTP/[0-9.]+ ([0-9]{3})\b")
 _NEXT_PAGE = re.compile(rb'^link:.*rel="next"', re.IGNORECASE | re.MULTILINE)
-_NOT_ATTACHED = re.compile(rb"repository is not enabled for this session", re.IGNORECASE)  # the cloud proxy's words
+_NOT_ATTACHED = re.compile(rb"not enabled for this session", re.IGNORECASE)  # the cloud proxy's words
 _UNKNOWN_FORM = "GitHub's reply has a form this wrapper doesn't know."
 _SHOWN_MAX = 300  # characters of gh's message
 
@@ -204,14 +204,30 @@ def sign_in(exe: str, users: list[str]) -> tuple[str, Gh]:
     raise Refused(f"gh has no token for any of the accounts {', '.join(map(repr, users))} {hint}")
 
 
-def cloud_sign_in(exe: str, users: list[str]) -> tuple[str, Gh]:
+def _session_login(gh: Gh, repo: str) -> str:
+    """The account's login. GitHub may refuse even that until the repository
+    is attached, which is then what to say."""
+    answer = ask(gh, USER)
+    if answer.refusal:
+        try:
+            ask(gh, REPOSITORY, repo=repo)
+        except NotAttached:
+            raise
+        except Refused:
+            pass
+        raise Refused(answer.refusal)
+    login: str = _formed(answer.body, {"login": str})["login"]
+    return login
+
+
+def cloud_sign_in(exe: str, users: list[str], repo: str) -> tuple[str, Gh]:
     """The cloud session's own account, which must be one of the accounts, and
     gh with the token the session's environment holds."""
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
         raise Refused("this cloud session has no GitHub sign-in: neither GH_TOKEN nor GITHUB_TOKEN is set.")
     gh = Gh(exe, _env(token), cloud=True)
-    login = _formed(_get(gh, USER).body, {"login": str})["login"]
+    login = _session_login(gh, repo)
     if login.casefold() not in map(str.casefold, users):
         raise Refused(f"this cloud session uses the GitHub account {login!a}, which is not in gh_user: "
                       "add it there, or connect Claude to an account that is.")

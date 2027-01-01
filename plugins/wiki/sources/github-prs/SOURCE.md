@@ -147,7 +147,9 @@ If `fetch` refuses, show the message and don't try another route. A refusal that
 Judge each record by **Evidence**, and write by **Pages**.
 
 ## Delegating Fetch
-A batch may be fetched by parallel subagents, so that the records don't fill the main session. Brief each with a slice of PR numbers; the instance key; the `fetch` call spelled out (`{wiki}` resolved from your context header); this contract's opening paragraphs on data, suspicious text and names, **Fetch** and **Evidence**, and "Which component" from **Pages**, word for word; and the wiki's components with their `paths`. In a cloud session, add that a call answering `not attached` ends its work: it never attaches, and returns the message with what it has. Attach first, then fetch the rest. A subagent writes no page and asks no question.
+A batch may be fetched by parallel subagents, so that the records don't fill the main session. Brief each with a slice of PR numbers; the instance key; the `fetch` call spelled out (`{wiki}` resolved from your context header); this contract's opening paragraphs on data, suspicious text and names, **Fetch** and **Evidence**, and "Which component" from **Pages**, word for word; and the wiki's components with their `paths`. A subagent writes no page and asks no question.
+
+In a cloud session, add this to the brief: "If a call answers `not attached`, stop there and return that message with the records you have. Never attach the repository yourself. This replaces what **Fetch** says about that message." The main session then attaches the repository (**Attaching**, above) and has the PRs that are left fetched.
 
 It returns one compact record per PR:
 - number, title and merge date, `tickets:` and `refs:`, each as printed;
@@ -189,7 +191,7 @@ If the wiki's data model lacks these types or fields, propose them in the first 
 
 **Still true?** If the wiki also has a `codebase` instance of this repository, check each finding against the code at that instance's ref, by its contract, before writing it as current: a later change may have undone it. Then correct it from the code, citing both sources, or drop it, as you drop a follow-up already done.
 
-A `codebase` source doesn't run in a cloud session. Skip the check there, and say in the report that it was skipped: a scheduled run reads recent merges, which little can have undone. A backfill reaches further back, so do it on the user's machine when the wiki has a `codebase` source.
+A `codebase` source doesn't run in a cloud session. Skip the check there, and say in the report that it was skipped: a scheduled run reads recent merges, which little can have undone. A backfill reaches further back. So before a backfill in a cloud session, when the wiki has a `codebase` instance of this repository: attended, tell the user that the check can't be done there, recommend doing the backfill on their machine, and go on only if they say so; unattended, go on, skip the check and report it.
 
 **The lines.** One line per convention or pitfall, starting with the rule or the trap itself, since a search shows only the start of a long line:
 ```

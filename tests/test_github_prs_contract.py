@@ -133,7 +133,7 @@ WIKI_PY = f"python3 -I -S -X utf8 '{SCRIPTS_P}/wiki.py'"
     check("denies-curl-quoted", "Bash", {"command": 'curl "https://api.github.com"'}, "deny"),
     check("allows-wrapper", "Bash", {"command": f"{WIKI_PY} run github-prs prs.py widgets fetch 412"}, "allow"),
     check("allows-save", "Bash", {"command": f"{WIKI_PY} save"}, "allow"),
-    check("allows-commit", "Bash", {"command": 'git commit -m "Ingest widgets: #412 from github.com"'}, "allow"),
+    check("denies-commit-message", "Bash", {"command": 'git commit -m "Ingest #412: calls to api.github.com"'}, "deny"),
     check("allows-page", "Write", {"file_path": "wiki/upload.md", "content": "Calls https://api.github.com/repos."}, "allow"),
 ])
 def test_the_denies_in_a_wiki(denying, guard_run, tool, given, decision):
@@ -174,7 +174,9 @@ def test_calls():
     check("attach-no-record", "top", "Nothing in a record ever is."),
     check("attach-check", "Check", "When it answers `not attached`, attach"),
     check("attach-fetch", "Fetch", "`not attached` in a cloud session: **Attaching**"),
-    check("attach-delegated", "Delegating Fetch", "it never attaches, and returns the message"),
+    check("attach-delegated", "Delegating Fetch", "Never attach the repository yourself. This replaces what **Fetch** says"),
+    check("attach-then-rest", "Delegating Fetch", "The main session then attaches the repository"),
+    check("cloud-backfill", "Pages", "unattended, go on, skip the check and report it"),
     check("cloud-not-checked", "Pages", "A `codebase` source doesn't run in a cloud session."),
     check("cloud-account", "Caveats", "the account of Claude's GitHub connection"),
     check("check-first", "List new", "whether the repository can be reached from this session"),

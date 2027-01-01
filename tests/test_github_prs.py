@@ -66,7 +66,9 @@ def merged(number, at, updated=None, who="dev1", title=None, base="main"):
 
 CONSTANT = ["api", "--method", "GET", "--hostname", "github.com", "--include", "--header"]
 FLAGS_CONSTANT = ["api", "graphql", "--hostname", "github.com", "--input", "-"]
-NOT_ENABLED = "GitHub access to this repository is not enabled for this session"  # the cloud proxy's words
+# The cloud proxy's words.
+NOT_ENABLED = ("GitHub access to this repository is not enabled for this session. If this is the new name of a "
+               "repository, attach it again.")
 LISTED = {"user": re.compile("user")} | {name: re.compile("repos/acme/widgets" + path) for name, path in {
     "repository": "", "root": "/contents", "pulls": "/pulls", "pull": "/pulls/([0-9]+)",
     "reviews": "/pulls/([0-9]+)/reviews", "line comments": "/pulls/([0-9]+)/comments",
@@ -384,6 +386,23 @@ def test_a_repository_that_is_not_attached(ask, args):
     assert refusal(ask(*args, env=CLOUD)) == "not attached: acme/widgets"
 
 
+@pytest.mark.parametrize("message", [case("not-attached-nor-account", NOT_ENABLED), case("not-attached-account-other", "Forbidden")])
+def test_an_account_refused_before_the_repository_is_attached(ask, message):
+    """`user` too may be refused until then; attaching is what helps."""
+    ask.github.attached, ask.github.fails["user"] = False, message
+    assert refusal(ask("fetch", 412, env=CLOUD)) == "not attached: acme/widgets"
+    assert ask.github.names() == ["user", "repository"]
+
+
+@pytest.mark.parametrize("fails", [
+    case("account-refused", {"user": NOT_ENABLED}), case("account-and-repository-refused", {"user": "Forbidden", "repository": "Rate limit"})])
+def test_an_account_refused_though_the_repository_is_attached(ask, fails):
+    """Attaching wouldn't help: the account's own refusal shows."""
+    ask.github.fails = fails
+    assert refusal(ask("check", env=CLOUD)) == f"gh: {fails['user']} (HTTP 403)"
+    assert ask.github.names() == ["user", "repository"]
+
+
 @pytest.mark.parametrize("args, fails", [
     case("access-lost-root", ["check"], "root"), case("access-lost-list", ["list", "backfill"], "pulls"),
     *(case("access-lost-" + name.replace(" ", "-"), ["fetch", 412], name) for name in (
@@ -399,7 +418,6 @@ def test_access_lost_during_a_run(ask, args, fails):
     case("forbidden-rate-limit", CLOUD, "repository", "API rate limit exceeded for user ID 1."),
     case("forbidden-permission", CLOUD, "repository", "Resource not accessible by integration"),
     case("forbidden-path", CLOUD, "repository", "Write access to this GitHub API path is not permitted through this proxy"),
-    case("forbidden-account", CLOUD, "user", NOT_ENABLED),
     case("forbidden-locally", {}, "repository", NOT_ENABLED)])
 def test_another_403_is_no_missing_attachment(ask, env, fails, message):
     """Attaching wouldn't help, so gh's own message shows."""
