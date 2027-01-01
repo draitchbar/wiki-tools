@@ -71,6 +71,7 @@ The exact matching is in [dev/guard-internals.md](dev/guard-internals.md#what-ea
 | Online sources | the write tools of a source's reader, in both clients | its read tools |
 | Folders outside the wiki | a shell command naming the folder, or a write into it | the way its `SOURCE.md` says: a script, or Read, Grep and Glob |
 | A codebase | the main session reading it directly | `/wiki:research`, which sends subagents |
+| What a source's session tool may reach | a tool its contract limits, called with other values than the source's own (another repository, say, or write access) | the call with the source's values |
 | Command-line tools that can write to a source, such as `proton-drive` | a command or script text naming one | the source's reader |
 | **The guard itself** | | |
 | The plugin, its clone and other installed plugins | a write, or a shell command naming the folder | Read, Grep and Glob; you edit |

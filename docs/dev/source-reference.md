@@ -21,7 +21,7 @@ How sources work in detail: contracts, instances, reader bindings, cloud names a
 ## Types and instances
 
 - **Source type**: a `SOURCE.md` contract. The template, `plugins/wiki/templates/source-type/SOURCE.md`, explains each field.
-  - **Frontmatter** (flat, bash-parseable): access kind, platforms, the parameters an instance must supply, the state it needs, `cite_prefix`, allowed read and bookkeeping tools, forbidden tools, guard words and wrapper scripts. A tool-neutral one may add `probe` (what a session tests first) and `cursor_groups` (operations that stand or fall together).
+  - **Frontmatter** (flat, bash-parseable): access kind, platforms, the parameters an instance must supply, the state it needs, `cite_prefix`, allowed read and bookkeeping tools, forbidden tools, limited tools ("Limited tools", below), guard words and wrapper scripts. A tool-neutral one may add `probe` (what a session tests first) and `cursor_groups` (operations that stand or fall together).
   - **Body:** one section per operation, **Check**, **List new**, **Fetch**, **Mark ingested**, **Cite**, **Resolve citation**, plus **Caveats**. Optional: **Data model**, page types, relations and competency questions that `/wiki:init` may offer; they are suggestions, not the wiki's model.
 - **Standard types** live in `plugins/wiki/sources/<type>/`: `gmail`, `google-drive`, `ms-teams`, `jira`, `proton-files`, `local-folder`, `codebase`, `onenote`, `notion`, `github-prs`.
 - **Local types** live in a wiki's `.claude/sources/types/<type>/`. They have no test harness, and can't reuse a standard type's name.
@@ -88,7 +88,7 @@ The core (skills, schema, scripts, guard, templates) knows no particular source 
 
 - **The rule:** the core may read any key of a contract or an instance and act on it. It may not branch on a type, server or tool name, or hold a list of them; an example after "e.g." is fine. `tests/test_source_neutral.py` checks the code, review the prose. User guides may name types.
 - **Two data files hold server names,** and are read like a contract: `connectors.md` ("Cloud names", below) and `copilot-reads.md`, the read tools a Copilot session may call without a binding, for a question you ask. What such a read returns only answers you: the schema keeps it out of pages and citations, which the guard can't check.
-- **Other exceptions:** the limit on a dispatcher's tool ("Reader binding", below) is generic, but has one user today, so it could move to a reader plugin. The folder snapshot (`{wiki} file-snapshot`) is generic and stays in the core: it compares a walk with the saved one by a version token per item (a size, a time or a hash). The guard's refusal of GitHub's MCP tools is a protection, not a reader. Hosts are outside the rule: `save.py` calls GitHub's REST API when the remote is on GitHub, and `wrapperlib.py` picks the `gh` account a wrapper uses.
+- **Other exceptions:** `limited_tools` is generic: the core reads the tool and its values from the contract. The limit on a dispatcher's tool ("Reader binding", below) is generic, but has one user today, so it could move to a reader plugin. The folder snapshot (`{wiki} file-snapshot`) is generic and stays in the core: it compares a walk with the saved one by a version token per item (a size, a time or a hash). The guard's refusal of GitHub's MCP tools is a protection, not a reader. Hosts are outside the rule: `save.py` calls GitHub's REST API when the remote is on GitHub, and `wrapperlib.py` picks the `gh` account a wrapper uses.
 - **Read-only without permission rules:** where these can't keep a type read-only, its wrapper allows only listed operations. A wrapper may send a POST only as a GraphQL query whose text is a constant in the wrapper, checked by a test.
 - **A reader with code** is a plugin beside `wiki`, bound through the MCP server it ships, like any connector. The core has no lookup, runtime or guard opening for such plugins. Such a reader may write the rows `{wiki} file-snapshot` reads, a documented format, as the `onenote` reader does.
 - **Not taken: a plugin that holds only a reader's notes,** so that a contract names no connector. Built for `ms-teams`, it took about 430 lines in the core, six mechanisms and a migration in each wiki, to move about 25 lines of prose. Until a type has a second reader or a reader brings code, a type's `SOURCE.md` names the readers seen working (`docs/roadmap.md`, **Reader plugins for connector workarounds**).
@@ -113,6 +113,22 @@ How a tool-neutral instance names its reader, and why it is done this way: `docs
 - **`recommended_tools`** (in the contract): `<rule> (<operation>)`, a cache rule that spares a prompt, never one that protects; `gmail`, `google-drive` and `proton-files` name the cache `Edit` rule for their download. It is drafted as a `reader_allow` item, copied as written: validation then refuses any other cache item but the broad one, since a rule narrowed by hand can cover a folder nothing writes to. Until an instance has it, in `reader_allow` or in the wiki's settings (`sources settings <type> --key <key>` prints it), `check-settings` and `wiki-check` report it, WARN when the instance binds the operation it serves, INFO otherwise, never a failure.
 - **`## Reader`** (a section in the instance's body): the fixed arguments. Notes for one reader go under `### mcp:<server>` or `### mcp__<server>` and are shown only where that reader is usable.
 - **Checks:** instance validation checks the binding against the contract. `{wiki} sources settings` and `check-settings` give its allow and deny rules, `reader_allow` included, met in the wiki's or your user settings, except the cloud names below, which count only from the wiki's own `.claude/settings.json`. `check-settings` notes a `reader_allow` rule met only in your user settings as enough locally but not for a cloud session or routine, lists under `stale` every helper-script allow, and flags misspelled settings keys, since one can make Claude Code ignore the whole file, denies included. `install-source-file` refuses a new item that names a GitHub server; one already installed stays valid, but the guard refuses its tools.
+
+### Limited tools
+
+A contract of any access type may limit an MCP tool the session has, so that a source can use it only for what the instance names (`docs/adr.md`, 33):
+
+```yaml
+limited_tools:
+  - mcp__<server>__<tool> owner/repo={repo} access=read
+```
+
+- **An item** is the tool's name (a list item, or the one value on the key's own line), then one or more `<input>=<value>`, single spaces between. Inputs are top-level inputs of the tool. A value is a literal (letters, digits, `_ . : -`) or `{<parameter>}`, a parameter of the instance. `<input>/<input>={<parameter>}` splits the parameter at its one `/` over the two inputs. No input twice.
+- **Per instance:** each instance of the type gives each item one entry, with its own parameter values; the parameter has exactly one value, on its line or as a one-item list. A call passes when every input of one entry is a string with its value; a parameter's value is compared without regard to case, a literal exactly.
+- **Entries add up:** a call passes when any one entry of the tool matches, and the entries come from every item, instance and type that names it. So a second item for a tool, in this contract or another type's, widens what is allowed; it never narrows it.
+- **Refused by the guard:** any other value, a missing input, an input that isn't a string (`docs/dev/guard-internals.md`, "Limited tools"). An input the item doesn't name is not checked.
+- **Fail closed:** an instance whose parameter is missing, has several values or doesn't split makes the wiki broken, and the tool is refused. So does an item that doesn't parse, but only when the type has an instance in the wiki: with none, the guard doesn't read the item. Validation reports both, and a `{<parameter>}` the contract's `parameters` doesn't list.
+- **No reader binding frees it,** and the limit holds under the tool's name as written. A wiki with no instance of the type is not affected.
 
 ### Selection
 

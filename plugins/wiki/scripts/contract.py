@@ -395,6 +395,61 @@ def is_form(rule: str) -> bool:
     return bool(_FORM.match(rule) or _MARK.search(rule))
 
 
+# `limited_tools:` in a contract of any access type (docs/adr.md, 33): an MCP
+# tool and the values its inputs must have when the session calls it,
+# `mcp__<server>__<tool> <input>=<value> [<input>=<value>...]`. A value is a
+# literal or `{<parameter>}`, the instance's; `<input>/<input>={<parameter>}`
+# splits the parameter at its one "/" over the two inputs. Each instance of
+# the type gives the entry its own values; the guard refuses any other call.
+
+_LIMITED_PAIR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:/([A-Za-z_][A-Za-z0-9_]*))?="
+                           r"(?:\{([a-z_]+)\}|([A-Za-z0-9_.:-]+))\Z", re.ASCII)
+_BAD_LIMITED = ("limited_tools item '%s' must be 'mcp__<server>__<tool> <input>=<value> [<input>=<value>...]' "
+                "(a value a literal of letters, digits and '_ . : -', or {<parameter>}; "
+                "<input>/<input>={<parameter>} for a parameter split at its one '/'; no input twice)")
+
+
+def limited_items(path: str) -> list[str]:
+    """The `limited_tools` items: a value on the key's own line is an item
+    too, then the list's."""
+    pre = "limited_tools:"
+    return [s for s in (ln[len(pre):].strip() for ln in fm(path) if ln.startswith(pre)) if s] + list_(path, "limited_tools")
+
+
+def limited_entry(item: str) -> tuple[str, list[tuple[str, str, str, str]]] | str:
+    """A `limited_tools` item as (tool, its pairs), a pair (input, second
+    input or "", parameter or "", literal or ""); or what is wrong with
+    the item."""
+    tool, *rest = item.split(" ")
+    pairs = [(m.group(1), m.group(2) or "", m.group(3) or "", m.group(4) or "")
+             for m in map(_LIMITED_PAIR.fullmatch, rest) if m and not (m.group(2) and m.group(4))]
+    inputs = [n for a, b, _, _ in pairs for n in (a, b) if n]
+    if (not _MCP_TOOL.match(tool) or not copilot_name(tool) or not rest or len(pairs) != len(rest)
+            or len(set(inputs)) != len(inputs)):
+        return _BAD_LIMITED % item
+    return (tool, pairs)
+
+
+def limited_pairs(pairs: list[tuple[str, str, str, str]], f: str) -> list[tuple[str, str, bool]] | str:
+    """limited_entry's pairs for instance file f as (input, value, True for
+    a parameter's value); or what is wrong with f's parameter, which must
+    have exactly one value, on its line or as a one-item list (values)."""
+    out: list[tuple[str, str, bool]] = []
+    for a, b, param, literal in pairs:
+        if not param:
+            out.append((a, literal, False))
+            continue
+        vs = values(f, param)
+        if len(vs) != 1:
+            return "limited_tools needs the parameter '%s' with exactly one value; it has %d" % (param, len(vs))
+        inputs = (a, b) if b else (a,)
+        parts = vs[0].split("/") if b else vs
+        if len(parts) != len(inputs) or not all(parts):
+            return "limited_tools needs the parameter '%s' as <%s>/<%s>, with one '/': '%s' isn't" % (param, a, b, vs[0])
+        out += [(n, p, True) for n, p in zip(inputs, parts, strict=True)]
+    return out
+
+
 # Command line: --plugin for every command that takes it, the rest for the tests.
 
 def plugin_arg(argv: list[str]) -> tuple[str | None, list[str]]:

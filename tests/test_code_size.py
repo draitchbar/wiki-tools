@@ -16,8 +16,8 @@ LIMIT = 600
 SLACK = 20
 CEILINGS = {
     # One file by design (docs/adr.md, 22): the ceiling shows growth.
-    "plugins/wiki/scripts/guard.py": 2868,
-    "plugins/wiki/scripts/sourcelib.py": 1427,
+    "plugins/wiki/scripts/guard.py": 2907,
+    "plugins/wiki/scripts/sourcelib.py": 1436,
     "plugins/wiki/scripts/save.py": 1094,
     "plugins/wiki/scripts/sources.py": 788,
 }
