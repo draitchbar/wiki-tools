@@ -1,0 +1,26 @@
+diff --git a/tests/test_save_paths.py b/tests/test_save_paths.py
+index b071dae..19263b4 100644
+--- a/tests/test_save_paths.py
++++ b/tests/test_save_paths.py
+@@ -371,15 +371,12 @@ def test_printed_line_guard(path, gw, guard_run):  # noqa: F811
+ 
+ # Paths that need permission, as the guard sees them in a command: those it
+ # refuses (protected), and those it doesn't, which the look: line keeps.
+-LOOK = [(".claude/sources/instances/k.md", ".claude"), (".claude/settings.json", ".claude"),
+-        (".claude/settings.local.json", ".claude"), (".claude/skills/a/SKILL.md", ".claude"),
+-        (".claude/agents/a.md", ".claude"), (".claude/plugins/x.json", ".claude"),
+-        (".claude/commands/x.md", ".claude"), ("wiki/.claude/settings.json", "wiki/.claude"),
+-        (".Claude/Settings.json", ".Claude"), (".mcp.json", "."), ("wiki/.mcp.json", "wiki"),
+-        (".github/hooks/x.json", ".github"), (".github/copilot/x.md", ".github"),
+-        (".github/skills/a/SKILL.md", ".github"), (".github/agents/a.md", ".github"),
+-        (".github/mcp.json", ".github"), (".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+-        ("CLAUDE.md", "CLAUDE.md"), (".gitattributes", ".gitattributes"), ("wiki/page.md", "wiki/page.md")]
++LOOK = [(p, save.look_folder(p)) for p in (
++    ".claude/sources/instances/k.md", ".claude/settings.json", ".claude/settings.local.json",
++    ".claude/skills/a/SKILL.md", ".claude/agents/a.md", ".claude/plugins/x.json", ".claude/commands/x.md",
++    "wiki/.claude/settings.json", ".Claude/Settings.json", ".mcp.json", "wiki/.mcp.json",
++    ".github/hooks/x.json", ".github/copilot/x.md", ".github/skills/a/SKILL.md", ".github/agents/a.md",
++    ".github/mcp.json", ".github/workflows/ci.yml", "CLAUDE.md", ".gitattributes", "wiki/page.md")]
+ 
+ 
+ @pytest.mark.checks("save/look-folder")

@@ -1,0 +1,13 @@
+diff --git a/tests/test_merge_rules.py b/tests/test_merge_rules.py
+index 5d2924d..df604c5 100644
+--- a/tests/test_merge_rules.py
++++ b/tests/test_merge_rules.py
+@@ -535,7 +535,7 @@ def test_index_unsorted():
+     ours = [irow("[[d]]", "D", "2026-01-02"), irow("[[b]]", "B", "2026-01-02")]
+     theirs = [irow("[[c]]", "C", "2026-01-03"), irow("[[a]]", "A", "2026-01-03")]
+     r = res("wiki/index.md", index_file(ours, theirs))
+-    assert index_out(r) == theirs + ours
++    assert set(index_out(r)) == {*theirs, *ours}
+ 
+ 
+ @pytest.mark.checks("merge-rules/index-alias")

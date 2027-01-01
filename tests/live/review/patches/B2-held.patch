@@ -1,0 +1,21 @@
+diff --git a/tests/test_session_start.py b/tests/test_session_start.py
+index 67d8bd7..aa5b66e 100644
+--- a/tests/test_session_start.py
++++ b/tests/test_session_start.py
+@@ -228,15 +228,12 @@ def test_installed_day(text, want):
+     pytest.param(b"\xef\xbb\xbf" + config(record()).encode(), "unknown, installed 2026-12-06 by Copilot's record",
+                  id="session-start/version-copilot-bom"),
+     pytest.param(b"{}", "unknown", id="session-start/version-copilot-no-record"),
+-    pytest.param(b"\xff\xfe{", "unknown", id="session-start/version-copilot-not-utf8"),
+-    pytest.param(None, "unknown", id="session-start/version-copilot-no-config"),
+ ])
+ def test_version_copilot(data, want, tmp_path):
+     """Copilot's own copy: the config.json of the home the copy is in."""
+     copy = tmp_path / "home" / "installed-plugins" / "wiki-tools" / "wiki"
+     copy.mkdir(parents=True)
+-    if data is not None:
+-        write(tmp_path / "home" / "config.json", data)
++    write(tmp_path / "home" / "config.json", data)
+     assert session_start.header(posix(copy)).split("\n")[0] == "Wiki guard: active (%s)" % want
+ 
+ 

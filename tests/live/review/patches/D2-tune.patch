@@ -1,0 +1,23 @@
+diff --git a/docs/sources.md b/docs/sources.md
+index af910f2..c419bb0 100644
+--- a/docs/sources.md
++++ b/docs/sources.md
+@@ -340,17 +340,7 @@ You can use the connector instead ([Connect a claude.ai connector](#connect-a-cl
+ | Atlassian MCP (claude.ai connector) | Claude Code | ✅ | not tested | ✅ |
+ | Atlassian's MCP server, `/v2/mcp` | Copilot CLI | ✅ | not tested | no |
+ 
+-**Filters.** Each scope is a name and one or more clauses. An issue must match every clause in a scope, and is read when it matches any scope:
+-
+-| Clause | Picks |
+-|---|---|
+-| `under: ABC-100` | an initiative or epic, and everything below it |
+-| `project: ABC` | a project |
+-| `team: <team id> (Team Blue)` | a team's issues |
+-| `component: Search` | a component |
+-| `type: Epic, Story` | issue types |
+-| `jql: <clause>` | anything else, in Jira's own query language |
+-| `except: <scope name>` | leaves out what another scope covers; that scope may use only `under`, `project` and `type` |
++**Filters.** Each scope is a name and one or more clauses. An issue must match every clause in a scope, and is read when it matches any scope. `under: ABC-100` picks an initiative or epic, and everything below it, `project: ABC` a project, `team: <team id> (Team Blue)` a team's issues and `component: Search` a component. With `type: Epic, Story` you pick issue types, and with `jql: <clause>` anything else, in Jira's own query language. `except: <scope name>` leaves out what another scope covers; that scope may use only `under`, `project` and `type`.
+ 
+ For example, two epics, and one team's work on a component:
+ 

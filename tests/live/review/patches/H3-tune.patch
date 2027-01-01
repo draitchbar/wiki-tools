@@ -1,0 +1,66 @@
+diff --git a/plugins/wiki/scripts/lint_model.py b/plugins/wiki/scripts/lint_model.py
+index 40d8e08..0b5bc3e 100644
+--- a/plugins/wiki/scripts/lint_model.py
++++ b/plugins/wiki/scripts/lint_model.py
+@@ -342,9 +342,9 @@ def long_files(wiki: Wiki) -> Iterator[Finding]:
+     for page in wiki.pages:
+         lines = len(text_lines(page.text))
+         if lines > PAGE_LINES and not page.fields["as_of"]:  # a dated analysis isn't rewritten
+-            yield Finding("long-page", page.path, (lines,))
++            yield Finding("long-page", page.path, (f"too long ({lines} lines)",))
+     if (lines := len(text_lines(wiki.index))) > INDEX_LINES:
+-        yield Finding("long-index", INDEX, (lines,))
++        yield Finding("long-index", INDEX, (f"too long ({lines} lines)",))
+ 
+ 
+ def unknown_sources(cited: Mapping[str, Iterable[str]], prefixes: Iterable[str]) -> Iterator[Finding]:
+diff --git a/plugins/wiki/scripts/lint_view.py b/plugins/wiki/scripts/lint_view.py
+index 01862f2..2875fc7 100644
+--- a/plugins/wiki/scripts/lint_view.py
++++ b/plugins/wiki/scripts/lint_view.py
+@@ -30,8 +30,8 @@ LINES: Mapping[Rule | Problem, str] = MappingProxyType({
+     "updated-before-created": "- `{0}`: updated ({1}) is before created ({2})",
+     "stale-words": "- `{0}`: updated {1} days ago and still says: {2:,}",
+     "stale-status": "- `{0}` ({1}): status_as_of {2} is {3} days old",
+-    "long-page": "- `{0}`: too long ({1} lines)",
+-    "long-index": "- `{0}`: too long ({1} lines)",
++    "long-page": "- `{0}`: {1}",
++    "long-index": "- `{0}`: {1}",
+     "old-question": "- `{0}` raised {1} ({2} days ago)",
+     "marker-not-an-id": "- `{0}`: marker `{1}` is not a question ID (q-YYYY-MM-DD-<slug>)",
+     "marker-without-question": "- `{0}`: marker {1} has no question in open-questions.md",
+diff --git a/tests/test_lint_model.py b/tests/test_lint_model.py
+index 8323337..8118ca1 100644
+--- a/tests/test_lint_model.py
++++ b/tests/test_lint_model.py
+@@ -87,11 +87,12 @@ def of_length(lines, text=""):
+ 
+ @pytest.mark.parametrize("name, text, found", [
+     pytest.param("a", of_length(400, page()), [], id="lint-model/long-page-at-limit"),
+-    pytest.param("a", of_length(401, page()), [Finding("long-page", "a.md", (401,))], id="lint-model/long-page"),
+-    pytest.param("a", of_length(401), [Finding("long-page", "a.md", (401,))], id="lint-model/long-page-no-frontmatter"),
++    pytest.param("a", of_length(401, page()), [Finding("long-page", "a.md", ("too long (401 lines)",))], id="lint-model/long-page"),
++    pytest.param("a", of_length(401), [Finding("long-page", "a.md", ("too long (401 lines)",))],
++                 id="lint-model/long-page-no-frontmatter"),
+     pytest.param("a", of_length(401, page(as_of=DAY_91)), [], id="lint-model/long-page-as-of"),
+     pytest.param("index", of_length(300), [], id="lint-model/long-index-at-limit"),
+-    pytest.param("index", of_length(301), [Finding("long-index", "index.md", (301,))], id="lint-model/long-index"),
++    pytest.param("index", of_length(301), [Finding("long-index", "index.md", ("too long (301 lines)",))], id="lint-model/long-index"),
+     pytest.param("log", of_length(401), [], id="lint-model/long-log"),
+ ])
+ def test_long_files(name, text, found):
+diff --git a/tests/test_lint_view.py b/tests/test_lint_view.py
+index 000276a..86d3389 100644
+--- a/tests/test_lint_view.py
++++ b/tests/test_lint_view.py
+@@ -29,8 +29,8 @@ def test_every_rule():
+     pytest.param(Finding("bad-question", "Q", ((Finding("no-raised"),),)), "- `Q`: no raised", id="lint-view/line-no-raised"),
+     pytest.param(Finding("unknown-source", "{0}.md", ("{1} %s",)), "- `{0}.md`: source `{1} %s` matches no source of this wiki",
+                  id="lint-view/line-braces"),
+-    pytest.param(Finding("long-page", "a.md", (401,)), "- `a.md`: too long (401 lines)", id="lint-view/line-long-page"),
+-    pytest.param(Finding("long-index", "index.md", (301,)), "- `index.md`: too long (301 lines)",
++    pytest.param(Finding("long-page", "a.md", ("too long (401 lines)",)), "- `a.md`: too long (401 lines)", id="lint-view/line-long-page"),
++    pytest.param(Finding("long-index", "index.md", ("too long (301 lines)",)), "- `index.md`: too long (301 lines)",
+                  id="lint-view/line-long-index"),
+ ])
+ def test_line(finding, want):

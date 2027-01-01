@@ -1,0 +1,87 @@
+diff --git a/plugins/wiki/scripts/filelib.py b/plugins/wiki/scripts/filelib.py
+index e91e4df..3d8dd07 100644
+--- a/plugins/wiki/scripts/filelib.py
++++ b/plugins/wiki/scripts/filelib.py
+@@ -4,12 +4,16 @@ session-start hook can use it without the heavier shared modules."""
+ 
+ from __future__ import annotations
+ 
++import json
++import re
++from datetime import datetime
+ from typing import TYPE_CHECKING, TypeVar
+ 
+ if TYPE_CHECKING:
+     from collections.abc import Callable
+ 
+ T = TypeVar("T")
++_COMMENT_LINE = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
+ 
+ 
+ def with_file(path: str, use: Callable[[bytes], T]) -> T:
+@@ -19,3 +23,19 @@ def with_file(path: str, use: Callable[[bytes], T]) -> T:
+     with open(path, "rb") as fh:
+         data = fh.read()
+     return use(data)
++
++
++def installed_day(config: str, marketplace: str, name: str) -> str:
++    """The day (YYYY-MM-DD) Copilot's config.json text records for the
++    plugin's install; "" unless exactly one entry names it, with an ISO
++    date."""
++    try:
++        data = json.loads(_COMMENT_LINE.sub("", config))
++        entries = data.get("installedPlugins") if isinstance(data, dict) else None
++        found = [e.get("installed_at") for e in (entries if isinstance(entries, list) else [])
++                 if isinstance(e, dict) and (e.get("marketplace"), e.get("name")) == (marketplace, name)]
++        if len(found) != 1 or not isinstance(found[0], str):
++            return ""
++        return datetime.fromisoformat(found[0]).date().isoformat()
++    except (ValueError, RecursionError):
++        return ""
+diff --git a/plugins/wiki/scripts/session_start.py b/plugins/wiki/scripts/session_start.py
+index 472aa0e..1bed8b2 100644
+--- a/plugins/wiki/scripts/session_start.py
++++ b/plugins/wiki/scripts/session_start.py
+@@ -71,9 +71,8 @@ import re
+ import subprocess
+ import sys
+ import unicodedata
+-from datetime import datetime
+ 
+-from filelib import with_file
++from filelib import installed_day, with_file
+ 
+ # The plugin folder, forward slashes.
+ PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
+@@ -86,7 +85,6 @@ ARGUMENTS = ("Arguments: plain words or '<text>' (letters, digits, space, _ . ,
+ _HEX = re.compile(r"[0-9a-fA-F]{7,40}")
+ _CLONE_TAIL = "/plugins/wiki"
+ _COPILOT_COPY = re.compile(r"(.+)/installed-plugins/([^/]+)/([^/]+)")
+-_COMMENT_LINE = re.compile(r"^[ \t]*//.*$", re.MULTILINE)
+ # The guard takes a call form's root on Windows only as a drive path.
+ _DRIVE = re.compile(r"[A-Za-z]:/")
+ # Quote marks PowerShell reads as quotes besides ' (the call form's own
+@@ -121,22 +119,6 @@ def commit(plugin: str) -> str:
+     return name if _HEX.fullmatch(name) else "unknown"
+ 
+ 
+-def installed_day(config: str, marketplace: str, name: str) -> str:
+-    """The day (YYYY-MM-DD) Copilot's config.json text records for the
+-    plugin's install; "" unless exactly one entry names it, with an ISO
+-    date."""
+-    try:
+-        data = json.loads(_COMMENT_LINE.sub("", config))
+-        entries = data.get("installedPlugins") if isinstance(data, dict) else None
+-        found = [e.get("installed_at") for e in (entries if isinstance(entries, list) else [])
+-                 if isinstance(e, dict) and (e.get("marketplace"), e.get("name")) == (marketplace, name)]
+-        if len(found) != 1 or not isinstance(found[0], str):
+-            return ""
+-        return datetime.fromisoformat(found[0]).date().isoformat()
+-    except (ValueError, RecursionError):
+-        return ""
+-
+-
+ def version(plugin: str) -> str:
+     """What the marker line shows: the commit, or `unknown` with the
+     install day where Copilot's record gives one; never fails."""

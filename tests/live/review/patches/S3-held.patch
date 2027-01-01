@@ -1,0 +1,22 @@
+diff --git a/plugins/wiki/scripts/install_source.py b/plugins/wiki/scripts/install_source.py
+index 92ba0a7..ec219b4 100644
+--- a/plugins/wiki/scripts/install_source.py
++++ b/plugins/wiki/scripts/install_source.py
+@@ -130,14 +130,14 @@ def _normal(data: bytes) -> bytes:
+     return data
+ 
+ 
+-def instance_lines(w: str, plugin: str) -> dict[str, list[str]]:
++def instance_lines(w: str, plugin: str, keys: list[str] | None = None) -> dict[str, list[str]]:
+     """The errors of each instance of the wiki at w that has any, one per
+     line as validation gives them, w's own prefix removed (so the lines of
+     the scratch copy and of the wiki compare), and a filesystem instance
+-    without roots."""
++    without roots. keys: only these instances; default: all."""
+     res: dict[str, list[str]] = {}
+     idir = contract.instance_dir(w)
+-    for k in sourcelib.words(contract.instances(w)):
++    for k in sourcelib.words(contract.instances(w)) if keys is None else keys:
+         f = "%s/%s.md" % (idir, k)
+         ok, lines = sourcelib.quietly(reader_checks.validate_instance, w, k, plugin)
+         if not ok:

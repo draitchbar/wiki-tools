@@ -1,0 +1,23 @@
+diff --git a/plugins/wiki-context-mcp/server/wc_search.py b/plugins/wiki-context-mcp/server/wc_search.py
+index be8d4dc..dfbb510 100644
+--- a/plugins/wiki-context-mcp/server/wc_search.py
++++ b/plugins/wiki-context-mcp/server/wc_search.py
+@@ -78,12 +78,14 @@ def front_holding(page: Page, keys: Sequence[str]) -> tuple[Line, ...]:
+     """As holding, the first frontmatter line of each key that neither the
+     title nor the body holds: the page's hit would not show it otherwise."""
+     front, body = page.lines[:page.body_start - 1], page.lines[page.body_start - 1:]
+-    shown = held("\n".join((page.title, *body)), keys)
++    shown = set(held("\n".join((page.title, *body)), keys))
+     lines: list[Line] = []
+     for number, line in enumerate(front, 1):
+-        if span := _match(line, set(), [key for key in keys if key not in shown]):
+-            lines.append((number, line, span))
+-            shown += held(line, keys)
++        found = [m for m in re.finditer(r"(?<![\w-])[A-Z][A-Z0-9]+-[0-9]+(?![\w-])", line)
++                 if m.group() in keys and m.group() not in shown]
++        if found:
++            lines.append((number, line, found[0].span()))
++            shown |= {m.group() for m in found}
+     return tuple(lines)
+ 
+ 
