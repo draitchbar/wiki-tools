@@ -367,6 +367,13 @@ def pytest_runtest_makereport():
     return report
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection():
+    """What started before is no module's: xdist's worker asks for the
+    platform, which on Windows starts `ver` whenever WMI doesn't answer."""
+    _STARTS[1] = _STARTS[0]
+
+
 def pytest_runtest_logreport(report):
     m = report.nodeid.split("::")[0]
     _MODULE_TIME[m] = _MODULE_TIME.get(m, 0.0) + report.duration
