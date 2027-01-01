@@ -19,13 +19,13 @@ from a terminal outside the agent session, in one of two ways:
       pipe, CONIN$ would be a hidden console nobody can type into. A
       closed stdin is end of input. Exit: 0 installed or already exactly this; 1 refused or
       not installed; `write`'s, 3 an internal error.
-The steps the terminal flow runs, each callable on its own (the tests
+The steps the terminal flow runs, each by itself through `main` (the tests
 use them):
 
-  install_source.py [--plugin DIR] target TARGET
+  [--plugin DIR] target TARGET
       check TARGET only (run before asking for a paste on a terminal);
       exit 0, or 1 with the reason on stderr
-  install_source.py [--plugin DIR] check TARGET SCRATCH
+  [--plugin DIR] check TARGET SCRATCH
       SCRATCH/pasted holds what was given. Checks it in a scratch copy of
       .claude/sources/ (SCRATCH/wiki): frontmatter, key matches the file
       name, the type exists, required parameters, roots of filesystem
@@ -38,7 +38,7 @@ use them):
       SCRATCH/new (the file to install: no CR, a final newline) and, if the file exists,
       SCRATCH/current (normalised the same way). Exit 0: ready; 1: refused
       (reasons on stderr); 2: already exactly this (said on stdout)
-  install_source.py [--plugin DIR] write TARGET SCRATCH
+  [--plugin DIR] write TARGET SCRATCH
       install SCRATCH/new, then print the settings rules
       (.claude/settings.json) the wiki's source types need that are
       still missing, and how to commit; exit 1 (the file is installed)

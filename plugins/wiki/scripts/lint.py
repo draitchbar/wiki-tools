@@ -3,7 +3,7 @@
 `wiki.py lint` (docs/adr.md, 4). The controller: it reads the wiki, git and
 the clock. The rules are lint_model.py's, the report's text lint_view.py's.
 
-  lint.py [--plugin DIR]
+  wiki.py lint [--plugin DIR]
 
 Run it from inside a wiki. Read-only: prints a Markdown findings report to
 stdout and writes nothing. Exit 1: not in a git repo or a bad

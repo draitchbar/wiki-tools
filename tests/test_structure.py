@@ -24,8 +24,10 @@ class or in another module, or changed by a module-level lambda; I/O through
 an object passed in (allowed: the caller chose it) or a builtin fetched with
 getattr, an import by string; output by os.write, logging, a child process or
 a helper imported from elsewhere than sourcelib or wrapperlib; files a pure
-module's test reaches through other names than IMPURE_TEST_NAMES. Cycles
-between commands aren't checked."""
+module's test reaches through other names than IMPURE_TEST_NAMES; sys.path
+reached through another module or by string, a `__main__` block that compares
+with a variable. Cycles between commands
+aren't checked."""
 
 import ast
 import re

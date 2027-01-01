@@ -42,7 +42,7 @@ test suite on both), except:
 - keys match literally where bash's grep took them as a regex;
 - the "nothing new in raw/" note is an addition, not in bash.
 
-  sync_status.py [--plugin DIR]
+  wiki.py sync-status [--plugin DIR]
 
 Environment: CLAUDE_PROJECT_DIR (set by Claude Code for hooks) is the wiki;
 else the git toplevel of the current directory.
