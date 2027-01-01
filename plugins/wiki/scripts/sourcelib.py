@@ -946,14 +946,8 @@ def allow_rules(f: str, w: str, k: str) -> list[str]:
 def manual_keys(root: str) -> list[str]:
     """src_manual_keys: keys with a last_checked_<key> line in
     raw/sync-log.md but no instance file (other than raw), C order."""
-    log = root + "/raw/sync-log.md"
-    try:
-        with open(log, "rb") as fh:
-            text = fh.read().decode("utf-8", errors="surrogateescape")
-    except OSError:
-        return []
     keys: set[str] = set()
-    for ln in text.split("\n"):
+    for ln in read_text(root + "/raw/sync-log.md").split("\n"):
         m = re.match(r"last_checked_([A-Za-z0-9_-]*):", ln, re.ASCII)
         if m:
             keys.add(m.group(1))
@@ -1039,13 +1033,7 @@ def user_rules() -> list[str]:
     """The permission rules in the user's settings (~/.claude/settings.json),
     as settings_rules lines; [] when the file is missing or not valid JSON.
     Only reader rules may be met there (docs/adr.md, 11)."""
-    sf = contract.raw_home() + "/.claude/settings.json"
-    try:
-        with open(native(sf), "rb") as fh:
-            text = fh.read().decode("utf-8", errors="surrogateescape")
-    except OSError:
-        return []
-    have, e = settings_rules(text)
+    have, e = settings_rules(read_text(native(contract.raw_home() + "/.claude/settings.json")))
     return have if e is None else []
 
 
