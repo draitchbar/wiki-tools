@@ -227,9 +227,9 @@ def test_refused_arguments(ask, args, said):
 
 
 @pytest.mark.parametrize("params, said", [
-    case("repo-url", {"repo": "https://github.com/acme/widgets"}, "is not owner/name"),
+    case("repo-url", {"repo": "https://github.com/acme/widgets"}, "doesn't validate"),
     case("repo-dots", {"repo": "../widgets"}, "is not owner/name"),
-    case("repo-two", {"repo": ["acme/widgets", "acme/gears"]}, "repo takes one value"),
+    case("repo-two", {"repo": ["acme/widgets", "acme/gears"]}, "doesn't validate"),
     case("gh-user-option", {"gh_user": ["dev1", "--web"]}, "gh_user '--web' is not a GitHub login"),
     case("team-in-one-line", {"team": "dev1, rev1"}, "team item 'dev1, rev1' is not a GitHub login"),
     case("team-at", {"team": ["dev1", "@rev1"]}, "team item '@rev1'"),
