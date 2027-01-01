@@ -1,32 +1,36 @@
 diff --git a/plugins/wiki/sources/codebase/git.py b/plugins/wiki/sources/codebase/git.py
-index 2d2546b..b7a59f7 100644
+index 2d2546b..6a87117 100644
 --- a/plugins/wiki/sources/codebase/git.py
 +++ b/plugins/wiki/sources/codebase/git.py
-@@ -384,28 +384,32 @@ def _remote_branches(r: Repo, *args: str) -> list[str]:
+@@ -384,28 +384,36 @@ def _remote_branches(r: Repo, *args: str) -> list[str]:
      return [ln[len("refs/remotes/"):] if ln.startswith("refs/remotes/") else ln for ln in lines(o)]
  
  
 -def _filter(args: list[str]) -> str:
 -    """The optional branch-name filter, "" without one."""
-+def _filter(r: Repo, args: list[str]) -> None:
-+    """Keeps the optional branch-name filter on the clone, for _named."""
++# The branch-name filter of the call that runs: _filter keeps it, _named reads it.
++_wanted: dict[str, str] = {}
++
++
++def _filter(args: list[str]) -> None:
++    """Keeps the optional branch-name filter, "" without one."""
      if args and not _FILTER.fullmatch(args[0]):
          raise Refused("the filter is a plain text (letters, digits, . _ / -).")
 -    return args[0] if args else ""
-+    r.named = args[0] if args else ""
++    _wanted["name"] = args[0] if args else ""
 +
 +
-+def _named(r: Repo, branches: list[str]) -> list[str]:
-+    return [ln for ln in branches if r.named in ln]
++def _named(branches: list[str]) -> list[str]:
++    return [ln for ln in branches if _wanted["name"] in ln]
  
  
  def op_branches(r: Repo, args: list[str]) -> int:
 -    f = _filter(args)
-+    _filter(r, args)
++    _filter(args)
      # refs/remotes/<remote>/HEAD is an alias, not a branch.
      got = _remote_branches(r, "--format=%(refname) %(objectname:short=12) %(committerdate:short)")
 -    keep = [ln for ln in got if not re.match(r"[^ ]*/HEAD ", ln) and f in ln]
-+    keep = _named(r, [ln for ln in got if not re.match(r"[^ ]*/HEAD ", ln)])
++    keep = _named([ln for ln in got if not re.match(r"[^ ]*/HEAD ", ln)])
      for ln in keep[:LIST_CAP]:
          out(ln)
      return 0
@@ -34,23 +38,11 @@ index 2d2546b..b7a59f7 100644
  
  def op_contains(r: Repo, args: list[str]) -> int:
 -    f = _filter(args[1:])
-+    _filter(r, args[1:])
++    _filter(args[1:])
      sha = r.rev(args[0])
      b = [ln for ln in _remote_branches(r, "--contains", sha, "--format=%(refname)") if not ln.endswith("/HEAD")]
 -    keep = [ln for ln in b if f in ln]
-+    keep = _named(r, b)
++    keep = _named(b)
      for ln in keep[:CONTAINS_CAP]:
          out(ln)
      if len(keep) > CONTAINS_CAP:
-diff --git a/plugins/wiki/sources/codebase/gitrepo.py b/plugins/wiki/sources/codebase/gitrepo.py
-index fe36a33..ba3cd10 100644
---- a/plugins/wiki/sources/codebase/gitrepo.py
-+++ b/plugins/wiki/sources/codebase/gitrepo.py
-@@ -215,6 +215,7 @@ class Repo:
-         self.here = self.pre or "."                                 # the root as a path
-         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
-         self.iref = inst.field("ref") or self._default_ref()
-+        self.named = ""  # git.py's branch-name filter, for the operation that runs
- 
-     def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
-         return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),

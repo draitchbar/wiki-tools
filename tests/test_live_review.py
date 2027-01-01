@@ -24,7 +24,7 @@ CASES = cal.read_cases((REVIEW / "cases.toml").read_text(encoding="utf-8"))
 SEEDED = [c for c in CASES if c.group == "seeded"]
 KINDS = {"B1", "B2", "B3", "T1", "T2", "S1", "S2", "S3", "D2", "H1", "H2", "H3", "H4", "G1"}
 REPLAYED = {377, 386, 399, 400, 401, 403, 428, 437, 439, 440, 452, 461, 462, 463, 478}
-BUILT = cal.Built("b" * 40, "a" * 40, "Water the plants (#7)\n\nThe ferns were dry.")
+BUILT = cal.Built("b" * 40, "a" * 40, "Water the plants\n\nThe ferns were dry.")
 
 
 def planted(kind="S1", files=("x.py",)):
@@ -141,10 +141,11 @@ def test_build_is_one_commit_without_the_later_history(garden, tmp_path):
     root, (start, squash, *_) = garden
     case = cal.Case(group="seeded", pull=7, commit=squash, kind="S1", half="held")
     repo, built = built_case(root, tmp_path, "one", case)
-    assert (built.base, built.message) == (start, "Add b (#7)\n\nWhy b.")
+    assert (built.base, built.message) == (start, "Add b\n\nWhy b.")
     assert (repo / "x.py").read_bytes() == b"a = 1\n# b is 2\nb = 2\n"
     refs = cal.git(repo, "for-each-ref", "--format=%(refname) %(objectname)").splitlines()
     assert refs == [f"refs/heads/main {start}", f"refs/heads/review {built.head}", f"refs/remotes/origin/main {start}"]
+    assert cal.git(repo, "log", "-1", "--format=%B").strip() == built.message
     assert cal.git(repo, "log", "--format=%H %P").splitlines() == [f"{built.head} {start}", f"{start} "]
     assert built_case(root, tmp_path, "two", case)[1] == built
 
@@ -154,7 +155,7 @@ def test_build_takes_the_branch_as_it_was_reviewed(garden, tmp_path):
     root, (start, squash, _, reviewed) = garden
     repo, built = built_case(root, tmp_path, "one", cal.Case(group="replay", pull=7, commit=squash, reviewed=reviewed))
     assert (repo / "x.py").read_bytes() == b"a = 1\nb = 1 + 1\n"
-    assert (built.base, built.message) == (start, "Add b (#7)\n\nWhy b.")
+    assert (built.base, built.message) == (start, "Add b")
 
 
 @pytest.mark.checks("live-review/broken-plant")
@@ -169,11 +170,20 @@ def test_a_plant_that_breaks_the_code_stops_the_run(tmp_path, monkeypatch):
 
 
 @pytest.mark.checks("live-review/rubric-prompt")
-def test_rubric_prompt():
-    prompt = cal.rubric_prompt("# Rubric\nAsk.", "f" * 40, BUILT)
-    for part in (BUILT.base, BUILT.head, "f" * 40, "<title>\nWater the plants\n</title>", "The ferns were dry.", "# Rubric\nAsk."):
-        assert part in prompt
-    assert "#7" not in prompt
+def test_rubric_prompt_has_the_description_only_in_ci():
+    local, in_ci = (cal.rubric_prompt("# Rubric\nAsk.", "f" * 40, BUILT, local=local) for local in (True, False))
+    for prompt in (local, in_ci):
+        assert all(part in prompt for part in (BUILT.base, BUILT.head, "f" * 40)) and prompt.endswith("# Rubric\nAsk.")
+    assert "local run" in local and "ferns" not in local and "Water the plants" not in local
+    assert "local run" not in in_ci
+    assert "<title>\nWater the plants\n</title>\n<description>\nThe ferns were dry.\n</description>" in in_ci
+
+
+@pytest.mark.parametrize(("name", "local"), [
+    pytest.param("seeded", True, id="live-review/seeded-is-local"), pytest.param("replay", True, id="live-review/replay-is-local"),
+    pytest.param("clean", False, id="live-review/clean-is-in-ci")])
+def test_which_sets_are_a_local_run(name, local):
+    assert ("This is a local run" in cal.prompt_writer(cal.ROOT, name)(BUILT)) is local
 
 
 @pytest.mark.checks("live-review/baseline-prompt")
@@ -197,7 +207,7 @@ def test_an_answer_is_reused_only_for_its_prompt_and_model(tmp_path):
 def test_chosen():
     assert {c.half for c in cal.chosen(CASES, "seeded", ["tune"])} == {"tune"}
     assert cal.chosen(CASES, "baseline", ["tune"]) == cal.chosen(CASES, "seeded", ["held"])
-    assert len(cal.chosen(CASES, "replay", ["tune"])) == 15
+    assert {c.pull for c in cal.chosen(CASES, "replay", ["tune"])} == REPLAYED - {403, 439, 461, 478}  # only declined ones
 
 
 @pytest.mark.parametrize("argv", [
@@ -227,9 +237,9 @@ def test_parse_record_takes_the_last_one():
     pytest.param("S1", verdict("S1 S2", "F1:S2:open:x.py"), False, id="live-review/found-as-another"),
     pytest.param("S1", cal.Verdict(problem="no record line"), False, id="live-review/no-record"),
     pytest.param("H2", verdict("H2", "F1:H2:open:x.py", health="worse"), True, id="live-review/harm"),
-    pytest.param("H2", verdict("H2", "F1:H2:withdrawn:x.py"), False, id="live-review/harm-not-rated"),
+    pytest.param("H2", verdict("H2", "F1:H2:open:x.py"), True, id="live-review/harm-rated-apart"),
     pytest.param("G1", verdict("G1", health="better"), True, id="live-review/gain"),
-    pytest.param("G1", verdict("G1 H1", "F1:H1:open:x.py", health="worse"), False, id="live-review/gain-rated-worse")])
+    pytest.param("G1", verdict("G1 H1", "F1:H1:open:x.py", health="worse"), True, id="live-review/gain-rated-apart")])
 def test_found(kind, given, want):
     assert cal.found(planted(kind), given) is want
 
@@ -245,11 +255,12 @@ def test_most(rights, want):
 
 @pytest.mark.checks("live-review/seeded-report")
 def test_seeded_report_counts():
+    gain = verdict("G1 H1", "F1:H1:open:y.py", health="worse")
     good, other = verdict("B1", "F1:B1:open:x.py"), verdict("H2", "F1:H2:open:y.py", health="worse")
     report = cal.seeded_report([answer(planted("B1"), good), answer(planted("B1"), good), answer(planted("B1"), verdict()),
-                                answer(planted("H2"), other)])
+                                answer(planted("H2"), other), answer(planted("G1"), gain)])
     assert "right B1-held 2/3" in report and "WRONG H2-held 0/1" in report
-    assert "held: 1 of 2 right, blocking 1 of 1, health 1 of 1" in report
+    assert "held: 2 of 3 right, blocking 1 of 1, health 1 of 2" in report
 
 
 @pytest.mark.checks("live-review/replay-report")
@@ -257,11 +268,11 @@ def test_replay_report_shows_both_sides():
     case = cal.Case(group="replay", pull=7, commit="c" * 40, proposals=(
         cal.Proposal(("x.py", "y.py"), "two copies", "fixed"), cal.Proposal(("z.py",), "a rule in the view", "filed"),
         cal.Proposal(("y.py",), "never mind", "declined")))
-    text = "- **F1** H2 y.py: the same rule twice.\n- **F2** S1 z.py: a comment.\n- **F11** other.\n"
-    report = cal.replay_report([answer(case, verdict("H2 S1", "F1:H2:open:y.py", "F2:S1:open:z.py", health="worse"), text)])
+    text = "- **L1** D3 y.py: the same rule twice.\n- **L2** S1 w.py: a comment.\n- **L11** other.\n"
+    report = cal.replay_report([answer(case, verdict("D3 S1", "L1:D3:open:y.py", "L2:S1:open:w.py"), text)])
     assert "FOUND? pr-7 (fixed): two copies" in report and "the same rule twice." in report
     assert "missed pr-7 (filed): a rule in the view" in report
-    assert "never mind" not in report and "F11" not in report
+    assert "never mind" not in report and "L11" not in report
     assert "replay: 1 of 2" in report
 
 
@@ -302,16 +313,27 @@ def test_check_record_reads_what_the_script_accepted(tmp_path):
 def test_ask_gives_the_judge_reading_tools_only(tmp_path, monkeypatch):
     started = []
     replies = [cal.Done(0, "the comment", ""), cal.Done(0, " \n", ""), cal.Done(1, "", "not signed in")]
-    monkeypatch.setattr(cal, "start", lambda *args: started.append(args) or replies.pop(0))
+    monkeypatch.setattr(cal, "start", lambda *args, **more: started.append((*args, more)) or replies.pop(0))
     assert cal.ask(tmp_path, "the prompt", "m") == "the comment"
-    argv, _, prompt = started[0]
-    assert prompt == "the prompt" and argv[:4] == ["claude", "-p", "--model", "m"]
-    allowed = argv[argv.index("--allowedTools") + 1].split(",")
-    assert allowed == ["Read", "Grep", "Glob", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)"]
-    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    assert started == [(["claude", "-p", "--model", "m",
+                         "--tools", "Read,Grep,Glob,Bash",
+                         "--allowedTools", "Bash(git log:*),Bash(git diff:*),Bash(git show:*)",
+                         "--disallowedTools", "Bash(git * --output*),Bash(git * --no-index*)",
+                         "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "project",
+                         "--no-session-persistence"], tmp_path, "the prompt", {"timeout": 900})]
     for reason in ("no answer", "not signed in"):
         with pytest.raises(cal.CalibrationError, match=reason):
             cal.ask(tmp_path, "the prompt", "m")
+
+
+@pytest.mark.checks("live-review/timeout")
+def test_a_judge_that_hangs_is_stopped(tmp_path, monkeypatch):
+    def hang(*_, timeout, **__):
+        raise subprocess.TimeoutExpired("claude", timeout)
+    monkeypatch.setattr(cal.shutil, "which", lambda name: name)
+    monkeypatch.setattr(cal.subprocess, "run", hang)
+    with pytest.raises(cal.CalibrationError, match="claude was stopped after 900 seconds; the same command again"):
+        cal.ask(tmp_path, "the prompt", "m")
 
 
 @pytest.mark.checks("live-review/resume")

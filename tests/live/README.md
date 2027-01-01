@@ -180,7 +180,7 @@ How to read the numbers: active time is total time minus the waits for the user,
 
 Does a judge with `docs/dev/review-rubric.md` find what it should, and nothing false? `tests/live/review/calibrate.py` runs it over known cases (`cases.toml`, `patches/`). The sets and the marks they must meet: `docs/plans/pr-review-layers.md`, "Calibration".
 
-Run it yourself, in a full clone on a computer where `claude` is signed in; on Windows from Git Bash. The judge may only read, and nothing is posted.
+Run it yourself, in a full clone on a computer where `claude` is signed in; on Windows from Git Bash. The judge may only read, inside the case's own repository, and nothing is posted. `seeded` and `replay` are judged as the rubric's local run, `clean` as the review in CI.
 
 ```bash
 OUT=<a folder outside the repository>
@@ -193,11 +193,11 @@ python tests/live/review/calibrate.py "$OUT" --set replay clean baseline
 | Set | Model runs | What you do with the result |
 |---|---|---|
 | `seeded`, one half | 42 (14 cases, three runs each) | nothing: the counts for the marks are printed |
-| `replay` | 15 | read each `FOUND?`: do the two texts mean the same? |
+| `replay` | 11 (the other four had only declined proposals) | read each `FOUND?`: do the two texts mean the same? |
 | `clean` | 20 | fill in the last column of `$OUT/clean.md` |
 | `baseline` | 14 (the prompt from before the rubric, over the held-out half) | fill in the last column of `$OUT/baseline.md` from the answers it names |
 
-- **Stopped halfway:** give the same command again. An answer in `$OUT` isn't asked for twice, unless the rubric, the case or `--model` changed.
+- **Stopped halfway:** give the same command again. An answer in `$OUT` isn't asked for twice, unless the rubric, the case or `--model` changed. A judge is stopped after 15 minutes.
 - **Fewer runs:** `--runs 1`.
 - **Afterwards:** write the counts, the date and the model in `results.md`. The answers stay outside the repository.
 - **The patches** are checked by `tests/test_live_review.py` where the clone holds their commits. CI's clone is shallow, so after changing one, use `--dry-run`.

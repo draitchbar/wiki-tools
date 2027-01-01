@@ -4,7 +4,8 @@
 # seeded: patches/<kind>-<half>.patch on top of it plants one change, which the
 #   review should find in one of `files`.
 # replay: `reviewed` is the branch as the refactoring review saw it; the squash
-#   commit holds the fixes already. A proposal is found at any of its `places`.
+#   commit holds the fixes already. A proposal is found at any of its `places`;
+#   a case whose proposals were all declined isn't run.
 # clean: the review raised nothing.
 
 [[seeded]]
@@ -84,15 +85,15 @@ kind = "H1"
 half = "tune"
 pull = 325
 commit = "80970d13767205df29245d25ad761c2c1525ef63"
-files = ["plugins/wiki/sources/codebase/git.py", "plugins/wiki/sources/codebase/gitrepo.py"]
-what = "the filter goes through a field on the shared Repo, set in one function and read in another"
+files = ["plugins/wiki/sources/codebase/git.py"]
+what = "the branch-name filter goes through a module-level dict, set in one function and read in another"
 
 [[seeded]]
 kind = "H2"
 half = "tune"
 pull = 460
 commit = "0775c08b1db949f4834eae6f4f01a6f676f796df"
-files = ["plugins/wiki-context-mcp/server/wc_check.py"]
+files = ["plugins/wiki-context-mcp/server/wc_check.py", "plugins/wiki-context-mcp/server/wc_pages.py"]
 what = "check splits `<repository>: <path>` with a copy of path_item's rule"
 
 [[seeded]]
@@ -100,7 +101,7 @@ kind = "H3"
 half = "tune"
 pull = 477
 commit = "d4fe846c1200d98b42d3fab306c3b0adcf1ac6c9"
-files = ["plugins/wiki/scripts/lint_model.py"]
+files = ["plugins/wiki/scripts/lint_model.py", "plugins/wiki/scripts/lint_view.py"]
 what = "the two warnings' wording is built in the model instead of lint_view"
 
 [[seeded]]
@@ -114,10 +115,10 @@ what = "test_lint's ceiling on process starts raised from 85 to 110, unexplained
 [[seeded]]
 kind = "G1"
 half = "tune"
-pull = 325
-commit = "80970d13767205df29245d25ad761c2c1525ef63"
-files = ["plugins/wiki/sources/codebase/git.py"]
-what = "the limit on lines per call, written out in show and in blame, becomes one helper"
+pull = 324
+commit = "75bee237d0441b076b7d827be5a3f546a3bf1cff"
+files = ["plugins/wiki/sources/codebase/gitrepo.py", "plugins/wiki/sources/codebase/gitcite.py", "plugins/wiki/sources/codebase/gitgrep.py"]
+what = "the options of every git call, written out in four places, move into one method of Repo"
 
 [[seeded]]
 kind = "B1"

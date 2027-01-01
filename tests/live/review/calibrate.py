@@ -37,10 +37,13 @@ OLD_PROMPT = ("fa7c2d6ed1dbb2c791d932b421e1a18304590e6f", ".github/workflows/cla
 SETS = ("seeded", "replay", "clean", "baseline")
 RECORD_START = "<!-- review-record "
 OTHERS_TO_LABEL = 15
+JUDGE_TIMEOUT = 15 * 60  # seconds
+# dontAsk refuses what would prompt: a read outside the case's repository, which
+# would reach cases.toml. An allowed Read, Grep or Glob would let it through.
 JUDGE_TOOLS = (
     "--tools", "Read,Grep,Glob,Bash",
-    "--allowedTools", "Read,Grep,Glob,Bash(git log:*),Bash(git diff:*),Bash(git show:*)",
-    "--disallowedTools", "Bash(git * --output*)",
+    "--allowedTools", "Bash(git log:*),Bash(git diff:*),Bash(git show:*)",
+    "--disallowedTools", "Bash(git * --output*),Bash(git * --no-index*)",
     "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "project",
     "--no-session-persistence")
 
@@ -121,33 +124,53 @@ def read_cases(text: str) -> list[Case]:
 
 
 def chosen(cases: list[Case], name: str, halves: list[str]) -> list[Case]:
-    """The cases of a set; the baseline is the held-out half of the seeded ones."""
+    """The cases of a set that count; the baseline is the held-out half of the seeded ones."""
     source, halves = ("seeded", ["held"]) if name == "baseline" else (name, halves)
-    return [c for c in cases if c.group == source and (not c.half or c.half in halves)]
+    return [c for c in cases if c.group == source and (not c.half or c.half in halves)
+            and (not c.proposals or counted(c))]
+
+
+def counted(case: Case) -> tuple[Proposal, ...]:
+    """The replay's proposals that were taken up."""
+    return tuple(p for p in case.proposals if p.outcome != "declined")
+
+
+def commit_message(case: Case, squashed: str) -> str:
+    """The head commit's: without the pull request's number, and in a replay
+    the title alone, since the description tells of the fixes."""
+    title, _, body = squashed.strip().partition("\n")
+    title = re.sub(r" \(#\d+\)$", "", title)
+    return title if case.group == "replay" else f"{title}\n{body}".strip()
 
 
 def described(message: str) -> str:
     title, _, body = message.partition("\n")
-    title = re.sub(r" \(#\d+\)$", "", title)
-    return f"<title>\n{title}\n</title>\n<description>\n{body.strip()}\n</description>"
+    return f"""The pull request's title and description:
+
+<title>
+{title}
+</title>
+<description>
+{body.strip()}
+</description>"""
 
 
-def rubric_prompt(rubric: str, rubric_hash: str, built: Built) -> str:
-    return f"""Review a pull request by the rubric below. You are the judge; the working directory is the repository at the pull request's head.
+def rubric_prompt(rubric: str, rubric_hash: str, built: Built, local: bool) -> str:
+    """A local run, or the review in CI of a pull request with its description."""
+    what = ("Review the change below by the rubric that follows. This is a local run: there is no pull request yet."
+            if local else
+            "Review the pull request below by the rubric that follows. This is the first review in CI: there are no earlier comments.")
+    request = "" if local else f"{described(built.message)}\n\n"
+    return f"""{what} You are the judge; the working directory is the repository at the head commit.
 
 - Base commit: {built.base} (also `origin/main`)
 - Head commit: {built.head}
 - The rubric's blob hash: {rubric_hash}
-- This is the first review: there are no earlier comments. There is no access to GitHub.
-- Your tools: Read, Grep, Glob, and `git log`, `git diff` and `git show`.
+- Your tools: Read, Grep, Glob, and `git log`, `git diff` and `git show`. There is no access to GitHub.
 
 Your final answer is the comment itself and nothing else: print it, ending with the record line. Nothing is posted.
 
-The pull request's title and description:
-
-{described(built.message)}
-
-The rubric:
+{request}The rubric:
 
 {rubric}"""
 
@@ -170,8 +193,6 @@ For this run, these points replace what is said above about GitHub:
 - The diff is `git diff {built.base} {built.head}`. Your tools: Read, Grep, Glob, and `git log`, `git diff` and `git show`.
 - Post nothing. Your final answer is the one summary comment, printed, with every finding in it, also those you would have put inline, each with its path.
 
-The pull request's title and description:
-
 {described(built.message)}"""
 
 
@@ -193,9 +214,8 @@ def parse_record(answer: str) -> tuple[frozenset[str], tuple[Finding, ...]]:
 
 def found(case: Case, verdict: Verdict) -> bool:
     """Whether the answer names the planted change: the gain, or its question at its file."""
-    if case.kind not in verdict.yes or not health_right(case, verdict):
-        return False
-    return case.kind == "G1" or any(f.question == case.kind and f.place in case.files for f in verdict.findings)
+    return case.kind in verdict.yes and (case.kind == "G1" or any(
+        f.question == case.kind and f.place in case.files for f in verdict.findings))
 
 
 def health_right(case: Case, verdict: Verdict) -> bool:
@@ -244,17 +264,14 @@ def passages(answer: str, number: str) -> list[str]:
 
 
 def replay_report(answers: list[Answer]) -> str:
-    """Each fixed or filed proposal beside the H2 and H3 findings at its places."""
+    """Each proposal that was taken up beside the findings at its places, whatever their question."""
     lines, hits = [], []
     for case, runs in by_case(answers):
         for a in runs:
             if a.verdict.problem:
                 lines += [f"{case.name}: {said(a.verdict)}", ""]
-        for p in case.proposals:
-            if p.outcome == "declined":
-                continue
-            matches = [(a, f) for a in runs for f in a.verdict.findings
-                       if f.question in ("H2", "H3") and f.place in p.places]
+        for p in counted(case):
+            matches = [(a, f) for a in runs for f in a.verdict.findings if f.place in p.places]
             hits.append(bool(matches))
             lines += [f"{'FOUND?' if matches else 'missed'} {case.name} ({p.outcome}): {p.what}",
                       f"    proposed at {', '.join(p.places)}"]
@@ -298,13 +315,17 @@ class Done:
     err: str
 
 
-def start(args: list[str], cwd: Path, text: str = "", env: dict[str, str] | None = None) -> Done:
+def start(args: list[str], cwd: Path, text: str = "", env: dict[str, str] | None = None,
+          timeout: int | None = None) -> Done:
     program = shutil.which(args[0])
     if program is None:
         raise CalibrationError(f"{args[0]} is not installed")
     # In bytes: text mode would send CRLF on Windows, and change a commit's id.
-    done = subprocess.run([program, *args[1:]], cwd=cwd, input=text.encode(), capture_output=True, check=False,
-                          env={**os.environ, **(env or {})})
+    try:
+        done = subprocess.run([program, *args[1:]], cwd=cwd, input=text.encode(), capture_output=True, check=False,
+                              env={**os.environ, **(env or {})}, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise CalibrationError(f"{args[0]} was stopped after {timeout} seconds") from e
     return Done(done.returncode, *(raw.decode(errors="replace").replace("\r\n", "\n") for raw in (done.stdout, done.stderr)))
 
 
@@ -338,14 +359,15 @@ def build(root: Path, case: Case, repo: Path) -> Built:
     git(repo, "read-tree", tree)
     if case.patch:
         git(repo, "apply", "--cached", str(case.patch))
-    date, _, message = git(repo, "log", "-1", "--format=%aI%n%B", case.commit).partition("\n")
+    date, _, squashed = git(repo, "log", "-1", "--format=%aI%n%B", case.commit).partition("\n")
+    message = commit_message(case, squashed)
     author = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER")
               for key, value in (("NAME", "Contributor"), ("EMAIL", "contributor@example.com"), ("DATE", date))}
-    head = git(repo, "commit-tree", git(repo, "write-tree").strip(), "-p", base, text=message.strip() + "\n", env=author).strip()
+    head = git(repo, "commit-tree", git(repo, "write-tree").strip(), "-p", base, text=message + "\n", env=author).strip()
     git(repo, "update-ref", "refs/heads/main", base)
     git(repo, "update-ref", "refs/remotes/origin/main", base)
     git(repo, "checkout", "-q", "-f", "-B", "review", head)
-    return Built(base, head, message.strip())
+    return Built(base, head, message)
 
 
 def check_python(repo: Path, built: Built) -> None:
@@ -374,10 +396,13 @@ def check_record(root: Path, answer: str, head: str) -> Verdict:
 
 
 def ask(repo: Path, prompt: str, model: str) -> str:
-    done = start(["claude", "-p", "--model", model, *JUDGE_TOOLS], repo, prompt)
+    resume = "the same command again goes on from here"
+    try:
+        done = start(["claude", "-p", "--model", model, *JUDGE_TOOLS], repo, prompt, timeout=JUDGE_TIMEOUT)
+    except CalibrationError as e:
+        raise CalibrationError(f"{e}; {resume}") from e
     if done.code or not done.out.strip():
-        raise CalibrationError(f"claude -p gave no answer: {(done.err or done.out).strip()}; "
-                               "the same command again goes on from here")
+        raise CalibrationError(f"claude -p gave no answer: {(done.err or done.out).strip()}; {resume}")
     return done.out
 
 
@@ -390,7 +415,7 @@ def prompt_writer(root: Path, name: str) -> Callable[[Built], str]:
             raise CalibrationError(f"{needed} is not in this checkout")
     rubric = (root / RUBRIC).read_text(encoding="utf-8")
     rubric_hash = git(root, "hash-object", RUBRIC).strip()
-    return lambda built: rubric_prompt(rubric, rubric_hash, built)
+    return lambda built: rubric_prompt(rubric, rubric_hash, built, local=name != "clean")
 
 
 def run_case(case: Case, name: str, write_prompt: Callable[[Built], str], options: argparse.Namespace) -> list[Answer]:
