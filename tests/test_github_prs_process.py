@@ -8,6 +8,7 @@ wrapperlib.tool, the wrapper's own lookup, finds on the tests' PATH."""
 
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -40,14 +41,15 @@ def prs_run(run, tmp_path_factory):
     call_main(lambda _: found.append(wrapperlib.tool("gh")), [], cwd=t / "wiki", env={"PATH": path})
     if not found[0] or not os.path.samefile(found[0], launcher):
         pytest.exit("ABORT: the fake gh is not first on PATH; refusing to run github-prs tests against a real gh.", 3)
-    log = t / "gh.log"
+    log = t / "gh-calls"
 
     def _run(*args, mode="ok"):
-        log.unlink(missing_ok=True)
+        shutil.rmtree(log, ignore_errors=True)
+        log.mkdir()
         r = run([sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", "run", "github-prs", "prs.py",
                  "widgets", *args], cwd=t / "wiki",
                 env={**CALLERS, "PATH": path, "HOME": posix(t / "home"), "FAKE_GH_LOG": posix(log), "FAKE_GH_MODE": mode})
-        return r, [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+        return r, [json.loads(call.read_text(encoding="utf-8")) for call in sorted(log.iterdir())]
 
     return _run
 
