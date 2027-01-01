@@ -83,7 +83,7 @@ One branch and one pull request per issue, never grouped. Branch `<agent>/issue-
 
 Whoever fixes an issue gets the brief in `docs/dev/agent-pr-flow.md`, "The brief", written out, and with it:
 - The issue number, its text, your triage notes, and the decision on any open choice.
-- The smallest change that fixes the issue. Nothing else in the pull request.
+- The smallest change that fixes the issue's cause, not one that works around it. Nothing else in the pull request. If the cause needs more than the issue covers, say so in the report instead of patching the symptom.
 - `git push -u origin <branch>` (the brief's push rules).
 - The pull request, base `main`, as in "The pull request text": what was wrong, the fix and why this one, any open choice decided and how to overrule it, any step beyond the issue's text, how it was checked, `Closes #<n>`.
 - The report back also names the pull request. Don't wait for CI or the review.
