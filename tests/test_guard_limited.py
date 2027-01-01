@@ -57,13 +57,15 @@ ONLY = ("%s may be called here only with %%s (the limited_tools in the contract 
 
 
 def _instance(key, repo="acme/notes"):
-    return "---\nkey: %s\ntype: depot\n%sstate:\n  - last_checked\n---\n" % (
-        key, "repo: %s\n" % repo if repo is not None else "")
+    """repo: a value, None for no line, or a list for `- item` lines."""
+    line = "" if repo is None else "repo: %s\n" % repo if isinstance(repo, str) else "repo:\n" + "".join(
+        "  - %s\n" % r for r in repo)
+    return "---\nkey: %s\ntype: depot\n%sstate:\n  - last_checked\n---\n" % (key, line)
 
 
-def _wiki(tmp_path, instances=(("shelf", "acme/notes"),), items=(ITEM,)):
+def _wiki(tmp_path, instances=(("shelf", "acme/notes"),), items=(ITEM,), contract_text=None):
     w = copytree(TESTS / "guard-wiki", tmp_path / "lw")
-    write(w / TYPE, CONTRACT % "".join("  - %s\n" % i for i in items))
+    write(w / TYPE, contract_text or CONTRACT % "".join("  - %s\n" % i for i in items))
     for key, repo in instances:
         write(w / (INST % key), _instance(key, repo))
     return w
@@ -123,8 +125,10 @@ def test_no_instance(tmp_path, guard_run):
 
 
 @pytest.mark.parametrize("repo,reason", [
-    pytest.param(None, "limited_tools needs the parameter 'repo' as <owner>/<repo>, with one '/': '' isn't",
+    pytest.param(None, "limited_tools needs the parameter 'repo' with exactly one value; it has 0",
                  id="limited/missing-parameter"),
+    pytest.param(["acme/notes", "beta/tools"], "limited_tools needs the parameter 'repo' with exactly one value; "
+                 "it has 2", id="limited/parameter-two-values"),
     pytest.param("acme", "limited_tools needs the parameter 'repo' as <owner>/<repo>, with one '/': 'acme' isn't",
                  id="limited/parameter-without-slash"),
     pytest.param("acme/notes/x", "with one '/': 'acme/notes/x' isn't", id="limited/parameter-two-slashes"),
@@ -137,7 +141,7 @@ def test_bad_parameter(repo, reason, tmp_path, guard_run):
     for ti in (dict(owner="acme", repo="notes", access="read"), dict(owner="beta", repo="tools", access="read")):
         check_case(guard_run, attach(**ti), w, "reader_tools")
     got = decide(attach(owner="acme", repo="notes", access="read"), str(w))[1]
-    assert "instances/shelf.md' can't be used: limited_tools needs the parameter 'repo' as <owner>/<repo>, " in got
+    assert "instances/shelf.md' can't be used: limited_tools needs the parameter 'repo' " in got
     assert reason in got, got
     check_case(guard_run, bash("ls"), w, "broken_sources")
     assert sourcelib.quietly(sourcelib.validate_instance, posix(w), "shelf", PLUGIN_P)[0] is False
@@ -176,7 +180,7 @@ def test_entry_parse(tmp_path):
         ("owner", "Acme", True), ("repo", "Notes", True), ("access", "read", False), ("site", "a/b", True),
         ("v", "a.b:c-d_e", False)]
     g = posix(write(tmp_path / "j.md", "---\nrepo: acme/notes\n---\n"))
-    assert contract.limited_pairs(pairs, g) == "limited_tools needs the parameter 'site', which is empty"
+    assert contract.limited_pairs(pairs, g) == "limited_tools needs the parameter 'site' with exactly one value; it has 0"
 
 
 @pytest.mark.parametrize("item", [TOOL + " owner/repo=acme/notes", TOOL + " access", "mcp__depot-host__ x=1"])
@@ -205,6 +209,58 @@ def test_validation(tmp_path):
     write(w / TYPE, CONTRACT % ("  - %s owner={site}\n" % TOOL))
     ok, msgs = sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE))
     assert not ok and msgs[-1].endswith("limited_tools names '{site}', which isn't a parameter of the contract")
+
+
+def test_parameter_as_one_item_list(tmp_path, guard_run):
+    """A parameter written as a one-item list is its one value, as the
+    instance validation reads it (contract.values)."""
+    w = _wiki(tmp_path, instances=(("shelf", ["acme/notes"]),))
+    check_case(guard_run, attach(owner="acme", repo="notes", access="read"), w, "allow")
+    check_case(guard_run, attach(owner="acme", repo="other", access="read"), w, "reader_tools")
+    check_case(guard_run, bash("ls"), w, "allow")
+    assert sourcelib.quietly(sourcelib.validate_instance, posix(w), "shelf", PLUGIN_P) == (True, [])
+
+
+@pytest.mark.parametrize("item,want", [(ITEM, "allow"), (TOOL + " owner/repo", "reader_tools")],
+                         ids=["limited/scalar-item", "limited/scalar-item-malformed"])
+def test_item_on_the_key_line(item, want, tmp_path, guard_run):
+    """`limited_tools: <item>` on one line is an item, as in the list: it
+    limits, and a malformed one breaks the contract; a list item beside
+    it counts too."""
+    text = (CONTRACT % "").replace("limited_tools:\n", "limited_tools: %s\n  - %s owner/repo={repo} access=push\n"
+                                   % (item, TOOL))
+    w = _wiki(tmp_path, contract_text=text)
+    assert contract.limited_items(posix(w / TYPE)) == [item, TOOL + " owner/repo={repo} access=push"]
+    check_case(guard_run, attach(owner="acme", repo="notes", access="read"), w, want)
+    check_case(guard_run, attach(owner="acme", repo="other", access="read"), w, "reader_tools")
+    ok, msgs = sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE))
+    assert ok == (want == "allow") and (ok or "limited_tools item '%s' must be " % item in msgs[-1])
+    if ok:
+        check_case(guard_run, attach(owner="acme", repo="notes", access="push"), w, "allow")
+
+
+NO_FM = {
+    "limited/contract-bom": lambda t: "\ufeff" + t,
+    "limited/contract-blank-first-line": lambda t: "\n" + t,
+    "limited/contract-no-closing-fence": lambda t: t.replace("\n---\n\n# Source type", "\n\n# Source type"),
+    "limited/contract-no-closing-fence-malformed": lambda t: t.replace(
+        "\n---\n\n# Source type", "\n\n# Source type").replace(" access=read\n", " access\n"),
+}
+
+
+@pytest.mark.parametrize("instances", [(("shelf", "acme/notes"),), ()], ids=["instance", "no-instance"])
+@pytest.mark.parametrize("spoil", list(NO_FM.values()), ids=list(NO_FM))
+def test_contract_without_frontmatter(spoil, instances, tmp_path, guard_run):
+    """A contract whose frontmatter can't be read breaks the wiki, and
+    every MCP tool its text names is refused: its limits are unknown."""
+    text = spoil(CONTRACT % ("  - %s\n" % ITEM))
+    assert text != CONTRACT % ("  - %s\n" % ITEM)
+    w = _wiki(tmp_path, instances=instances, contract_text=text)
+    assert not contract.has_fm(posix(w / TYPE))
+    call = attach(owner="acme", repo="notes", access="read")
+    check_case(guard_run, call, w, "reader_tools")
+    assert "types/depot/SOURCE.md' can't be used: no frontmatter block" in decide(call, str(w))[1]
+    check_case(guard_run, mcp("mcp__depot-host__other", owner="x"), w, "allow")
 
 
 def _bind(w, item):

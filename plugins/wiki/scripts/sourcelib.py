@@ -688,7 +688,7 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
     for x in words(lst("main_ops")):
         if not _OP.fullmatch(x):
             ce("main_ops item '%s' must be a plain operation name" % x)
-    limited = [contract.limited_entry(x) for x in lst("limited_tools")]
+    limited = [contract.limited_entry(x) for x in contract.limited_items(f)]
     for x in [lt for lt in limited if isinstance(lt, str)]:
         ce(x)
     for x in sorted({q[2] for lt in limited if not isinstance(lt, str) for q in lt[1]} - {""} - set(names(lst("parameters")))):
@@ -761,7 +761,7 @@ def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C
             ie(TABLE_ERR + str(e))
     for m in reader_errors(f, c, pairs):
         ie(m)
-    for lt in map(contract.limited_entry, contract.list_(c, "limited_tools")):
+    for lt in map(contract.limited_entry, contract.limited_items(c)):
         got = lt if isinstance(lt, str) else contract.limited_pairs(lt[1], f)
         if not isinstance(lt, str) and isinstance(got, str):
             ie(got)

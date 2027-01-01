@@ -409,6 +409,13 @@ _BAD_LIMITED = ("limited_tools item '%s' must be 'mcp__<server>__<tool> <input>=
                 "<input>/<input>={<parameter>} for a parameter split at its one '/'; no input twice)")
 
 
+def limited_items(path: str) -> list[str]:
+    """The `limited_tools` items: a value on the key's own line is an item
+    too, then the list's."""
+    pre = "limited_tools:"
+    return [s for s in (ln[len(pre):].strip() for ln in fm(path) if ln.startswith(pre)) if s] + list_(path, "limited_tools")
+
+
 def limited_entry(item: str) -> tuple[str, list[tuple[str, str, str, str]]] | str:
     """A `limited_tools` item as (tool, its pairs), a pair (input, second
     input or "", parameter or "", literal or ""); or what is wrong with
@@ -425,18 +432,20 @@ def limited_entry(item: str) -> tuple[str, list[tuple[str, str, str, str]]] | st
 
 def limited_pairs(pairs: list[tuple[str, str, str, str]], f: str) -> list[tuple[str, str, bool]] | str:
     """limited_entry's pairs for instance file f as (input, value, True for
-    a parameter's value); or what is wrong with f's parameter."""
+    a parameter's value); or what is wrong with f's parameter, which must
+    have exactly one value, on its line or as a one-item list (values)."""
     out: list[tuple[str, str, bool]] = []
     for a, b, param, literal in pairs:
         if not param:
             out.append((a, literal, False))
             continue
-        v = field(f, param)
+        vs = values(f, param)
+        if len(vs) != 1:
+            return "limited_tools needs the parameter '%s' with exactly one value; it has %d" % (param, len(vs))
         inputs = (a, b) if b else (a,)
-        parts = v.split("/") if b else [v]
+        parts = vs[0].split("/") if b else vs
         if len(parts) != len(inputs) or not all(parts):
-            return ("limited_tools needs the parameter '%s' as <%s>/<%s>, with one '/': '%s' isn't" % (param, a, b, v)
-                    if b else "limited_tools needs the parameter '%s', which is empty" % param)
+            return "limited_tools needs the parameter '%s' as <%s>/<%s>, with one '/': '%s' isn't" % (param, a, b, vs[0])
         out += [(n, p, True) for n, p in zip(inputs, parts, strict=True)]
     return out
 

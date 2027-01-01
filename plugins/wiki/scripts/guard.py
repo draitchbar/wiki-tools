@@ -91,8 +91,9 @@ found in the command's text (normalised, runs of whitespace as one
 space, .exe/.cmd/.ps1 dropped at a word's end), and in it again with
 quotes and escapes dropped (gh au''th, 'gh' auth), at a boundary on each
 side (left: the start, whitespace, a shell character, a quote or "/";
-right: the end, whitespace, a shell character or a quote), so "through
-api" is not "gh api"; options with their values may stand between its
+right: the end, whitespace, a shell character or a quote; none for an
+item ending in a * glued to a word, as in Claude: rm*), so "through api"
+is not "gh api"; options with their values may stand between its
 words (gh -R o/r auth, notes-cli --verbose delete). The arguments of a
 plain call of an allowed script or of a valid wiki.py call are data, not
 matched (unless PowerShell would run something in them); an empty prefix
@@ -436,15 +437,20 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     spaces inside the rule are kept, as they are part of it (bash */x.sh
     is bash then a space), but before a trailing * a space or : is
     dropped as in a prefix (x.sh signin:* ends in signin). So
-    bash */x.sh signin* is never the prefix bash."""
-    pieces = _WS_RUN.sub(" ", norm(rule[rule.index("(") + 1:-1])).split("*")
+    bash */x.sh signin* is never the prefix bash. A final * glued to a
+    word (rm*, *api.example.com*: not after whitespace or :) adds an empty
+    last part: no right boundary, as in Claude (rmdir, api.example.com/x)."""
+    inner = rule[rule.index("(") + 1:-1]
+    last = inner.rstrip("*")[-1:]  # whitespace (as _WS_RUN) or : before a final * is dropped below
+    glued = ("",) if inner.endswith("*") and last and not re.fullmatch(WS + "|:", last) else ()
+    pieces = _WS_RUN.sub(" ", norm(inner)).split("*")
     rest = [p for p in pieces[1:] if p]
     if rest and not pieces[-1]:
         rest[-1] = rest[-1].rstrip(" :")
     rest = [p for p in rest if p]
     if not rest:
-        return (pieces[0].rstrip(" :"),)
-    return (pieces[0].lstrip(" "),) + tuple(rest)  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
+        return (pieces[0].rstrip(" :"),) + glued  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
+    return (pieces[0].lstrip(" "),) + tuple(rest) + glued  # noqa: RUF005  # no style-only change here (docs/adr.md, 16)
 
 
 def deny_shown(parts: tuple[str, ...]) -> str:
@@ -459,8 +465,8 @@ def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
-    the last part, as a prefix has, but for an empty last part (a settings
-    rule's glued *, Sources.add_settings)."""
+    the last part, as a prefix has, but for an empty last part (a glued
+    final *, deny_pattern)."""
     rx = ""
     for i, part in enumerate(parts):
         if not part:
@@ -1669,9 +1675,11 @@ class Sources:
         for c in contracts:
             if not C.has_fm(c):
                 self.set_broken(c, "no frontmatter block (%s)" % first_line(c))
+                # Its limited tools can't be read: every MCP tool it names (reader_tools refuses named).
+                self.named.update(n for ln in C.read_lines(c) for n in C.mcp_names(ln))
                 continue
             self.guard_words += [lower(w) for w in C.list_(c, "guard_words")]
-            self.named.update(n for it in C.list_(c, "limited_tools") for n in C.mcp_names(it))
+            self.named.update(n for it in C.limited_items(c) for n in C.mcp_names(it))
         if not wiki_root:
             return
         d = C.instance_dir(wiki_root)
@@ -1746,7 +1754,7 @@ class Sources:
         limited: per item one entry, its parameters f's. An item that
         doesn't parse breaks c, a parameter that is missing or doesn't
         split breaks f (fail closed: reader_tools refuses named)."""
-        for it in C.list_(c, "limited_tools"):
+        for it in C.limited_items(c):
             e = C.limited_entry(it)
             pairs = e if isinstance(e, str) else C.limited_pairs(e[1], f)
             if isinstance(e, str) or isinstance(pairs, str):
@@ -1759,8 +1767,7 @@ class Sources:
         it is a regular file (not a FIFO, which open would wait on), as source
         denies; not allow or ask. A rule that fullmatches an MCP rule
         (_SETTINGS_MCP) into mcp, for add_tool_names; a Bash(...) or
-        PowerShell(...) rule a pattern (deny_pattern), with no right boundary
-        when its final * is glued to a word, as in Claude (Bash(rm*): rmdir);
+        PowerShell(...) rule a pattern (deny_pattern, as a source deny);
         any other rule is Claude's alone. A file that isn't UTF-8 JSON (a BOM,
         NaN, an empty file too), or whose permissions.deny isn't a list of
         UTF-8 strings, makes the wiki broken; its valid lines still hold."""
@@ -1782,10 +1789,7 @@ class Sources:
             if m:
                 mcp.setdefault("mcp__" + m.group(1) + ("__" + m.group(2) if m.group(2) not in (None, "*") else ""), why)
             elif C.SHELL_RULE.match(r):
-                inner = r[r.index("(") + 1:-1]
-                last = inner.rstrip("*")[-1:]  # deny_pattern drops WS (as _WS_RUN) or : before a final *
-                glued = inner.endswith("*") and bool(last) and not re.fullmatch(WS + "|:", last)
-                self.deny_patterns.setdefault(deny_pattern(r) + (("",) if glued else ()), why)
+                self.deny_patterns.setdefault(deny_pattern(r), why)
         if not isinstance(deny, list) or len(good) != len(deny):
             self.set_broken(path, "it isn't a JSON object whose permissions.deny is a list of UTF-8 strings",
                             settings=True)

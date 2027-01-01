@@ -123,10 +123,11 @@ limited_tools:
   - mcp__<server>__<tool> owner/repo={repo} access=read
 ```
 
-- **An item** is the tool's name, then one or more `<input>=<value>`, single spaces between. Inputs are top-level inputs of the tool. A value is a literal (letters, digits, `_ . : -`) or `{<parameter>}`, a parameter of the instance. `<input>/<input>={<parameter>}` splits the parameter at its one `/` over the two inputs. No input twice.
-- **Per instance:** each instance of the type gives each item one entry, with its own parameter values. A call passes when every input of one entry is a string with its value; a parameter's value is compared without regard to case, a literal exactly.
+- **An item** is the tool's name (a list item, or the one value on the key's own line), then one or more `<input>=<value>`, single spaces between. Inputs are top-level inputs of the tool. A value is a literal (letters, digits, `_ . : -`) or `{<parameter>}`, a parameter of the instance. `<input>/<input>={<parameter>}` splits the parameter at its one `/` over the two inputs. No input twice.
+- **Per instance:** each instance of the type gives each item one entry, with its own parameter values; the parameter has exactly one value, on its line or as a one-item list. A call passes when every input of one entry is a string with its value; a parameter's value is compared without regard to case, a literal exactly.
+- **Entries add up:** a call passes when any one entry of the tool matches, and the entries come from every item, instance and type that names it. So a second item for a tool, in this contract or another type's, widens what is allowed; it never narrows it.
 - **Refused by the guard:** any other value, a missing input, an input that isn't a string (`docs/dev/guard-internals.md`, "Limited tools"). An input the item doesn't name is not checked.
-- **Fail closed:** an item that doesn't parse, or an instance whose parameter is missing or doesn't split, makes the wiki broken, and the tool is refused. Validation reports both, and a `{<parameter>}` the contract's `parameters` doesn't list.
+- **Fail closed:** an instance whose parameter is missing, has several values or doesn't split makes the wiki broken, and the tool is refused. So does an item that doesn't parse, but only when the type has an instance in the wiki: with none, the guard doesn't read the item. Validation reports both, and a `{<parameter>}` the contract's `parameters` doesn't list.
 - **No reader binding frees it,** and the limit holds under the tool's name as written. A wiki with no instance of the type is not affected.
 
 ### Selection
