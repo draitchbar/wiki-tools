@@ -18,14 +18,18 @@ PATH = "core/upload/retry.py"
 
 
 def user(login):
-    return {"login": login, "type": "User"}
+    return {"login": login, "id": 1, "type": "User"}
 
 
-def bot(login):
-    return {"login": login, "type": "Bot"}
+def bot(login, id=2):
+    return {"login": login, "id": id, "type": "Bot"}
 
 
 BOT = bot("lint-app[bot]")
+# As GitHub's REST interface names Copilot's two accounts: the reviewer on
+# lines and in reviews, and the coding agent.
+COPILOT_ON_LINES, COPILOT_IN_REVIEWS = bot("Copilot", 175728472), bot("copilot-pull-request-reviewer[bot]", 175728472)
+COPILOT_AGENT = bot("Copilot", 198982749)
 
 
 def line_comment(who, body, line=42, start=None, oid=OID, review=None, subject="line"):

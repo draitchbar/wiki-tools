@@ -1,6 +1,6 @@
 # Plan: `github-prs` on a schedule in the cloud, with one REST reader
 
-Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) has answered its question: attaching works with nobody there. Saving after it and a new container (part c) move to the gate (owner, 2026-12-31). **Phase 3, the REST reader for local use, is built (2026-12-31),** but for the owner's comparison of old and new records and the live looks it names. Next is the cloud (phase 4). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
+Status: design 2026-12-30, reviewed in two rounds, approved by the owner with both rule changes. **Phase 1, the hold-out's removal, is built;** the spike (phase 2) has answered its question: attaching works with nobody there. Saving after it and a new container (part c) move to the gate (owner, 2026-12-31). **Phase 3, the REST reader for local use, is built (2026-12-31),** and old and new records were compared on a real repository (2027-01-01, `tests/live/results.md`). Next is the cloud (phase 4). Builds on [`github-prs`](github-prs.md); replaces its "Later: the GitHub MCP route". This repository is public: no employer, private repository, wiki, person or ticket is named here.
 
 **TL;DR**
 - A Claude Code routine ingests a private repository's merged pull requests with nobody there.

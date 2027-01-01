@@ -90,7 +90,7 @@ def _fits(value: object, form: object) -> bool:
     return type(value) is form
 
 
-_SAID = {"body": Maybe(str), "user": Maybe({"login": str, "type": Maybe(str)})}
+_SAID = {"body": Maybe(str), "user": Maybe({"login": str, "id": int, "type": Maybe(str)})}
 _REPOSITORY_FORM = {"private": bool, "default_branch": str,
                     "permissions": Maybe({"push": bool}, left_out=True)}
 _PULL_FORM = {**_SAID, "number": int, "title": str, "merged_at": Maybe(str), "base": {"ref": str},

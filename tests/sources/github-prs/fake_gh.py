@@ -19,7 +19,7 @@ import os
 import sys
 
 NAMES = ("GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "NO_COLOR")
-DEV = {"login": "dev1", "type": "User"}
+DEV = {"login": "dev1", "id": 1, "type": "User"}
 REPO = "repos/acme/widgets"
 FILE = "kode/bl%C3%A5%20%7Bowner%7D%20%26%20100%25.py"  # kode/blå {owner} & 100%.py
 PULL = {"number": 412, "title": "Retry the upload, også ved 503", "body": "", "merged_at": "2026-05-04T08:00:00Z",

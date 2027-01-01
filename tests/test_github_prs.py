@@ -18,6 +18,7 @@ import wrapperlib
 
 from conftest import IS_WIN, SCRIPTS_P, call_main, git, posix, write
 from github_prs_story import (
+    COPILOT_AGENT,
     HEAD,
     OID,
     NoText,
@@ -404,11 +405,11 @@ def test_unmerged_ones_are_not_listed(ask):
 @pytest.mark.parametrize("args, params, count", [
     case("bots-cursor", ["2026-05-05T08:00:00Z"], {}, 2), case("bots-backfill", ["backfill"], {}, 3),
     case("bots-backfill-full", ["backfill"], {"backfill": "1"}, 1),
-    case("bots-listed", ["backfill"], {"team": ["dev1", "Copilot[bot]", "lint[bot]"]}, 0)])
+    case("bots-listed", ["backfill"], {"team": ["dev1", "copilot-swe-agent[bot]", "lint[bot]"]}, 0)])
 def test_bots_not_on_the_team_list_are_counted(ask, args, params, count):
     """Those merged into the base in the time listed."""
     ask.github.pages = [[
-        merged(8, "2026-05-08", who=bot("Copilot")), merged(7, "2026-05-07"), merged(6, "2026-05-06", who=bot("lint[bot]")),
+        merged(8, "2026-05-08", who=COPILOT_AGENT), merged(7, "2026-05-07"), merged(6, "2026-05-06", who=bot("lint[bot]")),
         merged(5, "2026-05-05", who=bot("lint[bot]"), base="dev"), merged(4, None, "2026-05-05", who=bot("lint[bot]")),
         merged(3, "2026-05-04", who=bot("lint[bot]")), merged(2, "2026-05-03", who="other1")]]
     r = ask("list", *args, **params)
@@ -711,7 +712,7 @@ FORM = "GitHub's reply has a form this wrapper doesn't know."
 
 @pytest.mark.parametrize("facts", [
     case("form-title", {"title": None}), case("form-title-type", {"title": 7}), case("form-merged", {"merged_at": 7}),
-    case("form-author", {"user": "dev1"}), case("form-login", {"user": {"login": None, "type": "User"}}),
+    case("form-author", {"user": "dev1"}), case("form-login", {"user": {"login": None, "id": 1, "type": "User"}}),
     case("form-head", {"head": {"ref": "x", "sha": None}}), case("form-count", {"changed_files": None}),
     case("form-reviews", {"reviews": ["x"]}), case("form-review-state", {"reviews": [review(user("rev1"), state=None)]}),
     case("form-comment", {"comments": [{"user": None}]}), case("form-file", {"files": [None]}),

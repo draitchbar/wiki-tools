@@ -90,7 +90,7 @@ Unless **Check** already ran in this ingest, run `check` first: it shows whether
 
 A line reads `#<n> <merge time> <title>`; every other `@name` in a title than the author's and the team's shows as `@other`, a code word like `@Override` too. The wrapper never prints part of a list: if either form refuses because it reached its page limit (30), run it again with a higher `--max-pages=<n>`. A page holds 100 pull requests of any state and base, so a busy repository may need more.
 
-A last line `not listed: <n> merged by bots that are not on the team list` counts those merged into `base` in the time listed. If the team uses a coding agent that opens its own pull requests, tell the user: its account may have another name here than on `team` (one that GitHub names `Copilot` stands there as `Copilot[bot]`).
+A last line `not listed: <n> merged by bots that are not on the team list` counts those merged into `base` in the time listed. If the team uses a coding agent that opens its own pull requests, tell the user: its account may be missing from `team`, or stand there under another name. Copilot's coding agent is `copilot-swe-agent[bot]` there, though GitHub's pages show it as `Copilot`.
 
 Nothing listed after the drop is a run with nothing new: leave `cursor` as it is.
 

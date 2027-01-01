@@ -21,6 +21,9 @@ from typing import Any, NamedTuple
 
 AUTHOR, REVIEWER, OTHER, TEAM_MEMBER = "author", "reviewer", "other", "team-member"
 GHOST = "ghost"
+# REST names both of Copilot's accounts `Copilot`, the reviewer only on lines;
+# by these ids each keeps the one name it has elsewhere.
+_COPILOT = {175728472: "copilot-pull-request-reviewer[bot]", 198982749: "copilot-swe-agent[bot]"}
 
 _LETTER = r"[^\W\d_]"
 _COMMON_TLD = rf"(?:com|org|net|io|dev|example|invalid|test)(?!{_LETTER})"
@@ -72,7 +75,7 @@ def account(author: Mapping[str, Any] | None) -> Account | None:
     """None: a deleted account, which GitHub also names `ghost`."""
     if not author or author["login"].casefold() == GHOST:
         return None
-    return named(author["login"], author["type"] == "Bot")
+    return named(_COPILOT.get(author["id"], author["login"]), author["type"] == "Bot")
 
 
 def is_bot(author: Mapping[str, Any] | None) -> bool:

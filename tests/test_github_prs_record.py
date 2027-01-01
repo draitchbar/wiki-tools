@@ -7,6 +7,9 @@ import pytest
 
 from github_prs_story import (
     BOT,
+    COPILOT_AGENT,
+    COPILOT_IN_REVIEWS,
+    COPILOT_ON_LINES,
     GONE,
     HEAD,
     OID,
@@ -238,6 +241,18 @@ def in_threads(*comments):
 def test_grouping(comments, threads):
     """If a thread's first comment is gone, the oldest left leads."""
     assert in_threads(*comments) == threads
+
+
+@pytest.mark.checks("github-prs-record/copilot-accounts")
+def test_copilots_two_accounts():
+    """REST names both `Copilot` in places: the reviewer is one account, and
+    never the author."""
+    shown = printed(pull([thread(line_comment(COPILOT_ON_LINES, "Bound this."), line_comment(COPILOT_AGENT, "Done."))],
+                         [review(COPILOT_IN_REVIEWS, "One comment.")], user=COPILOT_AGENT,
+                         body="See https://docs.github.com/copilot/how-tos."), team=["copilot-swe-agent[bot]"])
+    assert "  [reviewer-1, bot] Bound this.\n  [author, bot, team] Done.\n" in shown
+    assert "  [reviewer-1, bot] COMMENTED: One comment.\n" in shown
+    assert "docs.github.com/copilot/how-tos" in shown
 
 
 @pytest.mark.checks("github-prs-record/silent-review")

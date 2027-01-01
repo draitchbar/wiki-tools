@@ -226,7 +226,7 @@ Everything else is dropped. Pages name no authors or reviewers.
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own script | Claude Code | not tested | not tested | no |
+| the type's own script | Claude Code | partly | not tested | no |
 | the type's own script | Copilot CLI | not tested | not tested | no |
 
 **Filters**
