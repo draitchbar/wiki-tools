@@ -996,6 +996,14 @@ def test_no_typing_at_run_time():
     assert (r.returncode, r.stderr) == (0, b"")
 
 
+@pytest.mark.checks("guard/started-as-a-file")
+def test_started_as_a_file():
+    """guard.py started without wiki.py fails; it never exits 0 unanswered."""
+    r = subprocess.run([sys.executable, "-I", "-S", "-X", "utf8", str(SCRIPTS / "wikiplugin/guard/guard.py")],
+                       input=b'{"tool_name": "Bash", "tool_input": {"command": "ls"}}', capture_output=True)
+    assert r.returncode == 1 and r.stdout == b"" and b"No module named 'wikiplugin'" in r.stderr, r
+
+
 # --- guard-broken: fails closed on source files it can't use --------------
 
 def _bash_input(tool, tool_input, cwd="/home/u/wikis/mywiki", extra=None):
