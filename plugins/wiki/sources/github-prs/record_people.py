@@ -1,5 +1,4 @@
-"""record_people.py: who took part in a pull request, and the masking of who
-they are. Pure functions; a sibling module of record.py.
+"""record_people.py: who took part in a pull request, and their masking.
 
 A known login (a participant's or a team member's) becomes its role where a
 text mentions it, links its GitHub pages, names a branch under it
@@ -84,8 +83,7 @@ def is_bot(author: Mapping[str, Any] | None) -> bool:
 
 
 def on_team(author: Mapping[str, Any] | None, team: Iterable[str]) -> bool:
-    """Whether a pull request's or comment's `author` is in the team list,
-    where a bot is `name[bot]` (GitHub leaves the ending out of some logins)."""
+    """`team` names a bot `name[bot]`; GitHub leaves the ending out of some logins."""
     return account(author) in {named(t, bot=False) for t in team}
 
 

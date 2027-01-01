@@ -92,12 +92,14 @@ What is checked, and what review looks at:
 | Model, controller, view | `tests/test_structure.py`: `*_model.py` and `*_view.py` are pure; in newer modules only `main`, `_main` and `op_*` write output | whether a result is a report; work left in `main` |
 | Functional by default | `tests/test_structure.py`: pure modules, module state, changed parameters; ruff `PLW0603`, `PLW2901`, `C4`, `PERF401`, `SIM`, `FURB` | which loops are stateful |
 | Exceptions | ruff `TRY201`, `TRY203`, `TRY301`, `BLE001`, `S110`, `S112` | whether an outcome was expected |
-| Names before comments | ruff `ERA001`, `N`, `FBT003` | a comment that restates code or tells history (code review) |
+| Names before comments | ruff `ERA001`, `N`, `FBT003`; `tests/test_comments.py`: comments and docstrings at most a fifth of a module, no section banners, no history | a comment that restates code; one that excuses a shortcut blocks (code review) |
 | Test pyramid | `tests/test_structure.py`: a pure module's own tests are unit tests | the layer of any other case |
 | Refactor what you touch | | what the change leaves behind (refactoring review, and the agent following the pull request) |
 | Short decisions, docs that scan | `tests/test_adr_refs.py`, `tests/test_docs.py` | whether a diagram is still right |
 
 **An exception** has a reason where it is listed: a ruff hit a `noqa` on its line; changed state, a changed parameter or output outside the controller an entry in `ALLOWED` (`tests/test_structure.py`), which fails once it is no longer needed. A new module goes in a layer of `LAYERS`, and on none of the lists for older code: the size ceilings and `ruff.toml`'s `UP031` lists only shrink. To split a module on those lists, first convert its `%` formatting in place and take it off the list, then move the code.
+
+**A comment** passes when it says what the code can't: how Git Bash, PowerShell, git or a client behaves, what an attacker could do, what a caller may rely on. One that explains why our own code is odd ("for now", "rare enough", "maybe a second copy of the module") marks code to fix, or an issue to file. The ceilings in `tests/test_comments.py` follow a module down; a pull request that raises one says why. A guard comment goes only with a change to the code it explains, or once a test shows what it says.
 
 **Rules left out of ruff:** `D` asks for a docstring on every name, against names before comments. `EM` and `TRY003` want messages out of `raise`, but a `Die`'s message is what the user reads. `S603` and `S607` flag starting a process, which the scripts do by design. `PTH` wants `pathlib`; paths here are text, compared and printed as such. `ruff.toml` has the reasons for single rules.
 

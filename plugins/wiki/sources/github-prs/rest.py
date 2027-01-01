@@ -74,8 +74,6 @@ _UNKNOWN_FORM = "GitHub's reply has a form this wrapper doesn't know."
 _SHOWN_MAX = 300  # characters of gh's message
 
 
-# --- the replies' form -----------------------------------------------------------
-
 @dataclass(frozen=True)
 class Maybe:
     """A value GitHub may answer as null, or leave out."""
@@ -169,8 +167,6 @@ class Answer(NamedTuple):
     refusal: str  # gh's message, "" for an answer that can be used
 
 
-# --- gh ------------------------------------------------------------------------
-
 def find() -> str:
     exe = wrapperlib.tool("gh")
     if not exe:
@@ -234,8 +230,6 @@ def cloud_sign_in(exe: str, users: list[str], repo: str) -> tuple[str, Gh]:
     return login, gh
 
 
-# --- one call --------------------------------------------------------------------
-
 def _parsed(out: bytes) -> object:
     """None for what is no JSON."""
     try:
@@ -293,8 +287,6 @@ def _page_fields(page: int) -> tuple[str, str]:
     return f"per_page={PER_PAGE}", f"page={page}"
 
 
-# --- the repository and its list -----------------------------------------------------
-
 def repository(gh: Gh, repo: str) -> Repository:
     found = _formed(_get(gh, REPOSITORY, repo=repo).body, _REPOSITORY_FORM)
     return Repository(found["private"], found["default_branch"], (found.get("permissions") or {}).get("push", False))
@@ -323,8 +315,6 @@ def pulls_page(gh: Gh, repo: str, page: int) -> Page:
     answer = _get(gh, PULLS, "state=all", "sort=updated", "direction=desc", *_page_fields(page), repo=repo)
     return Page([_listed(n) for n in _all_formed(answer.body, _LISTED_FORM)], answer.more)
 
-
-# --- one pull request -------------------------------------------------------------------
 
 def pull(gh: Gh, repo: str, number: int) -> Node | None:
     """None when the number is no pull request; lost access, which GitHub
@@ -388,8 +378,6 @@ def flags(gh: Gh, repo: str, number: int) -> dict[int, Flags]:
     return {int(first["fullDatabaseId"]): Flags(t["isResolved"], t["isOutdated"])
             for t in threads for first in t["comments"]["nodes"] if first["fullDatabaseId"].isdecimal()}
 
-
-# --- files at a commit ---------------------------------------------------------------------
 
 def _is_too_large(answer: Answer) -> bool:
     """GitHub's 403 for a file over 100 MB; one over 1 MB comes without its text."""

@@ -3,7 +3,7 @@ keep Claude away from the guard machinery, and block git push. Exit 0 is a
 decision: allow (no output; hookjson's JSON allow for a wiki.py call in the
 call form, below), or a refusal or question (hookjson's JSON deny or ask on
 stdout). Any other exit is a failure, which the hook's launcher turns into
-exit 2, a block. Replaced guard.sh and block-push.sh (speed plan, step 2b).
+exit 2, a block.
 
 Structure: hookjson.parse turns the hook input into a HookCall (what kind
 of call: shell, write, read, harmless (a Monitor WebSocket watch), mcp or
@@ -27,8 +27,7 @@ this wiki (.claude/sources/types/*/SOURCE.md) and every instance
   readers      the reader bindings of access: tools instances (their
                reader lists, docs/adr.md, 11).
   denies       reader_deny and forbidden_tools (source denies, below).
-  limited      the contracts' limited_tools: MCP tools and the values
-               their inputs must have (docs/adr.md, 33).
+  limited      the contracts' limited_tools (docs/adr.md, 33).
 A source file that can't be used (no frontmatter, unknown type, a
 filesystem instance without roots, a reader binding that doesn't parse, a
 reader_deny item of a form this copy can't read, a name that isn't a
@@ -37,20 +36,12 @@ every shell and write call (fail closed), except read-only diagnostics:
 git status/log/diff/show and wiki.py sources list/show/contract. The
 message names the first such file.
 
-MCP tools pass, except as the reader bindings say: a tool bound only with
-a limit (`<field>=<value>`, a dispatcher's operation name) runs only with
-one of its bindings' values in that input field, which no settings rule
-can express (docs/adr.md, 3 and 11); an mcp:<server>/<tool> item binds
-its mcp__<server>__<tool> as a literal does. While a source file can't be
-used, an MCP tool named in any reader list is refused too, since its
-limits are unknown. A reader item of a form newer than this copy (an
-unknown <word>: or @<word>) is valid but unread: the MCP tools it names
-(local and cloud names) are refused unless another item binds them.
-A contract's limited_tools item limits a tool for each instance of its
-type: the call must give every input of one entry its value, whatever a
-reader binding says of the tool. An item that doesn't parse, or whose
-parameter an instance lacks, is a source file that can't be used; while
-one can't, every contract's limited tools are refused.
+MCP tools pass, except as the reader bindings and limited_tools say: a
+limited tool runs only with the input values one of its entries gives
+(docs/adr.md, 3, 11 and 33). While a source file can't be used, every tool
+those lists name is refused, since its limits are unknown. A reader item
+of a form newer than this copy (an unknown <word>: or @<word>) is unread:
+the MCP tools it names are refused unless another item binds them.
 
 Copilot CLI names an MCP tool <server>-<tool> (kind unknown; the code is
 in guard_copilot.py). A name that equals the Copilot name of a bound mcp:
@@ -431,15 +422,12 @@ def deny_pattern(rule: str) -> tuple[str, ...]:
     normalised (norm, runs of whitespace as one space). With no * but at
     its end, one part: the prefix, a trailing space or : dropped
     (notes-cli move:* is notes-cli move; Bash(*) the empty prefix, every
-    command), so such a rule matches as it always did. Otherwise the
-    parts between its *s, in order, empty ones dropped but a first one,
-    which stands for a leading * (*x.sh signin* is ("", "x.sh signin"));
-    spaces inside the rule are kept, as they are part of it (bash */x.sh
-    is bash then a space), but before a trailing * a space or : is
-    dropped as in a prefix (x.sh signin:* ends in signin). So
-    bash */x.sh signin* is never the prefix bash. A final * glued to a
-    word (rm*, *api.example.com*: not after whitespace or :) adds an empty
-    last part: no right boundary, as in Claude (rmdir, api.example.com/x)."""
+    command). Otherwise the parts between its *s, empty ones dropped but a
+    first one, which stands for a leading * (*x.sh signin* starts with "");
+    spaces inside the rule are kept (bash */x.sh is bash then a space), but
+    before a trailing * a space or : is dropped as in a prefix. A final *
+    glued to a word (rm*) adds an empty last part: no right boundary, as in
+    Claude (rmdir)."""
     inner = rule[rule.index("(") + 1:-1]
     last = inner.rstrip("*")[-1:]  # whitespace (as _WS_RUN) or : before a final * is dropped below
     glued = ("",) if inner.endswith("*") and last and not re.fullmatch(WS + "|:", last) else ()
@@ -460,8 +448,8 @@ def deny_shown(parts: tuple[str, ...]) -> str:
 
 def _deny_regex(parts: tuple[str, ...]) -> re.Pattern[str]:
     """A deny pattern's regex (Sources.shell_hit). A prefix: at a boundary
-    on each side, up to six options between its words. A pattern with
-    inner *s: each part in order with any text (_DENY_STAR) between them,
+    on each side, up to six options between its words. With inner *s: each
+    part in order with any text (_DENY_STAR) between them,
     options between a part's words as in a prefix; a boundary on the left
     of the first part, and of a later part that starts with a word
     character (*onenote.sh: not myonenote.sh); a boundary on the right of
@@ -1595,20 +1583,18 @@ class Sources:
     the roots of filesystem instances (and of agent_only ones among them),
     raw_roots the roots as the instances give them, each with True for an
     agent_only one (for their realpath forms, Context.roots), the reader
-    bindings (limits: {tool: {entry: [keys]}}, an entry the pairs
-    (field, value, False) a call must all have, one pair each here, free:
-    tools bound without a limit, named: every MCP tool a reader list names,
-    even in an item that doesn't parse, and every contract's limited
-    tools, unread: those of newer-form items,
-    with their cloud names, bound: the tools of free and limits, each with
+    bindings (limits: {tool: {entry: [keys]}}, an entry the (input, value,
+    from a parameter) a call must all match; limited: the same from the
+    contracts' limited_tools; free: tools bound without a limit, named:
+    every MCP tool these lists name, even in an item that doesn't parse,
+    unread: those of newer-form items, with their cloud names, bound: the
+    tools of free and limits (limited's alone are not), each with
     its cloud names, copilot: {Copilot name: [canonical names]} of
     every MCP tool a parsed reader item names, unread too, copilot_open:
     the Copilot names of bound mcp: items, none whose possible server
     holds "github"; servers: the known servers (every mcp: item's, the
     denied ones), unbound_for_copilot: the access: tools instances not bound for
-    Copilot, instance_servers; copilot_bound: none is), limited: as limits,
-    from the limited_tools of each instance's contract (add_limited; never
-    in free or bound), the source denies
+    Copilot, instance_servers; copilot_bound: none is), the source denies
     (deny_patterns: {pattern: what denies it} from every shell item of
     reader_deny and forbidden_tools, a pattern its literal parts
     (deny_pattern), forbidden_patterns: those of forbidden_tools;
@@ -1675,7 +1661,6 @@ class Sources:
         for c in contracts:
             if not C.has_fm(c):
                 self.set_broken(c, "no frontmatter block (%s)" % first_line(c))
-                # Its limited tools can't be read: every MCP tool it names (reader_tools refuses named).
                 self.named.update(n for ln in C.read_lines(c) for n in C.mcp_names(ln))
                 continue
             self.guard_words += [lower(w) for w in C.list_(c, "guard_words")]
@@ -1750,10 +1735,7 @@ class Sources:
             self.forbidden_patterns.setdefault(p, why)
 
     def add_limited(self, c: str, f: str, k: str) -> None:
-        """The limited_tools of contract c for its instance k (file f), into
-        limited: per item one entry, its parameters f's. An item that
-        doesn't parse breaks c, a parameter that is missing or doesn't
-        split breaks f (fail closed: reader_tools refuses named)."""
+        """Contract c's limited_tools for its instance k (file f), into limited."""
         for it in C.limited_items(c):
             e = C.limited_entry(it)
             pairs = e if isinstance(e, str) else C.limited_pairs(e[1], f)
@@ -2526,10 +2508,8 @@ _BOUND = "reader binding of %s). Call it only for the operations the source's bi
 
 def reader_tools(call: HookCall, ctx: Context) -> str | None:
     """An MCP call to a tool the reader bindings name only with limits,
-    with none of their values; or to a tool a contract limits
-    (Sources.limited), matching none of its entries, bound free or not.
-    An entry matches when every pair's input is a string with its value:
-    exactly, or for a parameter's value without regard to ASCII case."""
+    with none of their values, or to one a contract limits, bound free or
+    not, matching none of its entries (a parameter's value in any case)."""
     if call.kind != "mcp" or not ctx.wiki_root:
         return None
     s, tool = ctx.sources, call.tool

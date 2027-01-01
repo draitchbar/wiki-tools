@@ -61,10 +61,15 @@ jobs:
             6. AI slop: comments that restate the code, verbose or generic
                docstrings, unneeded defensive checks and fallbacks, speculative
                options nobody asked for, filler prose in docs or messages.
+               An excuse is blocking: a new or changed comment, docstring or
+               noqa reason that justifies a shortcut, a workaround or an odd
+               result of our own code instead of fixing it (docs/adr.md, 28).
+               Say what to fix, or that it needs an issue. Not an excuse: a
+               constraint from outside (a platform, a protocol, an attacker).
             7. A check loosened without a reason, in the code or the description:
                a name added to an exemption list in ruff.toml, a raised ceiling
                (tests/test_code_size.py, tests/test_adr_refs.py,
-               tests/process_starts.py), a new ALLOWED entry
+               tests/test_comments.py, tests/process_starts.py), a new ALLOWED entry
                (tests/test_structure.py). And a diagram in docs/ that the change
                makes wrong.
             8. Personal data (advisory, never blocking; docs/dev/development.md,
@@ -94,8 +99,9 @@ jobs:
             - If there was an earlier review, review only what changed since it
               (`git log`/`git diff` from the commit it reviewed). A merge from main
               alone needs no new findings.
-            - Report only correctness bugs, missing tests and a title or
-              description that doesn't match the diff as blocking. Mention
+            - Report only correctness bugs, missing tests, a comment that
+              excuses a shortcut (6) and a title or description that doesn't
+              match the diff as blocking. Mention
               other points only if clearly worth the change; skip optional nits.
             - Start each finding, inline and in the summary, with 🚫 if blocking,
               💡 if not.
