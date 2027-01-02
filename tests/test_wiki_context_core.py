@@ -293,6 +293,22 @@ def test_exact_before_folded():
     assert ok(context(["Src/X/y"], source=source)).pages == ("wiki/c.md", "wiki/b.md")  # both folded: longest first
 
 
+@pytest.mark.parametrize("item,match", [
+    p("prefix-tie-fewer-items", "core", "matches core"),
+    p("prefix-tie-fewer-items-folded", "Core", "matches Core (case-folded match)"),
+])
+def test_tie_fewer_items_first(item, match):
+    """At equally long items the page that lists fewer, then by path."""
+    source = local_wiki({
+        "wiki/a.md": component("Whole", [item, "docs"], "# A\n"),
+        "wiki/b.md": component("Upload", [item], "# B\n"),
+        "wiki/c.md": component("Store", [item], "# C\n")})
+    result = ok(context(["core/x.py"], source=source))
+    assert [ln for ln in result.text.splitlines() if ln.startswith("component:")] == [
+        f"component: Upload (wiki/b.md), {match}", f"component: Store (wiki/c.md), {match}",
+        f"component: Whole (wiki/a.md), {match}"]
+
+
 # --- context_for_files: a `paths` item that names its repository ----------------------------
 
 def in_shop(repository):
@@ -344,6 +360,16 @@ def test_repository_longest_path():
     assert matched(source, "src/till/deep/a.py") == [
         "component: B (wiki/b.md), matches shop: src/till/deep", "component: A (wiki/a.md), matches src/till"]
     assert matched(source, "lib/a.py") == ["component: D (wiki/d.md), matches shop: LIB (case-folded match)"]
+
+
+@pytest.mark.checks("wiki-context/repository-tie-own-items")
+def test_repository_tie_counts_its_own_items():
+    """A component's places in other repositories don't make it less specific here."""
+    source = local_wiki({
+        "wiki/a.md": component("Whole", ["shop: core", "shop: docs"], "# A\n"),
+        "wiki/b.md": component("Upload", ["shop: core", "till: lib", "till: src"], "# B\n")})
+    assert matched(source, "core/x.py") == [
+        "component: Upload (wiki/b.md), matches shop: core", "component: Whole (wiki/a.md), matches shop: core"]
 
 
 @pytest.mark.checks("wiki-context/repository-other-tools")

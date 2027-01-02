@@ -156,7 +156,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **Limits**
 
-- **Scanned PDFs** need OCR, which runs on Linux only ([Prerequisites](setup.md#prerequisites)). On Windows, ingest a new scan on Linux first, or Claude reads its pages as images.
+- **Scanned PDFs** need OCR, which runs on Linux only ([Prerequisites](setup.md#prerequisites)). On Windows, ingest a new scan on Linux first, or Claude reads its pages as images. Claude Code needs Poppler's `pdftoppm` for that; without it, the file is listed as unread.
 - **In a cloud session** only what is committed is there: Markdown, text and `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay on your machine.
 
 ### local-folder
@@ -255,10 +255,10 @@ Everything else is dropped, also small details of one fix, general good practice
 
 **Limits**
 
-- **What is worth keeping** is the agent's judgement, and the rule for it hasn't been calibrated on real comments yet. Read the first pages closely.
+- **What is worth keeping** is the agent's judgement, and the rule for it has been calibrated on only a small sample of real comments. Read the first pages closely.
 - **Each pull request is read once.** Comments added later are missed.
 - **A lesson may be out of date** when a later change undid it. With a [`codebase`](#codebase) source for the same repository in the wiki, Claude checks each one against the code first.
-- **Reviews that are only a summary** give few lessons: a fix shows only near a comment on a line of code.
+- **Reviews that are only a summary** give few conventions and pitfalls from fixes: a fix shows only near a comment on a line of code. Design decisions, agreed follow-ups and reasoned refusals in them still count.
 - **The account's token can usually write.** The script only reads, and it warns when the token could push.
 - **In Copilot CLI** you are asked once per session to allow reading the cache folder, where long pull requests are saved.
 - **Only github.com,** one repository per source.

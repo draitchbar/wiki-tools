@@ -163,3 +163,7 @@ def test_fences(text, lines, fault):
     ("block-list", ["a:", "  - b"], ""), ("nested-map", ["a:", "  b: c"], ""))])
 def test_scalar(lines, want):
     assert frontmatter.scalar(frontmatter.raw_props(page(*lines))["a"]) == want
+
+
+def test_scalars():
+    assert frontmatter.scalars(frontmatter.raw_props(page("a: 'b'  # c", "d:", "  - e"))) == {"a": "b", "d": ""}

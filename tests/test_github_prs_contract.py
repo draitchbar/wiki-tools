@@ -209,7 +209,8 @@ def test_calls():
     check("same-point", "Pages", "In doubt whether two points are the same, keep two lines."),
     check("points-disagree", "Pages", "keep the old line and raise a `conflict` question"),
     check("read-again", "List new", "Leave `cursor` as it is, and add a history row that says `read again:"),
-    check("search-first", "List new", "A new `decision` page is for a subject no page covers."),
+    check("read-again-closed", "List new", "no follow-up of a PR that a history row lists under `closed follow-ups of`"),
+    check("search-first", "List new", "for a subject no page covers, but a reversal and a refusal always get their own"),
     check("search-nothing-new", "List new", "if nothing is new, only the citation"),
     check("partly-there", "List new", "say in the line what the guidelines lack"),
     check("own-names", "Pages", "under another name keeps its own"),
@@ -226,9 +227,21 @@ def test_calls():
     check("backfill-in-one-go", "Caveats", "each newly merged PR pushes out the oldest"),
     check("read-once", "Caveats", "comments added after the ingest are missed"),
     check("gh-runs-on", "Caveats", "On Windows the `gh.exe` it started may run on"),
+    check("summary-keeps-the-rest", "Caveats",
+          "general comment, settled decisions, agreements and refusals count."),
+    check("unshown-fix-may-be-a-decision", "Caveats",
+          "no fix shown, but a settled decision counts."),
 ])
 def test_says(section, said):
     assert said in SECTIONS[section]
+
+
+@pytest.mark.parametrize("unsaid", [
+    check("summary-drops-decisions", "only its agreements and refusals count"),
+    check("unshown-fix-dropped", "such a point is dropped"),
+])
+def test_does_not_say(unsaid):
+    assert unsaid not in SECTIONS["Caveats"]
 
 
 # --- the evidence rule ---------------------------------------------------------------

@@ -53,7 +53,6 @@ SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 _SHELL_HOLDS = re.compile(r"(?:Bash|PowerShell)\(\S.*\)\Z", re.DOTALL)
 _MCP_HOLDS = re.compile(r"mcp__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*(?:__(?:\*|[A-Za-z0-9_-]+)?)?\Z", re.ASCII)
 _SURROGATE = re.compile("[\ud800-\udfff]")
-_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "templates", "project-settings.json")
 
 
 class Cloud(NamedTuple):
@@ -178,15 +177,12 @@ def _denies(path: str) -> tuple[list[str], str]:
     return good, ""
 
 
-def settings_denies(root: str) -> tuple[list[str], list[tuple[str, str]], bool]:
+def settings_denies(root: str) -> tuple[list[str], list[tuple[str, str]]]:
     """(the deny lines of the wiki's working-tree settings files that the
     guard doesn't enforce, [(file, why)] for each file it can't use, which
-    makes the wiki broken, whether a shell deny the guard enforces is not
-    the settings template's own)."""
+    makes the wiki broken)."""
     free: list[str] = []
     bad: list[tuple[str, str]] = []
-    wide = False
-    template = set(_denies(_TEMPLATE)[0])
     for f in SETTINGS:
         path = os.path.join(root, f)
         if not os.path.isfile(path):
@@ -194,8 +190,7 @@ def settings_denies(root: str) -> tuple[list[str], list[tuple[str, str]], bool]:
         good, why = _denies(path)
         bad += [(f, why)] if why else []
         free += [r for r in good if not (_SHELL_HOLDS.match(r) or _MCP_HOLDS.match(r)) and r not in free]
-        wide = wide or any(_SHELL_HOLDS.match(r) and r not in template for r in good)
-    return free, bad, wide
+    return free, bad
 
 
 def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, str, str]]:
@@ -223,7 +218,7 @@ def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, s
                       "(you, not Claude); only the committed file counts" % (f, "off" if c.on else "on"), ""))
     if in_cloud(env) and not c.on:
         lines.append(("INFO", "no source runs in this session: cloud sessions are off for this wiki", ""))
-    free, bad, wide = settings_denies(root)
+    free, bad = settings_denies(root)
     lines += [("FAIL", "`%s` can't be used by the wiki guard: %s; until it is fixed, the guard refuses every "
                "shell command and Write/Edit but a few read-only diagnostics, and Copilot MCP tools no binding opens" % b,
                "correct it in an editor (you, not Claude)") for b in bad]
@@ -231,8 +226,4 @@ def report(root: str, env: Mapping[str, str] | None = None) -> list[tuple[str, s
         lines.append(("INFO", "deny rules in the wiki's settings that only Claude Code holds (the wiki guard "
                       "enforces Bash(...), PowerShell(...) and mcp__ rules in both clients; Copilot CLI reads no "
                       "settings deny):%s" % "".join(' "%s"' % r for r in free), ""))
-    if wide:
-        lines.append(("INFO", ("the wiki guard matches the settings' Bash(...) and PowerShell(...) deny rules anywhere "
-                       "in a command: `Bash(rm *)` also refuses `git rm`; rephrase a command a rule wasn't written for"),
-                      ""))
     return lines

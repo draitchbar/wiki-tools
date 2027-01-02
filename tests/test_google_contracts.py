@@ -17,6 +17,7 @@ import pytest
 from wikiplugin.guard import contract
 from wikiplugin.sources import reader_checks, readers
 
+import contract_wiki
 from conftest import (
     GMAIL_DENY,
     GMAIL_OPS,
@@ -25,7 +26,6 @@ from conftest import (
     TESTS,
     cloud_on,
     copytree,
-    git,
     posix,
     write,
 )
@@ -78,9 +78,7 @@ each = pytest.mark.parametrize("svc", SERVICES)
 
 
 def section(svc, name):
-    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), svc.text, re.M | re.S)
-    assert m, name
-    return m.group(1)
+    return contract_wiki.section(svc.type, name)
 
 
 def google_tools(svc):
@@ -138,20 +136,12 @@ def google_only_copilot(svc):
 
 
 def wiki_of(tmp_path, text):
-    w = tmp_path / "gmw"
-    git(tmp_path, "init", "-q", "gmw")
-    write(w / "CLAUDE.md", "# W\n")
-    write(w / INST / "g.md", text)
-    contract._cache.clear()
-    return posix(w)
+    return contract_wiki.wiki_of("gmw", tmp_path, {"g": text})
 
 
 def found(svc, w, sess, *names):
     """select's result for a session that has the tools in names."""
-    contract._cache.clear()
-    c = contract.contract(w, svc.type, posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), contract.instance_dir(w) + "/g.md", c, sess,
-                          {n for ns in names for n in ns})
+    return contract_wiki.select(svc.type, w, "g", sess, {n for ns in names for n in ns})
 
 
 def con_names(svc):

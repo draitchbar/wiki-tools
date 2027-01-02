@@ -402,6 +402,26 @@ claude -p "/wiki:ingest all --unattended" --permission-mode acceptEdits
 
 Without `acceptEdits`, or a rule of your own that allows the edits, every page edit is refused and the run ends with nothing written.
 
+**Let it read the plugin's own files.** The skills read some of their rules from files in the plugin's folder, which is outside the wiki. A `claude -p` session has nobody to approve that, so without a `Read` rule for the folder the read can be refused. The ingest then fails the source that needs the file. Without the rules for PDFs, scans, Office files and images, plain text still goes in.
+
+Add the rule to your own settings on that machine, `~/.claude/settings.json`, not to the wiki's committed `.claude/settings.json`: the folder differs per machine, and between an installed copy and a clone. For Claude Code's installed copy:
+
+```json
+{
+  "permissions": {
+    "allow": ["Read(~/.claude/plugins/cache/wiki-tools/wiki/**)"]
+  }
+}
+```
+
+| The plugin runs from | Rule |
+|---|---|
+| Claude Code's installed copy | `Read(~/.claude/plugins/cache/wiki-tools/wiki/**)`; it ends above the version's folder, so it holds after an update |
+| a clone, Linux | `Read(//home/<you>/wiki-tools/plugins/wiki/**)` |
+| a clone, Windows | `Read(//c/Users/<you>/wiki-tools/plugins/wiki/**)` for `C:\Users\<you>\wiki-tools` |
+
+An absolute path starts with two slashes; with one, Claude Code looks below the settings file's own folder. [Which copy does a session run?](#update-the-plugin) shows the folder. Claude Code's documentation has the [rule syntax](https://code.claude.com/docs/en/permissions).
+
 #### Both clients
 
 Both clients can use the same wiki. Install the plugin for each ([Install the marketplace](#install-the-marketplace)), and start `claude` or `copilot` in the wiki's folder. A source is bound once per client only when the clients use different readers.
@@ -445,7 +465,7 @@ Turn it on for a wiki that runs in a cloud session: commits that aren't pushed a
 **Turn it on.** `/wiki:init` walks you through these steps:
 
 1. **Push the default branch once yourself.** On GitHub: [Optional: the wiki on GitHub](#optional-the-wiki-on-github).
-2. **Protect that branch against force pushes and deletion.** On GitHub this is the ruleset, and every save checks it with `gh`. On another host, set its branch protection yourself; a save can't check it.
+2. **Protect that branch against force pushes and deletion.** On GitHub this is the ruleset, and every save checks it with `gh`. On another host, do it yourself, since a save can't check it: on GitLab, Gitea or Forgejo, protect the branch with force push off; in a bare repository, run `git config receive.denyNonFastForwards true` and `git config receive.denyDeletes true`.
 3. **An older wiki only:** add `!.claude/settings.wiki.json` to `.gitignore` and `wiki/log.md merge=union` to `.gitattributes`.
 4. **Add the `save` section** to `.claude/settings.wiki.json`, as in the example under [Settings](#settings). `url` is the remote's URL (for a cloud session, in the `https://github.com/<owner>/<repo>` form), and `base` is the default branch.
 5. **Commit and push the file yourself.**
@@ -456,9 +476,11 @@ Turn it on for a wiki that runs in a cloud session: commits that aren't pushed a
 | Changed | `/wiki:save` | Unattended |
 |---|---|---|
 | `wiki/`, `raw/`, `outputs/`, `open-questions.md` | pushed | pushed |
-| Anything else, such as `CLAUDE.md`, `ontology.md`, `templates/` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | goes to a holding branch |
+| Anything else, such as `ontology.md` or `templates/`, and control files in any folder, such as `CLAUDE.md`, `.gitignore` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | the whole save, pages included, goes to a holding branch |
 
-**A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it. Then delete the branch: until you do, unattended runs stop.
+A new or changed symlink or submodule stops the save.
+
+**A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it, pages included. Then delete the branch: until you do, unattended runs stop.
 
 How a save works, and how it resolves conflicts (one in `ontology.md` is yours to decide): [skills.md, "Saving"](skills.md#saving).
 

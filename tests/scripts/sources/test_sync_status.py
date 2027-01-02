@@ -12,7 +12,7 @@ import sys
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import pagelib, questions
+from wikiplugin.shared import pagelib, questions, synclog
 from wikiplugin.sources import sync_status
 
 from conftest import TESTS, copy_scripts, git, posix, reset_modules, write
@@ -20,7 +20,7 @@ from conftest import TESTS, copy_scripts, git, posix, reset_modules, write
 ENV = {"CLAUDE_PROJECT_DIR": ""}
 SOURCELIB = "wikiplugin/shared/sourcelib.py"
 SS_FILES = ("wiki.py", "wikiplugin/sources/sync_status.py", SOURCELIB, "wikiplugin/guard/contract.py",
-            *(f"wikiplugin/shared/{name}.py" for name in ("connectors", "questions", "validation", "wiki_settings")))
+            *(f"wikiplugin/shared/{name}.py" for name in ("connectors", "questions", "synclog", "validation", "wiki_settings")))
 
 
 def text(r):
@@ -100,14 +100,15 @@ def test_plugin_note(ss, run):
 
 
 # Dates are real YYYY-MM-DD dates, counted in
-# calendar days; a last line without a newline isn't read (as bash's
-# `while read`); a CR line ending is dropped; a local research type is left out.
+# calendar days; a last line without a newline counts; a key with a dot is
+# no source's; a CR line ending is dropped; a local research type is left out.
 @pytest.fixture(scope="module")
 def ss2(tmp_path_factory):
     w = tmp_path_factory.mktemp("ss2")
     d3 = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
     write(w / "raw/sync-log.md", "last_checked_three: %s\r\nlast_checked_short: 2026-1-1\nlast_checked_empty:\n"
-          "last_checked_word: yesterday\nlast_checked_notes: 2026-01-01\nlast_checked_tail: never" % d3)
+          "last_checked_word: yesterday\nlast_checked_notes: 2026-01-01\n"
+          "last_checked_a.b: 2026-01-01\nlast_checked_tail: 2026-02-30" % d3)
     write(w / ".claude/sources/types/notes/SOURCE.md", "---\ntype: notes\nmode: research\n---\n")
     write(w / ".claude/sources/instances/notes.md", "---\nkey: notes\ntype: notes\n---\n")
     return w, d3, report(w)
@@ -129,8 +130,12 @@ def test_strict_date(ss2):
 @pytest.mark.checks("sync-status/unterminated-and-local-research")
 def test_unterminated(ss2):
     out = ss2[2]
-    assert "- tail" not in out and "- notes" not in out
+    assert "- tail: unreadable date '2026-02-30'" in out and "- notes" not in out
 
+
+@pytest.mark.checks("sync-status/key-with-dot")
+def test_key_with_dot(ss2):
+    assert "a.b" not in ss2[2]
 
 
 # The raw line says "nothing new in raw/" when git shows no change under
@@ -437,7 +442,7 @@ def test_offer_threshold(log, instances, start, tmp_path):
     pytest.param("last_checked_scans: soon\n", False, id="sync-status/ingested-unreadable"),
 ])
 def test_waits_for_ingest(text, waits):
-    assert sync_status.waits_for_ingest(sync_status.checked(text), "scans") is waits
+    assert sync_status.waits_for_ingest(synclog.last_checked(text), "scans") is waits
 
 
 @pytest.mark.parametrize("claude_md,start", [

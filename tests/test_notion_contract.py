@@ -15,7 +15,8 @@ import pytest
 from wikiplugin.guard import contract
 from wikiplugin.sources import reader_checks, readers
 
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from conftest import PLUGIN, TESTS, copytree, posix, write
+from contract_wiki import Instance
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 NOTION = posix(PLUGIN / "sources" / "notion" / "SOURCE.md")
@@ -27,12 +28,8 @@ COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
 # Newer than a binding made before the contract was a standard type.
 NEWER_DENY = {"notion-spawn-session", "notion-send-message-to-session", "notion-stop-session",
               "notion-update-enabled-skills"}
-
-
-def section(name):
-    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), TEXT, re.M | re.S)
-    assert m, name
-    return m.group(1)
+NOTES = Instance("notion", "notes", "nw")
+section, wiki_of, select = NOTES.section, NOTES.wiki_of, NOTES.select
 
 
 def bullet(head):
@@ -69,20 +66,6 @@ def older():
 
 def own_server(mark=" @copilot"):
     return instance("mcp:notion/%s" + mark, denies())
-
-
-def wiki_of(tmp_path, text):
-    w = tmp_path / "nw"
-    git(tmp_path, "init", "-q", "nw")
-    write(w / "CLAUDE.md", "# W\n")
-    write(w / INST / "notes.md", text)
-    return posix(w)
-
-
-def select(w, sess, present):
-    contract._cache.clear()
-    c = contract.contract(w, "notion", posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), "%s/notes.md" % contract.instance_dir(w), c, sess, set(present))
 
 
 def errors(w):
@@ -312,6 +295,15 @@ def test_base64_only_from_a_saved_file():
     fetch = section("Fetch")
     assert "Never retype base64" in fetch and "{wiki} decode-download <key>" in fetch
     assert "Write the base64" not in TEXT
+
+
+@pytest.mark.checks("notion/attachment-path")
+def test_attachment_path_has_no_title():
+    """A title may hold characters Windows refuses in a path: the folder is
+    the page's id, and the file's name is cleaned."""
+    fetch = section("Fetch")
+    assert "'<input file>' '<page id>/<file name>'" in fetch
+    assert """in the file name each of `: ? " * < > | \\ /`, which Windows doesn't allow, replaced by `-`""" in fetch
 
 
 @pytest.mark.checks("notion/unseen-named")

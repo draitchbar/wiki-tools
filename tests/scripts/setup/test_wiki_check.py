@@ -277,13 +277,11 @@ def test_local_sh_lib_source(body, fails, mk, cli):
 
 
 @pytest.mark.checks("wiki-check/local-type-odd-script-name")
-def test_local_type_odd_script_name(mk, cli):
+def test_local_type_odd_script_name(tmp_path):
     """Only a .sh wrapper is read: a name no file can have is reported, not an internal error."""
-    w = mk("odd-name")
-    write(w / ".claude/sources/types/tool/SOURCE.md", "---\ntype: tool\nscripts:\n  - a\0b.py\n---\n")
-    r = wc(cli, w)
-    assert r.rc == 1, r
-    assert "- FAIL `.claude/sources/types/tool/a\0b.py` isn't committed. Fix: " in text(r)
+    write(tmp_path / ".claude/sources/types/tool/SOURCE.md", "---\ntype: tool\nscripts:\n  - a\0b.py\n---\n")
+    out = "\n".join(shown(wiki_check.local_types(setup(tmp_path))))
+    assert "- FAIL `.claude/sources/types/tool/a\0b.py` isn't committed. Fix: " in out, out
 
 
 def _fake_python(d, sh, cmd):
@@ -650,14 +648,6 @@ def test_gitattributes_lf_line(good_out):
     assert "- INFO `.gitattributes` lacks `* text=auto eol=lf`" in good_out
 
 
-@pytest.mark.checks("wiki-check/save-gitattributes-line")
-def test_save_no_union(mk, cli):
-    w = mk("s2")
-    _saving(w, attrs=False)
-    r = wc(cli, w)
-    assert r.rc == 0 and "- INFO `.gitattributes` lacks `wiki/log.md merge=union`; without it every merge" in text(r), text(r)
-
-
 @pytest.mark.checks("wiki-check/save-bad-fields")
 def test_save_bad_fields(tmp_path):
     """save.validate's refusals reach the check, with its fix; each field's
@@ -700,21 +690,26 @@ CLOUD_INFO = ("- INFO cloud sessions are off (%s); turn them on only for a wiki 
 CLOUD_PASS = "- PASS cloud sessions are on (the committed `.claude/settings.wiki.json`)\n"
 
 
+NO_UNION = "- INFO `.gitattributes` lacks `wiki/log.md merge=union`; without it every merge"
+
+
 @pytest.mark.parametrize("cfg,want,rc", [
-    pytest.param('{"cloud": {"enabled": true}}\n', CLOUD_PASS, 0, id="wiki-check/cloud-on"),
+    pytest.param('{"cloud": {"enabled": true}, ' + SAVE_GOOD[1:], CLOUD_PASS, 0, id="wiki-check/cloud-on"),
     pytest.param('{"cloud": {"enabled": "true"}}\n',
                  "- FAIL `.claude/settings.wiki.json` is invalid: `cloud.enabled` must be true or false. Fix: "
                  "correct it (you, not Claude); until then cloud sessions are off\n", 1,
                  id="wiki-check/cloud-enabled-not-boolean"),
 ])
 def test_cloud(cfg, want, rc, mk, cli):
-    """The setting's line, from HEAD's file, after the save config's."""
+    """The setting's line, from HEAD's file, after the save config's. With
+    saving on too, the command reads that .gitattributes lacks the union line."""
     w = mk("c0")
-    _saving(w, cfg)
+    _saving(w, cfg, attrs=False)
     r = wc(cli, w)
     out = text(r)
     assert r.rc == rc, out
     assert want in out, out
+    assert (NO_UNION in out) == ('"save"' in cfg), out
     assert out.index(want) > out.index("settings.wiki.json`"), out
     assert "this session" not in out and "working-tree" not in out, out
 
