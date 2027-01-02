@@ -171,8 +171,8 @@ def save_config(root: str, tracked: Tracked, attributes: str) -> list[Finding]:
 
 
 def _joined(root: str, lines: list[str]) -> str | None:
-    """Validation's errors on one line, without the wiki's folder; None for none."""
-    return None if not lines else "\n".join(lines).rstrip("\n").replace(root + "/", "").replace("\n", ";")
+    """Validation's errors on one line; None for none."""
+    return ";".join(validation.relative(lines, root)) or None
 
 
 def instance_sources(s: Setup, instances: list[str]) -> list[Finding]:

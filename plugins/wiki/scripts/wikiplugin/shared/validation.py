@@ -169,6 +169,11 @@ def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
         *_parameter_errors(f, c), *_binding_errors(f, c, plugin), *_root_errors(f)))]
 
 
+def relative(lines: list[str], root: str) -> list[str]:
+    """Error lines with the files below root named relative to it."""
+    return [ln.replace(root + "/", "") for ln in lines]
+
+
 def _key_errors(f: str, k: str) -> list[str]:
     key = contract.field(f, "key")
     return [

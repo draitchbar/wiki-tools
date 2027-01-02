@@ -68,7 +68,7 @@ import tempfile
 from typing import BinaryIO
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import connectors, sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die
 from wikiplugin.sources import permissions, reader_checks
 
@@ -136,7 +136,7 @@ def instance_lines(w: str, plugin: str) -> dict[str, list[str]]:
         f = "%s/%s.md" % (idir, k)
         lines = reader_checks.all_instance_errors(w, k, plugin)
         if lines:
-            res[k] = [ln for ln in "\n".join(lines).replace(w + "/", "").split("\n") if ln]
+            res[k] = validation.relative(lines, w)
             continue
         c = contract.contract(w, contract.field(f, "type"), plugin)
         if contract.field(c, "access") == "filesystem" and not contract.values(f, "roots"):
@@ -177,9 +177,6 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
             else:
                 errs += "\n  - " + ln
 
-    def scrubbed(lines: list[str]) -> str:
-        return "\n".join(lines).replace(sw + "/", "")
-
     if kind == "instance":
         if not contract.has_fm(new):
             first = data.split(b"\n", 1)[0].decode("utf-8", errors="surrogateescape")[:60]
@@ -192,7 +189,8 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
                          "uses it (a typo such as 'mpc:' reads the same way)" % it
                          for it in reader_checks.newer_items(new))
     elif name == "SOURCE.md":
-        add_err(scrubbed(reader_checks.all_contract_errors(new)))
+        for m in validation.relative(reader_checks.all_contract_errors(new), sw):
+            add_err(m)
     else:
         c = "%s/.claude/sources/types/%s/SOURCE.md" % (sw, tk)
         if not os.path.isfile(c):

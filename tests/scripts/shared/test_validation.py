@@ -308,3 +308,10 @@ def test_error_order(ls):
     at = INSTANCE_WRONG.index(None)
     assert_lines(text, [*((f, m) for m in INSTANCE_WRONG[:at]), *contract_wrong,
                         *((f, m) for m in INSTANCE_WRONG[at + 1:])])
+
+
+@pytest.mark.checks("lib-source/relative-lines")
+def test_relative():
+    lines = ["/w/a/.claude/sources/instances/k.md: root '/w/ab' isn't an absolute path", "no file below it"]
+    assert validation.relative(lines, "/w/a") == [
+        ".claude/sources/instances/k.md: root '/w/ab' isn't an absolute path", "no file below it"]
