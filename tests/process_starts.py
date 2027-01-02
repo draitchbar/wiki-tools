@@ -14,7 +14,7 @@ lower one when its tests get cheaper (CI's Windows e2e summary names those far u
 LIMIT = 60
 CEILINGS = {
     "test_save": 620,
-    "test_wiki_check": 510,
+    "test_wiki_check": 500,
     "test_codebase": 455,
     "test_save_paths": 430,
     "test_save_github": 290,
