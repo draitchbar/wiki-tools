@@ -9,12 +9,12 @@ import tempfile
 
 import pytest
 
-from conftest import TESTS
+from conftest import TESTS, module_files
 from process_starts import CEILINGS, LIMIT, far_under, over
 
 
 def test_ceilings_name_modules_over_the_limit():
-    assert not [m for m in CEILINGS if not (TESTS / (m + ".py")).is_file()]
+    assert not set(CEILINGS) - set(module_files())
     assert not [m for m, n in CEILINGS.items() if n <= LIMIT]
 
 

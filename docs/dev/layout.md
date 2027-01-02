@@ -111,7 +111,7 @@ scripts/review-record.sh          repo tooling: reads the record line of a revie
 pyproject.toml, uv.lock           the dev tools (the dev group) and their lock, installed into .venv by `uv sync --locked` (docs/dev/development.md, "Dev environment"); never the plugin's
 .githooks/pre-push                runs the personal-data check on every push (switched on per clone)
 .github/workflows/                ci.yml (lint, tests), pii.yml (personal-data check), claude-review.yml (the review with its reviewer guide, then the refactoring review)
-tests/                            run-tests.sh (runs pytest from .venv), conftest.py and test_*.py, codebase_story.py (the codebase modules' shared setup), wiki_context_story.py (the wiki-context modules' made-up wiki and its data model, its in-memory fake and the reader-parity table), github_prs_story.py (made-up pull requests for the github-prs modules), fixtures and fixture wikis, fakes
+tests/                            run-tests.sh (runs pytest from .venv), conftest.py, test_*.py (the repo, the skills' text, the hooks, the source types and wiki-context), scripts/ (the plugin's scripts' tests, in the folders of `wikiplugin/`), codebase_story.py (the codebase modules' shared setup), wiki_context_story.py (the wiki-context modules' made-up wiki and its data model, its in-memory fake and the reader-parity table), github_prs_story.py (made-up pull requests for the github-prs modules), fixtures and fixture wikis, fakes
 docs/                             the pages for people using a wiki; adr.md, the index of the decisions; the roadmap
 docs/dev/                         the pages for people changing wiki-tools: architecture.md (start here), development.md (set up, test, send a change), layout.md, clients.md (Claude Code, Copilot CLI and cloud sessions), source-reference.md, guard-internals.md, skills-design.md; agent-pr-flow.md, what /fix-issues-ai, /implement-feature-ai and /design-feature-ai share; review-rubric.md, the questions a pull request's reviewing agent answers (not in use yet)
 docs/adr/{general,wiki}/          one file per decision: how the repo is built and changed; the plugin and the wikis
@@ -134,3 +134,14 @@ Some that aren't obvious:
 - `query.py` is in `ontology/`: it reads pages by the model, and `migrate_view.py` uses its view.
 - `sync_status.py` is in `sources/`, because `sources.py` imports it. It asks `save.py` about unsaved commits, so `save/` is below `sources/`.
 - `install_source.py` is in `sources/`, not `setup/`: it checks a contract or an instance and writes it.
+
+## Where a test module goes
+
+The first that fits:
+
+1. It tests modules of one folder of `wikiplugin/`: the same folder in `tests/scripts/`.
+2. It tests several folders together: the folder that owns what is asserted, else directly in `tests/scripts/`.
+3. It tests `wiki.py`, `wrapperlib.py` or `run-wrapper.sh`: directly in `tests/scripts/`.
+4. Anything else (checks of the whole repo, the skills' text, `hooks.json`, a source type and its contract, `wiki-context`): directly in `tests/`.
+
+File names are unique across the folders: test modules import each other by bare name, and `tests/process_starts.py` and `HEAVY` in `conftest.py` list them by name. A new folder goes in `FOLDERS` and in `tests/pytest.ini`'s `pythonpath`; `tests/test_structure.py` checks both. It checks the placement only of a pure module's own tests; the others are for review.

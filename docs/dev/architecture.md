@@ -198,7 +198,7 @@ Break one only with a new or changed decision.
 | `wiki_context.py` and `wc_*.py` import no module of the repo but each other | `tests/test_structure.py` |
 | The plugin uses the Python standard library only | review |
 | Modules run only through `wiki.py`; wrappers only through `wiki.py run`; one MCP server, `wiki_context.py`, outside it ([decision 4](../adr.md)) | the guard, for a session's calls |
-| A guard failure blocks the call | `tests/test_hooks_e2e.py`, `tests/test_guard_input.py` |
+| A guard failure blocks the call | `tests/test_hooks_e2e.py`, `tests/scripts/guard/test_guard_input.py` |
 | `save.py` is the only push | the guard |
 | No standard source type writes to its source | the contracts, the guard |
 | Skills and contracts hold no fixed plugin path | `tests/test_agent_files.py` |

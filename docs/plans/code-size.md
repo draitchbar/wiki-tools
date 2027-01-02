@@ -19,7 +19,7 @@ A function in a guard module isn't on this list. Where a split reads worse than 
 
 ## Phase 4. Splitting `sourcelib.py`
 
-The modules are in folders now (`docs/adr.md`, 34). [script-folders.md](script-folders.md) says where each new one goes: `questions.py`, `connectors.py` and `validation.py` in `shared/`, because `lint` or `wrapperlib` needs them; `permissions.py`, `settings_json.py` and validation's command line in `sources/`.
+The modules are in folders now (`docs/adr.md`, 34). The new ones go: `questions.py`, `connectors.py` and `validation.py` in `shared/`, because `lint` or `wrapperlib` needs them; `permissions.py`, `settings_json.py` and validation's command line in `sources/`. Their tests go in the same folders of `tests/scripts/`. Measure again at the split: the names below are from 2026-11-28.
 
 First `sourcelib.py`'s `%` formatting is converted in place, output unchanged, and its name leaves `ruff.toml`'s `UP031` list: a new module is on no list. Then a pure move, reviewed as one: names move, bodies don't. Then, in their own pull requests, the splits of `validate_contract`, `validate_instance` and `settings_rules` (`settings_rules` last: a parser can stay one state machine, with its `noqa` and a comment saying so, if splitting it reads worse).
 
@@ -38,7 +38,7 @@ Every top-level name in `sourcelib.py` is in the table (checked 2026-11-28; `TYP
 
 **Edits beyond import paths:**
 - `tests/test_source_neutral.py`: `ALLOWED`'s entry for `sourcelib.py` splits by where each allowed word lands: `claude_ai_`, the docstring example of a pair, goes with `connectors.py`; re-check the rest against the file at phase 4 (`codebase_instance` became `instance_fields` in #118).
-- `tests/test_sync_status.py`: `SS_FILES`, the files of its minimal plugin, adds the modules `sync_status.py` now reaches (`questions.py`, `validation.py` for `manual_keys` and `instance_fields`, and what they import).
+- `tests/scripts/sources/test_sync_status.py`: `SS_FILES`, the files of its minimal plugin, adds the modules `sync_status.py` now reaches (`questions.py`, `validation.py` for `manual_keys` and `instance_fields`, and what they import).
 - `tests/conftest.py`: the reset of module state moves with it: `sourcelib._shown` and `_sink` stay, `_pairs` becomes `connectors._pairs`. A reset left on the old module would do nothing, silently.
 - `tests/test_structure.py`: the folders hold the import direction and keep the guard off the new modules. The entries of `ALLOWED` move with their functions, and a function that writes its findings (`validate_contract`, `validate_instance`) needs one until it returns them, as `sourcelib.py`'s output helpers do for good once it is off the `UP031` list.
 - Docs that name `sourcelib.py` for what moves: `plugins/wiki/sources/connectors.md` (line 17) and `docs/dev/layout.md` (lines 30, 40, 42).
