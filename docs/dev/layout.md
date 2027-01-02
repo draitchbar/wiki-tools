@@ -86,7 +86,7 @@ plugins/wiki/
         readers.py                the session surface (claude-local, claude-cloud, copilot) and what each reader item is there: states, "no reader in this session", `sources show`'s reader lines, and `sources select` (the items a session calls among the tool names it found, the cursor groups out, the probe call; exit 4 for no reader)
         reader_checks.py          validation of the reader forms: contract `probe:`, `cursor_groups:` and `snapshot:`, Copilot-name collisions (`reader_plugin`/`reader_script` are ignored keys since W1), the GitHub refusal at install, newer-form notes
         permissions.py            the permission rules a wiki's sources need, and what the settings lack, deny or no longer need
-        settings_json.py          a settings.json's permission rules, or the line of its first error; misspelt keys
+        settings_json.py          a settings.json's permission rules, or the line of its first error; misspelt keys; pure
         validation_main.py        a command line for validation.py, permissions.py and settings_json.py: a seam for the tests, no command of `wiki.py`
         sources.py                read-only view of a wiki's sources (`wiki.py sources` list, show, select, due, catalog, contract, settings, check-settings)
         install_source.py         the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing; another instance's errors refuse only when the install causes them, older ones are a note
