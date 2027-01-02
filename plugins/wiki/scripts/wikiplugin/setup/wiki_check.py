@@ -32,9 +32,9 @@ from wikiplugin.save import save
 from wikiplugin.session import start as session_start
 from wikiplugin.setup import copilot_allows, wiki_check_model, wiki_check_view
 from wikiplugin.setup.wiki_check_model import Finding, Tracked
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die, git, read_text
-from wikiplugin.sources import reader_checks, readers, sources
+from wikiplugin.sources import permissions, reader_checks, readers, settings_json, sources
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -125,7 +125,7 @@ def settings(s: Setup, instances: list[str]) -> list[Finding]:
     if text is None:
         return [wiki_check_model.no_settings()]
     found = [wiki_check_model.plugin_enabled(text), *wiki_check_model.marketplace(text), _template_rules(s, text)]
-    rules, error = sourcelib.settings_rules(text)
+    rules, error = settings_json.settings_rules(text)
     return [
         *found,
         *([] if error is None else [wiki_check_model.invalid_settings(error)]),
@@ -145,24 +145,24 @@ def _source_rules(s: Setup) -> list[Finding]:
     # per-instance cache rule too. Any other error is an internal one (exit 3),
     # never a pass.
     try:
-        missing, blocked, recommended = sourcelib.settings_check(s.root, s.plugin, f"{s.root}/{SETTINGS}")
-    except sourcelib.ConnectorsError as e:
+        missing, blocked, recommended = permissions.settings_check(s.root, s.plugin, f"{s.root}/{SETTINGS}")
+    except connectors.ConnectorsError as e:
         return [wiki_check_model.no_pair_table(str(e))]
-    except sourcelib.BindingMixError as e:
+    except connectors.BindingMixError as e:
         return [wiki_check_model.mixed_binding(str(e), e.key)]
     rules = [r for _, r in missing]
-    pairs = sourcelib.wiki_pairs(s.root, s.plugin) if rules else {}
+    pairs = connectors.wiki_pairs(s.root, s.plugin) if rules else {}
     return wiki_check_model.source_rules(
-        rules, blocked, [(sourcelib.recommended_text(k, t, r), bound) for k, t, r, bound in recommended],
-        wiki_settings.CLOUD_NOTE if any(sourcelib.is_cloud(r, pairs) for r in rules) else "")
+        rules, blocked, [(permissions.recommended_text(k, t, r), bound) for k, t, r, bound in recommended],
+        wiki_settings.CLOUD_NOTE if any(connectors.is_cloud(r, pairs) for r in rules) else "")
 
 
 def _stale_rules(s: Setup, rules: list[str]) -> list[Finding]:
     try:
-        needed = sourcelib.needed_rules(s.root, s.plugin, cloud=True)
-    except (sourcelib.ConnectorsError, sourcelib.BindingMixError):
+        needed = permissions.needed_rules(s.root, s.plugin, cloud=True)
+    except (connectors.ConnectorsError, connectors.BindingMixError):
         return []  # reported by _source_rules
-    return wiki_check_model.stale_rules(sourcelib.stale_rules(needed, rules))
+    return wiki_check_model.stale_rules(permissions.stale_rules(needed, rules))
 
 
 def save_config(root: str, tracked: Tracked, attributes: str) -> list[Finding]:
@@ -198,7 +198,7 @@ def _instance(s: Setup, key: str, platform: str, *, off: bool) -> list[Finding]:
     errors = _errors(s.root, reader_checks.validate_instance, s.root, key, s.plugin)
     return [
         *(wiki_check_model.source(_source(s, key, f"{s.root}/{path}", off=off), platform) if errors is None else [
-            wiki_check_model.invalid_source(key, path, errors, pair_table=sourcelib.TABLE_ERR in errors)]),
+            wiki_check_model.invalid_source(key, path, errors, pair_table=connectors.TABLE_ERR in errors)]),
         wiki_check_model.committed(path, s.tracked)]
 
 
@@ -213,7 +213,7 @@ def _source(s: Setup, key: str, file: str, *, off: bool) -> wiki_check_model.Sou
         no_reader=readers.view(s.root, s.plugin, file, c, readers.session()).out or "",
         newer=reader_checks.newer_items(file),
         for_copilot=access != "tools" or guard_copilot.instance_servers(file, c)[0],
-        legacy=sourcelib.legacy_allow(file))
+        legacy=validation.legacy_allow(file))
 
 
 def local_types(s: Setup) -> list[Finding]:
@@ -303,7 +303,7 @@ def checks(s: Setup) -> list[Finding]:
         *instance_sources(s, instances),
         *local_types(s),
         # 6b. Copilot's ad hoc read tools.
-        *wiki_check_model.copilot_reads(sourcelib.copilot_reads(s.plugin)[1]),
+        *wiki_check_model.copilot_reads(connectors.copilot_reads(s.plugin)[1]),
         *lint_result(s),
         # 8. Setup files committed.
         wiki_check_model.setup_files(git(root, "status", "--porcelain", "--", *SETUP_FILES)[1]),

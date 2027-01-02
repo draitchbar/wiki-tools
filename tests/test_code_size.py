@@ -17,7 +17,6 @@ SLACK = 20
 CEILINGS = {
     # One file by design (docs/adr.md, 22): the ceiling shows growth.
     "plugins/wiki/scripts/wikiplugin/guard/guard.py": 2886,
-    "plugins/wiki/scripts/wikiplugin/shared/sourcelib.py": 1436,
     "plugins/wiki/scripts/wikiplugin/save/save.py": 1094,
     "plugins/wiki/scripts/wikiplugin/sources/sources.py": 788,
 }

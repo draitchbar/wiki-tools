@@ -157,6 +157,14 @@ The cloud spike (`docs/adr.md`, 20): one-off routines (created through the routi
 | 5 | spike | the same wiki | `/wiki:ingest all --unattended` | Gmail refused (Check needed), Proton failed cleanly (reader script missing), `raw` not due; nothing written or committed; a push notification with the summary. |
 | 6 | spike | the wiki + a second, private repository | diagnostics | Both cloned before the setup script. Session started in `/home/user`, not the wiki: schema yes, sync status no; the guard still refused `git push`. |
 
+### Self-update from a stale snapshot (2027-01-02)
+Passed (`docs/adr.md`, 19). A session in a real wiki, started by the user, in an environment whose snapshot held `a4f8be1` while `main` was at `5d92dec`. The commits between them include #490, which moved the plugin's modules into folders. Claude Code's version isn't recorded: the guard refuses `claude --version`.
+
+- **The clone:** `/opt/wiki-tools/.git/refs/heads/main` was `5d92dec`, the newest `main`, and `{wiki} wiki-check` named the same commit.
+- **The update line:** once, `wiki plugin updated a4f8be1 -> 5d92dec`, after Claude Code's own label `SessionStart:startup hook success:`.
+- **After the update:** `wiki-check`, run twice, with no failure, and the guard's canary refused.
+- **The guard's line in the context** still named `a4f8be1`, since that hook runs beside the update.
+
 ## Google Drive, tool-neutral (2026-11-22)
 The `google-drive` contract after its move to `access: tools` (`docs/adr.md`, 10), bound live with `/wiki:bind-reader` to the claude.ai Google Drive connector in a personal wiki (one folder, six draw.io files), then an ingest and an audit of the pages citing it. Claude Code on Linux. Folder and file names left out.
 

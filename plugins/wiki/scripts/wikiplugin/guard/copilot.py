@@ -70,7 +70,7 @@ def copilot_reads(plugin: str) -> list[tuple[str, frozenset[str], str]]:
     """The rows of plugin's sources/copilot-reads.md as (server, tools,
     connector prefix or ""), fail closed per row: one that doesn't parse
     or names a server again opens nothing; no list, no rows
-    (sourcelib.copilot_reads reads it the same way for wiki-check)."""
+    (connectors.copilot_reads reads it the same way for wiki-check)."""
     path = plugin + "/sources/copilot-reads.md"
     rows: list[tuple[str, frozenset[str], str]] = []
     seen: set[str] = set()

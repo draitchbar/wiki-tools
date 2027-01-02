@@ -57,13 +57,14 @@ import re
 import sys
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import questions as shared_questions
+from wikiplugin.shared import sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import git_out
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from wikiplugin.ontology.ontology import Ontology
-    from wikiplugin.shared.sourcelib import Question
+    from wikiplugin.shared.questions import Question
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 SPACE = re.compile(r"[ \t\n\v\f\r]")
@@ -158,7 +159,7 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
     # " key " tests are as in bash.
     manual = ""
     if keys:
-        manual = " " + "".join(k + " " for k in sourcelib.manual_keys(root))
+        manual = " " + "".join(k + " " for k in validation.manual_keys(root))
     research = " "
     for k, _, c in sourcelib.contracts_of(root, plugin, keys):
         if contract.field(c, "mode") == "research":
@@ -185,7 +186,7 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
     pairs = checked(text)
     out.extend("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k)
                for k in ingestible if all(key != k for key, _ in pairs))
-    read = sourcelib.read_questions(root)
+    read = shared_questions.read_questions(root)
     questions = read[0] if read else []
     model = usable_model(root)
     review = filing_to_review(questions) if model else 0
@@ -212,7 +213,7 @@ def questions_line(questions: list[Question], today: datetime.date, review_first
     if not questions:
         return None
     dated = [(d, q) for q in questions if (d := q.raised_date) is not None and d <= today]
-    line = "Open questions (%s): %d" % (sourcelib.QUESTIONS, len(questions))
+    line = "Open questions (%s): %d" % (shared_questions.QUESTIONS, len(questions))
     if dated:
         d, old = min(dated, key=lambda x: x[0])
         line += ", oldest %s (raised %s, %d days ago)" % (old.id, d.isoformat(), (today - d).days)

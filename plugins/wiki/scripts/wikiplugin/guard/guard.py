@@ -1808,7 +1808,7 @@ class Sources:
     def connector_pairs(self, plugin: str, quiet: bool = False) -> dict[str, tuple[str, ...]]:
         """sources/connectors.md's pairs, {local server: (cloud server,
         ...)}; {} and broken (unless quiet) when the table can't be read
-        (sourcelib.connector_pairs reads it the same way for the settings)."""
+        (connectors.connector_pairs reads it the same way for the settings)."""
         path = plugin + "/sources/connectors.md"
         items = C.list_(path, "servers") if C.has_fm(path) else []
         if not items:

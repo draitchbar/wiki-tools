@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
     from wikiplugin.ontology.check import LintPart
-    from wikiplugin.shared.sourcelib import Question
+    from wikiplugin.shared.questions import Question
 
     Age = Callable[[str], int | None]
     Value = str | int | tuple[str, ...] | tuple["Finding", ...]

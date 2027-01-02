@@ -58,7 +58,8 @@ from wikiplugin.lint import model as lint_model
 from wikiplugin.lint import view as lint_view
 from wikiplugin.lint.model import Finding, LogEdit
 from wikiplugin.ontology import check as ontology_check
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import questions as shared_questions
+from wikiplugin.shared import sourcelib, validation
 from wikiplugin.shared.pagelib import pages_of, slug_of
 from wikiplugin.shared.sourcelib import Die, git, read_text
 
@@ -127,13 +128,13 @@ def _uncommitted(root: str) -> int:
 
 
 def _questions(root: str, texts: Mapping[str, str]) -> lint_model.Questions:
-    asked, conflict = sourcelib.read_questions(root) or ([], False)
+    asked, conflict = shared_questions.read_questions(root) or ([], False)
     searched = [(p, text) for p, text in texts.items() if p != lint_model.LOG]
     return lint_model.Questions(
-        asked, conflict, sourcelib.KINDS,
-        marked=[(p, m.group(1)) for p, text in searched for m in sourcelib.MARKER.finditer(text)],
-        bad_markers=[(p, m.group()) for p, text in searched for m in sourcelib.MARKER_ANY.finditer(text)
-                     if not sourcelib.MARKER.fullmatch(m.group())])
+        asked, conflict, shared_questions.KINDS,
+        marked=[(p, m.group(1)) for p, text in searched for m in shared_questions.MARKER.finditer(text)],
+        bad_markers=[(p, m.group()) for p, text in searched for m in shared_questions.MARKER_ANY.finditer(text)
+                     if not shared_questions.MARKER.fullmatch(m.group())])
 
 
 def _unknown_sources(root: str, plugin: str | None, pages: tuple[str, ...]) -> list[Finding]:
@@ -141,7 +142,7 @@ def _unknown_sources(root: str, plugin: str | None, pages: tuple[str, ...]) -> l
     keys = contract.instances(root)
     if not keys:
         return []
-    prefixes = {*sourcelib.manual_keys(root),
+    prefixes = {*validation.manual_keys(root),
                 *(contract.field(c, "cite_prefix") for _, _, c in sourcelib.contracts_of(root, plugin, keys))}
     cited = {p: contract.list_(f"{root}/wiki/{p}", "sources") for p in pages}
     return list(lint_model.unknown_sources(cited, prefixes))

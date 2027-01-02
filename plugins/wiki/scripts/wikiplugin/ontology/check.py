@@ -55,6 +55,7 @@ from wikiplugin.ontology.check_view import (
 from wikiplugin.ontology.history import LOG, history
 from wikiplugin.ontology.ontology import FILE, STATUS_FIELD, Ontology, OntologyError
 from wikiplugin.shared import pagefacts, pagelib, sourcelib
+from wikiplugin.shared import questions as shared_questions
 from wikiplugin.shared.sourcelib import Die
 from wikiplugin.shared.wikitext import links_of
 
@@ -115,7 +116,7 @@ def read_texts(root: str) -> dict[str, str]:
 
 def _waiting(root: str) -> frozenset[str]:
     """The ids of the open questions that excuse a missing value."""
-    questions, _ = sourcelib.read_questions(root) or ([], False)
+    questions, _ = shared_questions.read_questions(root) or ([], False)
     return frozenset(q.id for q in questions if q.valid and q.kind in WAITING)
 
 
@@ -133,7 +134,7 @@ def _page(path: str, text: str, waiting: frozenset[str]) -> Page:
     has_frontmatter, facts, sources = pagefacts.facts(text)
     untyped = _untyped(text, has_frontmatter, type_name)
     lacks = tuple(k for k in pagefacts.missing_fields(facts, sources) if k != "type") if has_frontmatter else ()
-    marked = dict.fromkeys(m.group(1) for m in sourcelib.MARKER.finditer(text))
+    marked = dict.fromkeys(m.group(1) for m in shared_questions.MARKER.finditer(text))
     return Page(path, raw, pagelib.props(text), type_name, untyped, untyped != _UNCLOSED and not facts["type"], lacks,
                 tuple(q for q in marked if q in waiting))
 

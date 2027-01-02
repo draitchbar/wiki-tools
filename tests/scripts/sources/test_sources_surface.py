@@ -11,7 +11,7 @@ depends on the machine (their states are test_readers.py's)."""
 
 import pytest
 import wiki as wiki_py
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import validation, wiki_settings
 from wikiplugin.sources import install_source, sources
 
 from conftest import GMAIL_READER, PLUGIN_BASH, call_main, cloud_on, git, posix, write
@@ -22,7 +22,7 @@ JIRA = ("search: mcp:example_srv/search_issues", "read issue: mcp:example_srv/ge
         "list comments: mcp:example_srv/list_comments")
 NONE_HERE = "no reader in this session (%s): none of its reader items can be used here"
 BOX_OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
-SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
+SECTIONS = "".join("## %s\nnot supported\n" % s for s in validation.SECTIONS)
 NEVER = "PowerShell(example-never-on-path *)"
 
 

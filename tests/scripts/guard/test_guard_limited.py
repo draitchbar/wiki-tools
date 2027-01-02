@@ -1,5 +1,5 @@
 """A contract's limited_tools (docs/adr.md, 33): contract.limited_entry
-and limited_pairs, their validation (sourcelib) and the guard's refusal
+and limited_pairs, their validation (validation.py) and the guard's refusal
 (guard.reader_tools, Sources.limited).
 
 The wiki is a copy of tests/guard-wiki plus a made-up local type, depot,
@@ -10,7 +10,7 @@ repository its instance names, access read. Every case runs in-process
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import sourcelib, validation
 
 from conftest import PLUGIN_P, TESTS, copytree, posix, write
 from test_guard_denies import bash, check_case, decide, mcp
@@ -144,7 +144,7 @@ def test_bad_parameter(repo, reason, tmp_path, guard_run):
     assert "instances/shelf.md' can't be used: limited_tools needs the parameter 'repo' " in got
     assert reason in got, got
     check_case(guard_run, bash("ls"), w, "broken_sources")
-    assert sourcelib.quietly(sourcelib.validate_instance, posix(w), "shelf", PLUGIN_P)[0] is False
+    assert sourcelib.quietly(validation.validate_instance, posix(w), "shelf", PLUGIN_P)[0] is False
 
 
 BAD_ITEMS = [
@@ -192,7 +192,7 @@ def test_malformed_item(item, tmp_path, guard_run):
     check_case(guard_run, call, w, "reader_tools")
     got = decide(call, str(w))[1]
     assert "types/depot/SOURCE.md' can't be used: limited_tools item '%s' must be " % item in got, got
-    msgs = sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE))
+    msgs = sourcelib.quietly(validation.validate_contract, posix(w / TYPE))
     assert msgs[0] is False and any("limited_tools item '%s' must be " % item in m for m in msgs[1])
 
 
@@ -200,14 +200,14 @@ def test_validation(tmp_path):
     """A good contract and instance are valid; a parameter the contract
     doesn't have, and an instance value that doesn't split, are reported."""
     w = _wiki(tmp_path, instances=(("shelf", "acme/notes"), ("attic", "acme")))
-    assert sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE)) == (True, [])
-    assert sourcelib.quietly(sourcelib.validate_instance, posix(w), "shelf", PLUGIN_P) == (True, [])
-    ok, msgs = sourcelib.quietly(sourcelib.validate_instance, posix(w), "attic", PLUGIN_P)
+    assert sourcelib.quietly(validation.validate_contract, posix(w / TYPE)) == (True, [])
+    assert sourcelib.quietly(validation.validate_instance, posix(w), "shelf", PLUGIN_P) == (True, [])
+    ok, msgs = sourcelib.quietly(validation.validate_instance, posix(w), "attic", PLUGIN_P)
     assert not ok and msgs[-1].endswith(
         "attic.md: limited_tools needs the parameter 'repo' as <owner>/<repo>, with one '/': 'acme' isn't")
     contract._cache.clear()
     write(w / TYPE, CONTRACT % ("  - %s owner={site}\n" % TOOL))
-    ok, msgs = sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE))
+    ok, msgs = sourcelib.quietly(validation.validate_contract, posix(w / TYPE))
     assert not ok and msgs[-1].endswith("limited_tools names '{site}', which isn't a parameter of the contract")
 
 
@@ -218,7 +218,7 @@ def test_parameter_as_one_item_list(tmp_path, guard_run):
     check_case(guard_run, attach(owner="acme", repo="notes", access="read"), w, "allow")
     check_case(guard_run, attach(owner="acme", repo="other", access="read"), w, "reader_tools")
     check_case(guard_run, bash("ls"), w, "allow")
-    assert sourcelib.quietly(sourcelib.validate_instance, posix(w), "shelf", PLUGIN_P) == (True, [])
+    assert sourcelib.quietly(validation.validate_instance, posix(w), "shelf", PLUGIN_P) == (True, [])
 
 
 @pytest.mark.parametrize("item,want", [(ITEM, "allow"), (TOOL + " owner/repo", "reader_tools")],
@@ -233,7 +233,7 @@ def test_item_on_the_key_line(item, want, tmp_path, guard_run):
     assert contract.limited_items(posix(w / TYPE)) == [item, TOOL + " owner/repo={repo} access=push"]
     check_case(guard_run, attach(owner="acme", repo="notes", access="read"), w, want)
     check_case(guard_run, attach(owner="acme", repo="other", access="read"), w, "reader_tools")
-    ok, msgs = sourcelib.quietly(sourcelib.validate_contract, posix(w / TYPE))
+    ok, msgs = sourcelib.quietly(validation.validate_contract, posix(w / TYPE))
     assert ok == (want == "allow") and (ok or "limited_tools item '%s' must be " % item in msgs[-1])
     if ok:
         check_case(guard_run, attach(owner="acme", repo="notes", access="push"), w, "allow")

@@ -12,7 +12,7 @@ import sys
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import pagelib, sourcelib
+from wikiplugin.shared import pagelib, questions
 from wikiplugin.sources import sync_status
 
 from conftest import TESTS, copy_scripts, git, posix, reset_modules, write
@@ -20,7 +20,7 @@ from conftest import TESTS, copy_scripts, git, posix, reset_modules, write
 ENV = {"CLAUDE_PROJECT_DIR": ""}
 SOURCELIB = "wikiplugin/shared/sourcelib.py"
 SS_FILES = ("wiki.py", "wikiplugin/sources/sync_status.py", SOURCELIB, "wikiplugin/guard/contract.py",
-            "wikiplugin/shared/wiki_settings.py")  # sourcelib imports wiki_settings
+            *(f"wikiplugin/shared/{name}.py" for name in ("connectors", "questions", "validation", "wiki_settings")))
 
 
 def text(r):
@@ -237,7 +237,7 @@ def test_raw_never(ss_raw):
 # --- open questions (open-questions.md) ------------------------------------
 
 def _questions(text):
-    return sync_status.questions_line(sourcelib.open_questions(text)[0], datetime.date.today())
+    return sync_status.questions_line(questions.open_questions(text)[0], datetime.date.today())
 
 
 @pytest.mark.checks("sync-status/questions-none")
