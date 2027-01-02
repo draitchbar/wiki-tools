@@ -24,7 +24,10 @@ PERMISSION_KEYS = ("allow", "deny", "ask", "defaultMode", "additionalDirectories
                    "disableBypassPermissionsMode")
 # A list under one of these keys, at any depth, holds permission rules.
 RULE_KEYS = ("allow", "deny", "ask")
-_LITERAL = re.compile(r"true|false|null|-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
+_LITERAL = re.compile(r"true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?")
+# The surrogates surrogateescape can't encode. U+DC80-DCFF are the file's own
+# bytes that aren't UTF-8.
+_UNPRINTABLE = re.compile("[\ud800-\udc7f\udd00-\udfff]")
 
 
 def settings_key_typos(text: str) -> list[tuple[str, str]]:
@@ -79,8 +82,8 @@ class _RulesParser:
             self._pos += 1
 
     def _fail(self, message: str) -> bool:
-        # An error at a line break names the line after it.
-        line = self._text.count("\n", 0, self._pos + 1) + 1
+        # A final line break starts no line: the end of the file is on the last one.
+        line = self._text.count("\n", 0, min(self._pos, len(self._text) - 1)) + 1
         self.error = f"{message} (line {line})"
         return False
 
@@ -143,26 +146,25 @@ class _RulesParser:
         return True
 
     def _string(self) -> str | None:
-        r"""A string's text; an escape other than \\, \" and \/ stays as written."""
-        self._pos += 1
-        read: list[str] = []
-        while (c := self._char()) not in ("", "\n"):
-            self._pos += 1
+        """A string's text, decoded; a lone surrogate's escape stays as written."""
+        try:
+            value, self._pos = json.JSONDecoder().raw_decode(self._text, self._pos)
+        except json.JSONDecodeError as e:
+            self._pos = e.pos
+            c = self._char()
             if c == '"':
-                return "".join(read)
-            if c == "\\":
-                escaped = self._char()
-                self._pos += 1
-                c = escaped if escaped in ("\\", '"', "/") else c + escaped
-            read.append(c)
-        self._fail("line break inside a string" if c else "unterminated string")
-        return None
+                self._fail("unterminated string")
+            elif c in ("\r", "\n"):
+                self._fail("line break inside a string")
+            else:
+                self._fail("control character inside a string" if c < " " else "invalid escape in a string")
+            return None
+        return _UNPRINTABLE.sub(lambda m: f"\\u{ord(m[0]):04x}", str(value))
 
 
 def settings_rules(text: str) -> tuple[list[str], str | None]:
     """(rules, None), each rule as "<key>\\t<rule>" in the file's order, or
-    ([], the first error with its line). Some of what json refuses passes: a
-    number's leading zero, any escape, a control character (but a line break) in
-    a string."""
-    parser = _RulesParser(text if text.endswith("\n") or not text else text + "\n")
+    ([], the first error with its line). What JSON refuses is an error, NaN
+    and Infinity included."""
+    parser = _RulesParser(text)
     return (parser.rules, None) if parser.read() else ([], parser.error)
