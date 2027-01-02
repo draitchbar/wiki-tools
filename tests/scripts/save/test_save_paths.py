@@ -4,6 +4,7 @@ The setup is in save_wiki.py."""
 
 import itertools
 import os
+import re
 import shlex
 
 import pytest
@@ -369,7 +370,11 @@ LOOK = [(".claude/sources/instances/k.md", ".claude"), (".claude/settings.json",
         (".Claude/Settings.json", ".Claude"), (".mcp.json", "."), ("wiki/.mcp.json", "wiki"),
         (".github/hooks/x.json", ".github"), (".github/copilot/x.md", ".github"),
         (".github/skills/a/SKILL.md", ".github"), (".github/agents/a.md", ".github"),
-        (".github/mcp.json", ".github"), (".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+        (".github/mcp.json", ".github"), (".github/workflows/ci.yml", ".github"),
+        (".github/extensions/x.js", ".github"), (".copilot/config.json", ".copilot"),
+        (".mcp.json.example", "."), ("notes/old.mcp.json", "notes"), ("notes/x.git/hooks/y", "notes/x.git"),
+        ("old.mcp.json/.claude/x.md", "."), ("plugins/wiki/hooks/x.json", "plugins/wiki"),
+        (".github", ".github"), (".copilot-notes/x.md", ".copilot-notes/x.md"),
         ("CLAUDE.md", "CLAUDE.md"), (".gitattributes", ".gitattributes"), ("wiki/page.md", "wiki/page.md")]
 
 
@@ -388,24 +393,58 @@ def test_look_line_dedup():
         "look: git diff abc1234 def5678 -- .claude CLAUDE.md 'wiki/a b.md'")
 
 
+def look_verdict(wiki, guard_run):
+    """verdict(line): the guard's decision on a look: line's command, in wiki."""
+    def verdict(line):
+        assert line.startswith("look: ")
+        data = gbash(line[len("look: "):]).replace("/home/u/wikis/mywiki", wiki)
+        return guard_verdict(guard_run(data, wiki))[0]
+    return verdict
+
+
 @pytest.mark.checks("save/look-line-passes-guard")
 @pytest.mark.parametrize("path,folder", [pytest.param(p, f, id="save/look-line-guard-" + str(i))
                                          for i, (p, f) in enumerate(LOOK)])
 def test_look_line_guard(path, folder, gw_read, guard_run):  # noqa: F811
     """The look: line save prints passes the guard as printed; where it
-    names a folder in place of the path, the guard refuses the path (so
-    the folder form is never needless), but under .claude/: every path
-    there names .claude, the simpler rule (.claude/commands passes)."""
-    wiki = posix(gw_read(True))
-
-    def verdict(line):
-        assert line.startswith("look: ")
-        data = gbash(line[len("look: "):]).replace("/home/u/wikis/mywiki", wiki)
-        return guard_verdict(guard_run(data, wiki))[0]
+    names a folder in place of the path, the guard refuses the path, but
+    for two: any path under .claude/ or .github/ names that folder, the
+    simpler rule."""
+    verdict = look_verdict(posix(gw_read(True)), guard_run)
     line = save.look_line("abc1234", "def5678", sorted(["CLAUDE.md", path], key=save._key))
     assert verdict(line) == "allow", line
-    if folder != path and not path.startswith(".claude/commands/"):
+    if folder != path and not path.startswith((".claude/commands/", ".github/workflows/")):
         assert verdict("look: git diff abc1234 def5678 -- %s" % path) == "deny", path
+
+
+def spelled(pattern):
+    """Every text a pattern of literals and (?:a|b) groups matches."""
+    group = re.search(r"\(\?:([^()]*)\)", pattern)
+    if not group:
+        return {re.sub(r"\\(.)", r"\1", pattern)}
+    return {text for choice in group[1].split("|")
+            for text in spelled(pattern[:group.start()] + choice + pattern[group.end():])}
+
+
+def guard_protected():
+    """Every protected path of the guard that a commit can hold: not its
+    absolute, ~ and $COPILOT_HOME spellings."""
+    call = hookjson.parse(gbash("true").encode())
+    segments = spelled(guard._SEGMENTS.pattern.removesuffix(guard._NAME_END))
+    return sorted(p for p in {*guard.Context(call).protected_paths, *segments, guard._SKILLS}
+                  if p[0] not in "/~$" and ":" not in p)
+
+
+@pytest.mark.checks("save/look-line-covers-guard")
+def test_look_line_covers_guard(gw_read, guard_run):  # noqa: F811
+    """look_folder's short rule covers every path the guard protects, read
+    from the guard's own lists, also below a folder and inside a longer name."""
+    verdict = look_verdict(posix(gw_read(True)), guard_run)
+    protected = guard_protected()
+    assert {".mcp.json", ".claude/plugins", ".github/mcp.json", ".copilot/mcp-config.json"} <= set(protected)
+    paths = [before + p for p in protected for before in ("", "notes/", "notes/old")]
+    assert [p for p in paths if verdict("look: git diff abc1234 def5678 -- %s" % p) != "deny"] == []
+    assert [p for p in paths if verdict(save.look_line("abc1234", "def5678", [p])) != "allow"] == []
 
 
 def _between(r):

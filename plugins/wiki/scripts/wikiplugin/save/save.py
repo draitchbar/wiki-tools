@@ -806,24 +806,22 @@ def call_arg_ok(p: str) -> bool:  # noqa: PLR0911  # docs/adr.md, 22
     return True
 
 
-# The look: line's folders: the guard refuses a command naming a path
-# under .claude/settings, sources, skills, agents or plugins, a .mcp.json or
-# .github/hooks and the like (docs/dev/guard-internals.md), not the bare folder. A
-# simpler rule than the guard's, not imported from it; a test runs the guard.
-_LOOK_GITHUB = {"hooks", "copilot", "skills", "agents", "mcp.json"}
+# Folders holding every path the guard refuses in a command (docs/dev/guard-internals.md);
+# it allows the bare folder. A simpler rule than the guard's; a test holds them together.
+_LOOK_FOLDERS = (".claude", ".github", ".copilot", ".git", "plugins/wiki")
 
 
 def look_folder(path: str) -> str:
-    """A path under .claude/ or a protected one under .github/ as that
-    folder (a/.claude/x: a/.claude), a .mcp.json as its folder (. at the
-    root), any other path as it is."""
+    """A path under one of _LOOK_FOLDERS as that folder (a/.claude/x:
+    a/.claude), a name holding .mcp.json as its folder (. at the root), any
+    other path as it is. The guard finds names inside longer ones too (x.git/hooks)."""
     parts = path.split("/")
-    low = [c.lower() for c in parts]
-    for i, c in enumerate(low[:-1]):
-        if c == ".claude" or (c == ".github" and low[i + 1] in _LOOK_GITHUB):
-            return "/".join(parts[:i + 1])
-    if low[-1] == ".mcp.json":
-        return "/".join(parts[:-1]) or "."
+    for i, name in enumerate(parts):
+        if ".mcp.json" in name.lower():
+            return "/".join(parts[:i]) or "."
+        folder = "/".join(parts[:i + 1])
+        if folder != path and folder.lower().endswith(_LOOK_FOLDERS):
+            return folder
     return path
 
 
