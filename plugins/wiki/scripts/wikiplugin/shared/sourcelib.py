@@ -28,10 +28,6 @@ from wikiplugin.guard import contract
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
-    from typing import TypeVar, TypeVarTuple
-
-    T = TypeVar("T")
-    Ts = TypeVarTuple("Ts")
 
 _IFS = re.compile(r"[ \t\n]+")
 _NAME_CUT = re.compile(r"[\s(:]")
@@ -76,29 +72,11 @@ def out(s: str) -> None:
     sys.stdout.buffer.write(_b(s))
 
 
-_sink: list[str] | None = None  # a list while quietly() runs: err() collects instead of writing
-
-
 def err(s: str) -> None:
-    if _sink is not None:
-        _sink.append(s)
-        return
     sys.stdout.flush()
     sys.stdout.buffer.flush()
     sys.stderr.buffer.write(_b(s))
     sys.stderr.buffer.flush()
-
-
-def quietly(fn: Callable[[*Ts], T], *args: *Ts) -> tuple[T, list[str]]:
-    """fn(*args) with its err() lines collected: (result, lines). The bash
-    callers' `2>/dev/null` and `errs=$(... 2>&1)`."""
-    global _sink  # noqa: PLW0603  # err's one redirect, restored below
-    lines: list[str] = []
-    saved, _sink = _sink, lines
-    try:
-        return fn(*args), lines
-    finally:
-        _sink = saved
 
 
 def words(items: Iterable[str]) -> list[str]:

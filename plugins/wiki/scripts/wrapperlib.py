@@ -274,8 +274,7 @@ def instance(key: str, type_: str) -> Instance:
         raise Refused("no instance '%s' (%s)." % (key, file))
     if contract.field(file, "type") != type_:
         raise Refused("instance '%s' is not a %s instance." % (key, type_))
-    ok, _ = sourcelib.quietly(validation.validate_instance, root, key, None)
-    if not ok:
+    if validation.instance_errors(root, key, None):
         raise Refused("instance file %s doesn't validate; run /wiki:init to check it." % file)
     return Instance(root, key, file)
 

@@ -803,7 +803,6 @@ def reset_modules():
     contract._cache.clear()
     sourcelib._shown.clear()
     connectors._pairs.clear()
-    sourcelib._sink = None
     wiki_settings._cloud.clear()
 
 

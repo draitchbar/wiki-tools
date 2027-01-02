@@ -15,7 +15,6 @@ import shutil
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
@@ -107,12 +106,11 @@ def test_contract_text_reads():
     assert "`mcp__plugin_<plugin>_<server>__<tool>`, with plugin and server `proton`" in bind
 
 
-def test_contract_validates(capsys):
+def test_contract_validates():
     """The contract with its probe validates; the probe is status, then
     changed since (required); the cache rule is still recommended."""
     assert reader_checks.contract_errors(PROTON) == []
-    assert reader_checks.validate_contract(PROTON)
-    assert capsys.readouterr().err == ""
+    assert reader_checks.all_contract_errors(PROTON) == []
     assert readers.probe_ops(PROTON) == ["status", "changed since"]
     assert re.search(r"^cite_prefix: Proton\nprobe: status, changed since\noperations:$", TEXT, re.M)
     assert "recommended_tools:\n  - %s (download)\n" % CACHE_RULE in TEXT
@@ -124,7 +122,7 @@ def test_binding_validates(tmp_path):
     w = wiki_of(tmp_path, instance())
     contract._cache.clear()
     assert reader_checks.instance_errors(w, "proton", posix(PLUGIN)) == []
-    assert sourcelib.quietly(reader_checks.validate_instance, w, "proton", posix(PLUGIN)) == (True, [])
+    assert reader_checks.all_instance_errors(w, "proton", posix(PLUGIN)) == []
     assert len(reader_items()) == 2 * len(OPS)
 
 

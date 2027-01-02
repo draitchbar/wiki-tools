@@ -36,14 +36,6 @@ from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die, git, read_text
 from wikiplugin.sources import permissions, reader_checks, readers, settings_json, sources
 
-# Names for the annotations only (never evaluated): nothing to import at run time.
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from typing import TypeVarTuple
-
-    Ts = TypeVarTuple("Ts")
-
 SETTINGS = ".claude/settings.json"
 SETUP_FILES = ("CLAUDE.md", "ontology.md", ".gitignore", "raw/sync-log.md", "wiki/index.md", "wiki/log.md", "templates")
 # Prints "<version> <path>" as UTF-8 on any Python 3.
@@ -178,10 +170,9 @@ def save_config(root: str, tracked: Tracked, attributes: str) -> list[Finding]:
             wiki_check_model.committed(config, tracked, "; saving reads only the committed config")])]
 
 
-def _errors(root: str, validate: Callable[[*Ts], bool], *args: *Ts) -> str | None:
-    """What validate writes to stderr, on one line and without the wiki's folder; None for a pass."""
-    ok, lines = sourcelib.quietly(validate, *args)
-    return None if ok else "\n".join(lines).rstrip("\n").replace(root + "/", "").replace("\n", ";")
+def _joined(root: str, lines: list[str]) -> str | None:
+    """Validation's errors on one line; None for none."""
+    return ";".join(validation.relative(lines, root)) or None
 
 
 def instance_sources(s: Setup, instances: list[str]) -> list[Finding]:
@@ -195,7 +186,7 @@ def instance_sources(s: Setup, instances: list[str]) -> list[Finding]:
 
 def _instance(s: Setup, key: str, platform: str, *, off: bool) -> list[Finding]:
     path = f".claude/sources/instances/{key}.md"
-    errors = _errors(s.root, reader_checks.validate_instance, s.root, key, s.plugin)
+    errors = _joined(s.root, reader_checks.all_instance_errors(s.root, key, s.plugin))
     return [
         *(wiki_check_model.source(_source(s, key, f"{s.root}/{path}", off=off), platform) if errors is None else [
             wiki_check_model.invalid_source(key, path, errors, pair_table=connectors.TABLE_ERR in errors)]),
@@ -228,7 +219,7 @@ def local_types(s: Setup) -> list[Finding]:
 
 def _local_type(s: Setup, folder: str, name: str) -> list[Finding]:
     c = folder + "/SOURCE.md"
-    valid = wiki_check_model.local_type(name, _errors(s.root, reader_checks.validate_contract, c))
+    valid = wiki_check_model.local_type(name, _joined(s.root, reader_checks.all_contract_errors(c)))
     read_tools = contract.list_(c, "read_tools")
 
     def bash_lines(file: str) -> list[str]:

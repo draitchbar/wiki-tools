@@ -23,14 +23,24 @@ from wikiplugin.shared import connectors, sourcelib, validation
 from wikiplugin.sources import permissions, settings_json
 
 
-def _main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
+def _validated(op: str, args: list[str], plugin: str) -> list[str] | None:
+    """The errors a validate command finds; None for any other command."""
+    if op == "validate-contract" and len(args) == 1:
+        return validation.contract_errors(sourcelib.native(args[0]))
+    if op == "validate-instance" and len(args) == 2:
+        return validation.instance_errors(sourcelib.native(args[0]), args[1], plugin)
+    return None
+
+
+def _main(argv: list[str]) -> int:
     given, argv = contract.plugin_arg(argv)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     plugin = sourcelib.native(contract.PLUGIN if given is None else given)
-    if op == "validate-contract" and len(args) == 1:
-        return 0 if validation.validate_contract(sourcelib.native(args[0])) else 1
-    if op == "validate-instance" and len(args) == 2:
-        return 0 if validation.validate_instance(sourcelib.native(args[0]), args[1], plugin) else 1
+    errs = _validated(op, args, plugin)
+    if errs is not None:
+        for ln in errs:
+            sourcelib.err(ln)
+        return 1 if errs else 0
     if op == "needed-rules" and len(args) == 1:
         for ln in permissions.needed_rules(sourcelib.native(args[0]), plugin):
             sourcelib.out(ln)

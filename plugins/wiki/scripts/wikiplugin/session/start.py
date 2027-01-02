@@ -227,7 +227,7 @@ def invalid() -> str:
     try:
         root = sync_status.project_root(os.environ.get("CLAUDE_PROJECT_DIR") or "", os.getcwd())
         keys = sourcelib.words(contract.instances(root)) if root else []
-        bad = [k for k in keys if not sourcelib.quietly(reader_checks.validate_instance, root, k, contract.PLUGIN)[0]]
+        bad = [k for k in keys if reader_checks.all_instance_errors(root, k, contract.PLUGIN)]
     except Exception as e:  # noqa: BLE001  # a hook: say it, but never fail the session start
         return "Source instance check: internal error: %s: %s\n" % (type(e).__name__, e)
     if not bad:

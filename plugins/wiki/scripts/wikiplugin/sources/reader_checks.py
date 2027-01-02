@@ -7,11 +7,11 @@ Imports go one way: it imports readers, shared/'s modules and contract, and
 none of them (nor the guard) imports it. No command line.
 
 - A contract's `probe:`, `cursor_groups:` and `snapshot:` (`contract_errors`,
-  `validate_contract`).
+  `all_contract_errors`).
 - An instance's contract's probe and groups, mcp: items (and denied MCP
   tools) whose Copilot names collide and a tool bound with and without
   @copilot, across the wiki, and its `copilot_names` marker
-  (`instance_errors`, `wiki_errors`, `marker_errors`, `validate_instance`).
+  (`instance_errors`, `wiki_errors`, `marker_errors`, `all_instance_errors`).
 - At install: new items naming a GitHub server (`install_errors`) and items
   that need a newer wiki plugin (`newer_items`).
 """
@@ -94,16 +94,11 @@ def contract_errors(c: str) -> list[str]:
     return res
 
 
-def validate_contract(c: str) -> bool:
-    """validation.validate_contract, plus contract_errors: one error per line
-    on stderr; True if valid."""
-    ok = validation.validate_contract(c)
-    if not contract.has_fm(c):
-        return ok
-    errs = contract_errors(c)
-    for m in errs:
-        sourcelib.err("%s: %s" % (c, m))
-    return ok and not errs
+def all_contract_errors(c: str) -> list[str]:
+    """validation.contract_errors, then contract_errors, as `<file>: <message>`
+    lines; none: valid."""
+    return validation.contract_errors(c) + (
+        ["%s: %s" % (c, m) for m in contract_errors(c)] if contract.has_fm(c) else [])
 
 
 def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
@@ -211,14 +206,9 @@ def marker_errors(f: str) -> list[str]:
             for s in (v.split(",") if v else []) if s not in named]
 
 
-def validate_instance(root: str, k: str, plugin: str | None) -> bool:
-    """validation.validate_instance plus instance_errors, one per line on
-    stderr; True if valid (a drop-in for it)."""
-    ok = validation.validate_instance(root, k, plugin)
-    errs = instance_errors(root, k, plugin)
-    for m in errs:
-        sourcelib.err(m)
-    return ok and not errs
+def all_instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
+    """validation.instance_errors, then instance_errors; none: valid."""
+    return validation.instance_errors(root, k, plugin) + instance_errors(root, k, plugin)
 
 
 def install_errors(new_f: str, cur_f: str | None) -> list[str]:

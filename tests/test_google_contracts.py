@@ -15,7 +15,6 @@ from typing import NamedTuple
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import (
@@ -173,11 +172,10 @@ def copilot_names(svc):
 
 
 @each
-def test_contract_validates(svc, capsys):
+def test_contract_validates(svc):
     """The contract is valid with its probe, and the known readers do every operation but the unbound ones."""
     assert reader_checks.contract_errors(svc.path) == []
-    assert reader_checks.validate_contract(svc.path)
-    assert capsys.readouterr().err == ""
+    assert reader_checks.all_contract_errors(svc.path) == []
     assert readers.probe_ops(svc.path) == [svc.probe]
     levels = dict(filter(None, map(contract.operation, contract.list_(svc.path, "operations"))))
     assert set(google_tools(svc)) == set(levels) - svc.unbound
@@ -207,7 +205,7 @@ def test_tools_match_fixture(svc):
 def test_drafted_instances_validate(svc, draft, tmp_path):
     w = wiki_of(tmp_path, draft(svc))
     assert reader_checks.instance_errors(w, "g", posix(PLUGIN)) == []
-    assert sourcelib.quietly(reader_checks.validate_instance, w, "g", posix(PLUGIN)) == (True, [])
+    assert reader_checks.all_instance_errors(w, "g", posix(PLUGIN)) == []
 
 
 @each
@@ -298,7 +296,7 @@ def test_connector_only_instance(svc, tmp_path, cli):
     text = instance(svc, connector_items(svc)).split("\n### mcp:")[0] + "\n"
     assert svc.server not in text
     w = wiki_of(tmp_path, text)
-    assert sourcelib.quietly(reader_checks.validate_instance, w, "g", posix(PLUGIN)) == (True, [])
+    assert reader_checks.all_instance_errors(w, "g", posix(PLUGIN)) == []
     sel = found(svc, w, LOCAL, con_names(svc).values())
     assert sel.out is None and dict(sel.picked) == con_names(svc)
     assert sel.probe == (svc.probe, con_names(svc)[svc.probe])

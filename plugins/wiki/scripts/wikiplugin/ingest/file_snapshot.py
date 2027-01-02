@@ -116,8 +116,7 @@ def snapshot_dir(root: str, key: str) -> str:
         raise Die("instance '%s': %s" % (key, e)) from None
     if contract.field(tc, "access") != "tools":
         raise Die("instance '%s' is not of a tool-neutral type (access: tools)." % key)
-    ok, _ = sourcelib.quietly(reader_checks.validate_instance, root, key, contract.PLUGIN)
-    if not ok:
+    if reader_checks.all_instance_errors(root, key, contract.PLUGIN):
         raise Die("instance file %s doesn't validate; run /wiki:init to check it." % inst)
     return sourcelib.cache_dir(root, key)
 

@@ -55,18 +55,18 @@ def instance(params):
             + "state:\n  - last_checked\n  - cursor\n---\n")
 
 
-def valid_instance(tmp_path, params):
+def instance_errors(tmp_path, params):
     git(tmp_path, "init", "-q", "w")
     write(tmp_path / "w" / ".claude/sources/instances/widgets.md", instance(params))
     contract._cache.clear()
-    return validation.validate_instance(posix(tmp_path / "w"), "widgets", posix(PLUGIN))
+    return validation.instance_errors(posix(tmp_path / "w"), "widgets", posix(PLUGIN))
 
 
 # --- the contract --------------------------------------------------------------------
 
 @pytest.mark.checks("github-prs/contract-valid")
 def test_contract_validates():
-    assert validation.validate_contract(SOURCE)
+    assert validation.contract_errors(SOURCE) == []
     assert [contract.field(SOURCE, k) for k in ("access", "mode", "cite_prefix")] == ["script", "ingest", "GitHub PR"]
 
 
@@ -80,19 +80,19 @@ def test_parameters_and_state():
 
 @pytest.mark.checks("github-prs/contract-instance")
 def test_instance_validates(tmp_path):
-    assert valid_instance(tmp_path, INSTANCE)
+    assert instance_errors(tmp_path, INSTANCE) == []
 
 
 @pytest.mark.checks("github-prs/contract-old-hold-out")
 def test_an_instance_with_the_old_hold_out_line_validates(tmp_path):
     """A line the contract no longer names; the wrapper refuses a date."""
-    assert valid_instance(tmp_path, {**INSTANCE, "merged_before": "none"})
+    assert instance_errors(tmp_path, {**INSTANCE, "merged_before": "none"}) == []
 
 
 @pytest.mark.parametrize("missing", [check("needs-" + n, n) for n in INSTANCE])
-def test_a_required_parameter_missing(tmp_path, capfd, missing):
-    assert not valid_instance(tmp_path, {k: v for k, v in INSTANCE.items() if k != missing})
-    assert f"required parameter '{missing}' is empty" in capfd.readouterr().err
+def test_a_required_parameter_missing(tmp_path, missing):
+    assert f"required parameter '{missing}' is empty" in "\n".join(
+        instance_errors(tmp_path, {k: v for k, v in INSTANCE.items() if k != missing}))
 
 
 @pytest.mark.checks("github-prs/contract-tools")
