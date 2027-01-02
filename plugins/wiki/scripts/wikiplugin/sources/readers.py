@@ -215,7 +215,7 @@ def _why(c: str, sess: Session, items: list[Item], usable: set[str],
             why = ("the cursor group '%s' is out ('%s' has no usable reader item) and holds every usable "
                    "operation" % (held[0].name, held[0].op))
         return "%s (%s): %s" % (NO_READER, sess.name, why)
-    for o, lvl in filter(None, map(contract.operation, contract.list_(c, "operations"))):
+    for o, lvl in contract.operation_levels(c):
         if lvl != "required" or o not in {v.entry[0] for v in items}:
             continue
         if o not in usable:
@@ -307,7 +307,7 @@ def select(root: str, plugin: str | None, f: str, c: str, sess: Session,  # noqa
         if miss:
             groups.append(GroupOut(g, miss[0], fld, ops))
     dropped = {o for g in groups for o in g.ops}
-    levels = list(filter(None, map(contract.operation, contract.list_(c, "operations"))))
+    levels = contract.operation_levels(c)
     picked = [(o, chosen[o]) for o, _ in levels if o in chosen and o not in dropped]
     if not chosen:
         return Selection([], groups, None, head + "none of its reader items is in this session's tool list")

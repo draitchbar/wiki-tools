@@ -206,7 +206,7 @@ Each passes in throwaway wikis before its stage is accepted.
 - **B learns (`writes: learn`).** B merges and commits. A then cites the new commit, marked `(unpushed)` until the user pushes B. Needs a writer lock, a clean-tree rule, and care that parallel actions don't pin different commits.
 - **Follow-ups by resume or session messaging.** A keeps a B agent alive for a follow-up by `SendMessage`; the result file stays the record, since messages have no delivery or ordering guarantee and a held message expires. Replies reach the main session only.
 - **Always-on B.** A small non-AI dispatcher (a `systemd` user service; Task Scheduler on Windows) takes requests and starts one fresh agent each, using no tokens while idle. Preferred over a live session, whose context carries from one request to the next.
-- **Cloud.** A cloud session can't start a nested `claude`, starting with a second repository loses the wiki's settings, and a cloud session can't answer a message from another machine. The likely route is a routine on B's repository fired through the routines API, its answer read from the run log. Untested; connector names differ there and a run's commits aren't saved yet (`docs/plans/cloud-wikis.md`).
+- **Cloud.** A cloud session can't start a nested `claude`, starting with a second repository loses the wiki's settings, and a cloud session can't answer a message from another machine. The likely route is a routine on B's repository fired through the routines API, its answer read from the run log. Untested; connector names differ there and a run's commits are saved only with saving on (`plugins/wiki/cloud/SETUP.md`).
 
 ## Risks
 

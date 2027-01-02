@@ -3,17 +3,13 @@ rc=0
 -- out
 ## Mechanical checks: ew (2026-10-16)
 
-Pages: 13. Errors: 9. Warnings: 26. Info: 2.
+Pages: 13. Errors: 8. Warnings: 27. Info: 2.
 
 ### ERROR: missing frontmatter (3)
 
-- `bom.md`: no YAML frontmatter
 - `empty.md`: no YAML frontmatter
 - `top.md`: no YAML frontmatter
-
-### ERROR: missing required fields (1)
-
-- `unclosed.md`: missing sources created updated
+- `unclosed.md`: its frontmatter has no closing `---` line
 
 ### ERROR: broken links (5)
 
@@ -48,14 +44,15 @@ Pages: 13. Errors: 9. Warnings: 26. Info: 2.
 - `top.md`: not listed in index.md
 - `unclosed.md`: not listed in index.md
 
-### WARN: no sources (1)
+### WARN: no sources (3)
 
+- `bom.md`: `sources:` is empty; every claim is uncited
+- `stale.md`: `sources:` is empty; every claim is uncited
 - `sub/index.md`: `sources:` is empty; every claim is uncited
 
-### WARN: bad dates (5)
+### WARN: bad dates (4)
 
 - `dates.md`: `created: 2026-02-30` is not a YYYY-MM-DD date
-- `dates.md`: `updated: 2026-10-01 # comment` is not a YYYY-MM-DD date
 - `dates.md`: `status_as_of: 2027-01-01` is in the future
 - `dates.md`: `as_of: 2026-1-1` is not a YYYY-MM-DD date
 - `sub/index.md`: updated (2025-12-31) is before created (2026-01-01)
@@ -81,17 +78,13 @@ rc=0
 -- out
 ## Mechanical checks: ew (2026-10-16)
 
-Pages: 13. Errors: 12. Warnings: 26. Info: 2.
+Pages: 13. Errors: 11. Warnings: 27. Info: 2.
 
 ### ERROR: missing frontmatter (3)
 
-- `bom.md`: no YAML frontmatter
 - `empty.md`: no YAML frontmatter
 - `top.md`: no YAML frontmatter
-
-### ERROR: missing required fields (1)
-
-- `unclosed.md`: missing sources created updated
+- `unclosed.md`: its frontmatter has no closing `---` line
 
 ### ERROR: broken links (5)
 
@@ -132,14 +125,15 @@ Pages: 13. Errors: 12. Warnings: 26. Info: 2.
 - `top.md`: not listed in index.md
 - `unclosed.md`: not listed in index.md
 
-### WARN: no sources (1)
+### WARN: no sources (3)
 
+- `bom.md`: `sources:` is empty; every claim is uncited
+- `stale.md`: `sources:` is empty; every claim is uncited
 - `sub/index.md`: `sources:` is empty; every claim is uncited
 
-### WARN: bad dates (5)
+### WARN: bad dates (4)
 
 - `dates.md`: `created: 2026-02-30` is not a YYYY-MM-DD date
-- `dates.md`: `updated: 2026-10-01 # comment` is not a YYYY-MM-DD date
 - `dates.md`: `status_as_of: 2027-01-01` is in the future
 - `dates.md`: `as_of: 2026-1-1` is not a YYYY-MM-DD date
 - `sub/index.md`: updated (2025-12-31) is before created (2026-01-01)
@@ -170,18 +164,17 @@ rc=0
 -- out
 ## Mechanical checks: ew (2026-10-16)
 
-Pages: 15. Errors: 13. Warnings: 30. Info: 7.
+Pages: 15. Errors: 12. Warnings: 31. Info: 8.
 
 ### ERROR: missing frontmatter (3)
 
-- `bom.md`: no YAML frontmatter
 - `empty.md`: no YAML frontmatter
 - `top.md`: no YAML frontmatter
+- `unclosed.md`: its frontmatter has no closing `---` line
 
-### ERROR: missing required fields (2)
+### ERROR: missing required fields (1)
 
 - `cites2.md`: missing created updated
-- `unclosed.md`: missing sources created updated
 
 ### ERROR: broken links (5)
 
@@ -226,14 +219,15 @@ Pages: 15. Errors: 13. Warnings: 30. Info: 7.
 - `top.md`: not listed in index.md
 - `unclosed.md`: not listed in index.md
 
-### WARN: no sources (1)
+### WARN: no sources (3)
 
+- `bom.md`: `sources:` is empty; every claim is uncited
+- `stale.md`: `sources:` is empty; every claim is uncited
 - `sub/index.md`: `sources:` is empty; every claim is uncited
 
-### WARN: bad dates (5)
+### WARN: bad dates (4)
 
 - `dates.md`: `created: 2026-02-30` is not a YYYY-MM-DD date
-- `dates.md`: `updated: 2026-10-01 # comment` is not a YYYY-MM-DD date
 - `dates.md`: `status_as_of: 2027-01-01` is in the future
 - `dates.md`: `as_of: 2026-1-1` is not a YYYY-MM-DD date
 - `sub/index.md`: updated (2025-12-31) is before created (2026-01-01)
@@ -247,13 +241,14 @@ Pages: 15. Errors: 13. Warnings: 30. Info: 7.
 - `stale.md` (decision): no `status_as_of`
 - `sub/index.md` (decision): no `status_as_of`
 
-### INFO: citations with no matching source (5)
+### INFO: citations with no matching source (6)
 
 - `cites2.md`: source `Proton: c` matches no source of this wiki
 - `cites2.md`: source `''` matches no source of this wiki
 - `cites2.md`: source `local File: raw/b` matches no source of this wiki
 - `cites2.md`: source `RAW/x` matches no source of this wiki
-- `stale.md`: source `counted under sources` matches no source of this wiki
+- `dates.md`: source `a` matches no source of this wiki
+- `dates.md`: source `b` matches no source of this wiki
 
 ## Clusters for contradiction checks
 
@@ -311,7 +306,7 @@ Failures: 22.
 - FAIL `.claude/sources/types/a-local/other.sh` isn't committed. Fix: `git add -- .claude/sources/types/a-local && git commit` (you, not Claude)
 - FAIL local source type `zz-local` doesn't validate: .claude/sources/types/zz-local/SOURCE.md: missing 'title';.claude/sources/types/zz-local/SOURCE.md: missing 'access';.claude/sources/types/zz-local/SOURCE.md: missing 'cite_prefix';.claude/sources/types/zz-local/SOURCE.md: no platforms listed;.claude/sources/types/zz-local/SOURCE.md: state must include last_checked;.claude/sources/types/zz-local/SOURCE.md: missing section '## Check' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## List new' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## Fetch' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## Mark ingested' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## Cite' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## Resolve citation' (write "not supported" under it if it doesn't apply);.claude/sources/types/zz-local/SOURCE.md: missing section '## Caveats' (write "not supported" under it if it doesn't apply). Fix: correct `.claude/sources/types/zz-local/` (you, not Claude)
 - FAIL `.claude/sources/types/zz-local/SOURCE.md` isn't committed. Fix: `git add -- .claude/sources/types/zz-local && git commit` (you, not Claude)
-- FAIL lint finds 11 structural error(s). Fix: run /wiki:lint
+- FAIL lint finds 10 structural error(s). Fix: run /wiki:lint
 - INFO lint flags 2 past commit(s) that rewrote `wiki/log.md`; not a setup failure, restoring the lines won't clear it, the last ages out on @D@
 - FAIL uncommitted setup files: CLAUDE.md wiki/log.md .gitignore raw/sync-log.md "templates/with. Fix: review and commit them
 - PASS the source scripts find Python @V@

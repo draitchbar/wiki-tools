@@ -12,8 +12,8 @@ in-process.
 
 Checks (inspired by kfchou/wiki-skills' lint-mechanical.py, adapted to the
 schema in schema/wiki-layout.md):
-  ERROR  missing frontmatter, missing required fields, broken [[links]]
-         (not in log.md), removed or changed lines in log.md (uncommitted
+  ERROR  missing or unclosed frontmatter, missing required fields, broken
+         [[links]] (not in log.md), removed or changed lines in log.md (uncommitted
          or in the last 30 days of commits; a commit's error names the
          date it ages out of that window)
   WARN   orphan pages, pages missing from index.md, pages without sources,
@@ -137,15 +137,14 @@ def _questions(root: str, texts: Mapping[str, str]) -> lint_model.Questions:
                      if not shared_questions.MARKER.fullmatch(m.group())])
 
 
-def _unknown_sources(root: str, plugin: str | None, pages: tuple[str, ...]) -> list[Finding]:
+def _unknown_sources(root: str, plugin: str | None, wiki: lint_model.Wiki) -> list[Finding]:
     """The citations that match no source; none in a wiki without instances."""
     keys = contract.instances(root)
     if not keys:
         return []
     prefixes = {*validation.manual_keys(root),
                 *(contract.field(c, "cite_prefix") for _, _, c in sourcelib.contracts_of(root, plugin, keys))}
-    cited = {p: contract.list_(f"{root}/wiki/{p}", "sources") for p in pages}
-    return list(lint_model.unknown_sources(cited, prefixes))
+    return list(lint_model.unknown_sources(wiki, prefixes))
 
 
 def report(root: str, plugin: str | None, history: list[LogEdit] | None = None) -> tuple[str, int]:
@@ -163,7 +162,7 @@ def report(root: str, plugin: str | None, history: list[LogEdit] | None = None) 
     pages = tuple(p.path for p in wiki.pages)
     findings = [
         *(f for page in wiki.pages for f in lint_model.page_findings(page, age, with_status)),
-        *_unknown_sources(root, plugin, pages),
+        *_unknown_sources(root, plugin, wiki),
         *lint_model.broken_links(wiki),
         *lint_model.unlinked_pages(wiki),
         *lint_model.index_dates(wiki, age),

@@ -113,7 +113,7 @@ def instance_servers(f: str, c: str) -> tuple[bool, set[str]]:
     close). Items that don't parse are skipped: they make the wiki broken
     (Sources.add_reader). No reader nor reader_deny yet: not bound."""
     listed = set(C.field(f, "copilot_names").split(","))
-    optional = {o[0] for o in map(C.operation, C.list_(c, "operations")) if o and o[1] == "optional"}
+    optional = {name for name, level in C.operation_levels(c) if level == "optional"}
     ops: dict[str, bool] = {}
     servers: set[str] = set()
     items = C.list_(f, "reader")

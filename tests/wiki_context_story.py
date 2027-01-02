@@ -15,7 +15,7 @@ with only README.md. Names, places and addresses are made up; domains are
 reserved (example.com). Non-ASCII text, CRs and the BOM are escapes here.
 
 PARITY is the frontmatter table both readers run over (wc_pages.props
-against pagelib.props); NOT_SHARED names a case they may differ on, and why.
+against frontmatter.props); NOT_SHARED names a case they may differ on, and why.
 """
 
 import json
@@ -444,7 +444,7 @@ def fm_page(*lines):
     return "\n".join(["---", *lines, "---", "", "body: not a key", ""])
 
 
-# Copied from tests/scripts/shared/test_pagelib.py: PROPS (as pages, by fm_page, its `page`)
+# Copied from tests/scripts/shared/test_frontmatter.py: PROPS (as pages, by fm_page, its `page`)
 # and test_page's texts. Add a case there and here.
 PARITY = [(n, fm_page(*ls)) for n, ls in [
     ("scalar", ["title: Heat pump offer"]),

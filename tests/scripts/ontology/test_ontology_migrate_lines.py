@@ -5,7 +5,7 @@ import pytest
 from wikiplugin.ontology import migrate_model as model_
 from wikiplugin.ontology import migrate_view as ontology_migrate_view
 from wikiplugin.ontology.ontology import validate
-from wikiplugin.shared import pagelib
+from wikiplugin.shared import frontmatter
 
 TYPES = {"plant": {"def": "d", "folder": "plants", "required": [], "optional": ["season"]}}
 MODEL = validate({
@@ -19,8 +19,8 @@ MODEL = validate({
 PATH = "wiki/plants/x.md"
 
 
-def plan(text, read=pagelib.key_lines):
-    page = model_.Page(PATH, text, pagelib.key_lines(text))
+def plan(text, read=frontmatter.key_lines):
+    page = model_.Page(PATH, text, frontmatter.key_lines(text))
     git = model_.Git(frozenset([PATH]), frozenset(), frozenset())
     return model_.plan(model_.Facts(MODEL, None, (page,), (), {}, git, read))
 
@@ -56,7 +56,7 @@ def test_items(before, after, value):
     found = plan(text_of(before))
     assert not found.refused and not found.by_hand
     (change,) = found.pages
-    assert change.after == text_of(after) and pagelib.props(change.after)["season"] == value
+    assert change.after == text_of(after) and frontmatter.props(change.after)["season"] == value
     again = plan(change.after)
     assert not again.pages and not again.refused and not again.by_hand
 
@@ -112,7 +112,7 @@ def test_items_kept(lines):
                     "ontology-migrate/items-twice-the-key")
 def test_items_refused():
     """A page whose list a reader would take for another one stays whole."""
-    found = plan(text_of("season: [fall, spring]"), read=lambda text: pagelib.key_lines(text.replace("spring", "odd")))
+    found = plan(text_of("season: [fall, spring]"), read=lambda text: frontmatter.key_lines(text.replace("spring", "odd")))
     assert not found.pages
     assert [r.reason for r in found.refused] == ["`season` would not be read back as meant: change this by hand"]
     other = plan(text_of("music: rock # it's\nseason: [fall]"))

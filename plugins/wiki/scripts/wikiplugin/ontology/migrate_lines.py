@@ -1,7 +1,7 @@
 """ontology/migrate_lines.py: how `ontology migrate` writes a value, a
 relation's links and a list's items on a page's frontmatter lines, quotes,
 comments and line endings kept. Pure functions of the lines and where
-pagelib.key_lines says the keys and items stand."""
+frontmatter.key_lines says the keys and items stand."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from wikiplugin.ontology.ontology import Ontology
-    from wikiplugin.shared.pagelib import Item, KeyLine
+    from wikiplugin.shared.frontmatter import Item, KeyLine
 
 # The value or item goes on below its key's line, which `props` doesn't read.
 GOES_ON = re.compile(r"[ \t]|-[ \t]")
