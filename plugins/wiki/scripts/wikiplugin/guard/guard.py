@@ -1694,7 +1694,7 @@ class Sources:
             self.add_limited(c, f, k)
             access = C.field(c, "access")
             if access == "tools":
-                self.add_reader(f, k)
+                self.add_reader(f, c, k)
             if access != "filesystem":
                 continue
             if not C.values(f, "roots"):
@@ -1864,14 +1864,14 @@ class Sources:
             return why
         return next((w for s, w in self.deny_servers.items() if tool.startswith(s)), None)
 
-    def add_reader(self, f: str, k: str) -> None:
+    def add_reader(self, f: str, c: str, k: str) -> None:
         """An access: tools instance's reader list (reader_deny: add_deny,
         for source_denies): an MCP tool, literal or mcp: (@copilot too),
         into limits or free under its local name, an mcp: one's Copilot
         name into copilot; the MCP tools of an item of a newer form into
         unread; shell items are the settings' alone."""
         items = C.list_(f, "reader")
-        bound, servers = instance_servers(f)
+        bound, servers = instance_servers(f, c)
         self.servers |= servers
         self.unbound_for_copilot += [] if bound else [k]
         for s in items:

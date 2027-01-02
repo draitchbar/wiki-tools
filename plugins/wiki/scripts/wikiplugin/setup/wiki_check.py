@@ -212,7 +212,7 @@ def _source(s: Setup, key: str, file: str, *, off: bool) -> wiki_check_model.Sou
         no_root=sources.NO_ROOT if roots and not any(map(sources.here, roots)) else "",
         no_reader=readers.view(s.root, s.plugin, file, c, readers.session()).out or "",
         newer=reader_checks.newer_items(file),
-        for_copilot=access != "tools" or guard_copilot.instance_servers(file)[0],
+        for_copilot=access != "tools" or guard_copilot.instance_servers(file, c)[0],
         legacy=sourcelib.legacy_allow(file))
 
 
