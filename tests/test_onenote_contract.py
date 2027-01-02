@@ -461,3 +461,11 @@ def test_unattended_left_out_and_empty_sections():
     assert "a borderline page left out counts as skipped and is named in the report; neither holds the cursor." in ln
     assert "skip `compare`, and step 4's save and `git add raw/state/<key>.tsv`" in ln
     assert "With no state file yet, leave `cursor_<key>` as it was too" in ln
+
+
+def test_attachment_path_has_no_page_title():
+    """As Notion's: a saved base64 file's folder is the page's id, and the
+    file's name is cleaned of the characters Windows refuses."""
+    fetch = section("Fetch")
+    assert "'<input file>' '<section>/<page id>/<file name>'" in fetch
+    assert """in the file name each of `: ? " * < > | \\ /`, which Windows doesn't allow, replaced by `-`""" in fetch

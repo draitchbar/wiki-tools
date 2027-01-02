@@ -302,6 +302,15 @@ def test_base64_only_from_a_saved_file():
     assert "Write the base64" not in TEXT
 
 
+@pytest.mark.checks("notion/attachment-path")
+def test_attachment_path_has_no_title():
+    """A title may hold characters Windows refuses in a path: the folder is
+    the page's id, and the file's name is cleaned."""
+    fetch = section("Fetch")
+    assert "'<input file>' '<page id>/<file name>'" in fetch
+    assert """in the file name each of `: ? " * < > | \\ /`, which Windows doesn't allow, replaced by `-`""" in fetch
+
+
 @pytest.mark.checks("notion/unseen-named")
 def test_caveats_name_what_is_unseen():
     unseen = next(ln for ln in section("Caveats").splitlines() if ln.startswith("- **Not seen working yet:**"))
