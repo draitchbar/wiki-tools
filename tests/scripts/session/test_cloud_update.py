@@ -18,6 +18,7 @@ import time
 import pytest
 import wiki
 from wikiplugin.session import cloud_update
+from wikiplugin.shared import sourcelib
 
 from conftest import NO_MAINTENANCE, PLUGIN, SCRIPTS, call_main, copytree, git, posix, write
 from save_wiki import append, commit_at, out
@@ -128,10 +129,11 @@ def git_calls(monkeypatch):
     return seen
 
 
-@pytest.mark.checks("cloud-update/updates", "cloud-update/tls-checked", "cloud-update/no-tags")
+@pytest.mark.checks("cloud-update/updates", "cloud-update/tls-checked", "cloud-update/safe-arguments", "cloud-update/no-tags")
 def test_updates(hook, cu, git_calls):
     """An update; each of its git calls checks TLS, whatever git's config
-    says, and its fetch brings no tag, though one names the new commit."""
+    says, with the arguments sourcelib gives the other commands, and its
+    fetch brings no tag, though one names the new commit."""
     new = cu["second"]
     write(cu["bare"] / "refs/tags/v1", new + "\n")
     git_calls.clear()
@@ -140,6 +142,7 @@ def test_updates(hook, cu, git_calls):
     for argv in git_calls:
         assert [pair for pair in zip(argv, argv[1:], strict=False) if "sslverify" in pair[1].lower()] == [
             ("-c", "http.sslVerify=true")], argv
+        assert argv[3:7] == sourcelib.safe_git_args(posix(cu["root"]) + "/git-hooks-off"), argv
     assert out("tag", cwd=cu["clone"]) == ""
     root = cu["root"]
     assert (root / "schema/a.md").read_text() == "new a\n"

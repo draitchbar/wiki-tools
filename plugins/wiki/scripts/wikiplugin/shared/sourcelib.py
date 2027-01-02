@@ -29,6 +29,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
+EMPTY_HOOKS = contract.PLUGIN + "/git-hooks-off"
 _IFS = re.compile(r"[ \t\n]+")
 _NAME_CUT = re.compile(r"[\s(:]")
 
@@ -120,6 +121,11 @@ def replace_file(path: str, data: bytes, prefix: str) -> None:
             os.chmod(tmp, 0o600)
         with contextlib.suppress(OSError):  # gone, unless a step failed
             os.unlink(tmp)
+
+
+def safe_git_args(hooks: str) -> list[str]:
+    """git's options: no hooks but the folder's, TLS checked, whatever its config says."""
+    return ["-c", "core.hooksPath=" + hooks, "-c", "http.sslVerify=true"]
 
 
 def git(root: str | None, *args: str) -> tuple[int, str]:

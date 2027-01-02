@@ -1,6 +1,6 @@
 """The helpers the scripts share: lower() in hookjson.py (the
-guard's lean import), plugin_arg() in contract.py, read_text(), replace_file(), git(),
-git_out(), toplevel(), contracts_of() and the one main (run_main, Die,
+guard's lean import), plugin_arg() in contract.py, read_text(), replace_file(),
+safe_git_args(), git(), git_out(), toplevel(), contracts_of() and the one main (run_main, Die,
 home, cache_dir) in sourcelib.py; and a check that no script defines its
 own copy again. And conftest.py's own shared
 setup: its stand-ins for toplevel() and guard.git_top() against the real
@@ -134,6 +134,12 @@ def test_replace_file_fails(tmp_path, monkeypatch, step):
     assert os.listdir(tmp_path) == ["f"]
     assert p.read_bytes() == b"old\n" and not p.stat().st_mode & stat.S_IWRITE
     p.chmod(0o600)
+
+
+@pytest.mark.checks("shared/safe-git-args")
+def test_safe_git_args():
+    assert sourcelib.safe_git_args("/a b/off") == ["-c", "core.hooksPath=/a b/off", "-c", "http.sslVerify=true"]
+    assert sourcelib.EMPTY_HOOKS == contract.PLUGIN + "/git-hooks-off"
 
 
 @pytest.mark.checks("shared/git")

@@ -30,8 +30,7 @@ import subprocess
 import sys
 from typing import Literal, NamedTuple
 
-from wikiplugin.guard import contract
-from wikiplugin.shared import wiki_settings
+from wikiplugin.shared import sourcelib, wiki_settings
 
 FETCH_LIMIT = 5
 GRACE = 1
@@ -117,10 +116,9 @@ def _stop(p: subprocess.Popen[bytes]) -> None:
 def fetch(root: str, up: Upstream) -> Fetched:
     """Fetch up's branch into its remote-tracking ref, and nothing else. No
     pipe: a process git started could hold it open."""
-    settings = (f"core.hooksPath={contract.PLUGIN}/git-hooks-off", "http.sslVerify=true", "gc.auto=0",
-                "maintenance.auto=false", "fetch.writeCommitGraph=false",
+    settings = ("gc.auto=0", "maintenance.auto=false", "fetch.writeCommitGraph=false",
                 f"remote.{up.remote}.followRemoteHEAD=never")
-    argv = ["git", "-C", root, *(a for s in settings for a in ("-c", s)),
+    argv = ["git", "-C", root, *sourcelib.safe_git_args(sourcelib.EMPTY_HOOKS), *(a for s in settings for a in ("-c", s)),
             "fetch", "-q", "--no-tags", "--no-prune", "--no-recurse-submodules", "--no-write-fetch-head",
             "--refmap=", "--", up.remote, f"+{up.branch}:{up.ref}"]
     try:
