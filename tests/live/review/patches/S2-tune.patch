@@ -1,0 +1,16 @@
+diff --git a/plugins/wiki/scripts/pagelib.py b/plugins/wiki/scripts/pagelib.py
+index 6f85a4c..f930cfb 100644
+--- a/plugins/wiki/scripts/pagelib.py
++++ b/plugins/wiki/scripts/pagelib.py
+@@ -79,9 +79,9 @@ def slug_of(p: str) -> str:
+     return lower(p.rsplit("/", 1)[-1].removesuffix(".md"))
+ 
+ 
+-def page_names(slug: str, titles: Iterable[str], aliases: Iterable[str]) -> tuple[str, ...]:
++def page_names(slug: str, titles: Iterable[str] | None, aliases: Iterable[str] | None) -> tuple[str, ...]:
+     """The names a page answers to, as written; two are compared by fold."""
+-    return (slug, *titles, *aliases)
++    return (slug, *(titles or ()), *(aliases or ()))
+ 
+ 
+ def fold(name: str) -> str:

@@ -1,0 +1,13 @@
+diff --git a/plugins/wiki/sources/codebase/git.py b/plugins/wiki/sources/codebase/git.py
+index 70605c6..47ca3b1 100644
+--- a/plugins/wiki/sources/codebase/git.py
++++ b/plugins/wiki/sources/codebase/git.py
+@@ -313,7 +313,7 @@ def op_show(r: Repo, args: list[str]) -> int:
+     y = min(y, total)
+     if x > total:
+         raise Refused("'%s' has only %d lines." % (p, total))
+-    if c > max(1, len(body[x - 1])):
++    if c > len(body[x - 1]):
+         raise Refused("L%d of '%s' has only %d characters." % (x, p, len(body[x - 1])))
+     rows, rest = (gitrepo.whole(body, x, y, c) if c
+                   else ([(i, gitrepo.cut(body[i - 1])) for i in range(x, y + 1)], ""))

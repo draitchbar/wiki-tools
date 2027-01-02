@@ -1,0 +1,43 @@
+diff --git a/plugins/wiki/scripts/sourcelib.py b/plugins/wiki/scripts/sourcelib.py
+index bacbff3..8099bbd 100644
+--- a/plugins/wiki/scripts/sourcelib.py
++++ b/plugins/wiki/scripts/sourcelib.py
+@@ -748,6 +748,8 @@ def _quoted(s: str) -> bool:
+     return len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'"
+ 
+ 
++_IN_QUOTES = ("%s item %s is in quotes; write it without them (the frontmatter isn't YAML: quotes become part of "
++              "the item)")
+ # The shapes a reader_allow item may have (docs/adr.md, 11): an Edit rule on
+ # the source cache, narrowed like the contracts' cache rules (narrow_rules),
+ # or (legacy: still valid, never rendered, as the call form needs no rule)
+@@ -786,8 +788,7 @@ def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[st
+     seen: set[str] = set()
+     for r in allow:
+         if _quoted(r):
+-            res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
+-                       "YAML: quotes become part of the item)" % r)
++            res.append(_IN_QUOTES % ("reader_allow", r))
+             r = r[1:-1]
+         if not allow_ok(r):
+             res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
+@@ -819,8 +820,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
+     free: set[str] = set()
+     for it in items:
+         if _quoted(it):
+-            res.append("reader item %s is in quotes; write it without them (the frontmatter isn't "
+-                       "YAML: quotes become part of the item)" % it)
++            res.append(_IN_QUOTES % ("reader", it))
+             it = it[1:-1]
+         p = contract.reader_entry(it)
+         if isinstance(p, str):
+@@ -843,8 +843,7 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
+     rules = limited | free
+     for r in deny:
+         if _quoted(r):
+-            res.append("reader_deny item %s is in quotes; write it without them (the frontmatter isn't "
+-                       "YAML: quotes become part of the item)" % r)
++            res.append(_IN_QUOTES % ("reader_deny", r))
+             r = r[1:-1]
+         e = contract.deny_entry(r)
+         if isinstance(e, str):
