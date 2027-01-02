@@ -146,7 +146,7 @@ import tempfile
 from collections.abc import Callable
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import sourcelib, validation
 from wikiplugin.shared.sourcelib import home
 
 ENV = "WIKI_PLUGIN_SCRIPTS"
@@ -274,7 +274,7 @@ def instance(key: str, type_: str) -> Instance:
         raise Refused("no instance '%s' (%s)." % (key, file))
     if contract.field(file, "type") != type_:
         raise Refused("instance '%s' is not a %s instance." % (key, type_))
-    ok, _ = sourcelib.quietly(sourcelib.validate_instance, root, key, None)
+    ok, _ = sourcelib.quietly(validation.validate_instance, root, key, None)
     if not ok:
         raise Refused("instance file %s doesn't validate; run /wiki:init to check it." % file)
     return Instance(root, key, file)

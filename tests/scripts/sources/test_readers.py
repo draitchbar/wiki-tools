@@ -12,12 +12,12 @@ today's output is pinned."""
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import sourcelib, validation, wiki_settings
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, posix, write
 
-SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
+SECTIONS = "".join("## %s\nnot supported\n" % s for s in validation.SECTIONS)
 OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
 NO_REQUIRED = ("list posts (recommended)", "list replies (optional)")
 
