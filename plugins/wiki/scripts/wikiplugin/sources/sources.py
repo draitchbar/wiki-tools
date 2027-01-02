@@ -217,8 +217,8 @@ def op_list(w: Wiki, args: list[str]) -> int:
             out("- %s: type %s: UNKNOWN TYPE%s" % (k, t or "?", off))
             continue
         kind = "standard" if c.startswith(w.plugin + "/") else "local"
-        valid, _ = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
-        ok = "valid" if valid else "INVALID (run: {wiki} sources show %s)" % k
+        errs = reader_checks.all_instance_errors(w.root, k, w.plugin)
+        ok = "INVALID (run: {wiki} sources show %s)" % k if errs else "valid"
         why = w.no_reader(c, "%s/%s.md" % (w.idir, k))
         if w.cloud_off:
             p = "no (%s)" % OFF
@@ -309,8 +309,8 @@ def _instance(w: Wiki, k: str) -> tuple[str, str, str]:
     if not os.path.isfile(f):
         raise Die("no source '%s' in this wiki (no %s). Known: raw %s. Add one with /wiki:add-source."
                   % (k, f, " ".join(contract.instances(w.root))))
-    valid, errs = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
-    if not valid:
+    errs = reader_checks.all_instance_errors(w.root, k, w.plugin)
+    if errs:
         raise Die("source '%s' doesn't validate:\n%s" % (k, "\n".join(errs)))
     t = contract.field(f, "type")
     c = w.contract(t)
@@ -425,8 +425,7 @@ def _due_skip(w: Wiki, k: str) -> str | None:
         return "unknown type %s ({wiki} sources show %s)" % (t or "?", k)
     if contract.field(c, "mode") == "research":
         return 'research (/wiki:research %s "<question>")' % k
-    valid, _ = sourcelib.quietly(reader_checks.validate_instance, w.root, k, w.plugin)
-    if not valid:
+    if reader_checks.all_instance_errors(w.root, k, w.plugin):
         return "invalid ({wiki} sources show %s)" % k
     if not w.platform_ok(c):
         return "not available on %s (only %s)" % (w.plat, ",".join(contract.list_(c, "platforms")))
@@ -523,8 +522,8 @@ def op_contract(w: Wiki, args: list[str]) -> int:
     if shadowed:
         out("WARNING: shown is the standard contract; a local type of the same name shadows it (see above).")
         out("")
-    valid, errs = sourcelib.quietly(reader_checks.validate_contract, c)
-    if not valid:
+    errs = reader_checks.all_contract_errors(c)
+    if errs:
         out("WARNING: contract does not validate:")
         out("\n".join(errs))
         out("")

@@ -19,7 +19,6 @@ import shutil
 import pytest
 from wikiplugin.guard import contract
 from wikiplugin.ingest import file_snapshot
-from wikiplugin.shared import sourcelib
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, call_main, copytree, git, posix, write
@@ -111,12 +110,11 @@ def test_contract_text_reads():
     assert not re.search(r"^- `PowerShell\(", section("Bind"), re.M)
 
 
-def test_contract_validates(capsys):
+def test_contract_validates():
     """The contract with its probe validates; the probe is show scope, then
     list notebooks (required)."""
     assert reader_checks.contract_errors(ONENOTE) == []
-    assert reader_checks.validate_contract(ONENOTE)
-    assert capsys.readouterr().err == ""
+    assert reader_checks.all_contract_errors(ONENOTE) == []
     assert readers.probe_ops(ONENOTE) == ["show scope", "list notebooks"]
 
 
@@ -126,7 +124,7 @@ def test_binding_validates(tmp_path):
     w = wiki_of(tmp_path, instance())
     contract._cache.clear()
     assert reader_checks.instance_errors(w, "onenote", posix(PLUGIN)) == []
-    assert sourcelib.quietly(reader_checks.validate_instance, w, "onenote", posix(PLUGIN)) == (True, [])
+    assert reader_checks.all_instance_errors(w, "onenote", posix(PLUGIN)) == []
     assert len(reader_items()) == 2 * len(OPS)
 
 

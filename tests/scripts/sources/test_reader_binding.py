@@ -710,15 +710,14 @@ def test_settings_key_allow(rwa, cli):
     assert "Cache rules are narrowed to this wiki and instance" in o, o
 
 
-def test_contract_without_required_valid(tmp_path, capsys):
+def test_contract_without_required_valid(tmp_path):
     """A tools contract whose operations are all recommended or optional
     validates."""
     text = (PLUGIN / "sources" / "jira" / "SOURCE.md").read_text(encoding="utf-8")
     text = text.replace("(required)", "(recommended)")
     assert "(required)" not in text
     c = write(tmp_path / "jira" / "SOURCE.md", text)
-    assert validation.validate_contract(posix(c)) is True
-    assert capsys.readouterr().err == ""
+    assert validation.contract_errors(posix(c)) == []
 
 
 def test_teams_all_operations_bound(tmp_path, cli):
@@ -889,23 +888,23 @@ def test_recommended_missing_reader_allow(rw):
     pytest.param(["Bash(bash */scripts/ocr.sh *) (read thread)"], ["must be '<rule> (<operation>)'"],
                  id="recommended-helper"),
 ])
-def test_validate_recommended(items, want, tmp_path, capsys):
+def test_validate_recommended(items, want, tmp_path):
     text = (PLUGIN / "sources" / "gmail" / "SOURCE.md").read_text(encoding="utf-8")
     start = text.index("recommended_tools:\n")
     end = text.index("read_tools:\n")
     c = write(tmp_path / "gmail" / "SOURCE.md",
               text[:start] + "recommended_tools:\n" + "".join("  - %s\n" % i for i in items) + text[end:])
-    assert validation.validate_contract(posix(c)) is (not want)
-    err = capsys.readouterr().err
+    errs = validation.contract_errors(posix(c))
+    assert bool(errs) is bool(want)
+    err = "\n".join(errs)
     assert all(w in err for w in want), err
 
 
-def test_validate_recommended_not_tools(tmp_path, capsys):
+def test_validate_recommended_not_tools(tmp_path):
     text = (PLUGIN / "sources" / "local-folder" / "SOURCE.md").read_text(encoding="utf-8")
     c = write(tmp_path / "local-folder" / "SOURCE.md", text.replace(
         "\nread_tools:", "\nrecommended_tools:\n  - Edit(~/.cache/wiki-sources/**) (read)\nread_tools:", 1))
-    assert validation.validate_contract(posix(c)) is False
-    assert "only access: tools lists 'recommended_tools'" in capsys.readouterr().err
+    assert "only access: tools lists 'recommended_tools'" in "\n".join(validation.contract_errors(posix(c)))
 
 
 @pytest.mark.checks("reader-binding/recommended-proton")
@@ -917,7 +916,7 @@ def test_check_settings_recommended_proton(rw, cli):
     write(w / ".claude/settings.json", sjson)
     text = (PLUGIN / "sources/proton-files/SOURCE.md").read_text(encoding="utf-8")
     assert "  - Edit(~/.cache/wiki-sources/*/*/**) (download)\n" in text
-    assert validation.validate_contract(posix(PLUGIN / "sources/proton-files/SOURCE.md"))
+    assert validation.contract_errors(posix(PLUGIN / "sources/proton-files/SOURCE.md")) == []
     rec = "`proton`: without the cache rule"
     rc, o = _check(cli, w, env)
     assert rc == 0 and "\nINFO " + rec in o and "\nWARN " + rec not in o, o
