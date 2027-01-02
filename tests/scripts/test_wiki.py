@@ -252,7 +252,7 @@ def nul(*items):
                                   pytest.param(["instances/my-key.md", "C:/x/my file.md"], id="wiki/install-file-arg")])
 def test_install_source_file(args, fake_install):
     """install-source-file: install_source's terminal flow in-process, no
-    bash (tests/test_install_terminal.py); its exit code."""
+    bash (tests/scripts/sources/test_install_terminal.py); its exit code."""
     assert wk("install-source-file", *args).rc == 6
     assert fake_install == [["terminal"] + args]
 

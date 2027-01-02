@@ -235,7 +235,7 @@ It counts sessions, calls, tools, pages and errors, per wiki and, with `--by-bra
 - **Branches in worktrees.** The server keeps the folder it was started in. So a session that moves into a worktree after the server started, or a subagent with its own worktree, is expected to be logged under the first folder's branch. This follows from the design; it has not been verified by a run.
 - **One server named `wiki-context`** per client. Two wikis whose folders have the same name share a log.
 - **Copilot CLI** doesn't show the model the server's short instruction to look before changing code, so it relies on the skills and the tool descriptions.
-- **Not yet tried:** Linux in either client, an install from GitHub, `/plugin configure`'s dialog, Copilot CLI in another wiki's session or in a second worktree, and a session that moves into a worktree after it started.
+- **Not yet tried:** an install from GitHub, `/plugin configure`'s dialog, Copilot CLI in another wiki's session or in a second worktree, and a session that moves into a worktree after it started.
 
 ## Fixed formats
 

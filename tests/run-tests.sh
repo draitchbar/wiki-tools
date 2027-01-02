@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the test suite (pytest: tests/test_*.py, tests/conftest.py).
+# Run the test suite (pytest: test_*.py here and in scripts/ and its folders; conftest.py).
 #
 #   bash tests/run-tests.sh            every test
 #   bash tests/run-tests.sh --e2e      also save's and sources' chosen cases through the launchers, and the e2e_only process matrix (docs/dev/development.md, "Tests")

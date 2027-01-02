@@ -17,7 +17,7 @@ then asks for a `git fetch` without a limit.
 
 Its fetch isn't shared with cloud_update.py: that module imports only the
 standard library, since its merge may replace the plugin's files under it
-(tests/test_cloud_update.py, test_standalone), and the rules here on
+(tests/scripts/session/test_cloud_update.py, test_standalone), and the rules here on
 prompts and child processes are for the user's own machine.
 """
 

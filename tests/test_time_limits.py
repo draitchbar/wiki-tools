@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import TESTS, inner_pytest
+from conftest import inner_pytest, module_files
 from time_limits import MODULES, PHASE, over, run_limit, run_over
 
 
 def test_limits_name_modules_over_the_default():
-    assert not set(MODULES) - {f.stem for f in TESTS.rglob("test_*.py")}
+    assert not set(MODULES) - set(module_files())
     assert not [m for m, s in MODULES.items() if s <= PHASE]
 
 

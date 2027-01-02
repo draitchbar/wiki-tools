@@ -5,12 +5,12 @@ import re
 
 import pytest
 
-from conftest import TESTS, inner_pytest
+from conftest import inner_pytest, module_files
 from process_starts import CEILINGS, LIMIT, far_under, over
 
 
 def test_ceilings_name_modules_over_the_limit():
-    assert not set(CEILINGS) - {f.stem for f in TESTS.rglob("test_*.py")}
+    assert not set(CEILINGS) - set(module_files())
     assert not [m for m, n in CEILINGS.items() if n <= LIMIT]
 
 

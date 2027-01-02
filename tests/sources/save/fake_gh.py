@@ -1,4 +1,4 @@
-"""Stand-in for the gh CLI in the save tests (tests/test_save*.py), so
+"""Stand-in for the gh CLI in the save tests (tests/scripts/save/test_save*.py), so
 tests never touch GitHub. tests/save_wiki.py puts a `gh` launcher for it
 first on PATH (a shell script, or gh.cmd on Windows) that runs it with
 the test's Python.

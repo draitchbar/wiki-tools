@@ -81,6 +81,15 @@ def script_modules():
     return found
 
 
+def module_files(files=None):
+    """{name without .py: file} of the test modules, in the folders too (or of
+    `files`); two with one name fail, here and in pytest."""
+    files = sorted(TESTS.rglob("test_*.py")) if files is None else files
+    found = {f.stem: f for f in files}
+    assert len(found) == len(files), sorted({posix(f) for f in files} - {posix(f) for f in found.values()})
+    return found
+
+
 def copy_scripts(names, scripts):
     """The named files below scripts/ copied to the folder `scripts`, with the
     __init__.py of every folder on the way."""

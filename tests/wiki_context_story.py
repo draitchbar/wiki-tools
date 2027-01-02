@@ -444,7 +444,7 @@ def fm_page(*lines):
     return "\n".join(["---", *lines, "---", "", "body: not a key", ""])
 
 
-# Copied from tests/test_pagelib.py: PROPS (as pages, by fm_page, its `page`)
+# Copied from tests/scripts/shared/test_pagelib.py: PROPS (as pages, by fm_page, its `page`)
 # and test_page's texts. Add a case there and here.
 PARITY = [(n, fm_page(*ls)) for n, ls in [
     ("scalar", ["title: Heat pump offer"]),
