@@ -397,8 +397,10 @@ A save needs your permission when it changes `CLAUDE.md`, `ontology.md`, `.gitig
 Run unattended with Claude Code instead: a routine, a [cloud session](#cloud-sessions), or
 
 ```bash
-claude -p "/wiki:ingest all --unattended"
+claude -p "/wiki:ingest all --unattended" --permission-mode acceptEdits
 ```
+
+Without `acceptEdits`, or a rule of your own that allows the edits, every page edit is refused and the run ends with nothing written.
 
 #### Both clients
 
@@ -561,9 +563,9 @@ How the setting is read, and why it works this way: [dev/clients.md](dev/clients
 |---|---|---|---|---|---|
 | Plugin on in the wiki only | ✅ | ✅ | from the environment | ✅ | ✅ |
 | Guard refuses what it should | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Ingest of `raw` and `local-folder` | ✅ | not tested | not tested | ✅ | not tested |
-| Saving, `/wiki:save` | ✅ | not tested | ✅ | partly: `--allow-all` and `assisted` mode | not tested |
-| Unattended ingest | not tested | not tested | ✅ | not supported | not supported |
+| Ingest of `raw` and `local-folder` | ✅ | ✅ | not tested | ✅ | not tested |
+| Saving, `/wiki:save` | ✅ | ✅ | ✅ | partly: `--allow-all` and `assisted` mode | not tested |
+| Unattended ingest | not tested | ✅ | ✅ | not supported | not supported |
 
 - **The other sources,** reader by reader: [Setting up each source](sources.md#setting-up-each-source).
 - **The runs themselves,** with dates and versions: `tests/live/results.md`.

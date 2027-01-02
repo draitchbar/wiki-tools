@@ -236,7 +236,9 @@ About 1,740 lines of maintained Python in 10 modules (review M5's estimate, afte
 
 **As built in phase 2** (and C4, C5 above: the server's `instructions` now name the agent; no `.git/info/exclude` line is printed, the guide gives it). Live runs, same day: the printed install lines, `check`, a second install updating the values, Copilot's registration, `wiki-researcher` answering over two wikis in both clients, the plugin turned off in one folder, and another wiki's session asking and writing nothing (`tests/live/results.md`).
 
-**Still to be tried:** either client on Linux; an install from GitHub; the `/plugin configure` dialog; Copilot CLI in another wiki's session or a second worktree; a session that moves into a worktree after it started. None of these is known to work.
+**Linux,** 2027-01-02: both clients passed (`tests/live/results.md`).
+
+**Still to be tried:** an install from GitHub; the `/plugin configure` dialog; Copilot CLI in another wiki's session or a second worktree; a session that moves into a worktree after it started. None of these is known to work.
 
 Phases 2 and 3 both need only phase 1 (1a and 1b) and can run in parallel (review M1: `search_wiki` is in phase 1). Live checks after each phase, per client and system: tools appear and answer, the researcher answers one question with valid citations, the log fills with branch and HEAD, the plugin is off in an unrelated folder, no wiki hook fires in the code repository, a worktree session connects. Then team-wiki.md step 5 (two weeks of use) with success thresholds set before it starts.
 

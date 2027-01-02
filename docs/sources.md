@@ -149,7 +149,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| none needed | Claude Code | ✅ | not tested | not tested |
+| none needed | Claude Code | ✅ | ✅ | not tested |
 | none needed | Copilot CLI | ✅ | not tested | no |
 
 **Set up:** nothing. `raw` is built in and its name is reserved, so don't run `/wiki:add-source` for it. Put files in `raw/` and type `/wiki:ingest raw`.
@@ -165,7 +165,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
-| the type's own script | Claude Code | ✅ | not tested | no |
+| the type's own script | Claude Code | ✅ | ✅ | no |
 | the type's own script | Copilot CLI | ✅ | not tested | no |
 
 **Filters:** `roots`, one or more folders or single files. There is no filter on file type or name.
@@ -532,7 +532,7 @@ scopes:
 | Reader | Agent harness | Windows | Linux | Cloud session |
 |---|---|---|---|---|
 | `proton` plugin (MCP server) | Claude Code | ✅ | partly | no |
-| `proton` plugin (MCP server) | Copilot CLI | ✅ | not tested; the plugin doesn't claim it yet | no |
+| `proton` plugin (MCP server) | Copilot CLI | ✅ | partly; the plugin doesn't claim it yet | no |
 
 **Partly:** an ingest ran, but had no file to download.
 

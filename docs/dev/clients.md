@@ -116,7 +116,7 @@ Where each source ran (`tests/live/results.md`; the dates are there):
 | `google-drive`, on Google's server | Windows: ingested on the binding made in Claude Code; Linux: ingest and downloads | Windows and Linux: bound, ingested, downloads |
 | `gmail`, on Google's server | Windows: bound and ingested | Linux: ingested; Windows not run |
 
-Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small files that come back inline skipped); Copilot CLI on Linux not checked per source, but for Drive and Gmail's sign-in, search and paging. Not seen: in Copilot on Windows, a Drive file fetched and its download decoded; Drive's **read file** on Google's server; Gmail through the claude.ai connector, since its contract became tool-neutral, with an attachment, an HTML-only mail or a thread saved to a file.
+Accepted as they are: Work IQ's file limits in Copilot (nothing over 4 MB, small files that come back inline skipped); Copilot CLI on Linux not checked per source, but for Drive, `proton-files` (bound and ingested, nothing new to download) and Gmail's sign-in, search and paging. Not seen: in Copilot on Windows, a Drive file fetched and its download decoded; Drive's **read file** on Google's server; Gmail through the claude.ai connector, since its contract became tool-neutral, with an attachment, an HTML-only mail or a thread saved to a file.
 
 ## At each client upgrade
 
