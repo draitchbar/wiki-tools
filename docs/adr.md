@@ -13,7 +13,7 @@ One file per decision: `docs/adr/general/` for how the repo is built and changed
 | 8 | [Public from a fresh history, with a personal-data check](adr/general/08-public-from-a-fresh-history-with-a-personal-data-check.md) | No personal data anywhere; checked before the push and in CI. |
 | 9 | [Two coding agents, one set of rules](adr/general/09-two-coding-agents-one-set-of-rules.md) | Claude Code and Copilot CLI read the same files. |
 | 13 | [Agent pull request flows](adr/general/13-agent-pull-request-flows.md) | `/fix-issues-ai`, `/implement-feature-ai` and `/design-feature-ai` hand back pull requests, never merge. |
-| 14 | [The review writes a reviewer guide](adr/general/14-the-review-writes-a-reviewer-guide.md) | The Claude review tells the approver where to look. |
+| 14 | [The review writes a reviewer guide](adr/general/14-the-review-writes-a-reviewer-guide.md) | The Claude review answers a rubric and tells the approver what is theirs to decide. |
 | 15 | [Dev tools in a locked venv, type-checked strictly](adr/general/15-dev-tools-in-a-locked-venv-type-checked-strictly.md) | `uv sync --locked` into `.venv`; `mypy --strict` on the plugin's Python. |
 | 16 | [Functional by default](adr/general/16-functional-by-default.md) | Pure models, I/O at the edges; a pure module is known by its name or a list. |
 | 22 | [Size and complexity limits](adr/general/22-size-and-complexity-limits.md) | ruff's per-function limits at their defaults and a 600-line cap per module; older code carries a `noqa` or a ceiling. |

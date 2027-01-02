@@ -1,9 +1,9 @@
 # 14. The review writes a reviewer guide
-**Decision.** Once a pull request has no blocking finding open, the Claude review (`claude-review.yml`) starts its summary with a reviewer guide for the approver: the goal, a description, an assessment table (blast radius from a fixed set, risk of a bug, cost of maintenance), what to focus on, and a demo. It guides the reading; it approves nothing. A title or description that doesn't match the diff is a blocking finding.
+**Decision.** The Claude review (`claude-review.yml`) answers the yes/no questions in `docs/dev/review-rubric.md` and starts its summary with a reviewer guide for the approver: what changes, the choices that are theirs, an assessment (blast radius from a fixed set, risk of a bug, code base health), what was and wasn't tried, and how to try it. It approves nothing. A title or description that doesn't match the diff is a blocking finding.
 
-**Why.** Most pull requests are written by an agent and approved by one person, who needs to know where a few minutes of attention should go. Blast radius and risk are kept apart, since a wide change can be unlikely to break. Judgment with named reasons rated better than a count of risk factors. A wrong description blocks because the squash merge makes it the commit on `main`.
+**Why.** One person approves what agents write, and needs the open choices and the gaps, not a second description. A wide change can be unlikely to break, so blast radius and risk are apart. Risk is judged with named reasons; health follows a rule, since judgment never rated it bad. The description blocks because it becomes the commit on `main`.
 
 **Consequences.**
-- The guide is derived from the diff, says what it did not assess, holds no findings and no advice on merging, and is rewritten only when a push changes it.
-- The review leaves duplication and responsibility to the refactoring review (29), and flags a raised ceiling (22) or new exception without a reason.
-- A pull request that changes `claude-review.yml` gets no review, so the owner reviews it. Trying out a prompt: `docs/dev/development.md`, "Pull requests and CI".
+- The guide is derived from the diff, holds no findings or merge advice, and is written also while a blocking finding is open, saying so: an answer without a push starts no new run.
+- Duplicated and misplaced code is the refactoring review's (29).
+- The rubric is `main`'s copy, so a change to it is judged by the old one. A change to `claude-review.yml` gets no review: the owner reviews it. Trying a prompt: `docs/dev/development.md`, "Pull requests and CI".
