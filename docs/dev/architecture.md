@@ -95,7 +95,7 @@ Python 3.10 is past its end of life, hence 3.11. Rejected: PowerShell (a second 
 - **A source's wrapper**, the plugin's or a wiki's own, is started by `wiki.py run` as a process of its own. New ones are Python 3.11 or later, standard library only. The modules it imports are never listed in the contract's `scripts:`.
 - **One MCP server is the exception** ([decision 4](../adr.md)): `wiki_context.py`, in the `wiki-context-mcp` plugin's `server/`, is started outside `wiki.py`, by an MCP client (from the plugin's manifest or the user's registration) or by the user in a terminal, as `<py> -I -S -X utf8 <clone>/plugins/wiki-context-mcp/server/wiki_context.py <command>`. Its commands are `serve`, `setup`, `check` and `log-summary` ([how to use it](../wiki-context.md)). It checks the Python version first, as `wiki.py` does, and compiles on Python 3.7 up to that check. Its modules, `wc_*.py`, import only each other and the standard library, never `wrapperlib.py` (which needs `WIKI_PLUGIN_SCRIPTS`, set only by `wiki.py run`). Neither plugin imports the other.
 - **`wrapperlib.py`'s public functions** are used by the wikis' own wrappers too, so they are kept and only added to.
-- **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh`.
+- **Bash** is left only for a wiki's own `.sh` wrappers, started through `run-wrapper.sh` or by a plain `bash .claude/sources/types/<type>/<script>.sh` call.
 - **Paths on Windows:** the scripts refuse Git Bash's mount paths (`/tmp/x`), which Python can't open; pass the path as `pwd -W` prints it. A drive path (`/c/x`) is converted. Paths below the home folder are printed as `C:/...`.
 
 ## Sources
@@ -197,7 +197,7 @@ Break one only with a new or changed decision.
 | Imports go down the folders only; pure modules do no I/O | `tests/test_structure.py` |
 | `wiki_context.py` and `wc_*.py` import no module of the repo but each other | `tests/test_structure.py` |
 | The plugin uses the Python standard library only | review |
-| Modules run only through `wiki.py`; wrappers only through `wiki.py run`; one MCP server, `wiki_context.py`, outside it ([decision 4](../adr.md)) | the guard, for a session's calls |
+| Modules run only through `wiki.py`; wrappers only through `wiki.py run`, but a wiki's own `.sh` ones also by a plain `bash` call; one MCP server, `wiki_context.py`, outside it ([decision 4](../adr.md)) | the guard, for a session's calls |
 | A guard failure blocks the call | `tests/test_hooks_e2e.py`, `tests/scripts/guard/test_guard_input.py` |
 | `save.py` is the only push | the guard |
 | No standard source type writes to its source | the contracts, the guard |

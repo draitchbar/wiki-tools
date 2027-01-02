@@ -156,7 +156,7 @@ A marketplace added from a clone's folder works too. The binding needs no clone,
 
 **Limits**
 
-- **Scanned PDFs** need OCR, which runs on Linux only ([Prerequisites](setup.md#prerequisites)). On Windows, ingest a new scan on Linux first, or Claude reads its pages as images.
+- **Scanned PDFs** need OCR, which runs on Linux only ([Prerequisites](setup.md#prerequisites)). On Windows, ingest a new scan on Linux first, or Claude reads its pages as images. Claude Code needs Poppler's `pdftoppm` for that; without it, the file is listed as unread.
 - **In a cloud session** only what is committed is there: Markdown, text and `raw/ocr/*.txt`. PDFs, Office files and images are gitignored, so they stay on your machine.
 
 ### local-folder
