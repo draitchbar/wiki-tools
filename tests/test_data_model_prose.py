@@ -13,7 +13,7 @@ from wikiplugin.ontology import migrate_model as ontology_migrate_model
 from wikiplugin.ontology import ontology, query
 from wikiplugin.ontology import rules as ontology_rules
 from wikiplugin.save import merge_rules
-from wikiplugin.shared import pagelib
+from wikiplugin.shared import frontmatter
 from wikiplugin.sources import sync_status
 
 from conftest import TESTS
@@ -357,8 +357,8 @@ def test_split_by_type():
     pages = {f"wiki/{t}s/x.md": f"---\ntype: {t}\nstatus: {value}\n---\n"
              for t, value in (("plant", "sown"), ("task", "pending"))}
     found = ontology_migrate_model.plan(ontology_migrate_model.Facts(
-        model, None, tuple(ontology_migrate_model.Page(p, text, pagelib.key_lines(text)) for p, text in pages.items()),
-        (), {}, ontology_migrate_model.Git(frozenset(pages), frozenset(), frozenset(), frozenset()), pagelib.key_lines,
+        model, None, tuple(ontology_migrate_model.Page(p, text, frontmatter.key_lines(text)) for p, text in pages.items()),
+        (), {}, ontology_migrate_model.Git(frozenset(pages), frozenset(), frozenset(), frozenset()), frontmatter.key_lines,
         frozenset()))
     assert not found.refused
     assert {c.path: c.after.split("\n")[2] for c in found.pages} == {

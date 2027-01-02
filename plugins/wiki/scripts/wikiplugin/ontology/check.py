@@ -54,7 +54,7 @@ from wikiplugin.ontology.check_view import (
 )
 from wikiplugin.ontology.history import LOG, history
 from wikiplugin.ontology.ontology import FILE, STATUS_FIELD, Ontology, OntologyError
-from wikiplugin.shared import pagefacts, pagelib, sourcelib
+from wikiplugin.shared import frontmatter, pagefacts, pagelib, sourcelib
 from wikiplugin.shared import questions as shared_questions
 from wikiplugin.shared.sourcelib import Die
 from wikiplugin.shared.wikitext import links_of
@@ -63,6 +63,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
+    from wikiplugin.shared.frontmatter import Fault
+
 NOT_PAGES = ("index.md", "log.md")
 BUILTIN_DATES = ("created", "updated", "as_of")
 # The kinds of open question that excuse a value nobody could source.
@@ -70,19 +72,16 @@ WAITING = ("unclear", "filing")
 
 _LINK_ITEM = re.compile(r'"\[\[[^\]\n]+\]\]"')
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
-_FENCE = "---"
-_UNCLOSED = f"its frontmatter has no closing `{_FENCE}` line"
+_FAULTS = {"missing": "no YAML frontmatter", "unclosed": "its frontmatter has no closing `---` line"}
 
 
 @dataclass(frozen=True)
 class Page:
     path: str  # below wiki/
-    raw: Mapping[str, pagelib.RawProp]
+    fault: Fault  # of its frontmatter
+    raw: Mapping[str, frontmatter.RawProp]
     values: Mapping[str, list[str] | str]
     type_name: str
-    untyped: str  # why it has no type ("": it has one)
-    untyped_in_lint: bool  # lint reports that too
-    lacks: tuple[str, ...]  # the other fields lint wants on every page
     waits_for: tuple[str, ...]  # the open questions that excuse a missing value
 
     def has(self, key: str) -> bool:
@@ -120,22 +119,11 @@ def _waiting(root: str) -> frozenset[str]:
     return frozenset(q.id for q in questions if q.valid and q.kind in WAITING)
 
 
-def _untyped(text: str, has_frontmatter: bool, type_name: str) -> str:
-    if not has_frontmatter:
-        return "no YAML frontmatter"
-    if _FENCE not in (ln.rstrip() for ln in text.split("\n")[1:]):
-        return _UNCLOSED
-    return "" if type_name else "no `type:`"
-
-
 def _page(path: str, text: str, waiting: frozenset[str]) -> Page:
-    raw = pagelib.raw_props(text)
-    type_name = pagelib.unquoted(raw["type"].value) if "type" in raw else ""
-    has_frontmatter, facts, sources = pagefacts.facts(text)
-    untyped = _untyped(text, has_frontmatter, type_name)
-    lacks = tuple(k for k in pagefacts.missing_fields(facts, sources) if k != "type") if has_frontmatter else ()
+    raw = frontmatter.raw_props(text)
+    type_name = frontmatter.scalar(raw["type"]) if "type" in raw else ""
     marked = dict.fromkeys(m.group(1) for m in shared_questions.MARKER.finditer(text))
-    return Page(path, raw, pagelib.props(text), type_name, untyped, untyped != _UNCLOSED and not facts["type"], lacks,
+    return Page(path, frontmatter.fault_of(text), raw, frontmatter.props(text), type_name,
                 tuple(q for q in marked if q in waiting))
 
 
@@ -199,14 +187,18 @@ def _undeclared(wiki: Wiki, page: Page, page_type: str) -> list[str]:
 # --- one page ----------------------------------------------------------------
 
 def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
-    if page.lacks:
-        yield page.finding(BUILTIN, f"missing {code(page.lacks)}", by_lint=True)
+    if page.fault:
+        yield page.finding(TYPE, _FAULTS[page.fault], by_lint=True)
+        return
+    missing = pagefacts.missing_fields({key: frontmatter.scalar(raw) for key, raw in page.raw.items()})
+    if others := [key for key in missing if key != "type"]:
+        yield page.finding(BUILTIN, f"missing {code(others)}", by_lint=True)
     yield from _builtin_values(page)
-    if page.untyped:
-        yield page.finding(TYPE, page.untyped, by_lint=page.untyped_in_lint)
-        yield from _unresolved(wiki.model, page)
-    else:
+    if page.type_name:
         yield from _typed_findings(wiki, page)
+    else:
+        yield page.finding(TYPE, "no `type:`", by_lint=True)
+        yield from _unresolved(wiki.model, page)
 
 
 def _typed_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
@@ -459,7 +451,7 @@ def _templates(root: str, model: Ontology) -> Iterator[Finding]:
             live = _live(model, name, ("type",))
             yield Finding(TEMPLATE, f"- `templates/{n}`: `{name}` is no live type"
                                     + (f"; `templates/{live}.md` is its replacement's" if live else ""))
-        if pagelib.frontmatter(sourcelib.read_text(f"{folder}/{n}")):
+        if frontmatter.lines_of(sourcelib.read_text(f"{folder}/{n}")):
             yield Finding(TEMPLATE, f"- `templates/{n}`: has frontmatter; with an {FILE} a template holds the body only")
 
 

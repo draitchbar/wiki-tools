@@ -64,8 +64,8 @@ OTHER_ALIASES = {("guard", "contract"): "C"}
 # The pure modules whose name doesn't say so.
 PURE = {"wikiplugin.guard.hookjson", "wikiplugin.ontology.filters", "wikiplugin.ontology.migrate_lines",
         "wikiplugin.ontology.migrate_links", "wikiplugin.ontology.rules", "wikiplugin.save.merge_rules",
-        "wikiplugin.shared.callform", "wikiplugin.shared.pagefacts", "wikiplugin.shared.wikitext",
-        "wikiplugin.sources.settings_json"}
+        "wikiplugin.shared.callform", "wikiplugin.shared.frontmatter", "wikiplugin.shared.pagefacts",
+        "wikiplugin.shared.wikitext", "wikiplugin.sources.settings_json"}
 # The pure modules without a test file of their own: their commands' tests cover them.
 UNTESTED = {"record_view", "wikiplugin.guard.hookjson", "wikiplugin.ontology.check_view",
             "wikiplugin.ontology.graph_view", "wikiplugin.ontology.migrate_links", "wikiplugin.ontology.migrate_view",

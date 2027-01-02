@@ -69,7 +69,7 @@ flowchart TD
   save["save/: save.py, merge.py, merge_rules.py"]
   lint["lint/: lint.py, model.py, view.py"]
   ontology["ontology/: ontology.py, rules.py, filters.py, history.py, check.py, check_view.py, graph.py, graph_model.py, graph_view.py, migrate.py, migrate_lines.py, migrate_links.py, migrate_model.py, migrate_view.py, query.py, query_view.py"]
-  shared["shared/: sourcelib.py, questions.py, connectors.py, validation.py, wiki_settings.py, pagelib.py, pagefacts.py, wikitext.py, callform.py"]
+  shared["shared/: sourcelib.py, questions.py, connectors.py, validation.py, wiki_settings.py, pagelib.py, frontmatter.py, pagefacts.py, wikitext.py, callform.py"]
   guard["guard/: guard.py, copilot.py, contract.py, hookjson.py"]
   entry --> setup --> session --> ingest --> sources --> save --> lint --> ontology --> shared --> guard
 ```

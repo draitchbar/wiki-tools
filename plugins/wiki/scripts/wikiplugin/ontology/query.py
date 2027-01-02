@@ -46,7 +46,8 @@ from typing import NamedTuple
 
 from wikiplugin.ontology import ontology, query_view
 from wikiplugin.shared import sourcelib
-from wikiplugin.shared.pagelib import fold, page_names, pages_of, props, slug_of, unread_keys
+from wikiplugin.shared.frontmatter import props, unread_keys
+from wikiplugin.shared.pagelib import fold, page_names, pages_of, slug_of
 from wikiplugin.shared.sourcelib import Die
 from wikiplugin.shared.wikitext import links_of
 

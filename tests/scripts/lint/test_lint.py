@@ -108,6 +108,16 @@ def test_source_prefixes(lw2, cli):
     assert sum("matches no source" in ln for ln in out.splitlines()) == 2
 
 
+@pytest.mark.checks("lint/unknown-source-inline")
+def test_inline_sources(tmp_path, cli):
+    w = tmp_path / "iw"
+    write(w / ".claude/sources/instances/gmail.md", "---\nkey: gmail\ntype: gmail\nlabels: X\n---\n")
+    write(w / "wiki/a.md", _lfm("A").replace("sources:\n  - raw/x.pdf", 'sources: [raw/a.md, "Nosuch: x"]'))
+    git(w, "init", "-q")
+    out = text(cli("lint", cwd=w, env=TODAY))
+    assert "citations with no matching source (1)\n\n- `a.md`: source `Nosuch: x` matches" in out
+
+
 @pytest.mark.checks("lint/log-append-ok", "lint/log-uncommitted-edit", "lint/log-committed-edit",
                     "lint/log-append-commit-ok", "lint/log-committed-ages-out")
 def test_log_append_only(tmp_path, cli):
@@ -479,6 +489,18 @@ def test_ontology_sections(onto, cli):
             "`status_as_of`, required for type `decision`\n\n### WARN: values of the wrong kind (1)\n\n"
             "- `decisions/choose-loan.md`: `status` is `maybe`, not one of `open`, `decided`, `dropped`\n\n"
             "## Clusters") in out
+
+
+@pytest.mark.checks("lint/ontology-unclosed-once", "lint/ontology-byte-order-mark")
+def test_ontology_fences(onto, cli):
+    """A page without its closing fence is one error, lint's; a byte order
+    mark is none."""
+    loan, financing = onto / "wiki/decisions/choose-loan.md", onto / "wiki/topics/financing.md"
+    write(financing, b"\xef\xbb\xbf" + financing.read_bytes())
+    _swap(loan, "2026-08-25\n---\n", "2026-08-25\n")
+    out = text(cli("lint", cwd=onto, env=TODAY))
+    assert "### ERROR: missing frontmatter (1)\n\n- `decisions/choose-loan.md`: its frontmatter has no closing" in out, out
+    assert "Errors: 1. " in out and "no YAML" not in out
 
 
 @pytest.mark.checks("lint/ontology-status-types", "lint/ontology-malformed", "lint/ontology-malformed-templates")
