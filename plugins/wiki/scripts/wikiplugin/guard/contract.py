@@ -40,6 +40,8 @@ import sys
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))).replace("\\", "/")
 
+SAVE_SECTION = "save"  # of .claude/settings.wiki.json; here because the guard reads it too
+
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
 _FENCE = re.compile(r"---[ \t\n\v\f\r]*")
 _KEY_LINE = re.compile(r"[A-Za-z_]+:", re.ASCII)

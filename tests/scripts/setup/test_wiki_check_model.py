@@ -4,6 +4,7 @@ command, with the files and git calls it reads: test_wiki_check.py."""
 import json
 
 import pytest
+from wikiplugin.guard import contract
 from wikiplugin.lint.model import LogEdit
 from wikiplugin.save import save
 from wikiplugin.setup import wiki_check_model
@@ -178,8 +179,8 @@ def test_gitattributes_lf():
 CONFIG = {"enabled": True, "url": "ssh://git@example.com/w.git", "base": "main"}
 
 
-def save_config(config, attributes="wiki/log.md  merge=union\n"):
-    return wiki_check_model.save_config("F", config, attributes, save.flat_keys, save.validate)
+def save_config(config, attributes="wiki/log.md  merge=union\n", name=contract.SAVE_SECTION):
+    return wiki_check_model.save_config("F", config, attributes, name, save.flat_keys, save.validate)
 
 
 @pytest.mark.parametrize("config, want", [
@@ -210,6 +211,13 @@ def test_save_config_other():
                   "`wiki/log.md`. Add the line (saving it needs your permission once)"), "")]
     found, = save_config("{enabled}")
     assert found.level == "FAIL" and found.text.startswith("`F` is not valid JSON: Expecting property name"), found
+
+
+@pytest.mark.checks("wiki-check-model/save-section-name")
+def test_save_config_reads_the_named_section():
+    text = json.dumps({"other": CONFIG})
+    assert levels(save_config(text, name="other")) == ["PASS"]
+    assert save_config(text)[0].text == "saving to the wiki's remote is off (no `save` section in `F`)"
 
 
 HERE = Source("k", "t", ("linux", "windows"), no_root="", no_reader="", newer=(), for_copilot=True, legacy=())

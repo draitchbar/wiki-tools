@@ -56,7 +56,7 @@ plugins/wiki/
         guard.py                  the PreToolUse hook (wiki.py hook guard): source/guard protection and no git push (every tool; unclassified tools passed but for hookjson's DENIED, GitHub and, in a wiki, unopened Copilot MCP names of known servers or while it isn't bound for Copilot), source denies, the wiki.py call form, rules from the contracts
         copilot.py                guard.py's code for Copilot CLI's MCP names (<server>-<tool>): bound names, copilot-reads.md's rows, known servers and copilot_bound (O1); a guard-side module, also imported by wiki_check.py (instance_servers, for its INFO line)
         hookjson.py               hook-input parsing and tool classification for guard.py (fails closed)
-        contract.py               parsing of source contracts and instances for guard.py and the commands; the commands' `--plugin` (`plugin_arg`)
+        contract.py               parsing of source contracts and instances for guard.py and the commands; the commands' `--plugin` (`plugin_arg`); the name of the `save` settings section
       shared/                     what several features use and none owns
         sourcelib.py              the commands' shared helpers: paths and output, git, reading and replacing files, a wiki's contracts, and their one `main` (`run_main`, `Die`)
         questions.py              the one parser of the deferred questions (`open-questions.md`) and their markers, for lint, ontology and sync-status

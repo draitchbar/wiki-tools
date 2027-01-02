@@ -88,7 +88,6 @@ from wikiplugin.guard import contract
 from wikiplugin.shared import callform, wiki_settings
 from wikiplugin.shared.wiki_settings import CONFIG, clean_env
 
-SECTION = "save"
 DEFAULT_CONTENT = ["wiki/", "raw/", "outputs/", "open-questions.md"]
 KEYS = ("enabled", "url", "base", "content_paths")
 # The fields of the first, flat format: at the top level they mean a file
@@ -422,7 +421,7 @@ def load_config(g: Git, head: bytes | None) -> dict[str, Any]:
         raise Refused("%s is not valid JSON: %s" % (CONFIG, e)) from None
     if not isinstance(cfg, dict):
         raise Refused("saving is off for this wiki (%s is not a JSON object)" % CONFIG)
-    sec = cfg.get(SECTION)
+    sec = cfg.get(contract.SAVE_SECTION)
     if not isinstance(sec, dict):
         flat = flat_keys(cfg)
         raise Refused("saving is off for this wiki (no `save` section in %s)" % CONFIG,
@@ -616,9 +615,9 @@ def check_pin(g: Git, rsha: str, url: str, own: list[str]) -> list[str]:  # noqa
         return list(DEFAULT_CONTENT)
     if not isinstance(rc, dict):
         return list(DEFAULT_CONTENT)
-    if SECTION not in rc:
+    if contract.SAVE_SECTION not in rc:
         return own
-    rc = rc[SECTION]
+    rc = rc[contract.SAVE_SECTION]
     if not isinstance(rc, dict):
         return list(DEFAULT_CONTENT)
     if isinstance(rc.get("url"), str) and rc["url"] != url:
