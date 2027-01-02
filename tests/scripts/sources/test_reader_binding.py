@@ -170,6 +170,16 @@ def test_operation(item, want):
     assert contract.operation(item) == want
 
 
+def test_operation_levels(tmp_path):
+    """In order, malformed items left out, a name listed twice kept twice:
+    each caller decides what that means."""
+    c = write(tmp_path / "SOURCE.md", "---\noperations:\n  - search (required)\n  - read (maybe)\n"
+              "  - count (optional)\n  - search (optional)\nstate:\n  - cursor (required)\n---\n")
+    assert contract.operation_levels(posix(c)) == [
+        ("search", "required"), ("count", "optional"), ("search", "optional")]
+    assert contract.operation_levels(posix(tmp_path / "absent.md")) == []
+
+
 def _inst(tmp_path, typ, reader=(), deny=(), allow=()):
     lines = ["---", "key: x", "type: " + typ]
     if reader:

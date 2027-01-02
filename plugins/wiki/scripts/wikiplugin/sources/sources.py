@@ -64,7 +64,6 @@ if TYPE_CHECKING:
 
 USAGE = ("usage: {wiki} sources <list|show <key>|select <key> [<name>...]|due|catalog|contract <type> [--section <name>]...|"
          "settings [<type>... [--key <key>]]|check-settings>")
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 
 
 def raw(b: bytes) -> None:
@@ -229,7 +228,7 @@ def check_needed(w: Wiki, k: str, f: str) -> str | None:
     """The instance file changed since the last ingest (a new root or
     label): its parameters haven't met reality yet. The message, or None."""
     last = w.state_of(k)
-    if not _DATE.fullmatch(last):
+    if synclog.day(last) is None:
         return None
     rel = f[len(w.root) + 1:] if f.startswith(w.root + "/") else f
     _, st = git(w.root, "status", "--porcelain", "--", rel)
@@ -391,7 +390,7 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
     v = w.state_of(k)
     if v in ("no sync-log", "no last_checked_%s line" % k):
         return "never", None
-    return v, sync_status.day(v)
+    return v, synclog.day(v)
 
 
 def _due_skip(w: Wiki, k: str) -> str | None:

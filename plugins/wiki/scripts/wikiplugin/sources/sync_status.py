@@ -67,7 +67,6 @@ if TYPE_CHECKING:
     from wikiplugin.ontology.ontology import Ontology
     from wikiplugin.shared.questions import Question
 
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 FILING_REVIEW = 3
 # Pages from which a wiki without an ontology.md is offered one: with every source's first ingest done, and regardless.
 OFFER_INGESTED = 30
@@ -97,15 +96,6 @@ def plugin_note(plugin: str) -> str | None:
             "uncommitted changes in the plugin:\n%s\nSkills were read when this session "
             "started, scripts are read at each call, so they may not match. Commit the "
             "changes and run /reload-plugins (or restart)." % (top, head, dirty))
-
-
-def day(v: str) -> datetime.date | None:
-    if not _DATE.fullmatch(v):
-        return None
-    try:
-        return datetime.date(int(v[:4]), int(v[5:7]), int(v[8:]))
-    except ValueError:
-        return None
 
 
 def _changed_since(path: str, since: float) -> bool:
@@ -171,7 +161,7 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
         if " %s " % key in research:
             continue
         note = " (manual key: enters via raw/ or user statements)" if " %s " % key in manual else ""
-        d = day(val)
+        d = synclog.day(val)
         if val == "never" and note:
             out.append("- %s: never checked%s" % (key, note))
         elif val == "never":
@@ -356,7 +346,7 @@ def local_commits(root: str, base: str, perm: list[str]) -> tuple[int, str] | No
     lines = out.decode("utf-8", "surrogateescape").split("\n")
     n = sum(ln.startswith("commit ") for ln in lines)
     # Not the last line: the order is topological, not by date.
-    dates = [ln for ln in lines if _DATE.fullmatch(ln) and day(ln) is not None]
+    dates = [ln for ln in lines if synclog.day(ln) is not None]
     if n == 0 or not dates:
         return None
     return n, min(dates)

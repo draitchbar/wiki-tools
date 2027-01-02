@@ -1,13 +1,13 @@
 # Plan: `github-prs`, merged pull requests and their reviews as a source
 
-Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 to 3 are done** (the shared `gh` helpers and the type, 2026-12-28; the calibration, 2027-01-01); left is 4, the team wiki's first ingest. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and replaced the GraphQL reader by a REST reader (built 2026-12-31). The sections below say what runs now; why each part of the new reader is as it is stands in the cloud plan.
+Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the owner; **revised 2026-12-27 and 28** to the owner's new evidence rule (sections 3 to 5 and what follows from them), reviewed in two more rounds. Fixed points count from line comments only (owner, 2026-12-28). Part of [a team wiki for coding agents](team-wiki.md), its step 2. Writes the page shape decided there (owner, 2026-12-24), which [`wiki-context`](wiki-context.md) reads. **Phases 1 to 3 are done** (the shared `gh` helpers and the type, 2026-12-28; the calibration, 2027-01-01); of 4, the team wiki's first ingest is done; left is the page shape that worked, in the contract and as a decision. **Superseded in part, 2026-12-30:** [the cloud plan](github-prs-cloud.md) removed the hold-out date (`merged_before`: built, and taken out of the sections below) and replaced the GraphQL reader by a REST reader (built 2026-12-31). The sections below say what runs now; why each part of the new reader is as it is stands in the cloud plan.
 
 **TL;DR**
 - A standard source type that ingests one repository's merged pull requests and their reviews into `component` and `decision` pages.
 - One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally or in a cloud session. The code enforces the team filter and prints roles, never logins.
 - It keeps design decisions, general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
 - The guard is unchanged.
-- Four phases: shared `gh` helpers, the type and the calibration (all done), then the team wiki's first ingest.
+- Four phases, built up to the team wiki's first ingest; left is writing down the page shape that worked.
 
 This repository is public: no employer names, tickets, code or examples from work in it.
 
@@ -233,7 +233,7 @@ S3 to S5 (where review findings land, the length of the walk, the host and sign-
 | 1 | Shared helpers into `wrapperlib`; `gitrepo` imports them; ADR text | a refactoring; `codebase` changes only in asking for github.com's token by name (section 9) | built |
 | 2 | The type: contract, `prs.py`, its GraphQL reader (since replaced by `rest.py`), `record*.py`, fakes, tests, docs (`docs/sources.md`, README's list) | a wiki can add an instance and ingest | built |
 | 3 | Calibration: the owner's labelled sample, the settled `## Evidence` section | edits one section; output format unchanged (facts, not classes) | done |
-| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose | next |
+| 4 | The team wiki's first ingest (user steps), then the page shape that worked into the contract, its `## Data model` section; the new decision under `docs/adr/` | prose | first ingest done; the contract section and the decision are left |
 
 Phase 2 fixed the parameters, state lines, the Cite form and the output; no later phase changes them.
 

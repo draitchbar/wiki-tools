@@ -22,7 +22,7 @@ _spec.loader.exec_module(cal)
 
 CASES = cal.read_cases((REVIEW / "cases.toml").read_text(encoding="utf-8"))
 SEEDED = [c for c in CASES if c.group == "seeded"]
-KINDS = {"B1", "B2", "B3", "T1", "T2", "S1", "S2", "S3", "D2", "H1", "H2", "H3", "H4", "G1"}
+KINDS = {"B1", "B2", "B3", "T1", "T2", "S1", "S2", "S3", "S5", "D2", "H1", "H2", "H3", "H4", "G1"}
 REPLAYED = {377, 386, 399, 400, 401, 403, 428, 437, 439, 440, 452, 461, 462, 463, 478}
 BUILT = cal.Built("b" * 40, "a" * 40, "Water the plants\n\nThe ferns were dry.")
 
@@ -46,7 +46,7 @@ def answer(case, given, text="", run=1):
 @pytest.mark.checks("live-review/seeded-halves")
 def test_each_kind_once_in_each_half():
     halves = {half: [c for c in SEEDED if c.half == half] for half in ("tune", "held")}
-    assert len(SEEDED) == 28
+    assert len(SEEDED) == 30
     assert all({c.kind for c in cases} == KINDS for cases in halves.values())
     assert not {c.pull for c in halves["tune"]} & {c.pull for c in halves["held"]}
 

@@ -1,0 +1,22 @@
+diff --git a/plugins/wiki/scripts/merge_rules.py b/plugins/wiki/scripts/merge_rules.py
+index 0f3b83e..5dc1485 100644
+--- a/plugins/wiki/scripts/merge_rules.py
++++ b/plugins/wiki/scripts/merge_rules.py
+@@ -156,7 +156,7 @@ def resolve(path: str, data: bytes, ours: bytes | None,
+     if rule == RULE_SYNC_LOG:
+         done = _sync_log(parts, o, t)
+     elif rule == RULE_INDEX:
+-        ol, tl = listed_pages(o), listed_pages(t)
++        ol, tl = unlisted_pages(o), unlisted_pages(t)
+         done = {i: index_hunk(p, ol, tl) for i, p in enumerate(parts) if isinstance(p, Hunk)}
+     else:
+         fm = frontmatter_hunks(parts)
+@@ -433,7 +433,7 @@ def _sorted(rows: list[_Row]) -> bool:
+     return all(a.page <= b.page for a, b in pairwise(rows))
+ 
+ 
+-def listed_pages(text: str) -> set[str]:
++def unlisted_pages(text: str) -> set[str]:
+     """The pages a whole side of the index lists: each table row's first link."""
+     return {page for line in text.split("\n") if line.startswith("|")
+             for page in links_of(line)[:1]}

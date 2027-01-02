@@ -62,14 +62,14 @@ The Python of the `wiki` plugin is one package, `wikiplugin/` in `plugins/wiki/s
 flowchart TD
   %% part: folders
   entry["wiki.py"]
-  setup["setup/: wiki_check.py, wiki_check_model.py, wiki_check_view.py, copilot_allows.py"]
+  setup["setup/: wiki_check.py, wiki_check_model.py, wiki_check_view.py, cloud_hook_model.py, copilot_allows.py"]
   session["session/: start.py, clone_state.py, cloud_update.py, filelib.py"]
   ingest["ingest/: decode_download.py, expand_saved.py, file_snapshot.py, ocr.py"]
   sources["sources/: sources.py, readers.py, reader_checks.py, permissions.py, settings_json.py, validation_main.py, install_source.py, sync_status.py"]
   save["save/: save.py, merge.py, merge_rules.py"]
   lint["lint/: lint.py, model.py, view.py"]
   ontology["ontology/: ontology.py, rules.py, filters.py, history.py, check.py, check_view.py, graph.py, graph_model.py, graph_view.py, migrate.py, migrate_lines.py, migrate_links.py, migrate_model.py, migrate_view.py, query.py, query_view.py"]
-  shared["shared/: sourcelib.py, questions.py, connectors.py, validation.py, wiki_settings.py, pagelib.py, pagefacts.py, wikitext.py, synclog.py, callform.py"]
+  shared["shared/: sourcelib.py, questions.py, connectors.py, validation.py, wiki_settings.py, pagelib.py, frontmatter.py, pagefacts.py, wikitext.py, synclog.py, callform.py"]
   guard["guard/: guard.py, copilot.py, contract.py, hookjson.py"]
   entry --> setup --> session --> ingest --> sources --> save --> lint --> ontology --> shared --> guard
 ```

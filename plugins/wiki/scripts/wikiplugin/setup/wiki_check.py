@@ -4,7 +4,7 @@
 the environment and the other modules' answers. The rules and their wording
 are wiki_check_model.py's, the report's form wiki_check_view.py's.
 
-  wiki_check.py --plugin DIR
+  wiki.py wiki-check [--plugin DIR]
 
 --plugin names the plugin folder (the tests'; the call form never passes
 it, so it is wiki.py's own): messages use that spelling, files are opened through its native form. Run
@@ -30,7 +30,7 @@ from wikiplugin.guard import copilot as guard_copilot
 from wikiplugin.lint import lint
 from wikiplugin.save import save
 from wikiplugin.session import start as session_start
-from wikiplugin.setup import copilot_allows, wiki_check_model, wiki_check_view
+from wikiplugin.setup import cloud_hook_model, copilot_allows, wiki_check_model, wiki_check_view
 from wikiplugin.setup.wiki_check_model import Finding, Tracked
 from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die, git, read_text
@@ -91,18 +91,10 @@ def claude_md(root: str) -> list[Finding]:
     return [] if text is None else wiki_check_model.claude_md(text)
 
 
-def _is_date(value: str) -> bool:
-    try:
-        lint.parse_day(value)
-    except ValueError:
-        return False
-    return True
-
-
 def sync_log(root: str, instances: list[str]) -> list[Finding]:
     """3. Sync log."""
     text = _file_text(root + "/raw/sync-log.md")
-    return [] if text is None else wiki_check_model.sync_log(text, instances, _is_date)
+    return [] if text is None else wiki_check_model.sync_log(text, instances)
 
 
 def gitignore(root: str, instances: list[str]) -> list[Finding]:
@@ -168,6 +160,15 @@ def save_config(root: str, tracked: Tracked, attributes: str) -> list[Finding]:
         *([wiki_check_model.no_config(config)] if text is None else [
             *wiki_check_model.save_config(config, text, attributes, save.flat_keys, save.validate),
             wiki_check_model.committed(config, tracked, "; saving reads only the committed config")])]
+
+
+def cloud_hook(s: Setup) -> list[Finding]:
+    """5c. The hook for a cloud session without the plugin, in a wiki with cloud sessions on."""
+    text = _file_text(f"{s.root}/{SETTINGS}")
+    if text is None or not wiki_settings.cloud(s.root).on:
+        return []
+    name = "/templates/cloud-hook.json"
+    return cloud_hook_model.cloud_hook(text, read_text(s.plugin + name), s.shown + name)
 
 
 def _joined(root: str, lines: list[str]) -> str | None:
@@ -291,6 +292,7 @@ def checks(s: Setup) -> list[Finding]:
         # 5c. Cloud sessions: the `cloud` section of HEAD's settings file;
         # 5d. the wiki's allows in Copilot's saved approvals (INFO at most).
         *wiki_check_model.reported(wiki_settings.report(root) + copilot_allows.report(root, s.plugin, s.shown)),
+        *cloud_hook(s),
         *instance_sources(s, instances),
         *local_types(s),
         # 6b. Copilot's ad hoc read tools.

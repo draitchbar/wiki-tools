@@ -6,7 +6,7 @@ import pytest
 from wikiplugin.ontology import migrate_model as model_
 from wikiplugin.ontology import migrate_view as ontology_migrate_view
 from wikiplugin.ontology.ontology import validate
-from wikiplugin.shared import pagelib
+from wikiplugin.shared import frontmatter
 
 FIELDS = {"role": {"kind": "text"}, "held_on": {"kind": "date"}, "due_date": {"kind": "date"},
           "status": {"kind": "enum", "values": ["open", "on hold: x", "yes"],
@@ -50,8 +50,8 @@ def git(*tracked, changed=(), gone=(), unwatched=()):
 def plan(pages, state=None, model=MODEL, committed=None, templates=(), links=None, moves=()):
     """The plan for {path: text}, every page committed unless state says else."""
     return model_.plan(model_.Facts(
-        model, committed, tuple(model_.Page(p, t, pagelib.key_lines(t)) for p, t in pages.items()), tuple(templates),
-        links or {}, state or git(*pages, *("templates/" + t for t in templates)), pagelib.key_lines,
+        model, committed, tuple(model_.Page(p, t, frontmatter.key_lines(t)) for p, t in pages.items()), tuple(templates),
+        links or {}, state or git(*pages, *("templates/" + t for t in templates)), frontmatter.key_lines,
         moves if moves is None else frozenset(moves)))
 
 

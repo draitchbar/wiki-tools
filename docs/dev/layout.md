@@ -22,6 +22,7 @@ AGENTS.md, CLAUDE.md              rules for coding agents; CLAUDE.md only import
 plugins/wiki/
   schema/                         shared wiki schema, loaded at session start by wiki.py hook session-start
   templates/project-settings.json core of a wiki's .claude/settings.json (source rules come from the types)
+  templates/cloud-hook.json       the hook a wiki with cloud sessions on adds to its .claude/settings.json: refuses every tool call in a cloud session without the plugin (docs/adr.md, 20)
   templates/source-type/SOURCE.md the source contract template
   templates/pages/entity.md       shared page template for people and organisations
   skills/{init,add-source,bind-reader,ingest,clarify,research,sync-status,save,commit-themes,lint,audit}/SKILL.md
@@ -63,10 +64,11 @@ plugins/wiki/
         validation.py             whether a contract or an instance is valid, its reader binding included; `wrapperlib.py` needs it, so it is here
         wiki_settings.py          the one reader of the wiki's `cloud` setting (the `cloud` section of HEAD's .claude/settings.wiki.json; off when missing) and of whether this is a cloud session (`in_cloud`, CLAUDE_CODE_REMOTE); used by sources, save, the session start and wiki-check, never by the guard (docs/adr.md, 25); also home of `CONFIG`, `clean_env`, the git runner `git_bytes` (also sync_status.py's) and the cloud-name wording; imports no plugin module
         wikitext.py               the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
-        synclog.py                the one reader of the sync log's `last_checked_<key>` lines, for sources, sync-status, lint and wiki-check (merge_rules.py has its own, stricter pattern); pure
-        pagefacts.py              what a page's text says about itself: its lines, its frontmatter fields, the required ones it lacks, for lint, `ontology check` and wiki-check; pure
+        synclog.py                the one reader of the sync log's `last_checked_<key>` lines and their dates, for sources, sync-status, lint and wiki-check (merge_rules.py has its own, stricter pattern)
+        frontmatter.py            the one reader of a page's frontmatter, for lint, ontology and query: `props` (its values), `scalar`, which fence it lacks, the keys it can't read, and `key_lines`, where each key stands; pure
+        pagefacts.py              what every page needs, for lint, `ontology check` and wiki-check: the lines of its text, and which required fields it lacks; pure
         callform.py               which plugin roots a `{wiki}` call can't name, for the session header and save's messages; pure
-        pagelib.py                reading the wiki's pages, for lint, ontology, query and sync-status (only their number): the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands
+        pagelib.py                a wiki's pages, for lint, ontology, query and sync-status (only their number): the page list, slugs and name folding
       ontology/                   the data model, and finding pages by it
         ontology.py               `wiki.py ontology check|show|graph|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
         rules.py                  the format of that JSON block, as rules; every problem names its JSON path
@@ -105,6 +107,7 @@ plugins/wiki/
       setup/                      checking or writing a wiki's setup on a machine
         wiki_check.py             `wiki.py wiki-check`: setup check for /wiki:init check mode (read-only), lint in-process; also lists Markdown outside the layout and checks the Python the hooks start (`py -3` on Windows, `python3` elsewhere)
         wiki_check_model.py, wiki_check_view.py  wiki-check's rules with their wording, from files' texts and other modules' answers to findings, and the report's form; pure
+        cloud_hook_model.py       wiki-check's rule on `templates/cloud-hook.json`'s hook: a wiki with cloud sessions on has it, as it is now; pure
         copilot_allows.py         `wiki.py copilot-allows`: the wiki's allows as Copilot CLI's saved approvals, none wider than the Claude rule it comes from; the user's, from a terminal
 plugins/wiki-context-mcp/         the second plugin: using a wiki from another repository (docs/adr.md, 1; how to use it: docs/wiki-context.md)
   .claude-plugin/plugin.json      Claude Code's manifest: the server and its settings (wikis, repos, python)

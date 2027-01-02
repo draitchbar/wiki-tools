@@ -11,7 +11,7 @@ import pytest
 from wikiplugin.ontology import ontology
 from wikiplugin.ontology import rules as ontology_rules
 from wikiplugin.ontology.ontology import OntologyError
-from wikiplugin.shared import pagelib, sourcelib, wikitext
+from wikiplugin.shared import frontmatter, pagelib, sourcelib, wikitext
 
 from conftest import PLUGIN, TESTS, copytree, git, posix, recorded, write
 
@@ -719,10 +719,10 @@ def test_fixture_pages(model):
     of the right types."""
     pages = {pagelib.slug_of(p): (p, sourcelib.read_text(posix(WIKI / "wiki" / p)))
              for p in pagelib.pages_of(posix(WIKI / "wiki")) if "/" in p}
-    types = {slug: pagelib.props(text)["type"] for slug, (_, text) in pages.items()}
+    types = {slug: frontmatter.props(text)["type"] for slug, (_, text) in pages.items()}
     assert set(types.values()) == set(model.types)
     for slug, (path, text) in pages.items():
-        t, props, raw = model.types[types[slug]], pagelib.props(text), pagelib.raw_props(text)
+        t, props, raw = model.types[types[slug]], frontmatter.props(text), frontmatter.raw_props(text)
         assert path.rsplit("/", 1)[0] == t.folder, path
         assert all(props.get(n) for n in t.required) and set(props) <= model.allowed(t.name), path
         for name in (n for n in t.names if n in model.relations and n in props):

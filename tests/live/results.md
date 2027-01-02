@@ -838,9 +838,43 @@ Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code
 | Seeded, held out | 13 of 14, blocking 3 of 3; T1 was found in one run of three | 12 of 14: **met** |
 | Health, held out | 5 of 5 | at most one miss: **met** |
 | Replay | 8 of 14 at the same place, 3 of them the same finding | 10 of 14: **missed** |
-| Clean | 19 findings in 10 of 20 pull requests: 6 blocking, 13 others | the owner's labels: **open** |
+| Clean | 19 findings in 10 of 20 pull requests: 6 blocking, all real; 13 others, 8 of them real (62 %) | no false blocking finding: met; 70 % of the others, 10 of 13: **missed** |
 | Baseline, the prompt from before | 14 answers, not labelled | none |
 
 - **Found and fixed:** in the first run the judge's Read, Grep and Glob were refused in at least 16 answers. The script opened a case by the temp folder's short Windows name (`NAME~1`), and Claude Code then takes the case's own files for files outside it. Opened by the long name, all five reads inside worked, and three on the folder with `cases.toml` were still refused.
 - **Replay and clean are from the run after the fix,** in which no answer mentions a refused read. Before it, replay had 2 the same and clean 21 findings. Seeded, health and the baseline are from before it, so the baseline isn't a fair comparison.
 - **The same finding** is the agent's reading of the eight pairs, not the owner's.
+- **The clean labels** were suggested by an agent and confirmed by the owner, who changed one (#379's H2, to real). Two fresh reviewers, not shown the rubric, checked each finding against the merged pull request and tried the ones about code and tests by breaking the code. "Real" means worth raising on that pull request.
+
+| Question | Real | Not worth raising |
+|---|---|---|
+| B1, B2, B4 | #431, #453, #484, #488; #363; #484 | none |
+| T1, T3 | #364, #431; #379 | none |
+| H2 | #369, #379, #453 (test helpers) | #453 (a remark that links its source) |
+| D1, D4 | #369; #487 | none |
+| D2 | none | #453 |
+| S5 | none | #369, #412, #453 |
+
+**Where it misses:** S5, misleading names, gave three of the five findings not worth raising and none that was. Without S5, 8 of the other 10 are real.
+
+### Round 2: S5 reworded (2027-01-02, the same computer and model)
+68 runs on `03a62cf`: S5's new tuning case, the held-out half with S5 in it, and the same 20 clean pull requests. No answer mentions a refused read.
+
+| Set | Result | Mark |
+|---|---|---|
+| S5, tuning case | found in 3 of 3 runs | none |
+| Seeded, held out | 13 of 15, blocking 3 of 3; S5 in 3 of 3 runs, T1 and D2 in one of three | 13 of 15: **met** |
+| Health, held out | 5 of 5 | at most one miss: **met** |
+| Clean | 20 findings in 12 of 20 pull requests: 8 blocking, 7 real; 12 others, 8 real (67 %) | no false blocking finding, and 70 % of the others, 9 of 12: **both missed** |
+
+- **T1's planted change was named in all three runs,** in two of them under B2. The score counts only the question's own id.
+- **The labels:** eight findings had theirs from round 1. The other twelve were checked and suggested as in round 1, and the owner confirmed them all.
+- **The runs differ:** of round 1's 19 findings, eight came back. Three of those that didn't are S5's, as intended.
+
+| Question | Real | Not worth raising |
+|---|---|---|
+| B1, B2 | #402, #431 (an answered question), #453, #484, #488 (two); #369 | #431 (a remark read two ways) |
+| T1, T3 | #364 | #379 |
+| H2, H3 | #369, #379, #414; #430 | #402 |
+| D1, D2, D4 | #453; #369; #487 | none |
+| S1, S4 | none | #369; #489 |

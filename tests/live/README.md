@@ -192,10 +192,10 @@ python tests/live/review/calibrate.py "$OUT" --set replay clean baseline
 
 | Set | Model runs | What you do with the result |
 |---|---|---|
-| `seeded`, one half | 42 (14 cases, three runs each) | nothing: the counts for the marks are printed |
+| `seeded`, one half | 45 (15 cases, three runs each) | nothing: the counts for the marks are printed |
 | `replay` | 11 (the other four had only declined proposals) | read each `FOUND?`: do the two texts mean the same? |
 | `clean` | 20 | fill in the last column of `$OUT/clean.md` |
-| `baseline` | 14 (the prompt from before the rubric, over the held-out half) | fill in the last column of `$OUT/baseline.md` from the answers it names |
+| `baseline` | 15 (the prompt from before the rubric, over the held-out half) | fill in the last column of `$OUT/baseline.md` from the answers it names |
 
 - **Stopped halfway:** give the same command again. An answer in `$OUT` isn't asked for twice, unless the rubric, the case or `--model` changed. A judge is stopped after 15 minutes.
 - **Fewer runs:** `--runs 1`.

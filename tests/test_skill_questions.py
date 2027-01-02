@@ -36,3 +36,21 @@ def test_research_named():
     assert "/wiki:research" in _text("skills/clarify/SKILL.md").split("\n## Start\n")[0]
     layout = _text("schema/wiki-layout.md").split("\n## Open questions\n")[1].split("\n## ")[0]
     assert "`/wiki:research` adds what the user can't answer yet" in layout
+
+
+@pytest.mark.checks("open-questions/research-closes")
+def test_research_closes():
+    pages = _text("skills/research/SKILL.md").split("\n## 6. Write pages\n")[1].split("\n## 7. Report\n")[0]
+    rule = pages.split("**Settled questions.**")[1].split("\n")[0]
+    assert "When the wiki has `open-questions.md`, read it and close" in rule
+    assert "the material or the user's answer settles" in rule
+    assert "the **Close** rule in ingest's **Open questions**" in rule
+    no_pages = pages.split("6. **No pages**")[1]
+    assert "Still close what is settled, as **Settled questions** in step 2 says" in no_pages
+    assert "any page a closed question changed" in no_pages
+    close = _text("skills/ingest/SKILL.md").split("- **Close** (")[1].split("\n- Stage")[0]
+    assert "no ingest or research does" in close
+    assert "besides the run's own entry" in close
+    assert "by an ingest or `/wiki:research`: only `/wiki:clarify`" in close
+    layout = _text("schema/wiki-layout.md").split("\n## Open questions\n")[1].split("\n## ")[0]
+    assert "An ingest or research that settles a question closes it" in layout
