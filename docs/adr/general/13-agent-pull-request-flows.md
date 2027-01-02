@@ -4,6 +4,6 @@
 **Why.** The user's time goes to the choices only they can make and the merge; a wrong call costs a closed pull request, not a migration. One pull request per issue or goal keeps each squash commit and review about one thing. Fresh-context reviewers catch what an implementer missed.
 
 **Consequences.**
-- A fresh agent reviews designs, plans, features and fixes, as advice.
+- A fresh agent reviews designs, plans, features and fixes: advice.
 - GitHub is changed only through `git push` and `gh`. Without `gh` (a cloud session), GitHub MCP tools may open pull requests, `refactor` issues and the debt check's (29), comment and close issues: that commits nothing. Tools that write files, commits or branches, or merge, stay unused: they bypass the push hook (9).
 - The skills are prose, checked by use; tests check only their form. Shared steps, refactoring proposals included: `docs/dev/agent-pr-flow.md`.
