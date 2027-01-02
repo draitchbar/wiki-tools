@@ -164,7 +164,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 - Today's prompt runs once over the held-out cases too: the baseline, and the answer to whether it is lenient.
 - A missed mark changes the wording against the tuning half only. After two such rounds the held-out half is replaced.
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
-- **Run on 2027-01-02** (`tests/live/results.md`): seeded and health met. Replay missed, 3 of 14, so the refactoring review stays. Clean waits for the owner's labels.
+- **Run on 2027-01-02** (`tests/live/results.md`): seeded and health met. Replay missed, 3 of 14, so the refactoring review stays. Clean missed: all 6 blocking findings are real, but only 8 of the 13 others, where 10 were needed. So phases 3 and 4 wait for a change of wording, first of S5, whose three findings weren't worth raising.
 - **In use,** after 30 pull requests: at most 30 % of the findings declined, and CI's first run finds something that the local run missed on at most 20 % of them. Those numbers are the input to the decision on self-merging.
 
 ## The debt check

@@ -838,9 +838,21 @@ Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code
 | Seeded, held out | 13 of 14, blocking 3 of 3; T1 was found in one run of three | 12 of 14: **met** |
 | Health, held out | 5 of 5 | at most one miss: **met** |
 | Replay | 8 of 14 at the same place, 3 of them the same finding | 10 of 14: **missed** |
-| Clean | 19 findings in 10 of 20 pull requests: 6 blocking, 13 others | the owner's labels: **open** |
+| Clean | 19 findings in 10 of 20 pull requests: 6 blocking, all real; 13 others, 8 of them real (62 %) | no false blocking finding: met; 70 % of the others, 10 of 13: **missed** |
 | Baseline, the prompt from before | 14 answers, not labelled | none |
 
 - **Found and fixed:** in the first run the judge's Read, Grep and Glob were refused in at least 16 answers. The script opened a case by the temp folder's short Windows name (`NAME~1`), and Claude Code then takes the case's own files for files outside it. Opened by the long name, all five reads inside worked, and three on the folder with `cases.toml` were still refused.
 - **Replay and clean are from the run after the fix,** in which no answer mentions a refused read. Before it, replay had 2 the same and clean 21 findings. Seeded, health and the baseline are from before it, so the baseline isn't a fair comparison.
 - **The same finding** is the agent's reading of the eight pairs, not the owner's.
+- **The clean labels** were suggested by an agent and confirmed by the owner, who changed one (#379's H2, to real). Two fresh reviewers, not shown the rubric, checked each finding against the merged pull request and tried the ones about code and tests by breaking the code. "Real" means worth raising on that pull request.
+
+| Question | Real | Not worth raising |
+|---|---|---|
+| B1, B2, B4 | #431, #453, #484, #488; #363; #484 | none |
+| T1, T3 | #364, #431; #379 | none |
+| H2 | #369, #379, #453 (test helpers) | #453 (a remark that links its source) |
+| D1, D4 | #369; #487 | none |
+| D2 | none | #453 |
+| S5 | none | #369, #412, #453 |
+
+**Where it misses:** S5, misleading names, gave three of the five findings not worth raising and none that was. Without S5, 8 of the other 10 are real.
