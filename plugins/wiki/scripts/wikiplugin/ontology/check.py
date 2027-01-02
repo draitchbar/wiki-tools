@@ -29,7 +29,7 @@ from typing import NamedTuple
 
 from wikiplugin.ontology import filters as ontology_filters
 from wikiplugin.ontology import ontology
-from wikiplugin.ontology.check_view import (
+from wikiplugin.ontology.check_model import (
     BUILTIN,
     CYCLE,
     DEPRECATED,
@@ -47,11 +47,8 @@ from wikiplugin.ontology.check_view import (
     WAITS,
     Finding,
     Kind,
-    code,
-    count,
-    report,
-    sections,
 )
+from wikiplugin.ontology.check_view import code, count, report, sections
 from wikiplugin.ontology.history import LOG, history
 from wikiplugin.ontology.ontology import FILE, STATUS_FIELD, Ontology, OntologyError
 from wikiplugin.shared import pagefacts, pagelib, sourcelib

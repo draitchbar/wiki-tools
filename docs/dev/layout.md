@@ -70,7 +70,7 @@ plugins/wiki/
       ontology/                   the data model, and finding pages by it
         ontology.py               `wiki.py ontology check|show|graph|migrate`: a wiki's optional data model, `ontology.md` (one JSON block): the model, reading the file, and `show`
         rules.py                  the format of that JSON block, as rules; every problem names its JSON path
-        check.py                  `ontology check`: pages and templates against the model; also lint's ontology sections; check_view.py holds the kinds of finding and the report's form; pure
+        check.py                  `ontology check`: pages and templates against the model; also lint's ontology sections; check_model.py holds the finding and its kinds, check_view.py the report's form; pure
         history.py                `ontology check`'s part on the file's versions: the version rules against git's history and the log
         filters.py                the stored questions whose `where` or `has` names a term optional for their type, as notes for `ontology check` and `ontology graph --draft`; pure
         graph.py                  `ontology graph`: draws the model, or a draft outside the wiki, as an SVG file in the wiki's git folder (`wiki-ontology/`); graph_model.py places the boxes, arrows and labels, graph_view.py writes the SVG; both pure

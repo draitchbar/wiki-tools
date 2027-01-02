@@ -67,7 +67,8 @@ PURE = {"wikiplugin.guard.hookjson", "wikiplugin.ontology.filters", "wikiplugin.
         "wikiplugin.shared.callform", "wikiplugin.shared.pagefacts", "wikiplugin.shared.wikitext",
         "wikiplugin.sources.settings_json"}
 # The pure modules without a test file of their own: their commands' tests cover them.
-UNTESTED = {"record_view", "wikiplugin.guard.hookjson", "wikiplugin.ontology.check_view",
+UNTESTED = {"record_view", "wikiplugin.guard.hookjson", "wikiplugin.ontology.check_model",
+            "wikiplugin.ontology.check_view",
             "wikiplugin.ontology.graph_view", "wikiplugin.ontology.migrate_links", "wikiplugin.ontology.migrate_view",
             "wikiplugin.ontology.query_view", "wikiplugin.ontology.rules"}
 # What imports, inside a function, a module that imports it.
