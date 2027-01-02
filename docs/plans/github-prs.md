@@ -7,7 +7,7 @@ Status: design 2026-12-24, reviewed in two rounds, rule changes accepted by the 
 - One wrapper, `prs.py`, reads GitHub's REST interface through `gh api`, locally or in a cloud session. The code enforces the team filter and prints roles, never logins.
 - It keeps design decisions, general, likely-to-recur lessons fixed in a commit, agreed follow-ups as dated pitfalls, and reasoned refusals as rejected decisions. The wrapper shows the code change near each comment; one contract section judges, calibrated on a labelled sample.
 - The guard is unchanged.
-- Four phases: shared `gh` helpers, the type, the calibration, and the team wiki's first ingest (all done); the page shape that worked is left to write down.
+- Four phases, built up to the team wiki's first ingest; left is writing down the page shape that worked.
 
 This repository is public: no employer names, tickets, code or examples from work in it.
 
