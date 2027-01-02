@@ -177,7 +177,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 | 5. The separate refactoring job goes | one | **only if** the replay mark is met |
 | 6. The track record | none | 30 pull requests |
 
-No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. Phase 1 comes before the tests move ([script folders](script-folders.md), phase 3).
+No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. The tests are in folders now: limits are keyed by a test file's name, and the check that each listed name exists uses `conftest.module_files()`.
 
 **Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: about 165 calibration runs, and up to 15 findings for the owner to label.
 

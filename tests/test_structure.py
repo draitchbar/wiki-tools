@@ -21,7 +21,10 @@ of every tracked .py under plugins/ and scripts/:
    module's alias is `<folder>_<module>`, and each folder's __init__.py is
    empty;
 9. every name in these lists exists, an entry that is no longer needed
-   fails, and docs/dev/architecture.md's diagram draws FOLDERS.
+   fails, and docs/dev/architecture.md's diagram draws FOLDERS;
+10. the plugin's scripts are tested in tests/scripts/, which has FOLDERS and
+   no others, a pure module in its own folder there; pytest.ini puts each of
+   them on the import path.
 
 Not seen: an alias of a parameter or of module state, a parameter after the
 function rebinds it, `p += [...]`, a change made by a called function or to a
@@ -35,13 +38,15 @@ reached through another module or by string, a `__main__` block that compares
 with a variable."""
 
 import ast
+import configparser
 import graphlib
 import re
 import tomllib
+from pathlib import Path
 
 import pytest
 
-from conftest import FEWEST_SCRIPTS, TESTS
+from conftest import FEWEST_SCRIPTS, TESTS, module_files, posix
 from test_code_size import modules
 from test_docs import DIAGRAM, PART, PARTS
 
@@ -253,6 +258,23 @@ def unit_test_names(name):
     """The names a pure module's own test file may have."""
     parts = name.split(".")[-2:]
     return ["test_%s.py" % "_".join(parts), "test_%s.py" % parts[-1]]
+
+
+def own_folder(name):
+    """The folder below tests/ where a pure module's own test file goes."""
+    parts = name.split(".")
+    return "scripts/" + parts[1] if parts[0] == PACKAGE else "."
+
+
+def placement_problems(files, pure):
+    """Test files (paths below tests/) in a folder that isn't one of FOLDERS or
+    is missing, and those of the modules `pure` outside their module's folder."""
+    at = {f.rpartition("/")[2]: f.rpartition("/")[0] or "." for f in files}
+    allowed = {".", "scripts", *("scripts/" + f for f in FOLDERS)}
+    return ([f"{d}/{name}: no folder for tests" for name, d in at.items() if d not in allowed]
+            + [f"{d}: holds no tests" for d in sorted(allowed - set(at.values()))]
+            + [f"{at[t]}/{t}: belongs in {own_folder(name)}/" for name in pure for t in dict.fromkeys(unit_test_names(name))
+               if t in at and at[t] != own_folder(name)])
 
 
 def unit_test_problems(path, text):
@@ -485,12 +507,27 @@ def test_pure_modules_are_pure(code):
 
 @pytest.mark.checks("structure/pure-tests")
 def test_pure_modules_have_unit_tests(code):
-    tests = {name: [f for f in map(TESTS.joinpath, unit_test_names(name)) if f.is_file()]
+    found = {f.name: f for f in module_files().values()}
+    tests = {name: [found[t] for t in unit_test_names(name) if t in found]
              for name in map(module_name, code) if is_pure(name)}
     assert {name for name, files in tests.items() if not files} == UNTESTED
     bad = [p for files in tests.values() for f in files
            for p in unit_test_problems(f.name, f.read_text(encoding="utf-8"))]
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("structure/test-folders")
+def test_tests_are_in_their_folders(code):
+    files = [posix(f.relative_to(TESTS)) for f in module_files().values()]
+    bad = placement_problems(files, [name for name in map(module_name, code) if is_pure(name)])
+    assert not bad, "\n".join(bad)
+
+
+@pytest.mark.checks("structure/test-import-path")
+def test_import_path_has_every_test_folder():
+    ini = configparser.ConfigParser()
+    ini.read(TESTS / "pytest.ini", encoding="utf-8")
+    assert sorted(ini["pytest"]["pythonpath"].split()) == sorted([".", "scripts", *("scripts/" + f for f in FOLDERS)])
 
 
 @pytest.mark.checks("structure/state-parameters-output")
@@ -652,6 +689,32 @@ def test_is_pure(path, pure):
 def test_unit_test_names():
     assert unit_test_names(module_name(MODEL)) == ["test_lint_model.py", "test_model.py"]
     assert unit_test_names(module_name(WC_GIT)) == ["test_wc_git.py", "test_wc_git.py"]
+
+
+PLACED = ["test_wiki_context_git.py", "scripts/test_wiki.py", "scripts/lint/test_lint_model.py",
+          *(f"scripts/{f}/test_{f}.py" for f in FOLDERS)]
+
+
+@pytest.mark.parametrize("files, problems", [
+    (PLACED, []),
+    ([*PLACED, "scripts/view/test_new.py"], ["scripts/view/test_new.py: no folder for tests"]),
+    ([*PLACED, "scripts/lint/deep/test_new.py"], ["scripts/lint/deep/test_new.py: no folder for tests"]),
+    ([f for f in PLACED if f != "scripts/save/test_save.py"], ["scripts/save: holds no tests"]),
+    ([*PLACED, "test_lint_view.py"], ["./test_lint_view.py: belongs in scripts/lint/"]),
+    ([*PLACED, "scripts/shared/test_lint_view.py"], ["scripts/shared/test_lint_view.py: belongs in scripts/lint/"]),
+    ([*PLACED, "scripts/lint/test_record_view.py"], ["scripts/lint/test_record_view.py: belongs in ./"]),
+], ids=["structure/tests-placed", "structure/tests-unlisted-folder", "structure/tests-too-deep",
+        "structure/tests-empty-folder", "structure/tests-pure-at-top", "structure/tests-pure-other-folder",
+        "structure/tests-wrapper-in-scripts"])
+def test_placement_problems(files, problems):
+    assert placement_problems(files, ["wikiplugin.lint.model", "wikiplugin.lint.view", "record_view"]) == problems
+
+
+@pytest.mark.checks("structure/test-names-unique")
+def test_test_names_are_unique():
+    assert set(module_files([Path("a/test_a.py"), Path("b/test_b.py")])) == {"test_a", "test_b"}
+    with pytest.raises(AssertionError):
+        module_files([Path("a/test_a.py"), Path("b/test_a.py")])
 
 
 @pytest.mark.parametrize("text, flagged", [

@@ -101,7 +101,7 @@ As before, only the client's own prompts stand between a session and this file t
 | Task | Files owned | After | Tier |
 |---|---|---|---|
 | T1 command | `scripts/session_prompts.py` (arguments, folders, reading), `scripts/session_prompts_model.py` (pure: checks, filters, text), `scripts/wiki.py`, their tests, `tests/test_structure.py` | | strong |
-| T2 guard | `scripts/wikiplugin/guard/guard.py`, `tests/test_guard.py`, `tests/test_code_size.py`, the call-form tests, `docs/guard.md`, `docs/dev/guard-internals.md` | T1 | strong |
+| T2 guard | `scripts/wikiplugin/guard/guard.py`, `tests/scripts/guard/test_guard.py`, `tests/test_code_size.py`, the call-form tests, `docs/guard.md`, `docs/dev/guard-internals.md` | T1 | strong |
 | T3 text and records | `skills/init/data-model.md`, `tests/test_data_model_prose.py`, `docs/skills.md`, `docs/dev/clients.md`, one decision in `docs/adr/wiki/`, the roadmap item, this plan removed | T2 | standard |
 
 **Done when**
