@@ -84,11 +84,12 @@ One branch and one pull request per issue, never grouped. Branch `<agent>/issue-
 Whoever fixes an issue gets the brief in `docs/dev/agent-pr-flow.md`, "The brief", written out, and with it:
 - The issue number, its text, your triage notes, and the decision on any open choice.
 - The smallest change that fixes the issue's cause, not one that works around it. Nothing else in the pull request. If the cause needs more than the issue covers, say so in the report instead of patching the symptom.
+- First the commit and the report back, without a push: you have the change reviewed (`docs/dev/agent-pr-flow.md`, "The review before the pull request") and send back what to fix, or that nothing is. Then, in the same subagent:
 - `git push -u origin <branch>` (the brief's push rules).
 - The pull request, base `main`, as in "The pull request text": what was wrong, the fix and why this one, any open choice decided and how to overrule it, any step beyond the issue's text, how it was checked, `Closes #<n>`.
-- The report back also names the pull request. Don't wait for CI or the review.
+- The last report names the pull request. Don't wait for CI or the review.
 
-Before you pass a report on, read the pull request's diff yourself (there, after the brief).
+Before the review, read the diff yourself (there, after the brief).
 
 ## 5. Follow each pull request
 As in `docs/dev/agent-pr-flow.md`, "Following a pull request", each through the issue's subagent or yourself on its branch. A retry goes one tier up, at most to the strongest.
