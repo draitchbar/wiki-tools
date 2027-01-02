@@ -104,16 +104,14 @@ def instance_servers(f: str, c: str) -> tuple[bool, set[str]]:
     instance f of contract c (O1, docs/adr.md, 3 and 11). An item is
     Copilot-supplied when it is an mcp: item with @copilot, or a plain one of
     a server f's copilot_names marker lists (the servers whose plain items
-    were bound or checked in Copilot). Bound when each operation the reader
-    list binds with an MCP tool, or with an item of a newer form (whatever
-    its text), has such an item, but for an operation c lists as optional,
-    which Copilot's reader may lack (ms-teams' show scope in Work IQ); a
-    literal, a plain item of an unlisted server or a newer-form item
-    supplies none (fail closed). The servers: of every mcp: item, supplied
-    or not, since its Copilot name is opened (they only close). Items that
-    don't parse are skipped: they make the wiki broken (Sources.add_reader).
-    Neither reader nor reader_deny yet (bind-reader not run): not bound, so
-    its server's tools stay closed until a binding names them."""
+    were bound or checked in Copilot). Bound when each operation but c's
+    optional ones (Copilot's reader may lack one) that the reader list binds
+    with an MCP tool, or with an item of a newer form (whatever its text),
+    has such an item; a literal, a plain item of an unlisted server or a
+    newer-form item supplies none (fail closed). The servers: of every mcp:
+    item, supplied or not, since its Copilot name is opened (they only
+    close). Items that don't parse are skipped: they make the wiki broken
+    (Sources.add_reader). No reader nor reader_deny yet: not bound."""
     listed = set(C.field(f, "copilot_names").split(","))
     optional = {o[0] for o in map(C.operation, C.list_(c, "operations")) if o and o[1] == "optional"}
     ops: dict[str, bool] = {}
