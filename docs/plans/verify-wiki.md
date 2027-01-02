@@ -45,6 +45,7 @@ Designed and approved by the owner 2027-01-02, the rule change included. Indexed
 - **`plugins/<name>/<commit>/`** for both plugins, from `git archive`. The guard's start line then shows that commit, and nothing is written to the checkout. An older commit gives the "before" side of a comparison.
 - **`wiki/`**: the ontology wiki with the folders, settings and sync log it lacks (`wiki-check` fails it on five points today), the guard section that makes a guard check the session's first call, one new note in `raw/` that leaves out whether an amount includes VAT, and a save setting that points to **`remote.git`** beside it, one commit behind.
 - **`team-wiki/`** and **`code/`**, an empty repository, for `wiki-researcher`. The server's call log goes to the build folder (`WIKI_CONTEXT_LOG`), not the user's.
+- **`mcp.json`**, which registers the `wiki-context` server for the session in `code/` only (`--mcp-config`, with `--agent wiki-context-mcp:wiki-researcher`).
 - **`wiki.env`** and **`code.env`**: `run.sh`'s variables, the model and the flags.
 
 ## Starting a session
@@ -82,7 +83,7 @@ Not measured yet; the first runs record it. The caps are guesses: $3 a wiki sess
 In CI, without a model: `wiki-check` finds nothing on a built wiki but the plugin setting left out on purpose; `save --check` accepts the local remote; the server's log path is the build folder's; `read_page` lists "Cache invoices" as not linked by its component's section.
 
 ## Delivery
-1. **The skill for Claude Code,** the builder, its tests, the docs, and idea A's rule in `docs/dev/agent-pr-flow.md` (run a wording change before and after, pass mark first). Done when ingest, save and `wiki-researcher` have each passed once live, on a signed-in computer.
+1. **The skill for Claude Code,** the builder, its tests, the docs, and idea A's rule in `docs/dev/agent-pr-flow.md` (run a wording change before and after, pass mark first; exempt is a change not meant to alter what an agent does, a corrected reference, say). Done when ingest, save and `wiki-researcher` have each passed once live, on a signed-in computer.
 2. **Copilot CLI for `wiki-researcher`.** Done when it has passed once live.
 
 Idea A's first use is the next pull request that changes a skill's or agent's wording: its pass mark, the old and the new wording about three times each, on the same model, and the total cap asked first.
@@ -94,6 +95,7 @@ Agents may start manual-only skills themselves, in a scratch wiki through `verif
 
 ## Risks and open live checks
 - **Not tried with a model:** the guard's refusal in the event stream, the resumed turn through `run.sh`, the rule for reading the plugin's files. Phase 1 tries them first; if the refusal isn't in the hook events, the tool's result shows it.
+- **Starting a second session:** an agent's own permission mode may refuse `claude -p`, as it did once in a cloud session. Then the skill reports it and the run is the user's to allow; no way round it.
 - **Windows:** the argument setting and the form of paths in the read rule.
 - **Copilot (phase 2):** starting a plugin's agent, and signing in with a separate profile folder.
 - **Cloud sessions:** Claude Code wasn't signed in inside the cloud container tried, so there only the build and the no-model check work.
