@@ -186,21 +186,35 @@ def _explains(wiki: Wiki, page: Page, path: str) -> bool:
     return any(wiki.resolve(link_target(item)) == path for item in values(page, EXPLAINS))
 
 
+def _section_links(wiki: Wiki, component: Page) -> tuple[str, ...]:
+    """The pages a component's Decisions section links."""
+    section = named_section(component, COMPONENT_SECTIONS[0])
+    linked = (wiki.resolve(link.target) for link in component.links
+              if section and section.start <= link.line <= section.end)
+    return tuple(filter(None, linked))
+
+
 def decisions_of(wiki: Wiki, component: Page) -> tuple[wc_render.DecisionLine, ...]:
     """The decisions about a component: those whose `explains` names it and
     those its Decisions section links, each once; current, the wiki's own
     words, unknown, superseded, rejected, in each group the newest
     `status_as_of` first, then by title."""
-    section = named_section(component, COMPONENT_SECTIONS[0])
-    linked = [wiki.resolve(link.target) for link in component.links
-              if section and section.start <= link.line <= section.end]
     explaining = [page.path for page in wiki.ordered() if _explains(wiki, page, component.path)]
-    found = [wiki.pages[path] for path in dict.fromkeys([*explaining, *filter(None, linked)])
+    found = [wiki.pages[path] for path in dict.fromkeys([*explaining, *_section_links(wiki, component)])
              if kind(wiki.pages[path]) == DECISION]
     lines = [wc_render.DecisionLine(standing(wiki, page), page.title, value(page, STATUS_AS_OF), page.path)
              for page in sorted(found, key=lambda p: (p.title, p.path))]
     newest_first = sorted(lines, key=lambda d: d.as_of, reverse=True)
     return tuple(sorted(newest_first, key=lambda d: STATUS_ORDER.index(d.standing.status)))
+
+
+def _unlinked(wiki: Wiki, page: Page, section: Section | None) -> tuple[wc_render.DecisionLine, ...]:
+    """What a reader of a component page, or of its Decisions section, would
+    miss: the decisions about it that the section doesn't link."""
+    if kind(page) != COMPONENT or section not in (None, named_section(page, COMPONENT_SECTIONS[0])):
+        return ()
+    linked = _section_links(wiki, page)
+    return tuple(d for d in decisions_of(wiki, page) if d.path not in linked)
 
 
 # --- context_for_files ------------------------------------------------------------------
@@ -473,6 +487,7 @@ def _page_view(ctx: Ctx, wiki: Wiki, cited: tuple[Page, Section | None], drift: 
         as_of=value(page, STATUS_AS_OF), standing=held, marked=marked, relations=_relations(wiki, page),
         changed=ctx.source.last_changed(wiki.snapshot.commit.sha, page.path), sources=page.sources,
         sections=page.sections, slug=section.slug if section else None, drift=drift, text=_trimmed(text),
+        unlinked=_unlinked(wiki, page, section),
         not_used=drift.not_used if drift else wiki.not_used())
 
 

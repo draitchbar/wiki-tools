@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# review-record.sh: read the record line that ends a review's comment.
+# review-record.sh: read the record line that ends a calibration answer
+# (record.md), for calibrate.py.
 #
-#   review-record.sh check <head-sha> < comments   the judge's, oldest first
-#   review-record.sh table <pr>...                 a Markdown row for each
+#   review-record.sh check <head-sha> < answer
 #
-# check prints `verdict=<blocked|findings|clear> health=<better|same|worse>`,
-# or one problem a line on stderr and exit 1. table joins each pull request's
-# record with the answers comment, through gh; a dash is a missing value.
+# It prints `verdict=<blocked|findings|clear> health=<better|same|worse>`,
+# or one problem a line on stderr and exit 1.
 #
 #   <!-- review-record v=1 head=<sha> rubric=<sha> yes=<ids|none>[ blast=<b>
 #   risk=<r>] findings=<F|L><n>:<id>:<state>:<place>,...|none -->   (one line)
 #
-# Comments are untrusted: only what passed this grammar is ever printed.
-# It may run as `bash <(git show ...)`, so it looks for nothing beside itself.
+# Answers are untrusted: only what passed this grammar is ever printed.
 
 LC_ALL=C # a-z means those 26 letters, and emojis are plain bytes
 set -u
@@ -23,13 +21,13 @@ risks=' low medium high '
 states=' open fixed filed declined withdrawn '
 
 usage() {
-  echo 'usage: review-record.sh check <head-sha> < comments | table <pr>...' >&2
+  echo 'usage: review-record.sh check <head-sha> < answer' >&2
   exit 2
 }
 
 problem() { problems+=("$1"); }
 
-print_problems() { printf "review-record: $1%s\n" "${problems[@]}" >&2; }
+print_problems() { printf 'review-record: %s\n' "${problems[@]}" >&2; }
 
 among() { [[ $1 == *" $2 "* ]]; }
 
@@ -77,7 +75,6 @@ parse_findings() {
     among "$states" "${parts[2]}" || return
     [[ ${parts[3]} != *[!A-Za-z0-9._/@+-]* ]] || return
     seen+="${parts[0]} "
-    finding_names+=("${parts[0]}")
     finding_ids+=("${parts[1]}")
     finding_states+=("${parts[2]}")
   done
@@ -90,7 +87,7 @@ parse_value() {
     rubric) is_sha "$2" ;;
     yes) parse_yes "$2" ;;
     blast) among "$blasts" "$2" && blast=$2 ;;
-    risk) among "$risks" "$2" && risk=$2 ;;
+    risk) among "$risks" "$2" ;;
     findings) parse_findings "$2" ;;
   esac
 }
@@ -99,7 +96,7 @@ parse_value() {
 # grammar, or for the first key that isn't where it belongs.
 parse_record() {
   local key keys=(v head rubric yes) words at=2
-  yes=' ' head= blast= risk= finding_names=() finding_ids=() finding_states=()
+  yes=' ' head= blast= finding_ids=() finding_states=()
   if [ -z "$record" ]; then
     problem 'no record line'
     return
@@ -173,85 +170,13 @@ check() {
     check_health_row
   fi
   if [ "${#problems[@]}" -gt 0 ]; then
-    print_problems ''
+    print_problems
     return 1
   fi
   echo "verdict=$verdict health=$health"
 }
 
-# fetch PR: a line for each comment, oldest first: association, login, body.
-# @tsv writes a backslash, tab, CR and LF as \\, \t, \r and \n; %b undoes it.
-fetch() {
-  gh api --paginate "repos/{owner}/{repo}/issues/$1/comments?per_page=100" \
-    --jq '.[] | [.author_association, .user.login // "ghost", .body // ""] | @tsv'
-}
-
-# read_answers LINE...: what an answers comment declined or filed, by finding.
-# Its `fixed` is the author's claim: only the judge sets that.
-read_answers() {
-  local line dash name state rest
-  answers=()
-  for line; do
-    read -r dash name state rest <<< "$line"
-    state=${state%%[!a-z]*}
-    [[ $dash == - && $name =~ ^F[1-9][0-9]{0,3}$ && $state =~ ^(declined|filed)$ ]] &&
-      answers[$name]=$state
-  done
-}
-
-# join_answers: the CI judge's findings (F), an open one with its answer.
-join_answers() {
-  local i name
-  for i in "${!finding_names[@]}"; do
-    name=${finding_names[i]}
-    if [[ $name == L* ]]; then
-      unset "finding_names[i]" "finding_ids[i]" "finding_states[i]"
-    elif [ "${finding_states[i]}" = open ]; then
-      finding_states[i]=${answers[$name]:-open}
-    fi
-  done
-}
-
-row() {
-  local comments association login body lines state
-  local record= health_row= problems=()
-  local -A answers=() count=([open]=0 [fixed]=0 [filed]=0 [declined]=0 [withdrawn]=0)
-  comments=$(fetch "$1") || return
-  while IFS=$'\t' read -r association login body; do
-    printf -v body %b "$body"
-    mapfile -t lines <<< "$body"
-    if [ "${lines[0]%$'\r'}" = '<!-- review-answers -->' ]; then
-      [[ $association =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]] && read_answers "${lines[@]}"
-    elif [ "$login" = 'claude[bot]' ]; then
-      scan "${lines[@]}"
-    fi
-  done <<< "$comments"
-  parse_record
-  if [ "${#problems[@]}" -gt 0 ]; then
-    print_problems "#$1: "
-    echo "| #$1 | - | - | - | - | - | - | - | - | - |"
-    return
-  fi
-  join_answers
-  rate
-  for state in "${finding_states[@]}"; do
-    count[$state]=$((count[$state] + 1))
-  done
-  echo "| #$1 | $verdict | $health | ${blast:--} | ${risk:--} | ${#finding_ids[@]}" \
-    "| ${count[open]} | ${count[fixed]} | ${count[filed]} | ${count[declined]} |"
-}
-
-table() {
-  local pr
-  for pr; do [[ $pr =~ ^[1-9][0-9]*$ ]] || usage; done
-  echo '| PR | Verdict | Health | Blast radius | Risk | Findings | Open | Fixed | Filed | Declined |'
-  echo '|---|---|---|---|---|---|---|---|---|---|'
-  for pr; do row "$pr" || return; done
-}
-
 case ${1:-}:$# in
   check:2) is_sha "$2" || usage; check "$2" ;;
-  table:1) usage ;;
-  table:*) shift; table "$@" ;;
   *) usage ;;
 esac

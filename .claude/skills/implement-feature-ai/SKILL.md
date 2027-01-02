@@ -70,7 +70,7 @@ Show a TL;DR table (task, depends on, files owned, tier) and carry on without wa
 ## 5. Integration
 - The last task, or you here once every task is merged: remove the roadmap item, delete `docs/plans/<slug>.md` if one was committed, add the ADR text if the design called for one (`AGENTS.md`, "Plans").
 - Then: `bash tests/run-tests.sh`, `bash tests/run-tests.sh --e2e` and `bash scripts/dev-lint.sh` on the integration branch; again after any later fix.
-- One fresh-context review of the whole integration diff against the spec file, one tier above the highest of its tasks', at most strongest (`docs/dev/agent-pr-flow.md`, "Models", the review row; Copilot CLI: rubber duck), for clashes between tasks. Findings to a task's implementer, or a new task.
+- With more than one task (the review of a single task already read it all), one fresh-context review of the whole integration diff against the spec file, one tier above the highest of its tasks', at most strongest (`docs/dev/agent-pr-flow.md`, "Models", the review row; Copilot CLI: rubber duck), for clashes between tasks. Findings to a task's implementer, or a new task.
 
 ## 6. The pull request
 Push `<agent>/<slug>` and open the pull request, base `main`, without asking (`docs/dev/agent-pr-flow.md`, "Opening and following without asking"; it also covers changes the user asks for after the merge). The description, TL;DR, in this order, as in `docs/dev/agent-pr-flow.md`, "The pull request text" (it becomes the commit on `main`):

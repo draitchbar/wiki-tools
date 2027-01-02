@@ -160,7 +160,7 @@ wiki: team-wiki
 ref: HEAD at c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 (2026-02-20)
 pushed: no
 pages: 24 (component 6, decision 11, topic 4, untyped 3)
-server: 0.1; format: 4
+server: 0.1; format: 5
 """
 
 GONE_GOLDEN = HEAD2 + """\
@@ -699,6 +699,35 @@ def test_decision_marks():
         "- [REJECTED] Floats for money, 2025-12-01, wiki/decisions/floats-for-money.md"]
 
 
+UNLINKED = "decisions about this component that its Decisions section doesn't link:"
+NO_CACHE = "- [REJECTED] No cache, 2026-01-03, wiki/no-cache.md"
+USE_QUEUE = "- [current] Use a queue, 2026-01-02, wiki/use-queue.md"
+
+
+@pytest.mark.parametrize("path,section,links,want", [
+    p("read-unlinked-decisions-section", "wiki/pay.md", "decisions", "- [[use-queue]]\n", [UNLINKED, NO_CACHE]),
+    p("read-unlinked-whole-page", "wiki/pay.md", None, "- [[use-queue]]\n", [UNLINKED, NO_CACHE]),
+    p("read-unlinked-no-links", "wiki/pay.md", "decisions", "None.\n", [UNLINKED, USE_QUEUE, NO_CACHE]),
+    p("read-unlinked-none", "wiki/pay.md", "decisions", "- [[use-queue]]\n- [[no-cache]]\n", []),
+    p("read-unlinked-other-section", "wiki/pay.md", "pitfalls", "None.\n", []),
+    p("read-unlinked-not-a-component", "wiki/use-queue.md", None, "None.\n", []),
+])
+def test_read_names_unlinked_decisions(path, section, links, want):
+    """A component's decisions include those only their own `explains` ties
+    to it: read_page lists them after the page's text, before the citation."""
+    def about(title, status, day):
+        return decision(title, 'explains: ["[[pay]]"]\nstatus: %s\nstatus_as_of: 2026-01-0%d\n' % (status, day), "Text.\n")
+
+    source = local_wiki({
+        "wiki/pay.md": component("Pay", ["src/pay"], "# Pay\n\n## Decisions\n\n%s\n## Pitfalls\n\nNone.\n" % links),
+        "wiki/use-queue.md": about("Use a queue", "current", 2),
+        "wiki/no-cache.md": about("No cache", "rejected", 3)})
+    *body, cite = lines(read(path, section, source=source))
+    assert cite.startswith("cite as: ")
+    after = max(i for i, line in enumerate(body) if line.startswith("|")) + 1
+    assert body[after:] == want
+
+
 @pytest.mark.checks("wiki-context/decisions-chain-end")
 def test_chain_end():
     """v1 is superseded by v2 (a `/`-form link), v2 by v3: both name v3."""
@@ -1056,6 +1085,7 @@ def test_read_whole_page():
         "sections: bill (Bill), decisions (Decisions), conventions (Conventions), pitfalls (Pitfalls)", "",
         "| # Bill", "|", "| The printed bill.", "|", "| ## Decisions", "|", "| - [[cycle-a]]", "|", "| ## Conventions",
         "|", "| - One page per bill.", "|", "| ## Pitfalls", "|", "| - The footer is fixed height.",
+        UNLINKED, "- [SUPERSEDED by Cycle A (wiki/decisions/cycle-a.md)] Cycle B, 2025-09-02, wiki/decisions/cycle-b.md",
         "cite as: Wiki team: wiki/components/bill.md @c3c3c3c3c3c3"]
     empty = local_wiki({"wiki/empty.md": "---\ntitle: Empty\n---\n\n\n"})
     assert lines(read("wiki/empty.md", source=empty))[-3:] == [
@@ -1254,12 +1284,12 @@ def test_wiki_info():
     pushed = ok(wc_queries.wiki_info(ctx(), "origin/main"))
     assert pushed.text == HEAD1 + (
         "wiki: team-wiki\nrev: origin/main at a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1 (2026-01-10)\npushed: yes\n"
-        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 4\n")
+        "pages: 24 (component 6, decision 10, topic 5, untyped 3)\nserver: 0.1; format: 5\n")
     assert (pushed.pages, pushed.tiers, pushed.cut, pushed.commit) == ((), (), False, C1)
     assert "pushed: no\n" in ok(wc_queries.wiki_info(ctx())).text
     assert "rev: side at %s (2026-01-15)\npushed: no\n" % SIDE in ok(wc_queries.wiki_info(ctx(), "side")).text
     assert "rev: HEAD~1 at %s (2026-01-10)\n" % C1 in ok(wc_queries.wiki_info(ctx(), "HEAD~1")).text
-    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "4")
+    assert (wc_render.SERVER_VERSION, wc_render.FORMAT_VERSION) == ("0.1", "5")
     assert WIKI_NAME in pushed.text and FOLDER not in pushed.text
 
 
@@ -1715,6 +1745,7 @@ def test_old_relation_names():
         "- [SUPERSEDED by E (wiki/e.md)] D, 2026-01-02, wiki/d.md", "1. wiki/d.md: D (decision) [SUPERSEDED by E (wiki/e.md)]",
         "type: decision; status: [SUPERSEDED by E (wiki/e.md)] current (2026-01-02); superseded by: E (wiki/e.md)")
     source = local_wiki(pages)
+    assert lines(read("wiki/pay.md", source=source))[-3:-1] == [UNLINKED, marks(pages)[0]]
     assert "supersedes: [[d]] (wiki/d.md)" in lines(read("wiki/e.md", source=source))
     assert "paths: src/pay" in lines(read("wiki/pay.md", source=source))
     assert wc_check.check(source, source.config).problems == (
@@ -2032,7 +2063,7 @@ def test_quoted_lines():
 # How each line of the server's own starts (a hit's line: `<rank>. `); every line copied from the wiki
 # starts with `|` (`| ` and its text, or `|` alone for a blank line).
 OWN_LINES = (
-    "[wiki-context: ", "files: ", "component: ", "conventions (", "pitfalls (", "decisions:", "- [", "mentioned in: ",
+    "[wiki-context: ", "files: ", "component: ", "conventions (", "pitfalls (", "decisions:", UNLINKED, "- [", "mentioned in: ",
     "left out: ", "nothing in the wiki names these files", "\u2026 ", "search: ", "no page has ", "no page matches", "page: ",
     "title: ", "type: ", "explains: ", "supersedes: ", "paths: ", "last changed: ", "sources: ", "sections: ", "drift: ",
     "note: ", "cut: ", "cite as: ", "wiki: ", "ref: ", "rev: ", "pushed: ", "pages: ", "server: ")

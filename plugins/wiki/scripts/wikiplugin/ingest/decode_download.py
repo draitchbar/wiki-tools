@@ -36,7 +36,8 @@ that isn't valid JSON but has such a field (cut off, say) is read as
 the bash version did: the longest run of base64 characters after it,
 backslashes dropped. The decoded file goes to
 ~/.cache/wiki-sources/<wiki>/<key>/<path below the folder>, never anywhere
-else, and is overwritten if it exists.
+else, and is overwritten if it exists. On every system each of : ? " * < > |
+in that path, which Windows refuses in a name, becomes -.
 
 Every failure: `decode-download: <message>` on stderr, exit 1 (an internal
 error too). Success: `decode-download: wrote <dest> (<n> bytes)` on stdout,
@@ -75,6 +76,7 @@ _B64 = re.compile(r"[A-Za-z0-9+/]*=*", re.ASCII)
 _SPACE = re.compile(r"\s+")
 _KEYS = ("content", "base64Content")
 _CONTENT = re.compile(r'(?:base64C|c)ontent\\*"\s*:\s*\\*"([A-Za-z0-9+/=\\]*)')
+_WINDOWS_REFUSES = re.compile(r'[:?"*<>|]')
 _DRIVE = re.compile(r"[A-Za-z]:", re.ASCII)
 _SAVED = re.compile(r"[0-9]+-copilot-tool-output-[0-9a-fA-F]{32}\.txt", re.ASCII)
 _SESSION = re.compile(r"copilot-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", re.ASCII)
@@ -221,14 +223,14 @@ def input_file(root: str, key: str, inp: str, cmd: str = "decode-download") -> s
 
 
 def target(root: str, key: str, rel: str) -> str:
-    """rel's path below key's cache folder, its folder made; Die if rel
-    isn't a relative path without `.` or `..` segments."""
+    """rel's path below key's cache folder, its names cleaned and its folder
+    made; Die if rel isn't a relative path without `.` or `..` segments."""
     rel = re.sub("/+", "/", rel.replace("\\", "/")).removeprefix("./")
     if not rel or rel.startswith("/") or _DRIVE.match(rel):
         raise Die("the target must be a relative path below the source folder, e.g. 'Projects/plan.drawio'.")
     if contract.has_dots("/" + rel):
         raise Die("'.' and '..' are not allowed in the target path.")
-    dest = "%s/%s" % (sourcelib.cache_dir(root, key), rel)
+    dest = "%s/%s" % (sourcelib.cache_dir(root, key), _WINDOWS_REFUSES.sub("-", rel))
     d = dest.rsplit("/", 1)[0]
     try:
         os.makedirs(nat(d), exist_ok=True)

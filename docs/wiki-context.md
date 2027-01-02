@@ -117,7 +117,7 @@ claude plugin install wiki-context-mcp@wiki-tools --scope user --config "wikis=C
 |---|---|
 | `context_for_files` | For files you plan to change: their component's conventions and pitfalls, its decisions (superseded and rejected ones marked) and pages that mention the files, decisions first |
 | `search_wiki` | The best pages for words, a name or a ticket key, with matching lines. Pages with the ticket key (written as `SHOP-123`) come first; a key that no page has is said |
-| `read_page` | A page or one section, with its status, sources and a `cite as:` line |
+| `read_page` | A page or one section, with its status, sources and a `cite as:` line; for a component also the decisions its page doesn't link |
 | `wiki_info` | Which wiki, at which commit, and its page counts |
 
 In Claude Code they are named `mcp__plugin_wiki-context-mcp_wiki-context__<tool>` (registered by hand: `mcp__wiki-context__<tool>`); Copilot CLI calls them `wiki-context-<tool>`.
