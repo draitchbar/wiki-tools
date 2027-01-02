@@ -5,5 +5,5 @@
 
 **Consequences.**
 - The folders' order, the pure modules and the allowed exceptions, each with its reason, are in `tests/test_structure.py`.
-- A check over older code starts from an exceptions list or a ceiling, raised only with a reason (22).
+- A check over older code starts from exceptions or a ceiling, raised only with a reason (22).
 - The agent following a pull request handles the proposals (13).
