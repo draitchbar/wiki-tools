@@ -402,6 +402,26 @@ claude -p "/wiki:ingest all --unattended" --permission-mode acceptEdits
 
 Without `acceptEdits`, or a rule of your own that allows the edits, every page edit is refused and the run ends with nothing written.
 
+**Let it read the plugin's own files.** The skills read some of their rules from files in the plugin's folder, which is outside the wiki. A `claude -p` session has nobody to approve that, so without a `Read` rule for the folder the read can be refused. The ingest then fails the source that needs the file. Without the rules for PDFs, scans, Office files and images, plain text still goes in.
+
+Add the rule to your own settings on that machine, `~/.claude/settings.json`, not to the wiki's committed `.claude/settings.json`: the folder differs per machine, and between an installed copy and a clone. For Claude Code's installed copy:
+
+```json
+{
+  "permissions": {
+    "allow": ["Read(~/.claude/plugins/cache/wiki-tools/wiki/**)"]
+  }
+}
+```
+
+| The plugin runs from | Rule |
+|---|---|
+| Claude Code's installed copy | `Read(~/.claude/plugins/cache/wiki-tools/wiki/**)`; it ends above the version's folder, so it holds after an update |
+| a clone, Linux | `Read(//home/<you>/wiki-tools/plugins/wiki/**)` |
+| a clone, Windows | `Read(//c/Users/<you>/wiki-tools/plugins/wiki/**)` for `C:\Users\<you>\wiki-tools` |
+
+An absolute path starts with two slashes; with one, Claude Code looks below the settings file's own folder. [Which copy does a session run?](#update-the-plugin) shows the folder. Claude Code's documentation has the [rule syntax](https://code.claude.com/docs/en/permissions).
+
 #### Both clients
 
 Both clients can use the same wiki. Install the plugin for each ([Install the marketplace](#install-the-marketplace)), and start `claude` or `copilot` in the wiki's folder. A source is bound once per client only when the clients use different readers.

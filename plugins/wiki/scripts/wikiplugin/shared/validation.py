@@ -12,7 +12,7 @@ import os
 import re
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import connectors, questions, sourcelib
+from wikiplugin.shared import connectors, questions, sourcelib, synclog
 
 PLACEHOLDER_RE = re.compile(
     r"(^|[^a-z0-9])(tbd|todo|fixme|xxx)([^a-z0-9]|$)|<[^>]*>|^\s*(\?|\.\.\.|…)\s*$",
@@ -367,11 +367,7 @@ def has_body_section(f: str, name: str) -> bool:
 def manual_keys(root: str) -> list[str]:
     """src_manual_keys: keys with a last_checked_<key> line in
     raw/sync-log.md but no instance file (other than raw), C order."""
-    keys: set[str] = set()
-    for ln in sourcelib.read_text(root + "/raw/sync-log.md").split("\n"):
-        m = re.match(r"last_checked_([A-Za-z0-9_-]*):", ln, re.ASCII)
-        if m:
-            keys.add(m.group(1))
+    keys = {key for key, _ in synclog.last_checked(sourcelib.read_text(root + "/raw/sync-log.md"))}
     idir = contract.instance_dir(root)
     return [k for k in sorted(keys, key=contract.bytes_key)
             if k != "raw" and not os.path.isfile(f"{idir}/{k}.md")]

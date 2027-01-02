@@ -4,9 +4,11 @@ The setup is in save_wiki.py."""
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from wikiplugin.save import save
+from wikiplugin.shared import sourcelib
 
 import save_wiki
 from conftest import PLUGIN, cloud_on, git, posix, write
@@ -320,8 +322,8 @@ def test_hooks_off(wk):
 
 @pytest.mark.checks("save/hooks-folder-only-readme")
 def test_hooks_folder_is_empty():
-    assert sorted(p.name for p in (PLUGIN / save.HOOKS_DIR).iterdir()) == ["README"]
-    tracked = out("ls-files", "--full-name", posix(PLUGIN / save.HOOKS_DIR), cwd=PLUGIN)
+    assert sorted(p.name for p in Path(sourcelib.EMPTY_HOOKS).iterdir()) == ["README"]
+    tracked = out("ls-files", "--full-name", sourcelib.EMPTY_HOOKS, cwd=PLUGIN)
     assert tracked == "plugins/wiki/git-hooks-off/README"
 
 
@@ -332,10 +334,10 @@ def test_hooks_folder_is_empty():
                  id="save/refuse-hooks-folder-extra-file"),
 ])
 def test_hooks_folder_refused(files, why, tmp_path, monkeypatch):
-    folder = tmp_path / save.HOOKS_DIR
+    folder = tmp_path / "git-hooks-off"
     for name in files:
         write(folder / name, "")
-    monkeypatch.setattr(save, "__file__", str(tmp_path / "scripts/wikiplugin/save/save.py"))
+    monkeypatch.setattr(sourcelib, "EMPTY_HOOKS", posix(folder))
     with pytest.raises(save.Refused) as e:
         save.hooks_dir()
     assert e.value.reason == why % posix(folder)
@@ -513,7 +515,8 @@ def test_origin_ref_untouched(wk):
 
 @pytest.mark.checks("save/origin-ref-fails-warns")
 def test_origin_ref_fails(wk):
-    """A failed update of origin's main is a warning after the push, exit 0."""
+    """A failed update of origin's main is a warning, before the merge and
+    again after the push, exit 0."""
     before = with_origin(wk, wk.url)
     lock = wk.w / ".git" / "refs" / "remotes" / "origin" / "main.lock"
     write(lock, "")
@@ -522,7 +525,7 @@ def test_origin_ref_fails(wk):
     assert r.rc == 0, r
     assert so(r) == "saved %s to main\n" % wk.short()
     assert wk.remote() == wk.head()
-    assert "save: warning: origin/main not updated: " in se(r)
+    assert se(r).count("save: warning: origin/main not updated: ") == 2
     lock.unlink()
     assert origin_ref(wk) == before
 
@@ -638,7 +641,7 @@ def test_content_paths_widened_by_commit(wk):
     # A `save` key that isn't an object is unreadable: the defaults.
     pytest.param(b'{"save": 5}', save.DEFAULT_CONTENT, id="save/remote-bad-save-section-uses-defaults"),
     pytest.param(b'{"save": ', save.DEFAULT_CONTENT, id="save/remote-not-json-uses-defaults"),
-    pytest.param(b'{"save": {"content_paths": "notes/"}}', save.DEFAULT_CONTENT,
+    pytest.param(b'{"save": {"content_paths": "notes"}}', save.DEFAULT_CONTENT,
                  id="save/remote-content-paths-not-a-list-uses-defaults"),
     pytest.param(b'{"save": {"content_paths": ["/notes/"]}}', save.DEFAULT_CONTENT,
                  id="save/remote-bad-content-path-uses-defaults"),

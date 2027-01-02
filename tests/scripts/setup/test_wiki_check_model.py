@@ -4,6 +4,7 @@ command, with the files and git calls it reads: test_wiki_check.py."""
 import json
 
 import pytest
+from wikiplugin.guard import contract
 from wikiplugin.lint.model import LogEdit
 from wikiplugin.save import save
 from wikiplugin.setup import wiki_check_model
@@ -93,7 +94,14 @@ def _count(n):
     pytest.param("last_checked_raw: never\nlast_checked_a: soon, x\n",
                  [("FAIL", "`last_checked_a: soon,x` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`",
                    "correct the value"), _count(2)], id="wiki-check-model/sync-log-bad-value"),
-    pytest.param("last_checked_a: never\nlast_checked_raw: never", [_count(1)], id="wiki-check-model/sync-log-no-newline"),
+    pytest.param("last_checked_a: never\nlast_checked_raw: never", [_count(2)], id="wiki-check-model/sync-log-no-newline"),
+    pytest.param("last_checked_raw: never\nlast_checked_a: soon",
+                 [("FAIL", "`last_checked_a: soon` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`",
+                   "correct the value"), _count(2)], id="wiki-check-model/sync-log-bad-value-no-newline"),
+    pytest.param("last_checked_raw: never\nlast_checked_a: never\nlast_checked_a.b: soon\n",
+                 [("FAIL", ("`last_checked_a.b:` in raw/sync-log.md names no source: a key has only letters, "
+                            "digits, `_` and `-`"), "correct the key, or remove the line"), _count(2)],
+                 id="wiki-check-model/sync-log-key-with-dot"),
     pytest.param(" last_checked_raw: never\n",
                  [NO_RAW, ("FAIL", "source `a` has no `last_checked_a` line in raw/sync-log.md", "add `last_checked_a: never`"),
                   NO_LINES], id="wiki-check-model/sync-log-indented"),
@@ -171,8 +179,8 @@ def test_gitattributes_lf():
 CONFIG = {"enabled": True, "url": "ssh://git@example.com/w.git", "base": "main"}
 
 
-def save_config(config, attributes="wiki/log.md  merge=union\n"):
-    return wiki_check_model.save_config("F", config, attributes, save.flat_keys, save.validate)
+def save_config(config, attributes="wiki/log.md  merge=union\n", name=contract.SAVE_SECTION):
+    return wiki_check_model.save_config("F", config, attributes, name, save.flat_keys, save.validate)
 
 
 @pytest.mark.parametrize("config, want", [
@@ -203,6 +211,13 @@ def test_save_config_other():
                   "`wiki/log.md`. Add the line (saving it needs your permission once)"), "")]
     found, = save_config("{enabled}")
     assert found.level == "FAIL" and found.text.startswith("`F` is not valid JSON: Expecting property name"), found
+
+
+@pytest.mark.checks("wiki-check-model/save-section-name")
+def test_save_config_reads_the_named_section():
+    text = json.dumps({"other": CONFIG})
+    assert levels(save_config(text, name="other")) == ["PASS"]
+    assert save_config(text)[0].text == "saving to the wiki's remote is off (no `save` section in `F`)"
 
 
 HERE = Source("k", "t", ("linux", "windows"), no_root="", no_reader="", newer=(), for_copilot=True, legacy=())

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 
+from wikiplugin.shared import synclog
 from wikiplugin.shared.pagefacts import text_lines
 
 TYPE_CHECKING = False
@@ -152,27 +153,20 @@ def claude_md(text: str) -> list[Finding]:
             "with `{wiki} guard-canary`; add it as that template words it, right after the title")])]
 
 
-def _last_checked(text: str) -> list[tuple[str, str]]:
-    """(name, value without spaces) of the sync log's `last_checked_<source>:` lines that end in a newline."""
-    rows = [ln.removesuffix("\r").partition(":") for ln in text.split("\n")[:-1]]
-    return [(name, _SPACE.sub("", value)) for name, colon, value in rows if colon and name.startswith("last_checked_")]
-
-
 def sync_log(text: str, instances: Iterable[str], is_date: Callable[[str], bool]) -> list[Finding]:
     """Each source has its line in raw/sync-log.md, and each line a date (is_date: a YYYY-MM-DD day) or `never`."""
-    checked, lines = _last_checked(text), text_lines(text)
-
-    def has_line(source: str) -> bool:
-        return any(ln.startswith(f"last_checked_{source}:") for ln in lines)
-
+    checked = synclog.last_checked(text)
+    keys = {key for key, _ in checked}
     return [
-        *(Finding("FAIL", f"`{name}: {value}` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`",
-                  "correct the value") for name, value in checked if value != "never" and not is_date(value)),
-        *([] if has_line("raw") else [Finding(
+        *(Finding("FAIL", f"`last_checked_{key}: {value}` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`",
+                  "correct the value") for key, value in checked if value != "never" and not is_date(value)),
+        *(Finding("FAIL", f"`last_checked_{key}:` in raw/sync-log.md names no source: a key has only letters, digits, "
+                  "`_` and `-`", "correct the key, or remove the line") for key in synclog.invalid_keys(text)),
+        *([] if "raw" in keys else [Finding(
             "FAIL", "raw/sync-log.md has no `last_checked_raw` line (raw/ is always a source)",
             "add `last_checked_raw: <date of the newest raw row in the history, or never>`")]),
         *(Finding("FAIL", f"source `{k}` has no `last_checked_{k}` line in raw/sync-log.md",
-                  f"add `last_checked_{k}: never`") for k in instances if not has_line(k)),
+                  f"add `last_checked_{k}: never`") for k in instances if k not in keys),
         Finding("PASS", f"raw/sync-log.md has {len(checked)} source line(s)") if checked else
         Finding("FAIL", "raw/sync-log.md has no `last_checked_<source>:` lines",
                 "add one line per source, value `never`")]
@@ -299,9 +293,10 @@ def no_config(path: str) -> Finding:
     return Finding("INFO", f"saving to the wiki's remote is off (no `{path}`)")
 
 
-def save_config(path: str, text: str, attributes: str, flat_keys: Callable[[object], list[str]],
+def save_config(path: str, text: str, attributes: str, name: str,  # noqa: PLR0913  # docs/adr.md, 22
+                flat_keys: Callable[[object], list[str]],
                 validate: Callable[[object], tuple[list[str], list[str]]]) -> list[Finding]:
-    """The `save` section of the settings file at path. flat_keys and
+    """The section called name (`save`) of the settings file at path. flat_keys and
     validate are save.py's, so both read it the same way; attributes: .gitattributes."""
     correct = "correct it (you, not Claude)"
     try:
@@ -312,14 +307,14 @@ def save_config(path: str, text: str, attributes: str, flat_keys: Callable[[obje
         return []
     if not isinstance(config, dict):
         return [Finding("FAIL", f"`{path}` is invalid: not a JSON object", correct)]
-    if "save" not in config:
+    if name not in config:
         flat = flat_keys(config)
         return [
             Finding("INFO", f"saving to the wiki's remote is off (no `save` section in `{path}`)"),
             *([Finding("FAIL", f"`{path}` has {_code(flat)} at its top level, where saving ignores them",
                        "move them into a `save` object (you, not Claude): "
                        "`{\"save\": {\"enabled\": true, \"url\": ..., \"base\": ...}}`")] if flat else [])]
-    section = config["save"]
+    section = config[name]
     errors, unknown = validate(section)
     return [
         *([Finding("FAIL", f"`{path}` is invalid: {'; '.join(errors)}", correct)] if errors else []),

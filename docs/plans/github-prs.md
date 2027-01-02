@@ -128,7 +128,7 @@ It lives in exactly one place, the contract's `## Evidence` section, with no ins
 
 A fix made only in another file shows as `none near` and isn't counted as fixed; the point can still be kept as a design decision, if the author or another person settles it.
 
-**Line comments only** (owner, 2026-12-28): a review body or general comment has no commented line, so nothing in it can be shown as fixed; its agreements and refusals count. Where one posts only summaries, set it to post line comments if it can (future PRs only). Comparing the files a summary names was tried on public PRs and left out: few summaries name a file, and a general comment's commit can only be estimated. It could be added later without changing an existing line of the record.
+**Line comments only** (owner, 2026-12-28): a review body or general comment has no commented line, so nothing in it can be shown as fixed; a settled design decision, an agreement or a refusal there still counts. Where one posts only summaries, set it to post line comments if it can (future PRs only). Comparing the files a summary names was tried on public PRs and left out: few summaries name a file, and a general comment's commit can only be estimated. It could be added later without changing an existing line of the record.
 
 **Calibration (phase 3, done 2027-01-01).** About 40 threads and a few passages from descriptions, from the backfill set, privately. The owner didn't remember how each was handled, and looking it up took too long. So agents looked that up in the code and the pull requests, and the owner judged only "worth keeping in the wiki", seeing for each what was asked, what happened, what is so today and the line a page would get. Agents that hadn't seen the answers then applied the rule; a quarter of the threads was held back for one final check.
 - **What the owner keeps** is mostly design decisions: how a part is meant to work, also when nothing was changed. The first rule asked for lessons that reach beyond the case and dropped most of them. Now outcome 1.
@@ -263,7 +263,7 @@ A new decision goes under `docs/adr/` when the work is done: pull requests as an
 1c. **Agents also write from people's accounts**, and GitHub can't show it: an agent's refusal or agreement there counts as the person's.
 1d. **An agreed follow-up done outside the ingested PRs** stays on the page; its wording, open at a dated merge, stays true.
 1e. **Lint** warns on a `status_as_of` older than 90 days, so backfilled rejected decisions warn at once.
-2. **Summary comments** give no fixed lessons (section 4); a wiki whose repository is reviewed that way gets few.
+2. **Summary comments** give no fixed lessons (section 4); a wiki whose repository is reviewed that way gets few conventions and pitfalls from them. Design decisions settled there still count.
 3. **Nothing is held back by date.** A with/without test uses work not merged yet or an older commit of the wiki ([team-wiki](team-wiki.md), step 5).
 4. **Mapping PRs to components** needs `paths` on component pages before the first ingest; an empty wiki sends most PRs to "no component". The first batch is attended.
 5. **Free text may carry names**; the wrapper can't remove them, so the contract's rule and the first attended batch must. Cache files (`pr-<n>.txt`) outlive a team change; `fetch` refuses before it writes (tested).

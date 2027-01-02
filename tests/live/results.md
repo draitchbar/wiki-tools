@@ -878,3 +878,24 @@ Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code
 | H2, H3 | #369, #379, #414; #430 | #402 |
 | D1, D2, D4 | #453; #369; #487 | none |
 | S1, S4 | none | #369; #489 |
+
+### Round 3: slop and B1 reworded (2027-01-02, the same computer and model)
+77 runs on `263a70c`: the tuning cases of S1, S2, S3 and S5, the held-out half, and 20 clean pull requests not used before. No answer mentions a refused read.
+
+| Set | Result | Mark |
+|---|---|---|
+| S1, S2, S3, S5, tuning cases | each found in 3 of 3 runs | none |
+| Seeded, held out | 13 of 15, blocking 3 of 3; T1 and D2 in one run of three | 13 of 15: **met** |
+| Health, held out | 5 of 5 | at most one miss: **met** |
+| Clean | 29 findings in 17 of 20 pull requests: 13 blocking, 9 real; 16 others, 9 real (56 %) | no false blocking finding, and 70 % of the others, 12 of 16: **both missed** |
+
+- **T1's planted change was named in all three runs,** in two of them under B2, as in round 2.
+- **The labels are an agent's and not confirmed:** the owner stopped the labelling, since checking a list of findings costs more than it saves. Three fresh reviewers, not shown the rubric, checked each finding against the code. Seven of the 11 noes would have to be wrong for the marks to be met.
+- **Few of the noes were false.** Of the 11, most were true but minor, rare, deliberate or already in the description; two were close. The judge finds real things and can't rank them.
+
+| Question | Real | Not worth raising |
+|---|---|---|
+| B1, B3, B4 | #383, #390, #411, #429, #469, #491 (three); #507 | #469; #357, #507; #371 |
+| H2 | #389 | #360, #381, #491, #493 |
+| D2, D3, D4 | #442; #368; #361, #381 (three), #389, #503 | #368, #390; #493 |
+| S1 to S5 | none | none |

@@ -2023,7 +2023,7 @@ def save_hint(ctx: Context) -> str:
             data: object = json.loads(f.read(65536))
     except (OSError, ValueError, RecursionError):
         return ""
-    sec = data.get("save") if isinstance(data, dict) else None
+    sec = data.get(C.SAVE_SECTION) if isinstance(data, dict) else None
     if isinstance(sec, dict) and sec.get("enabled") is True:
         return " Or run /wiki:save."
     return ""
