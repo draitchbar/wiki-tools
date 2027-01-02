@@ -1,7 +1,8 @@
 """The skills that run the save command (docs/adr.md, 18): /wiki:save and
 the unattended ingest. The forms they may run are fixed in their text (the
 call form, `{wiki} save ...`; no allowed-tools entry names a script), and
-the conflict rules live in one place, the save skill."""
+the conflict rules live in one place, the save skill. Also what an
+unattended ingest does when it may not read a file of the plugin."""
 
 import json
 import re
@@ -102,6 +103,30 @@ def test_ingest_state_paths():
     assert "leaving out `raw/state/` and `raw/sync-log.md`" in raw
     unattended = ingest[ingest.index("## Unattended"):]
     assert "git status --porcelain -- wiki raw/sync-log.md raw/state open-questions.md" in unattended
+
+
+@pytest.mark.checks("unattended/plugin-file-refused")
+def test_unattended_stops_without_a_plugin_file():
+    ingest = (SKILLS / "ingest" / "SKILL.md").read_text(encoding="utf-8")
+    unattended = ingest.split("\n## Unattended\n")[1].split("\n## ")[0]
+    rule = next(ln for ln in unattended.splitlines() if "**A plugin file is refused:**" in ln)
+    assert "the source fails before any reader call" in rule
+    assert "names the file and the missing rule" in rule
+    assert "Only for `reading-files.md` do plain text files go on" in rule
+    assert "(a PDF, scan, Office file or image) makes the source fail" in rule
+
+
+@pytest.mark.checks("unattended/plugin-read-rule")
+def test_setup_gives_the_read_rule():
+    """Read rules of the three forms, each ending in the plugin's folder; an
+    absolute path needs two slashes."""
+    setup = (TESTS.parent / "docs" / "setup.md").read_text(encoding="utf-8")
+    after = setup.split("\nclaude -p \"/wiki:ingest all --unattended\" --permission-mode acceptEdits\n")[1].split("\n#### ")[0]
+    assert set(re.findall(r"Read\(([^)]+)\)", after)) == {
+        "~/.claude/plugins/cache/wiki-tools/wiki/**",
+        "//home/<you>/wiki-tools/plugins/wiki/**",
+        "//c/Users/<you>/wiki-tools/plugins/wiki/**"}
+    assert "`~/.claude/settings.json`, not to the wiki's committed `.claude/settings.json`" in after
 
 
 @pytest.mark.checks("save-skill/permission")
