@@ -214,6 +214,6 @@ Break one only with a new or changed decision.
 | [guard-internals.md](guard-internals.md) | The guard's checks, matching and gaps |
 | [skills-design.md](skills-design.md) | How the skills work and why |
 | [clients.md](clients.md) | Claude Code, Copilot CLI and cloud sessions: differences and test findings |
-| [review-rubric.md](review-rubric.md) | The questions a pull request's reviewing agent answers, and the form of its comment; not in use yet ([plan](../plans/pr-review-layers.md)) |
+| [review-rubric.md](review-rubric.md) | The questions a pull request's reviewing agent answers, and how the reviewer guide rates; `claude-review.yml` reads it from `main` |
 | [development.md](development.md) | Setting up, testing and sending a change |
 | [adr.md](../adr.md) | Every decision, with its reason |

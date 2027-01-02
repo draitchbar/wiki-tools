@@ -233,10 +233,12 @@ def test_no_skill_or_contract_names_a_core_sh_script():
 @pytest.mark.checks("agents/review-texts")
 def test_review_steps_look_for_what_the_prompts_write():
     """claude-review.yml's steps find a comment by the start of a line; each
-    such text is one the prompts tell the agent to write, or the refactoring
+    such text is one the prompts, the rubric page in the first one included, tell the agent to write, or the refactoring
     review would silently never run, or run on every push (docs/adr.md, 29)."""
     workflow = (REPO / ".github" / "workflows" / "claude-review.yml").read_text(encoding="utf-8")
     prompts = "".join(re.findall(r"^ +prompt: \|\n(.*?)^ +claude_args:", workflow, re.M | re.S))
+    assert "${{ steps.rubric.outputs.page }}" in prompts
+    prompts += (REPO / "docs" / "dev" / "review-rubric.md").read_text(encoding="utf-8")
     steps = "".join(re.findall(r"^        run: \|\n(.*?)(?=^ {0,8}\S|\Z)", workflow, re.M | re.S))
     texts = set(re.findall(r'\b(?:line|startswith)\("([^"]+)"\)', steps))
     assert texts == {"<!-- refactor-review -->", "⏸️ Guide withheld", "🔁 Guide unchanged", "## Reviewer guide", "### "}
