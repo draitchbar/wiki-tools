@@ -62,9 +62,13 @@ A merge from `main` alone needs no new findings.
 | **Health, gain** (a yes is no finding) | |
 | G1 | Does it remove any of the above: a ceiling lowered, copies merged, an unneeded option deleted, a rule turned into a check? |
 
+**B1 in an instruction text** (a skill, a contract, the schema): also read what the step sends its reader to. If that settles what to do, the answer is no.
+
 **B3, an excuse:** a new or changed comment, docstring or `noqa` reason that justifies a shortcut, a workaround or an odd result of our own code instead of fixing it (`docs/adr.md`, 28). Say what to fix, or that it needs an issue. Not an excuse: a constraint from outside (a platform, a protocol, an attacker).
 
 **B4, a mismatch:** the title or description claims something the diff doesn't do, or leaves out a material part of what it does. Only what changes and why counts, not numbers, counts or wording. The squash merge makes them the commit on `main`. Say what it claims and what the diff does.
+
+**S1 to S4, slop:** say what it costs: what a reader gets wrong or misses, or what a maintainer must keep right, because of it. "It could be shorter" alone is a no. So is a reason that stops a likely mistake, also when it is written elsewhere, and a line in a plan that goes when its work is done. A comment that only repeats the code below it always counts.
 
 **S5, a misleading name:** it says the opposite, names another thing, unit or type, or hides that it changes something. Say where it is used and what the reader would get wrong there. Not misleading: a name that is only narrower, broader or vaguer than it could be, a word also used elsewhere with another meaning, or a test's name.
 

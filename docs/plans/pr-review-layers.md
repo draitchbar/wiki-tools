@@ -166,6 +166,8 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
 - **Run on 2027-01-02** (`tests/live/results.md`): seeded and health met. Replay missed, 3 of 14, so the refactoring review stays. Clean missed: all 6 blocking findings are real, but only 8 of the 13 others, where 10 were needed. So phases 3 and 4 wait for a change of wording, first of S5, whose three findings weren't worth raising.
 - **The second round, the same day,** changed S5's wording only and planted a case of it in each half, since it had none. The held-out half is met, 13 of 15. Clean missed again, narrowly: 7 of 8 blocking findings are real, and 8 of the 12 others, where 9 were needed. S5 found both planted names and nothing on the clean set. Over both rounds no slop finding (S1 to S5) on the clean set was worth raising, 0 of 5; of the other non-blocking ones 16 of 20 were. So phases 3 and 4 still wait.
+- **The third round** (owner, 2027-01-02) asks a slop finding for what it costs, and B1 in an instruction text to follow the text's own references. Run: the tuning cases of S1, S2, S3 and S5, then the held-out half and a new clean set, 20 pull requests not used before, chosen by the rule in `cases.toml`. The held-out half is met, 13 of 15. Clean missed, and by more than before: 9 of 13 blocking findings and 9 of 16 others were worth raising, by an agent's labels that the owner didn't confirm. No slop finding was among them. So the wording isn't the problem: the findings are mostly correct, but the judge can't tell a serious one from a minor one.
+- **No more rounds** (owner, 2027-01-02). Checking a list of findings costs the owner more than it saves, so no later step may hand over such a list either. Phases 3 to 6 stop here: how the judge, today's review in CI, the refactoring review and the reviewer guide fit together gets a design round of its own first.
 - **In use,** after 30 pull requests: at most 30 % of the findings declined, and CI's first run finds something that the local run missed on at most 20 % of them. Those numbers are the input to the decision on self-merging.
 
 ## The debt check
@@ -183,6 +185,7 @@ Built: `/debt-check` (`.claude/skills/debt-check/SKILL.md`; why: `docs/adr.md`, 
 - **Today's `main`** (one run, told that #437 had left a reader): one reader for those lines, and one home for what an old ontology name stands for.
 - So it finds real copies, but not every one: a check with nothing to propose doesn't mean there is nothing.
 - By the rule set before, it would be dropped. The owner kept it, knowing this (2027-01-02): the first real run, right after the merge, decides. If its proposals are worth building, it is put on a schedule that starts it once 30 pull requests are merged; if not, it goes.
+- **It stays** (owner, 2027-01-02): the first run filed #508 and #509. A daily scheduled task counts the merged pull requests and runs the check at 30.
 
 ## Security
 
@@ -196,12 +199,12 @@ Built: `/debt-check` (`.claude/skills/debt-check/SKILL.md`; why: `docs/adr.md`, 
 | Phase | Pull requests | Goes on when |
 |---|---|---|
 | 1. Time limits | reporting only; then enforced | 20 runs on `main` |
-| 2. Rubric, record script, calibration cases | one, used by nothing yet; the prompt's wording is copied, and phase 3 removes the original | the marks are met |
+| 2. Rubric, record script, calibration cases | one, used by nothing yet; the prompt's wording is copied, and phase 3 removes the original | the marks are met; the clean one was missed in three rounds, so phases 3 to 6 wait for the new design round |
 | 3. CI reads the rubric and checks the record; the health row | one; the owner reviews it, since the action won't run on it | a real pull request has a valid record; if the page doesn't pass through the step output, the judge reads it with `git show` itself, one more allowed command |
 | 4. The judge before the pull request, and the answers | one: `agent-pr-flow.md` and two skills | tried once in each client |
 | 5. The separate refactoring job goes | one | **only if** the replay mark is met; it was missed on 2027-01-02, so the job stays |
 | 6. The track record | none | 30 pull requests |
-| 7. The debt check | one: the skill and the hand-over's line (built) | the owner keeps it after the first real run |
+| 7. The debt check | one: the skill and the hand-over's line | done: kept after the first real run, and on a schedule |
 
 No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. The tests are in folders now: limits are keyed by a test file's name, and the check that each listed name exists uses `conftest.module_files()`.
 
