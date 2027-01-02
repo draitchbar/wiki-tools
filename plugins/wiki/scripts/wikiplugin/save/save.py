@@ -85,7 +85,7 @@ import unicodedata
 from typing import Any, TextIO
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import callform, wiki_settings
+from wikiplugin.shared import callform, sourcelib, wiki_settings
 from wikiplugin.shared.wiki_settings import CONFIG, clean_env
 
 DEFAULT_CONTENT = ["wiki/", "raw/", "outputs/", "open-questions.md"]
@@ -107,7 +107,6 @@ ALLOW_MAX_CHARS = 2000
 _GUARD_PUSH = re.compile(r"\bgit\b.*\bpush\b", re.ASCII | re.DOTALL)
 _WORD_PUSH = re.compile(r"\bpush\b", re.ASCII)  # on the guard's text (lowercased)
 _PAGE = 100  # rules asked for in one page; a full page refuses
-HOOKS_DIR = "git-hooks-off"
 SETUP = 'docs/setup.md, "Optional: the wiki on GitHub"'
 MERGE_MSG = "Merge %s from the wiki's remote"
 USAGE = ("usage: {wiki} save [--check | --update | --unattended | --update --unattended "
@@ -290,16 +289,15 @@ def in_content(path: str, cps: list[str]) -> bool:
 def hooks_dir() -> str:
     """The plugin's empty hooks folder (core.hooksPath for every git call):
     it holds only its README, never a hook."""
-    d = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), HOOKS_DIR)
+    d = sourcelib.EMPTY_HOOKS
     try:
         extra = sorted(e for e in os.listdir(d) if e != "README")
     except OSError:
-        raise Refused("the plugin's empty hooks folder %s is missing; reinstall the wiki plugin"
-                      % d.replace("\\", "/")) from None
+        raise Refused("the plugin's empty hooks folder %s is missing; reinstall the wiki plugin" % d) from None
     if extra:
         raise Refused("the plugin's hooks folder %s must hold only its README, not %s"
-                      % (d.replace("\\", "/"), " ".join(extra)))
-    return d.replace("\\", "/")
+                      % (d, " ".join(extra)))
+    return d
 
 
 class Git:
@@ -324,7 +322,7 @@ class Git:
         self.merge_head, self.fetch_head = (os.path.join(os.getcwd(), p) for p in got[1:3])
 
     def argv(self, *args: str) -> list[str]:
-        return ["git", "-c", "core.hooksPath=" + self.hooks, "-c", "http.sslVerify=true", *args]
+        return ["git", *sourcelib.safe_git_args(self.hooks), *args]
 
     def run(self, *args: str, input: bytes = b"") -> subprocess.CompletedProcess[bytes]:
         try:

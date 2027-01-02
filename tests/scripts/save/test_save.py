@@ -4,9 +4,11 @@ The setup is in save_wiki.py."""
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from wikiplugin.save import save
+from wikiplugin.shared import sourcelib
 
 import save_wiki
 from conftest import PLUGIN, cloud_on, git, posix, write
@@ -320,8 +322,8 @@ def test_hooks_off(wk):
 
 @pytest.mark.checks("save/hooks-folder-only-readme")
 def test_hooks_folder_is_empty():
-    assert sorted(p.name for p in (PLUGIN / save.HOOKS_DIR).iterdir()) == ["README"]
-    tracked = out("ls-files", "--full-name", posix(PLUGIN / save.HOOKS_DIR), cwd=PLUGIN)
+    assert sorted(p.name for p in Path(sourcelib.EMPTY_HOOKS).iterdir()) == ["README"]
+    tracked = out("ls-files", "--full-name", sourcelib.EMPTY_HOOKS, cwd=PLUGIN)
     assert tracked == "plugins/wiki/git-hooks-off/README"
 
 
@@ -332,10 +334,10 @@ def test_hooks_folder_is_empty():
                  id="save/refuse-hooks-folder-extra-file"),
 ])
 def test_hooks_folder_refused(files, why, tmp_path, monkeypatch):
-    folder = tmp_path / save.HOOKS_DIR
+    folder = tmp_path / "git-hooks-off"
     for name in files:
         write(folder / name, "")
-    monkeypatch.setattr(save, "__file__", str(tmp_path / "scripts/wikiplugin/save/save.py"))
+    monkeypatch.setattr(sourcelib, "EMPTY_HOOKS", posix(folder))
     with pytest.raises(save.Refused) as e:
         save.hooks_dir()
     assert e.value.reason == why % posix(folder)
