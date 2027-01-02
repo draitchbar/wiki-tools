@@ -40,6 +40,7 @@ test suite on both), except:
 - days are calendar days, not epoch seconds / 86400 (time zone and clock
   changes made the bash count drift by one);
 - keys match literally where bash's grep took them as a regex;
+- a last line without a newline counts;
 - the "nothing new in raw/" note is an addition, not in bash.
 
   wiki.py sync-status [--plugin DIR]
@@ -58,7 +59,7 @@ import sys
 
 from wikiplugin.guard import contract
 from wikiplugin.shared import questions as shared_questions
-from wikiplugin.shared import sourcelib, validation, wiki_settings
+from wikiplugin.shared import sourcelib, synclog, validation, wiki_settings
 from wikiplugin.shared.sourcelib import git_out
 
 TYPE_CHECKING = False
@@ -67,7 +68,6 @@ if TYPE_CHECKING:
     from wikiplugin.shared.questions import Question
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
-SPACE = re.compile(r"[ \t\n\v\f\r]")
 FILING_REVIEW = 3
 # Pages from which a wiki without an ontology.md is offered one: with every source's first ingest done, and regardless.
 OFFER_INGESTED = 30
@@ -166,8 +166,8 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
             research += k + " "
 
     out: list[str] = []
-    # `while read`: a last line without a newline isn't shown.
-    for key, val in checked(text[:text.rfind("\n") + 1]):
+    pairs = synclog.last_checked(text)
+    for key, val in pairs:
         if " %s " % key in research:
             continue
         note = " (manual key: enters via raw/ or user statements)" if " %s " % key in manual else ""
@@ -183,7 +183,6 @@ def report(root: str, plugin: str, today: datetime.date) -> str | None:  # noqa:
             out.append("- %s: unreadable date '%s'" % (key, val))
 
     ingestible = [k for k in keys if " %s " % k not in research]
-    pairs = checked(text)
     out.extend("- %s: no last_checked_%s line yet (treated as never checked)" % (k, k)
                for k in ingestible if all(key != k for key, _ in pairs))
     read = shared_questions.read_questions(root)
@@ -242,14 +241,6 @@ def ontology_line(model: Ontology, review: int) -> str:
         return line
     return (f"{line} {review} filing questions: unless this run is unattended, tell the user in your first reply "
             "to run /wiki:init review first (it settles them together), then /wiki:clarify for the rest.")
-
-
-def checked(text: str) -> list[tuple[str, str]]:
-    """The key and the value, without spaces, of each last_checked_<key>: line
-    of the sync-log text."""
-    parts = [ln.removeprefix("last_checked_").partition(":") for ln in text.split("\n")
-             if ln.startswith("last_checked_")]
-    return [(key, SPACE.sub("", value)) for key, colon, value in parts if colon]
 
 
 def waits_for_ingest(pairs: list[tuple[str, str]], key: str) -> bool:
