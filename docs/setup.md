@@ -465,7 +465,7 @@ Turn it on for a wiki that runs in a cloud session: commits that aren't pushed a
 **Turn it on.** `/wiki:init` walks you through these steps:
 
 1. **Push the default branch once yourself.** On GitHub: [Optional: the wiki on GitHub](#optional-the-wiki-on-github).
-2. **Protect that branch against force pushes and deletion.** On GitHub this is the ruleset, and every save checks it with `gh`. On another host, set its branch protection yourself; a save can't check it.
+2. **Protect that branch against force pushes and deletion.** On GitHub this is the ruleset, and every save checks it with `gh`. On another host, do it yourself, since a save can't check it: on GitLab, Gitea or Forgejo, protect the branch with force push off; in a bare repository, run `git config receive.denyNonFastForwards true` and `git config receive.denyDeletes true`.
 3. **An older wiki only:** add `!.claude/settings.wiki.json` to `.gitignore` and `wiki/log.md merge=union` to `.gitattributes`.
 4. **Add the `save` section** to `.claude/settings.wiki.json`, as in the example under [Settings](#settings). `url` is the remote's URL (for a cloud session, in the `https://github.com/<owner>/<repo>` form), and `base` is the default branch.
 5. **Commit and push the file yourself.**
@@ -476,9 +476,11 @@ Turn it on for a wiki that runs in a cloud session: commits that aren't pushed a
 | Changed | `/wiki:save` | Unattended |
 |---|---|---|
 | `wiki/`, `raw/`, `outputs/`, `open-questions.md` | pushed | pushed |
-| Anything else, such as `CLAUDE.md`, `ontology.md`, `templates/` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | goes to a holding branch |
+| Anything else, such as `ontology.md` or `templates/`, and control files in any folder, such as `CLAUDE.md`, `.gitignore` or `.claude/` | shows you the diff, then asks. Answer a plain Yes, never "don't ask again" | the whole save, pages included, goes to a holding branch |
 
-**A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it. Then delete the branch: until you do, unattended runs stop.
+A new or changed symlink or submodule stops the save.
+
+**A holding branch** (`claude/wiki-…`, on GitHub with a draft pull request) waits for you. Merge it to accept the change, or close the pull request to reject it, pages included. Then delete the branch: until you do, unattended runs stop.
 
 How a save works, and how it resolves conflicts (one in `ontology.md` is yours to decide): [skills.md, "Saving"](skills.md#saving).
 
