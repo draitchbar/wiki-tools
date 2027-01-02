@@ -36,8 +36,8 @@ plugins/wiki/
     google-drive/SOURCE.md        Google Drive folders through whatever Drive reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
     ms-teams/SOURCE.md            Teams channels, chats and SharePoint folders through whatever Microsoft 365 reader the machine supplies (tool-neutral; seen working: the claude.ai connector)
     jira/SOURCE.md                Jira issues selected by named scopes (team, component, epic/initiative, project, JQL) through whatever Jira reader the machine supplies (tool-neutral)
-    connectors.md                 local and cloud names of the claude.ai connectors (read by sourcelib.py; not a type)
-    copilot-reads.md              Copilot MCP read tools passed unbound for ad hoc reads, one row per server (read by guard.py and sourcelib.py; not a type)
+    connectors.md                 local and cloud names of the claude.ai connectors (read by guard.py and shared/connectors.py; not a type)
+    copilot-reads.md              Copilot MCP read tools passed unbound for ad hoc reads, one row per server (read by guard/copilot.py and shared/connectors.py; not a type)
     proton-files/SOURCE.md            Proton Drive through a reader (the proton plugin, aitchbar-ai-tools)
     onenote/SOURCE.md             OneNote notebooks through a reader (the onenote plugin, aitchbar-ai-tools)
     notion/SOURCE.md              Notion pages below named root pages, databases included, through whatever Notion reader the machine supplies (tool-neutral; seen working, as a wiki-local type: the claude.ai connector)
@@ -56,7 +56,10 @@ plugins/wiki/
         hookjson.py               hook-input parsing and tool classification for guard.py (fails closed)
         contract.py               parsing of source contracts and instances for guard.py and the commands; the commands' `--plugin` (`plugin_arg`)
       shared/                     what several features use and none owns
-        sourcelib.py              validation, needed rules and settings parsing for the scripts; the scripts' shared helpers and their one `main` (`run_main`, `Die`)
+        sourcelib.py              the commands' shared helpers: paths and output, git, reading and replacing files, a wiki's contracts, and their one `main` (`run_main`, `Die`)
+        questions.py              the one parser of the deferred questions (`open-questions.md`) and their markers, for lint, ontology and sync-status
+        connectors.py             the commands' reader of connectors.md's name pairs and copilot-reads.md's rows; the MCP rules a binding names, and their cloud names
+        validation.py             whether a contract or an instance is valid, its reader binding included; `wrapperlib.py` needs it, so it is here
         wiki_settings.py          the one reader of the wiki's `cloud` setting (the `cloud` section of HEAD's .claude/settings.wiki.json; off when missing) and of whether this is a cloud session (`in_cloud`, CLAUDE_CODE_REMOTE); used by sources, save, the session start and wiki-check, never by the guard (docs/adr.md, 25); also home of `CONFIG`, `clean_env`, the git runner `git_bytes` (also sync_status.py's) and the cloud-name wording; imports no plugin module
         wikitext.py               the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
         pagefacts.py              what a page's text says about itself: its lines, its frontmatter fields, the required ones it lacks, for lint, `ontology check` and wiki-check; pure
@@ -81,6 +84,9 @@ plugins/wiki/
       sources/                    which sources a wiki has, whether they are valid, bound and due
         readers.py                the session surface (claude-local, claude-cloud, copilot) and what each reader item is there: states, "no reader in this session", `sources show`'s reader lines, and `sources select` (the items a session calls among the tool names it found, the cursor groups out, the probe call; exit 4 for no reader)
         reader_checks.py          validation of the reader forms: contract `probe:`, `cursor_groups:` and `snapshot:`, Copilot-name collisions (`reader_plugin`/`reader_script` are ignored keys since W1), the GitHub refusal at install, newer-form notes
+        permissions.py            the permission rules a wiki's sources need, and what the settings lack, deny or no longer need
+        settings_json.py          a settings.json's permission rules, or the line of its first error; misspelt keys
+        validation_main.py        a command line for validation.py, permissions.py and settings_json.py: a seam for the tests, no command of `wiki.py`
         sources.py                read-only view of a wiki's sources (`wiki.py sources` list, show, select, due, catalog, contract, settings, check-settings)
         install_source.py         the user's (never Claude's) installer into .claude/sources/: `wiki.py install-source-file <target> [<file>]` runs the whole flow here, in PowerShell too: the content from the file or stdin, the check, the diff, the prompt (answered from stdin with a file argument, else the terminal; on Windows a pipe or redirect without a file argument is refused), the writing; another instance's errors refuse only when the install causes them, older ones are a note
         sync_status.py            `wiki.py sync-status`: staleness report from raw/sync-log.md, the open questions' count, with an ontology.md its types and a hint to review it, without one an offer to derive it once the wiki has grown, and with saving on the `unsaved:` line for local commits to paths needing permission (also the SessionStart status hook)

@@ -513,7 +513,7 @@ def _sources():
     pytest.param("---\nservers:\n  - local=a_b cloud=B,\n---\n", {}, True, id="bad-list"),
 ])
 def test_connector_pairs(text, pairs, broken, tmp_path):
-    """The guard reads sources/connectors.md as sourcelib does; a table it
+    """The guard reads sources/connectors.md as connectors.py does; a table it
     can't read makes the wiki broken, and the local and Copilot names of
     a denied tool still hold. A denied tool is refused under every cloud
     name of its connector (a tool rule and a server rule); the Copilot
@@ -1313,15 +1313,15 @@ def test_settings_bare_deny_short_cut(sw_read):
 ])
 def test_settings_parity(text, tmp_path):
     """For these texts the guard's own JSON read gives the deny lines
-    sourcelib.settings_rules gives, and fails (the wiki broken) where it
+    settings_json.settings_rules gives, and fails (the wiki broken) where it
     fails: a BOM, NaN, an empty file, a syntax error. Known divergences,
-    not cases here: sourcelib reads invalid UTF-8 (surrogateescape), takes
+    not cases here: settings_json reads invalid UTF-8 (surrogateescape), takes
     a "deny" array at any depth, skips a non-string item, keeps \\u escapes
     as written and the lines of every duplicate key; the guard breaks on
     invalid UTF-8, a non-string item or a lone surrogate, reads only
     permissions.deny, decodes \\u escapes and keeps a duplicate key's last
     value."""
-    from wikiplugin.shared import sourcelib
+    from wikiplugin.sources import settings_json
     write(tmp_path / ".claude/settings.json", text)
     s = _sources()
     s.deny_patterns = {}
@@ -1329,7 +1329,7 @@ def test_settings_parity(text, tmp_path):
     s.add_settings(posix(tmp_path), ".claude/settings.json", mcp_rules)
     lead = "the wiki's settings (.claude/settings.json: "
     got = [w[len(lead):-1] for w in [*s.deny_patterns.values(), *mcp_rules.values()]]
-    rules, err = sourcelib.settings_rules(text)
+    rules, err = settings_json.settings_rules(text)
     assert bool(s.broken) == (err is not None)
     assert sorted(got) == sorted(r.split("\t", 1)[1] for r in rules if r.startswith("deny\t"))
 

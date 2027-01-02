@@ -10,7 +10,8 @@ import json
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import connectors, validation
+from wikiplugin.sources import permissions
 
 from conftest import (
     GMAIL_DENY,
@@ -232,7 +233,7 @@ def _inst(tmp_path, typ, reader=(), deny=(), allow=()):
     pytest.param(OK, ("%sgetJiraIssue" % T,), ["denies %sgetJiraIssue, which reader binds" % T], id="deny-bound"),
 ])
 def test_reader_errors(reader, deny, want, tmp_path):
-    got = sourcelib.reader_errors(_inst(tmp_path, "jira", reader, deny), JIRA)
+    got = validation.reader_errors(_inst(tmp_path, "jira", reader, deny), JIRA)
     assert len(got) == len(want) and all(w in g for w, g in zip(want, got, strict=True)), got
 
 
@@ -240,10 +241,10 @@ def test_reader_only_tools(tmp_path):
     """A contract that isn't access: tools (codebase; gmail was the example
     until it became tool-neutral, docs/adr.md 10) takes no binding."""
     f = _inst(tmp_path, "codebase", OK)
-    assert sourcelib.reader_errors(f, CODEBASE) == [
+    assert validation.reader_errors(f, CODEBASE) == [
         "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')"]
     f = _inst(tmp_path, "codebase", allow=("Bash(bash */scripts/file-snapshot.sh *)",))
-    assert sourcelib.reader_errors(f, CODEBASE) == [
+    assert validation.reader_errors(f, CODEBASE) == [
         "only an access: tools instance has a reader binding ('reader', 'reader_deny', 'reader_allow')"]
 
 
@@ -260,8 +261,8 @@ def test_one_tool_two_operations(tmp_path):
     f = posix(write(w / ".claude/sources/instances/drive.md",
                     "\n".join(["---", "key: drive", "type: google-drive", "reader:"] + ["  - " + r for r in reader]
                               + ["reader_deny:", "  - %strash_file" % g, "---", ""])))
-    assert sourcelib.reader_errors(f, GDRIVE) == []
-    need = sourcelib.needed_rules(posix(w), posix(PLUGIN))
+    assert validation.reader_errors(f, GDRIVE) == []
+    need = permissions.needed_rules(posix(w), posix(PLUGIN))
     assert [ln for ln in need if ln.startswith("allow\t%ssearch_files\t" % g)] == [
         "allow\t%ssearch_files\t%ssearch_files" % (g, g)], need
     assert "deny\t%strash_file\t%strash_file" % (g, g) in need, need
@@ -271,13 +272,13 @@ def test_reader_rules(tmp_path):
     f = _inst(tmp_path, "jira", OK + ["find project: %sexecuteRead name=a" % T, "count: %sexecuteRead name=b" % T],
               ("%sexecuteWrite" % T,))
     # Without the pair table: the bound names only.
-    assert sourcelib.reader_rules(f) == (
+    assert permissions.reader_rules(f) == (
         ["allow\t%s\t%s" % (T + t, T + t) for t in
          ("searchJiraIssuesUsingJql", "getJiraIssue", "listJiraIssueComments", "executeRead", "executeRead")]
         + ["deny\t%sexecuteWrite\t%sexecuteWrite" % (T, T)])
     # With it (docs/adr.md, 17): each line followed by one per cloud name;
     # the dispatcher bound only with limits is denied under its cloud names.
-    assert sourcelib.reader_rules(f, sourcelib.connector_pairs(posix(PLUGIN))) == (
+    assert permissions.reader_rules(f, connectors.connector_pairs(posix(PLUGIN))) == (
         ["allow\t%s\t%s" % (p + t, p + t) for t in ("searchJiraIssuesUsingJql", "getJiraIssue", "listJiraIssueComments")
          for p in (T, C, H)]
         + ["allow\t%sexecuteRead\t%sexecuteRead" % (T, T), "deny\t%sexecuteRead\t%sexecuteRead" % (C, C),
@@ -286,7 +287,7 @@ def test_reader_rules(tmp_path):
     # A reader_allow item adds no line here (allow_rules gives it).
     (tmp_path / "a").mkdir()
     g = _inst(tmp_path / "a", "jira", OK, allow=("Bash(bash */scripts/file-snapshot.sh *)",))
-    assert sourcelib.reader_rules(g) == ["allow\t%s\t%s" % (p, p) for p in (r.split(": ", 1)[1] for r in OK)]
+    assert permissions.reader_rules(g) == ["allow\t%s\t%s" % (p, p) for p in (r.split(": ", 1)[1] for r in OK)]
 
 
 def test_reader_rules_mcp(tmp_path):
@@ -300,18 +301,18 @@ def test_reader_rules_mcp(tmp_path):
                                  "read issue: mcp:other_srv/read", "read issue: mcp:example_srv/read @copilot",
                                  "list comments: plugin:comments", "list comments: future:x"],
               ("mcp:example_srv/write", "mcp:example_srv/drop @copilot", "%sx" % S))
-    assert sourcelib.reader_rules(f) == [
+    assert permissions.reader_rules(f) == [
         "allow\t%sfind\t%sfind" % (S, S), "allow\t%srun\t%srun" % (S, S),
         "allow\tmcp__other_srv__read\tmcp__other_srv__read",
         "deny\t%swrite\t%swrite" % (S, S), "deny\t%sx\t%sx" % (S, S)]
-    assert sourcelib.reader_rules(f, pairs) == [
+    assert permissions.reader_rules(f, pairs) == [
         "allow\t%sfind\t%sfind" % (S, S), "allow\t%sfind\t%sfind" % (k, k),
         "allow\t%srun\t%srun" % (S, S), "deny\t%srun\t%srun" % (k, k),
         "allow\tmcp__other_srv__read\tmcp__other_srv__read",
         "deny\t%swrite\t%swrite" % (S, S), "deny\t%swrite\t%swrite" % (k, k),
         "deny\t%sx\t%sx" % (S, S), "deny\t%sx\t%sx" % (k, k)]
-    assert sourcelib.binding_rules(f) == [S + "find", S + "run", "mcp__other_srv__read", S + "write", S + "x"]
-    assert sourcelib.reader_errors(f, JIRA) == []
+    assert connectors.binding_rules(f) == [S + "find", S + "run", "mcp__other_srv__read", S + "write", S + "x"]
+    assert validation.reader_errors(f, JIRA) == []
 
 
 def test_recommended_missing_any_item(tmp_path):
@@ -327,7 +328,7 @@ def test_recommended_missing_any_item(tmp_path):
         write(d / ("d%d.md" % i), "\n".join(["---", "key: d%d" % i, "type: google-drive"]
                                             + (["reader:", "  - download file: %s" % form] if form else [])
                                             + ["---", ""]))
-    got = sourcelib.recommended_missing(posix(w), posix(PLUGIN), have=[])
+    got = permissions.recommended_missing(posix(w), posix(PLUGIN), have=[])
     assert [(k, b) for k, _, _, b in got] == [("d0", True), ("d1", True), ("d2", True), ("d3", False)], got
 
 
@@ -473,13 +474,13 @@ M = "mcp__claude_ai_Microsoft_365__"
 
 
 def test_teams_connector_binding_valid():
-    assert sourcelib.reader_errors(posix(TESTS / "guard-wiki/.claude/sources/instances/teams.md"), TEAMS) == []
+    assert validation.reader_errors(posix(TESTS / "guard-wiki/.claude/sources/instances/teams.md"), TEAMS) == []
 
 
 def test_teams_one_operation_valid(tmp_path):
     """No operation is required: one recommended operation alone validates
     (Check, not validation, catches a parameter's missing operations)."""
-    assert sourcelib.reader_errors(_inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M]), TEAMS) == []
+    assert validation.reader_errors(_inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M]), TEAMS) == []
 
 
 # reader_allow (docs/adr.md, 11): a binding's extra allow rules, only in
@@ -516,7 +517,7 @@ ALLOW_N = "Edit(~/.cache/wiki-sources/rw/teams/snap/**)"
     pytest.param((SNAP, SNAP), ["reader_allow lists %s twice" % SNAP], id="allow-twice"),
 ])
 def test_reader_allow_errors(allow, want, tmp_path):
-    got = sourcelib.reader_errors(_inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M], allow=allow), TEAMS)
+    got = validation.reader_errors(_inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M], allow=allow), TEAMS)
     assert len(got) == len(want) and all(w in g for w, g in zip(want, got, strict=True)), got
 
 
@@ -535,7 +536,7 @@ GMAIL_REC = "Edit(~/.cache/wiki-sources/*/*/**)"  # gmail's recommended_tools ru
 def test_reader_allow_recommended_as_written(item, want, tmp_path):
     reader = ["%s: %s%s" % (o, GMAIL_T, t) for o, t in GMAIL_OPS.items()]
     deny = ["%s%s" % (GMAIL_T, t) for t in GMAIL_DENY]
-    got = sourcelib.reader_errors(_inst(tmp_path, "gmail", reader, deny, (item,)), GMAIL)
+    got = validation.reader_errors(_inst(tmp_path, "gmail", reader, deny, (item,)), GMAIL)
     if want is None:
         assert got == [], got
     else:
@@ -545,13 +546,13 @@ def test_reader_allow_recommended_as_written(item, want, tmp_path):
 
 def test_reader_allow_denied(tmp_path):
     f = _inst(tmp_path, "ms-teams", ["read file: %sread_resource" % M], ("'%s'" % SNAP,), (SNAP,))
-    got = sourcelib.reader_errors(f, TEAMS)
+    got = validation.reader_errors(f, TEAMS)
     assert got[-1] == "reader_allow allows %s, which reader_deny denies" % SNAP, got
 
 
 def test_reader_allow_only_unbound(tmp_path):
     """reader_allow alone binds no operation: no required-operation error."""
-    assert sourcelib.reader_errors(_inst(tmp_path, "jira", allow=(SNAP,)), JIRA) == []
+    assert validation.reader_errors(_inst(tmp_path, "jira", allow=(SNAP,)), JIRA) == []
 
 
 def _allow_wiki(tmp_path, allow):
@@ -560,7 +561,7 @@ def _allow_wiki(tmp_path, allow):
     write(w / ".claude/sources/instances/x.md",
           "\n".join(["---", "key: x", "type: ms-teams", "reader:", "  - read file: %sread_resource" % M,
                      "reader_allow:"] + ["  - " + r for r in allow] + ["---", ""]))
-    return sourcelib.needed(posix(w), posix(PLUGIN))
+    return permissions.needed(posix(w), posix(PLUGIN))
 
 
 def test_reader_allow_needed_rules(tmp_path):
@@ -651,7 +652,7 @@ def test_check_settings_allow_legacy(rw, cli):
     rule is no longer needed: stale, report only."""
     w, home, env, sjson = rw
     _add_allow(w, SNAP)
-    assert sourcelib.reader_errors(posix(w / ".claude/sources/instances/teams.md"), TEAMS) == []
+    assert validation.reader_errors(posix(w / ".claude/sources/instances/teams.md"), TEAMS) == []
     assert SNAP not in _settings(cli, w, env) and SNAP not in _settings(cli, w, env, "ms-teams", "--key", "teams")
     write(w / ".claude/settings.json", sjson.replace('"allow": [', '"allow": [\n      "%s",' % SNAP, 1))
     rc, o = _check(cli, w, env)
@@ -716,7 +717,7 @@ def test_contract_without_required_valid(tmp_path, capsys):
     text = text.replace("(required)", "(recommended)")
     assert "(required)" not in text
     c = write(tmp_path / "jira" / "SOURCE.md", text)
-    assert sourcelib.validate_contract(posix(c)) is True
+    assert validation.validate_contract(posix(c)) is True
     assert capsys.readouterr().err == ""
 
 
@@ -737,7 +738,7 @@ def test_teams_all_operations_bound(tmp_path, cli):
     head, rest = text.split("reader:\n", 1)
     rest = rest[rest.index("reader_deny:\n"):]
     write(f, head + "reader:\n" + "".join("  - %s: %s%s\n" % (o, M, t) for o, t in tools.items()) + rest)
-    assert sourcelib.reader_errors(posix(f), TEAMS) == []
+    assert validation.reader_errors(posix(f), TEAMS) == []
     o = cli("sources", "settings", "ms-teams", "--key", "teams", cwd=w).out.decode()
     for t in ("teams_list_chats", "chat_message_search", "sharepoint_search"):
         assert '"%s%s"' % (M, t) in o, o
@@ -752,7 +753,7 @@ GW_GMAIL = TESTS / "guard-wiki/.claude/sources/instances/gmail.md"
 
 
 def test_gmail_connector_binding_valid():
-    assert sourcelib.reader_errors(posix(GW_GMAIL), GMAIL) == []
+    assert validation.reader_errors(posix(GW_GMAIL), GMAIL) == []
 
 
 def test_gmail_operations_match_connector():
@@ -766,7 +767,7 @@ def test_gmail_operations_match_connector():
 
 def test_gmail_required_missing(tmp_path):
     reader = ["%s: %s%s" % (o, GMAIL_T, t) for o, t in GMAIL_OPS.items() if o != "read thread"]
-    got = sourcelib.reader_errors(_inst(tmp_path, "gmail", reader), GMAIL)
+    got = validation.reader_errors(_inst(tmp_path, "gmail", reader), GMAIL)
     assert len(got) == 1 and "doesn't bind 'read thread', a required operation" in got[0], got
 
 
@@ -774,7 +775,7 @@ def test_gmail_thread_dates_recommended(tmp_path):
     """thread dates is recommended: a binding without it (as bound before
     it existed) stays valid; List new then takes dates from read thread."""
     reader = ["%s: %s%s" % (o, GMAIL_T, t) for o, t in GMAIL_OPS.items() if o != "thread dates"]
-    assert sourcelib.reader_errors(_inst(tmp_path, "gmail", reader), GMAIL) == []
+    assert validation.reader_errors(_inst(tmp_path, "gmail", reader), GMAIL) == []
 
 
 def test_gmail_settings_key(tmp_path, cli):
@@ -866,17 +867,17 @@ def test_recommended_missing_reader_allow(rw):
     w = rw[0]
     f = w / ".claude/sources/instances/gmail.md"
     text = f.read_text(encoding="utf-8")
-    got = sourcelib.recommended_missing(posix(w), posix(PLUGIN), [])
+    got = permissions.recommended_missing(posix(w), posix(PLUGIN), [])
     assert ("gmail", "gmail", "Edit(~/.cache/wiki-sources/*/*/**)", True) in got, got
     for item, left in (("Edit(~/.cache/wiki-sources/**)", 0), ("Edit(~/.cache/wiki-sources/*/*/**)", 0),
                        ("Edit(~/.cache/wiki-sources/*/*/att/**)", 1)):
         write(f, text.replace("reader_deny:\n", "reader_allow:\n  - %s\nreader_deny:\n" % item, 1))
         contract._cache.clear()  # the file changed under the same path
-        assert len([r for r in sourcelib.recommended_missing(posix(w), posix(PLUGIN), []) if r[0] == "gmail"]) == left, item
+        assert len([r for r in permissions.recommended_missing(posix(w), posix(PLUGIN), []) if r[0] == "gmail"]) == left, item
     write(f, text)
     contract._cache.clear()
-    assert sourcelib.recommended_missing(posix(w), posix(PLUGIN), ["allow\tEdit(~/.cache/wiki-sources/**)"]) == []
-    assert [r[0] for r in sourcelib.recommended_missing(posix(w), posix(PLUGIN), None, '"%s"' % GRULE)] == ["proton"]
+    assert permissions.recommended_missing(posix(w), posix(PLUGIN), ["allow\tEdit(~/.cache/wiki-sources/**)"]) == []
+    assert [r[0] for r in permissions.recommended_missing(posix(w), posix(PLUGIN), None, '"%s"' % GRULE)] == ["proton"]
 
 
 @pytest.mark.parametrize("items,want", [
@@ -894,7 +895,7 @@ def test_validate_recommended(items, want, tmp_path, capsys):
     end = text.index("read_tools:\n")
     c = write(tmp_path / "gmail" / "SOURCE.md",
               text[:start] + "recommended_tools:\n" + "".join("  - %s\n" % i for i in items) + text[end:])
-    assert sourcelib.validate_contract(posix(c)) is (not want)
+    assert validation.validate_contract(posix(c)) is (not want)
     err = capsys.readouterr().err
     assert all(w in err for w in want), err
 
@@ -903,7 +904,7 @@ def test_validate_recommended_not_tools(tmp_path, capsys):
     text = (PLUGIN / "sources" / "local-folder" / "SOURCE.md").read_text(encoding="utf-8")
     c = write(tmp_path / "local-folder" / "SOURCE.md", text.replace(
         "\nread_tools:", "\nrecommended_tools:\n  - Edit(~/.cache/wiki-sources/**) (read)\nread_tools:", 1))
-    assert sourcelib.validate_contract(posix(c)) is False
+    assert validation.validate_contract(posix(c)) is False
     assert "only access: tools lists 'recommended_tools'" in capsys.readouterr().err
 
 
@@ -916,7 +917,7 @@ def test_check_settings_recommended_proton(rw, cli):
     write(w / ".claude/settings.json", sjson)
     text = (PLUGIN / "sources/proton-files/SOURCE.md").read_text(encoding="utf-8")
     assert "  - Edit(~/.cache/wiki-sources/*/*/**) (download)\n" in text
-    assert sourcelib.validate_contract(posix(PLUGIN / "sources/proton-files/SOURCE.md"))
+    assert validation.validate_contract(posix(PLUGIN / "sources/proton-files/SOURCE.md"))
     rec = "`proton`: without the cache rule"
     rc, o = _check(cli, w, env)
     assert rc == 0 and "\nINFO " + rec in o and "\nWARN " + rec not in o, o

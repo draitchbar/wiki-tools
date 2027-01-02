@@ -52,7 +52,7 @@ def fs(tmp_path_factory, run):
     write(inst / "local-notes.md", "---\nkey: local-notes\ntype: notes-tool\nsections:\n  - Book > Section\n---\n")
     write(inst / "ghost.md", "---\nkey: ghost\ntype: no-such-type\n---\n")
     # Two mcp: items with one Copilot name (ex-a-b-c): only reader_checks.py
-    # refuses it (sourcelib accepts the binding).
+    # refuses it (validation.py accepts the binding).
     write(inst / "collide.md", "---\nkey: collide\ntype: onenote\nsections:\n  - Book > Section\nreader:\n"
           + "".join("  - %s: mcp:%s\n" % (o, t) for o in ("list notebooks", "list sections", "list pages",
                                                           "read page") for t in ("ex-a/b-c", "ex/a-b-c"))

@@ -1,6 +1,6 @@
 """Copilot's ad hoc read tools (plugins/wiki/sources/copilot-reads.md;
 docs/dev/guard-internals.md): the data file's rows, read by the guard (copilot_reads,
-copilot_read) and by sourcelib for wiki-check, fail closed per row; a
+copilot_read) and by connectors.py for wiki-check, fail closed per row; a
 listed tool passes unbound in Copilot, checked as Claude's
 mcp__<server>__<tool> (source denies, reader inputs, the GitHub
 refusal); every other tool of a listed server stays refused. The Google
@@ -13,7 +13,7 @@ import json
 
 import pytest
 from wikiplugin.guard import contract, guard
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import connectors
 
 from conftest import PLUGIN, TESTS, copytree, posix, write
 from test_guard_copilot_names import ARCHIVE, _inst, _wiki, claude, copilot, outcome
@@ -37,9 +37,9 @@ def _rows(plugin):
     return {s: (sorted(t), c) for s, t, c in guard.copilot_reads(posix(plugin))}
 
 
-def _sourcelib(plugin):
+def _connectors(plugin):
     contract._cache.clear()
-    rows, bad = sourcelib.copilot_reads(posix(plugin))
+    rows, bad = connectors.copilot_reads(posix(plugin))
     return {s: (sorted(t), c) for s, (t, c) in rows.items()}, bad
 
 
@@ -62,7 +62,7 @@ def test_file_rows():
     assert rows["workiq"] == (sorted(WORKIQ), "github-copilot-connector-")
     assert rows["browser-use"] == (["list_browser", "list_tabs"], "")
     assert sorted(rows) == sorted(["workiq", "browser-use", *LEFT_OUT])
-    assert _sourcelib(PLUGIN) == (rows, [])
+    assert _connectors(PLUGIN) == (rows, [])
 
 
 def test_google_rows_equal_fixture():
@@ -78,7 +78,7 @@ def test_google_rows_equal_fixture():
         assert rows[server][1] == ""
 
 
-# (items, the guard's rows, sourcelib's problems as substrings)
+# (items, the guard's rows, connectors.py's problems as substrings)
 BROKEN = [
     pytest.param(["server=a tools=x,y", "server=b tools=Bad-Name", "server=c tools=z"],
                  {"a": (["x", "y"], ""), "c": (["z"], "")}, ["servers item 'server=b tools=Bad-Name' must be"],
@@ -102,11 +102,11 @@ BROKEN = [
 @pytest.mark.parametrize("items,rows,problems", BROKEN)
 def test_broken_rows(items, rows, problems, tmp_path):
     """A row that doesn't parse, or names a server again, opens nothing;
-    the others still do. The guard and sourcelib read the file alike, and
-    sourcelib names each broken row."""
+    the others still do. The guard and connectors.py read the file alike, and
+    connectors.py names each broken row."""
     p = _plugin(tmp_path, items)
     assert _rows(p) == rows
-    got, bad = _sourcelib(p)
+    got, bad = _connectors(p)
     assert got == rows
     assert len(bad) == len(problems), bad
     for want, b in zip(problems, bad, strict=True):

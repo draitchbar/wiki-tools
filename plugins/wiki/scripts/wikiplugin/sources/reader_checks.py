@@ -1,10 +1,10 @@
-"""reader_checks.py: validation of the reader forms sourcelib doesn't check
+"""reader_checks.py: validation of the reader forms validation.py doesn't check
 (docs/adr.md, 11).
 
 For sources.py, install_source.py, wiki_check.py, file_snapshot.py and
 session/start.py.
-Imports go one way: it imports readers, sourcelib and contract, and none of
-them (nor the guard) imports it. No command line.
+Imports go one way: it imports readers, shared/'s modules and contract, and
+none of them (nor the guard) imports it. No command line.
 
 - A contract's `probe:`, `cursor_groups:` and `snapshot:` (`contract_errors`,
   `validate_contract`).
@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import connectors, sourcelib, validation
 from wikiplugin.sources import readers
 
 GITHUB = ("%s item '%s' names a GitHub server; GitHub tools are refused by the guard and "
@@ -95,9 +95,9 @@ def contract_errors(c: str) -> list[str]:
 
 
 def validate_contract(c: str) -> bool:
-    """sourcelib.validate_contract, plus contract_errors: one error per line
+    """validation.validate_contract, plus contract_errors: one error per line
     on stderr; True if valid."""
-    ok = sourcelib.validate_contract(c)
+    ok = validation.validate_contract(c)
     if not contract.has_fm(c):
         return ok
     errs = contract_errors(c)
@@ -113,7 +113,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
     mcp: item opens), and of each mcp: or literal MCP tool of its
     `reader_deny` (the guard denies it under its Copilot name too)."""
     res: list[tuple[str, str, bool]] = []
-    for it in map(sourcelib.unquoted, contract.list_(f, "reader")):
+    for it in map(connectors.unquoted, contract.list_(f, "reader")):
         e = contract.reader_entry(it)
         if not isinstance(e, str) and e[1] == contract.MCP:
             res.append((e[2], it.partition(": ")[2].split()[0], True))
@@ -121,7 +121,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
             res.extend((t, t if t in e[2] else _item(t), False) for t in contract.mcp_names(e[2]))
         elif not isinstance(e, str) and e[2].startswith("mcp__"):
             res.append((e[2], e[2], False))
-    for it in map(sourcelib.unquoted, contract.list_(f, "reader_deny")):
+    for it in map(connectors.unquoted, contract.list_(f, "reader_deny")):
         d = contract.deny_entry(it)
         if not isinstance(d, str) and (d[0] == contract.MCP or contract.copilot_name(d[1])):
             res.append((d[1], it.split()[0], False))
@@ -130,7 +130,7 @@ def _mcp_items(f: str) -> list[tuple[str, str, bool]]:
 
 def _bound(f: str) -> list[tuple[str, str]]:
     """(MCP rule, marker) of each MCP tool f's reader binds (literal or mcp:)."""
-    es = [contract.reader_entry(it) for it in map(sourcelib.unquoted, contract.list_(f, "reader"))]
+    es = [contract.reader_entry(it) for it in map(connectors.unquoted, contract.list_(f, "reader"))]
     return [(e[2], e[5]) for e in es if not isinstance(e, str) and e[2].startswith("mcp__")]
 
 
@@ -146,7 +146,7 @@ def wiki_errors(root: str, plugin: str | None, k: str) -> list[str]:
     literal, in any tools instance; two denies are refused under that name
     alike), each as written, k's named first; one MCP tool bound both with
     and without @copilot."""
-    insts = sourcelib.tools_instances(root, plugin)
+    insts = connectors.tools_instances(root, plugin)
     mine = dict(insts).get(k)
     if mine is None:
         return []
@@ -183,7 +183,7 @@ def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
     """What this module finds wrong with instance k, as `<file>: <message>`
     lines: its contract's probe and cursor groups, the wiki-wide Copilot
     name collision and @copilot mix, the copilot_names marker. [] when the file or its contract
-    can't be read (sourcelib says why)."""
+    can't be read (validation.py says why)."""
     f = "%s/%s.md" % (contract.instance_dir(root), k)
     if not os.path.isfile(f) or not contract.has_fm(f):
         return []
@@ -204,7 +204,7 @@ def marker_errors(f: str) -> list[str]:
     docs/adr.md, 11): each listed server must be one an mcp: item of its
     reader names, so a marker can't vouch for a server added later."""
     v = contract.field(f, "copilot_names")
-    es = [contract.reader_entry(it) for it in map(sourcelib.unquoted, contract.list_(f, "reader"))]
+    es = [contract.reader_entry(it) for it in map(connectors.unquoted, contract.list_(f, "reader"))]
     named = {e[2][len("mcp__"):].partition("__")[0] for e in es if not isinstance(e, str) and e[1] == contract.MCP}
     return ["copilot_names lists '%s', which no mcp: item of reader names; list only the servers whose plain "
             "mcp: items were bound or checked in Copilot, comma-separated" % s
@@ -212,9 +212,9 @@ def marker_errors(f: str) -> list[str]:
 
 
 def validate_instance(root: str, k: str, plugin: str | None) -> bool:
-    """sourcelib.validate_instance plus instance_errors, one per line on
+    """validation.validate_instance plus instance_errors, one per line on
     stderr; True if valid (a drop-in for it)."""
-    ok = sourcelib.validate_instance(root, k, plugin)
+    ok = validation.validate_instance(root, k, plugin)
     errs = instance_errors(root, k, plugin)
     for m in errs:
         sourcelib.err(m)
@@ -229,7 +229,7 @@ def install_errors(new_f: str, cur_f: str | None) -> list[str]:
     for key in ("reader", "reader_deny"):
         have = set(contract.list_(cur_f, key)) if cur_f else set()
         for it in contract.list_(new_f, key):
-            servers = (sourcelib.server_of(r) or "" for r in contract.mcp_names(it))
+            servers = (connectors.server_of(r) or "" for r in contract.mcp_names(it))
             if it not in have and any("github" in s.lower() for s in servers):
                 res.append(GITHUB % (key, it))
     return res
@@ -238,5 +238,5 @@ def install_errors(new_f: str, cur_f: str | None) -> list[str]:
 def newer_items(f: str) -> list[str]:
     """f's `reader` items of a form this copy of the plugin doesn't know
     (an unknown `<word>:` form or `@<word>` marker): valid, never used."""
-    es = [(it, contract.reader_entry(sourcelib.unquoted(it))) for it in contract.list_(f, "reader")]
+    es = [(it, contract.reader_entry(connectors.unquoted(it))) for it in contract.list_(f, "reader")]
     return [it for it, e in es if not isinstance(e, str) and e[1] == contract.NEWER]

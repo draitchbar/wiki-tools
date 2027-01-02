@@ -12,9 +12,9 @@ import sys
 
 import pytest
 from wikiplugin.setup import wiki_check
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import connectors, sourcelib, validation
 from wikiplugin.shared.wiki_settings import CLOUD_NOTE
-from wikiplugin.sources import install_source, sources
+from wikiplugin.sources import install_source, permissions, sources
 
 from conftest import (
     GMAIL_DENY,
@@ -58,7 +58,7 @@ def install(w, target, text, home):
 
 
 def pairs():
-    return sourcelib.connector_pairs(P)
+    return connectors.connector_pairs(P)
 
 
 def jira(key, t, extra=(), deny=()):
@@ -109,7 +109,7 @@ def test_cloud_list(tmp_path):
     """cloud= takes a comma-separated list, each name kept as written."""
     p = tmp_path / "plugin"
     write(p / "sources/connectors.md", _table(["local=a_b cloud=A_B,A-B", "local=c cloud=C"]))
-    assert sourcelib.connector_pairs(posix(p)) == {"a_b": ("A_B", "A-B"), "c": ("C",)}
+    assert connectors.connector_pairs(posix(p)) == {"a_b": ("A_B", "A-B"), "c": ("C",)}
 
 
 def _table(items):
@@ -141,8 +141,8 @@ def test_table_errors(text, want, tmp_path):
     (p / "sources").mkdir(parents=True)
     if text is not None:
         write(p / "sources/connectors.md", text)
-    with pytest.raises(sourcelib.ConnectorsError) as e:
-        sourcelib.connector_pairs(posix(p))
+    with pytest.raises(connectors.ConnectorsError) as e:
+        connectors.connector_pairs(posix(p))
     # The message starts with the table's path as given.
     assert str(e.value).startswith("%s/sources/connectors.md: %s" % (posix(p), want)), str(e.value)
 
@@ -161,7 +161,7 @@ def test_table_errors(text, want, tmp_path):
     ("Bash(x *)", []),
 ])
 def test_cloud_names(rule, want):
-    assert sourcelib.cloud_names(rule, pairs()) == want
+    assert connectors.cloud_names(rule, pairs()) == want
 
 
 @pytest.mark.parametrize("rule,want", [
@@ -170,7 +170,7 @@ def test_cloud_names(rule, want):
 ])
 def test_is_cloud(rule, want):
     """Each cloud name of a connector is one, matched exactly."""
-    assert sourcelib.is_cloud(rule, pairs()) is want
+    assert connectors.is_cloud(rule, pairs()) is want
 
 
 @pytest.mark.parametrize("t,key,server,deny,read", [
@@ -201,7 +201,7 @@ def test_reader_rules_both_names():
         want += ["allow\t%s%s\t%s%s" % (GMAIL_T, t, GMAIL_T, t), "allow\t%s%s\t%s%s" % (GC, t, GC, t)]
     for t in GMAIL_DENY:
         want += ["deny\t%s%s\t%s%s" % (GMAIL_T, t, GMAIL_T, t), "deny\t%s%s\t%s%s" % (GC, t, GC, t)]
-    assert sourcelib.reader_rules(f, pairs()) == want
+    assert permissions.reader_rules(f, pairs()) == want
 
 
 def test_limited_cloud_denied(tmp_path):
@@ -213,9 +213,9 @@ def test_limited_cloud_denied(tmp_path):
     free = jira("t2", AT, ["count: %sexecuteRead" % AT])
     for name, t2 in (("valid", free), ("invalid", free.replace("  - list comments: %slistJiraIssueComments\n" % AT, ""))):
         w = wiki(tmp_path, name, {"tracker": tracker, "t2": t2})
-        ok, _ = sourcelib.quietly(sourcelib.validate_instance, w, "t2", P)
+        ok, _ = sourcelib.quietly(validation.validate_instance, w, "t2", P)
         assert ok == (name == "valid")
-        need = sourcelib.needed_rules(w, P, cloud=True)
+        need = permissions.needed_rules(w, P, cloud=True)
         assert "allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC) in need, need
         assert "deny\t%sexecuteRead\t%sexecuteRead" % (AC, AC) not in need, need
 
@@ -228,13 +228,13 @@ def test_limited_cloud_denied_off(tmp_path):
     a second instance, it gets none. On: as before."""
     limited = jira("t1", AT, ["count: %sexecuteRead name=countJiraIssues" % AT], deny=[AT + "executeWrite"])
     w = wiki(tmp_path, "lim", {"t1": limited})
-    cloud = [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+    cloud = [ln for ln in permissions.needed_rules(w, P, cloud=False) if connectors.is_cloud(ln.split("\t")[1], pairs())]
     assert cloud == ["deny\t%sexecuteRead\t%sexecuteRead" % (c, c) for c in (AC, AH)], cloud
-    on = sourcelib.needed_rules(w, P, cloud=True)
+    on = permissions.needed_rules(w, P, cloud=True)
     assert set(cloud) < set(on) and "deny\t%sexecuteWrite\t%sexecuteWrite" % (AH, AH) in on, on
     assert "allow\t%sgetJiraIssue\t%sgetJiraIssue" % (AC, AC) in on, on
     w = wiki(tmp_path, "free", {"t1": limited, "t2": jira("t2", AT, ["count: %sexecuteRead" % AT])})
-    assert not [ln for ln in sourcelib.needed_rules(w, P, cloud=False) if sourcelib.is_cloud(ln.split("\t")[1], pairs())]
+    assert not [ln for ln in permissions.needed_rules(w, P, cloud=False) if connectors.is_cloud(ln.split("\t")[1], pairs())]
 
 
 def test_limited_cloud_binding_off(tmp_path):
@@ -242,7 +242,7 @@ def test_limited_cloud_binding_off(tmp_path):
     taken as it is, one allow line (the guard limits it under that name),
     no deny for it and no other name."""
     w = wiki(tmp_path, "cl", {"t1": jira("t1", AC, ["count: %sexecuteRead name=countJiraIssues" % AC])})
-    need = sourcelib.needed_rules(w, P, cloud=False)
+    need = permissions.needed_rules(w, P, cloud=False)
     assert [ln for ln in need if "executeRead" in ln] == ["allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC)], need
     assert not [ln for ln in need if ln.split("\t")[1].startswith((AT, AH))], need
 
@@ -268,14 +268,14 @@ def test_install_limited_off(tmp_path):
 
 def test_server_only_rule(tmp_path):
     f = posix(write(tmp_path / "x.md", "---\nkey: x\ntype: gmail\nreader_deny:\n  - mcp__claude_ai_Gmail\n---\n"))
-    assert sourcelib.reader_rules(f, pairs()) == ["deny\tmcp__claude_ai_Gmail\tmcp__claude_ai_Gmail",
-                                                 "deny\tmcp__Gmail\tmcp__Gmail"]
+    assert permissions.reader_rules(f, pairs()) == ["deny\tmcp__claude_ai_Gmail\tmcp__claude_ai_Gmail",
+                                                   "deny\tmcp__Gmail\tmcp__Gmail"]
 
 
 def test_unpaired_unchanged(tmp_path):
     f = posix(write(tmp_path / "d.md", "---\nkey: d\ntype: google-drive\nreader:\n  - get item: %sget_file_metadata\n"
                     "reader_deny:\n  - %strash_file\n---\n" % (GD, GD)))
-    assert sourcelib.reader_rules(f, pairs()) == sourcelib.reader_rules(f) == [
+    assert permissions.reader_rules(f, pairs()) == permissions.reader_rules(f) == [
         "allow\t%sget_file_metadata\t%sget_file_metadata" % (GD, GD), "deny\t%strash_file\t%strash_file" % (GD, GD)]
 
 
@@ -284,10 +284,10 @@ def test_cloud_binding_literal(tmp_path):
     is taken as it is: one line per rule, all counted only from the wiki's
     settings; with cloud sessions off (the wiki's setting: no git here) and on."""
     w = wiki(tmp_path, "cw", {"gmail": gmail(GC)})
-    ok, errs = sourcelib.quietly(sourcelib.validate_instance, w, "gmail", P)
+    ok, errs = sourcelib.quietly(validation.validate_instance, w, "gmail", P)
     assert ok, errs
     for cloud in (None, True):
-        need, reader, _ = sourcelib.needed(w, P, cloud=cloud)
+        need, reader, _ = permissions.needed(w, P, cloud=cloud)
         assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
                         + ["deny\t%s%s\t%s%s" % (GC, t, GC, t) for t in GMAIL_DENY]), cloud
         assert reader == set(), cloud
@@ -307,11 +307,11 @@ def test_both_forms_refused(reader, deny, tmp_path):
     reader = reader + ["list labels: %slist_labels" % GMAIL_T]
     f = posix(write(tmp_path / "x.md", "---\nkey: x\ntype: gmail\nreader:\n" + "".join("  - %s\n" % r for r in reader)
                     + ("reader_deny:\n" + "".join("  - %s\n" % r for r in deny) if deny else "") + "---\n"))
-    got = sourcelib.reader_errors(f, GMAIL, pairs())
+    got = validation.reader_errors(f, GMAIL, pairs())
     assert got == ["reader and reader_deny %s (mcp__claude_ai_Gmail__…) and its cloud name (mcp__Gmail__…); "
                    "bind the local names only: {wiki} sources settings adds the cloud names "
                    "(the plugin's sources/connectors.md)" % BOTH], got
-    assert sourcelib.reader_errors(f, GMAIL) == []  # without the table: not checked
+    assert validation.reader_errors(f, GMAIL) == []  # without the table: not checked
 
 
 @pytest.mark.checks("connectors/install-refuses-both-forms")
@@ -358,17 +358,17 @@ def _mixed_forms(case, tmp_path, cli):
         write(inst / "b.md", jira("b", AT, ["find project: %sexecuteRead name=x" % AT, "count: %sexecuteRead" % AC]))
         msg, later = _mix_msg("instance b names"), "source `gmail` (type gmail) is valid"
     write(w / ".claude/settings.json", "{}\n")
-    with pytest.raises(sourcelib.BindingMixError) as e:
-        sourcelib.needed_rules(posix(w), P)
+    with pytest.raises(connectors.BindingMixError) as e:
+        permissions.needed_rules(posix(w), P)
     assert str(e.value) == msg and e.value.key == "b"
     env = empty_home(tmp_path)
     for args in (["settings"], ["settings", "jira", "--key", "b"], ["check-settings"]):
         r = cli("sources", *args, cwd=w, env=env)
         assert r.rc == 1 and r.err.decode() == "sources: %s\n" % msg, (args, r)
-    # sourcelib's commands (its CLI, a test seam): a user error (exit 1), not an internal one.
+    # validation_main's commands (a test seam): a user error (exit 1), not an internal one.
     for args in (["needed-rules", posix(w)], ["missing-rules", posix(w), posix(w / ".claude/settings.json")]):
-        r = cli("sourcelib", *args, cwd=w, env=env)
-        assert r.rc == 1 and r.err.decode() == "sourcelib: %s\n" % msg, (args, r)
+        r = cli("validation_main", *args, cwd=w, env=env)
+        assert r.rc == 1 and r.err.decode() == "validation_main: %s\n" % msg, (args, r)
     o = cli("wiki-check", cwd=w, env=env).merged.decode("utf-8", "surrogateescape")
     assert "- FAIL %s. Fix: bind the instance again locally with /wiki:bind-reader b\n" % msg in o, o
     assert later in o, o  # the later checks still run

@@ -22,9 +22,9 @@ from wikiplugin.lint import lint
 from wikiplugin.lint import model as lint_model
 from wikiplugin.save import save
 from wikiplugin.setup import copilot_allows, wiki_check
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import sourcelib, validation
 from wikiplugin.shared.sourcelib import home
-from wikiplugin.sources import install_source, sources
+from wikiplugin.sources import install_source, permissions, sources
 
 import conftest
 from conftest import (
@@ -87,8 +87,8 @@ def test_unreadable_is_empty(tmp_path, monkeypatch, make):
     monkeypatch.setattr(contract, "raw_home", lambda: posix(tmp_path))
     make(tmp_path / "raw/sync-log.md")
     make(tmp_path / ".claude/settings.json")
-    assert sourcelib.manual_keys(posix(tmp_path)) == []
-    assert sourcelib.user_rules() == []
+    assert validation.manual_keys(posix(tmp_path)) == []
+    assert permissions.user_rules() == []
 
 
 @pytest.mark.checks("shared/replace-file")

@@ -4,7 +4,7 @@ report and the files it reads: test_lint.py."""
 import pytest
 from wikiplugin.lint import model as lint_model
 from wikiplugin.lint.model import Finding, LogEdit
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import questions as shared_questions
 
 TODAY, TOMORROW, DAY_90, DAY_91 = "2026-10-16", "2026-10-17", "2026-07-18", "2026-07-17"
 # The days up to TODAY; any other text is no date.
@@ -147,8 +147,8 @@ def test_log_edits():
 
 
 def questions(text, marked=(), bad_markers=()):
-    asked, conflict = sourcelib.open_questions(text)
-    return lint_model.Questions(asked, conflict, sourcelib.KINDS, marked, bad_markers)
+    asked, conflict = shared_questions.open_questions(text)
+    return lint_model.Questions(asked, conflict, shared_questions.KINDS, marked, bad_markers)
 
 
 def question(qid, kind="unclear", raised="2026-10-01, raw", pages="[[a]]"):
@@ -180,7 +180,7 @@ def test_marker_findings():
 @pytest.mark.parametrize("text, problems", [
     pytest.param(question("q-2026-10-01-ok"), [], id="lint-model/question-ok"),
     pytest.param(question("Bad heading"), [Finding("not-an-id")], id="lint-model/question-id"),
-    pytest.param(question("q-2026-10-01-ok", kind="guess"), [Finding("unknown-kind", "guess", (sourcelib.KINDS,))],
+    pytest.param(question("q-2026-10-01-ok", kind="guess"), [Finding("unknown-kind", "guess", (shared_questions.KINDS,))],
                  id="lint-model/question-kind"),
     pytest.param("### q-2026-10-01-ok\n", [Finding("no-kind"), Finding("no-raised")], id="lint-model/question-empty"),
     pytest.param(question("q-2026-10-01-ok", raised="soon"), [Finding("raised-not-a-date", "soon")],

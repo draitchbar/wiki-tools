@@ -53,9 +53,9 @@ import re
 import sys
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die, err, git, out
-from wikiplugin.sources import reader_checks, readers, sync_status
+from wikiplugin.sources import permissions, reader_checks, readers, settings_json, sync_status
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -352,7 +352,7 @@ def op_show(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
         # whatever the instance file's history. A `## Reader` section alone
         # is a binding in prose, from before the `reader` list (docs/adr.md, 11).
         # Binding is done locally (docs/adr.md, 17).
-        if sourcelib.has_body_section(f, "Reader"):
+        if validation.has_body_section(f, "Reader"):
             how = ("bind it again in a local session" if wiki_settings.in_cloud()
                    else "run /wiki:bind-reader %s again" % k)
             out("Check needed: %s names no tools (access: tools) and this instance's reader binding "
@@ -562,7 +562,7 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
     if not types:
         if key:
             raise Die("--key goes with a type: settings <type> --key <key>")
-        rules = sourcelib.needed_rules(w.root, w.plugin)
+        rules = permissions.needed_rules(w.root, w.plugin)
     else:
         rules = []
         for t in sourcelib.words([types]):
@@ -571,18 +571,18 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
             except contract.ContractError as e:
                 err(str(e))
                 return 1
-            tr = sourcelib.type_rules(c)
+            tr = permissions.type_rules(c)
             if key:
-                rules += sourcelib.narrow_rules(tr, basename(w.root), key)
+                rules += permissions.narrow_rules(tr, basename(w.root), key)
                 f = "%s/%s.md" % (w.idir, key)
                 if (contract.field(c, "access") == "tools" and os.path.isfile(f)
                         and contract.field(f, "type") == t):
                     # The cloud names as the whole wiki's settings give them.
-                    rules += sourcelib.reader_rules(f, *sourcelib.cloud_setup(w.root, w.plugin))
-                    rules += sourcelib.allow_rules(f, basename(w.root), key)
+                    rules += permissions.reader_rules(f, *permissions.cloud_setup(w.root, w.plugin))
+                    rules += permissions.allow_rules(f, basename(w.root), key)
                     # A recommended rule once, unless a rule above narrows to the same.
                     have_n = {(_f(ln, 0), _f(ln, 1)) for ln in rules}
-                    rules += [ln for ln, _ in sourcelib.recommended_rules(c, basename(w.root), key)
+                    rules += [ln for ln, _ in permissions.recommended_rules(c, basename(w.root), key)
                               if (_f(ln, 0), _f(ln, 1)) not in have_n]
             else:
                 rules += ["%s\t%s\t%s" % (ln.split("\t")[0], _f(ln, 1), _f(ln, 1)) for ln in tr]
@@ -626,7 +626,7 @@ def op_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, PLR091
             nob = [k for k in keys if unbound(c, "%s/%s.md" % (w.idir, k))]
             if not nob:
                 continue
-            prose = [k for k in nob if sourcelib.has_body_section("%s/%s.md" % (w.idir, k), "Reader")]
+            prose = [k for k in nob if validation.has_body_section("%s/%s.md" % (w.idir, k), "Reader")]
             never = [k for k in nob if k not in prose]
             how = ""
             if never:
@@ -661,13 +661,13 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
         err("sourcelib: internal error: %s: %s" % (type(e).__name__, e))
         out("settings.json: NOT valid JSON: ")
         return 1
-    have, jerr = sourcelib.settings_rules(text)
+    have, jerr = settings_json.settings_rules(text)
     if jerr is not None:
         out("settings.json: NOT valid JSON: %s" % jerr)
         return 1
     out("settings.json: valid JSON, %d permission rules" % len(have))
     bad = 0
-    typos = ["  %s (%s?)" % t for t in sourcelib.settings_key_typos(text)]
+    typos = ["  %s (%s?)" % t for t in settings_json.settings_key_typos(text)]
     if typos:
         bad = 1
         out("misspelled keys (Claude Code may ignore the whole file, deny rules included):\n"
@@ -675,18 +675,18 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     else:
         out("misspelled keys: none")
     hs = set(have)
-    need, reader, aux = sourcelib.needed(w.root, w.plugin)
+    need, reader, aux = permissions.needed(w.root, w.plugin)
     used, lines = readers.cloud_check(w.root, w.plugin, need, have)
     for ln in lines:
         out(ln)
     cloud = {(_f(ln, 0), _f(ln, 1)) for ln in readers.cloud_lines(w.root, w.plugin, need)}
-    user = sourcelib.user_rules()  # also for recommended rules (recommended_missing)
+    user = permissions.user_rules()  # also for recommended rules (recommended_missing)
     if reader:
         out("reader rules (from the instances' reader bindings) count in your user settings too "
             "(~/.claude/settings.json, %d permission rules)%s" % (len(user), (
                 ", except their cloud names (the plugin's sources/connectors.md), which count only here"
                 if cloud else "")))
-    missing, blocked = sourcelib.rules_check(need, reader, have, user)
+    missing, blocked = permissions.rules_check(need, reader, have, user)
     why = readers.cloud_why(w.root, w.plugin, cloud, set(user))
     miss = ["  %s: %s%s" % (m[0], m[1], why.get(m, "")) for m in missing]
     if miss:
@@ -697,8 +697,8 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     # Report only: a reader_allow rule met only in the user's settings.
     local: list[str] = []
     for ln in need:
-        if (ln in aux and ln not in local and sourcelib.missing_rules([ln], have)
-                and not sourcelib.missing_rules([ln], user)):
+        if (ln in aux and ln not in local and permissions.missing_rules([ln], have)
+                and not permissions.missing_rules([ln], user)):
             local.append(ln)
     if local:
         out("only in your user settings (enough locally; a cloud session or routine reads only this "
@@ -728,15 +728,15 @@ def op_check_settings(w: Wiki, args: list[str]) -> int:  # noqa: C901, PLR0912, 
     else:
         out("blocked by deny: none")
     # Report only: a leftover allow rule is hygiene, not a broken setup.
-    stale = ["  allow: " + r for r in sorted(sourcelib.stale_rules(used, have), key=contract.bytes_key)]
+    stale = ["  allow: " + r for r in sorted(permissions.stale_rules(used, have), key=contract.bytes_key)]
     if stale:
         out("stale (allow rules for source scripts, helper scripts and MCP tools that no source instance uses; "
             "remove any that nothing else needs):\n" + "\n".join(stale))
     else:
         out("stale: none")
     # Report only: a recommended rule spares a prompt (WARN when its operation is bound).
-    for k, t, r, bound in sourcelib.recommended_missing(w.root, w.plugin, have, user=user):
-        out("%s %s" % ("WARN" if bound else "INFO", sourcelib.recommended_text(k, t, r)))
+    for k, t, r, bound in permissions.recommended_missing(w.root, w.plugin, have, user=user):
+        out("%s %s" % ("WARN" if bound else "INFO", permissions.recommended_text(k, t, r)))
     seen: set[str] = set()
     broad: list[str] = []
     for ln in need:
@@ -771,4 +771,4 @@ def _main(argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     # An internal error is never a refusal.
-    return sourcelib.run_main("sources", _main, argv, refusals=(sourcelib.BindingMixError,))
+    return sourcelib.run_main("sources", _main, argv, refusals=(connectors.BindingMixError,))

@@ -633,7 +633,7 @@ def test_broken_sources(gw):  # noqa: F811
 @pytest.mark.checks("call-form/run-py-wrapper")
 def test_run_py_wrapper(gw):  # noqa: F811
     """run of a local type's .py wrapper its contract lists is allowed (the
-    guard checks scripts: as wiki.py does; sourcelib accepts only .sh until
+    guard checks scripts: as wiki.py does; validation.py accepts only .sh until
     phase 2); a .py it doesn't list is refused."""
     write(gw / ".claude/sources/types/pytype/SOURCE.md",
           "---\ntype: pytype\naccess: script\nscripts:\n  - read.py\n---\n")

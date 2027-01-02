@@ -1,5 +1,5 @@
 """Malformed instances, a malformed local contract and malformed settings
-files, through sourcelib.py's CLI (a test seam: no plugin caller since the
+files, through validation_main.py (a test seam: no plugin caller since the
 bash bridge went in step K). These were the edge cases checked against the
 bash bodies; their output, which matched bash, is kept in
 fixtures/lib-source/<name>.out:
@@ -69,7 +69,7 @@ def edge(tmp_path_factory, cli):
         write(t / "edge-json" / ("%d.json" % i), j)
 
     def case(op, *args):
-        r = cli("sourcelib", op, *args, cwd=t, both=True)
+        r = cli("validation_main", op, *args, cwd=t, both=True)
         out, err = (x.decode("utf-8", "surrogateescape") for x in (r.out, r.err))
         block = "rc=%d\n-- out\n%s-- err\n%s" % (r.rc, out, err)
         if out and err:
