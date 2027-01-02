@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from wc_pages import Change, Commit, Config, Section
 
 SERVER_VERSION = "0.1"
-FORMAT_VERSION = "4"
+FORMAT_VERSION = "5"
 
 CONTEXT_PAGES = 5
 CONTEXT_CHARS = 12000
@@ -157,6 +157,7 @@ class PageView:
     slug: str | None  # the section read
     drift: Drift | None
     text: tuple[str, ...]  # the section's lines, or the body
+    unlinked: tuple[DecisionLine, ...] = ()  # decisions about a component that the text leaves out
     not_used: tuple[str, ...] = ()  # not_used's line for each commit read
 
 
@@ -306,11 +307,13 @@ def _section_lines(path: str, section: SectionText) -> list[str]:
             *([f"\u2026 {_more(more, 'line')}: read_page {path} section {section.slug}"] if more > 0 else [])]
 
 
+def _decision_line(d: DecisionLine) -> str:
+    return f"- {mark(d.standing)} {field(d.title)}, {field(d.as_of) or 'no date'}, {d.path}"
+
+
 def _decision_lines(block: ComponentBlock) -> list[str]:
     more = len(block.decisions) - DECISIONS
-    shown = [f"- {mark(d.standing)} {field(d.title)}, {field(d.as_of) or 'no date'}, {d.path}"
-             for d in block.decisions[:DECISIONS]]
-    return ["decisions:", *shown,
+    return ["decisions:", *map(_decision_line, block.decisions[:DECISIONS]),
             *([f"\u2026 {_more(more, 'decision')}: read_page {block.path} section decisions"] if more > 0 else [])]
 
 
@@ -445,12 +448,18 @@ def _page_text(text: Sequence[str]) -> tuple[list[str], str]:
     return [*lines[:kept], lines[kept][:room]], f"a line over {PAGE_CHARS} characters{after}"
 
 
+def _unlinked_lines(decisions: Sequence[DecisionLine]) -> list[str]:
+    """All of them: rejected ones come last, so a cap would hide those first."""
+    head = "decisions about this component that its Decisions section doesn't link:"
+    return [head, *map(_decision_line, decisions)] if decisions else []
+
+
 def page(config: Config, commit: Commit, view: PageView) -> ToolResult:
     text, cut = _page_text(view.text)
     others = listed([field(s.slug) for s in view.sections if s.slug != view.slug])
     lines = [first_line(config, commit), *view.not_used, *_header(view), "", *text,
              *([f"cut: {cut}" + (f"; read a section: {others}" if others else "")] if cut else []),
-             cite_line(config.cite_key, view.path, view.slug, commit.sha)]
+             *_unlinked_lines(view.unlinked), cite_line(config.cite_key, view.path, view.slug, commit.sha)]
     return ToolResult(_text(lines), commit.sha, (_anchored(view.path, view.slug),), (1,), bool(cut))
 
 
