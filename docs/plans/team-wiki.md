@@ -1,13 +1,14 @@
 # Plan: a team wiki for coding agents
 
-Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Built: `wiki-context`'s phases 1 (1a, its page reader and `check`; 1b, the server, 2026-12-29) and 2 (the plugin's skills and research agent, several wikis, 2026-12-30) and the `github-prs` source type (its phases 1 and 2, 2026-12-28), not yet used on a real repository; nothing else here is. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
+Status: handoff from a design discussion, 2026-12-23 and 24; steps 3 to 6 reordered with the owner, 2026-12-24; designs for steps 2 and 4 written and reviewed the same day ([`github-prs`](github-prs.md), [`wiki-context`](wiki-context.md)). Built: `wiki-context`'s phases 1 (1a, its page reader and `check`; 1b, the server, 2026-12-29) and 2 (the plugin's skills and research agent, several wikis, 2026-12-30) and the `github-prs` source type (its phases 1 to 3, 2027-01-01). The team wiki exists, with its ontology and component pages, and its first ingest of pull requests is done. Not built: the `wiki-context` source type (Decided 5), and everything under **Later**. Indexed in [the roadmap](../roadmap.md). **Decided** below is what the owner said; everything else is a proposal to check against the code and to question. This is an experiment: prefer the smallest version that teaches something.
 
 **TL;DR**
 - An experiment: does a wiki of what is known about one product (pull requests and reviews, code, Jira, Teams) make coding agents do better work on it?
 - Coding agents and other wikis' agents read it through one read-only MCP server, `wiki-context`.
-- Order: the ontology's P1 and P2, the `github-prs` type and the server are built; the server came early (owner, 2026-12-29). The calibration is done. Next: first ingest, a quick check with `--add-dir`, then two weeks of normal use.
+- Done: the ontology's P1 and P2, `github-prs`, the server, the wiki and its first ingest.
+- Next: a quick check on real coding tasks, then the `wiki-context` source type and two weeks of normal use.
 - A container, gap reports, nightly research and team use come only if that shows value.
-- Pages name no people. Which code repository to use is still open.
+- Pages name no people; some do today, to be cleaned up.
 
 This repository is public: no employer names, tickets, code or examples from work in it.
 
@@ -37,7 +38,7 @@ Question to answer: does the wiki make coding agents do better work on the produ
 ### 1. Ontology
 Proposed trigger for step 2: phases P1 (format and checks) and P2 (`{wiki} query`) merged. Both are, and P3 too: `/wiki:init` drafts the team wiki's `ontology.md`. P4 can wait.
 
-Use the team wiki as a test case. Competency questions:
+The team wiki has its ontology and its `component` pages. It was the test case, with these competency questions:
 - Which decisions apply to this component?
 - What replaced this decision, and why?
 - Which conventions came out of pull request reviews?
@@ -46,12 +47,19 @@ Use the team wiki as a test case. Competency questions:
 Candidate page types: `component`, `decision`, `convention`, `pitfall`. Candidate relations: `applies_to`, and the planned `supersedes`.
 
 ### 2. Pull request source (`github-prs`)
-Design: [`github-prs`](github-prs.md). The type is built and its evidence rule calibrated; this wiki's first ingest is left. Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
+Design: [`github-prs`](github-prs.md). The type is built, its evidence rule calibrated, and this wiki's first ingest done. Replaces this plan's first sketch (wiki-local first, bot comments skipped) with Decided 7.
+
+Left to do:
+- **Read the early pull requests again.** Most were read before the newer rules for keeping design decisions. It waits for the fixes of issues #516 and #517; then **Handled PRs again** in the type's contract does it.
+- **Take people's names off the pages** (Decided 6). The ones found came from other sources than pull requests.
+- **The page shape that worked** goes into the type's contract (a `## Data model` section) and a decision under `docs/adr/`: phase 4 of [its plan](github-prs.md), neither written yet.
 
 ### 3. Quick check
-In the code repository, run `claude --add-dir <wiki folder>` on a few real tasks, with a line in its `AGENTS.md` or `CLAUDE.md`: check the wiki's index before changing code, never edit the wiki from here. (`--add-dir` also allows edits, so only that line and the permission prompts prevent them.)
+**Next.** The server of step 4 is already connected in the code repository, but no coding task is known to have used it yet. So try it on a few real tasks there, and see whether the pages it returns help.
 
-This checks the pages, not the lookup: if they don't help when read, fix the content before the trial (step 5).
+Without the server: run `claude --add-dir <wiki folder>` on the tasks, with a line in its `AGENTS.md` or `CLAUDE.md`: check the wiki's index before changing code, never edit the wiki from here. (`--add-dir` also allows edits, so only that line and the permission prompts prevent them.)
+
+This step is about the pages; with the server it also shows whether the right one is found. If they don't help when read, fix the content before the trial (step 5).
 
 ### 4. A simple `wiki-context` MCP server
 Design: [`wiki-context`](wiki-context.md), which supersedes the sketch below where they differ (it reads the wiki through git at one commit, adds `wiki_info`, a call log and the research agent).
@@ -77,7 +85,7 @@ Tools, with no model in the server:
 - Speed is not the constraint: on a made-up wiki of 2,000 pages, git searches took 30 to 50 ms and a full citation index about 120 ms (Linux). The agent's context is: few, ranked, short results.
 
 ### 5. Use it
-Work normally for about two weeks, in the code repository and in one other wiki. Note each time the wiki helped, misled the agent or had nothing to say.
+Not started. Work normally for about two weeks, in the code repository and in one other wiki. Note each time the wiki helped, misled the agent or had nothing to say.
 
 `log-summary --by-branch` shows what each branch of the code repository was served ([the plan](wiki-context.md), "Judging use"). Judge by it with care: work in a worktree entered after the session started, or by a subagent in its own worktree, is expected under the first folder's branch; not verified by a run.
 
@@ -112,5 +120,3 @@ A nightly unattended run on reported gaps, with `--critique` and `verify-all`. `
 
 ## Open questions
 - Whether [A wiki as a research source for another wiki](wiki-source.md) is still needed for the team wiki. There, the other wiki's agent does the research and answers; this server has no model and only returns pages. [Deep research](wiki-deep-research.md) (designed 2026-12-31) covers coding sessions; one wiki asking another stays open.
-- Which code repository to use.
-- Whether P2 is really needed before the pull request source.
