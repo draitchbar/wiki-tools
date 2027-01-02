@@ -1,10 +1,10 @@
 """readers.py: reader bindings past their format (docs/adr.md, 11, 17, 20).
 
 contract.py parses a binding's items (the guard needs only that) and
-sourcelib.py checks today's forms and renders the Claude rules; this
-module holds the session's side, for sources.py and wiki_check.py, and
-reader_checks.py the new forms' validation. Imports go one way: it
-imports contract and sourcelib, and neither they nor the guard import it.
+validation.py checks today's forms, permissions.py renders the Claude rules;
+this module holds the session's side, for sources.py and wiki_check.py, and
+reader_checks.py the new forms' validation. Imports go one way: it imports
+those two, contract and shared/, and neither they nor the guard import it.
 No command line of its own: `sources select` prints through `select_main`.
 
 - The session surface: claude-local, claude-cloud or copilot, from
@@ -36,7 +36,8 @@ import sys
 from typing import NamedTuple
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, wiki_settings
+from wikiplugin.sources import permissions, settings_json
 
 # Names for the annotations only (never evaluated): nothing to import at run time.
 TYPE_CHECKING = False
@@ -106,10 +107,10 @@ def _in_copilot(kind: str, tool: str) -> tuple[str, str]:
     return CONFIGURED, ""
 
 
-def item_state(entry: Entry, sess: Session, pairs: sourcelib.Pairs,  # noqa: PLR0911  # docs/adr.md, 22
+def item_state(entry: Entry, sess: Session, pairs: connectors.Pairs,  # noqa: PLR0911  # docs/adr.md, 22
                free: Container[str]) -> tuple[str, str]:
     """What sess can do with a parsed `reader` item (contract.reader_entry):
-    (state, note). pairs and free (sourcelib.connector_pairs, free_cloud)
+    (state, note). pairs and free (connectors.connector_pairs, free_cloud)
     matter only in claude-cloud."""
     _, kind, tool, fld, _, mark = entry
     if kind == contract.NEWER:
@@ -125,7 +126,7 @@ def item_state(entry: Entry, sess: Session, pairs: sourcelib.Pairs,  # noqa: PLR
         return _in_copilot(kind, tool)
     if mark:
         return NOT_USABLE, "@copilot: a server only Copilot has"
-    cns = sourcelib.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []
+    cns = connectors.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []
     if not cns:
         return CONFIGURED, ""
     if fld and not all(cn in free for cn in cns):
@@ -165,12 +166,12 @@ def cursor_groups(c: str) -> list[tuple[str, list[str], str]]:
     return res
 
 
-def _cloud(root: str, plugin: str | None) -> tuple[sourcelib.Pairs, set[str]]:
+def _cloud(root: str, plugin: str | None) -> tuple[connectors.Pairs, set[str]]:
     try:
-        pairs = sourcelib.wiki_pairs(root, plugin)
-    except sourcelib.ConnectorsError:
+        pairs = connectors.wiki_pairs(root, plugin)
+    except connectors.ConnectorsError:
         return {}, set()
-    return pairs, sourcelib.free_cloud(root, plugin, pairs) if pairs else set()
+    return pairs, permissions.free_cloud(root, plugin, pairs) if pairs else set()
 
 
 def view(root: str, plugin: str | None, f: str, c: str, sess: Session) -> View:
@@ -234,7 +235,7 @@ def probe_ops(c: str) -> list[str]:
 
 # sources select.
 
-def session_names(entry: Entry, sess: Session, pairs: sourcelib.Pairs) -> list[str]:
+def session_names(entry: Entry, sess: Session, pairs: connectors.Pairs) -> list[str]:
     """The names a usable MCP item's tool can have in sess's tool list,
     first the one to prefer: the bound name in claude-local; each cloud
     name (if paired, in the table's order) then the bound one in
@@ -246,10 +247,10 @@ def session_names(entry: Entry, sess: Session, pairs: sourcelib.Pairs) -> list[s
         return [contract.copilot_name(tool) or ""] if kind == contract.MCP else []
     if mark:
         return []
-    return [*(sourcelib.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []), tool]
+    return [*(connectors.cloud_names(tool, pairs) if sess.name == CLAUDE_CLOUD else []), tool]
 
 
-def _called(entry: Entry, sess: Session, pairs: sourcelib.Pairs, present: Container[str]) -> str | None:
+def _called(entry: Entry, sess: Session, pairs: connectors.Pairs, present: Container[str]) -> str | None:
     """A usable MCP item as sess calls it: the first of its names that is
     present, with its limit; or None."""
     if entry[1] not in (contract.RULE, contract.MCP):
@@ -258,7 +259,7 @@ def _called(entry: Entry, sess: Session, pairs: sourcelib.Pairs, present: Contai
     return name and name + (" %s=%s" % (entry[3], entry[4]) if entry[3] else "")
 
 
-def _chosen(items: list[Item], sess: Session, pairs: sourcelib.Pairs, present: Container[str]) -> dict[str, str]:
+def _chosen(items: list[Item], sess: Session, pairs: connectors.Pairs, present: Container[str]) -> dict[str, str]:
     """Per operation, the first usable item in binding order that is
     present, as called. A shell item found on PATH is present; one not
     found is taken only when no item of its operation is present."""
@@ -352,9 +353,9 @@ def _names_block(plugin: str | None, root: str, f: str, cloud: bool) -> list[str
     (cloud), that rule's cloud names (docs/adr.md, 17): how Check picks the
     name to use. Off, only a limited tool's cloud names, which settings
     still deny (docs/adr.md, 25)."""
-    has_mcp = any(r.startswith("mcp__") for r in sourcelib.binding_rules(f))
-    pairs = sourcelib.connector_pairs(plugin) if has_mcp else {}
-    free = sourcelib.free_cloud(root, plugin, pairs) if pairs else set()
+    has_mcp = any(r.startswith("mcp__") for r in connectors.binding_rules(f))
+    pairs = connectors.connector_pairs(plugin) if has_mcp else {}
+    free = permissions.free_cloud(root, plugin, pairs) if pairs else set()
     res = ["Reader tools and their cloud names (the plugin's sources/connectors.md):" if cloud else
            "Reader tools (cloud sessions are off for this wiki, so their cloud names aren't listed, "
            "except the denies a limited tool still needs):"]
@@ -362,15 +363,15 @@ def _names_block(plugin: str | None, root: str, f: str, cloud: bool) -> list[str
         p = contract.reader_item(it)
         if p is None:
             continue
-        cns = sourcelib.cloud_names(p[1], pairs)
-        limited = p[1].startswith("mcp__") and not sourcelib.is_cloud(p[1], pairs) and bool(cns) \
+        cns = connectors.cloud_names(p[1], pairs)
+        limited = p[1].startswith("mcp__") and not connectors.is_cloud(p[1], pairs) and bool(cns) \
             and bool(p[2]) and not all(cn in free for cn in cns)
         if limited:
             where = "denied (%s; the limit holds only under the bound name)" % ", ".join(cns)
         elif not cloud:
             res.append("- " + _shown(it, p[1]))
             continue
-        elif not p[1].startswith("mcp__") or sourcelib.is_cloud(p[1], pairs):
+        elif not p[1].startswith("mcp__") or connectors.is_cloud(p[1], pairs):
             where = "the same"
         elif p[1].startswith("mcp__plugin_"):
             where = "the same, if the cloud environment loads the plugin"
@@ -390,9 +391,9 @@ def _shown(it: str, rule: str) -> str:
 
 def _family(e: Entry) -> str | None:
     if e[1] == contract.MCP:
-        return "mcp:" + (sourcelib.server_of(e[2]) or "")
+        return "mcp:" + (connectors.server_of(e[2]) or "")
     if e[1] == contract.RULE and e[2].startswith("mcp__"):
-        return "mcp__" + (sourcelib.server_of(e[2]) or "")
+        return "mcp__" + (connectors.server_of(e[2]) or "")
     return None
 
 
@@ -474,7 +475,7 @@ def cloud_blocked(root: str, plugin: str | None, c: str, f: str) -> str | None:
         return None
     try:
         miss = cloud_missing(root, plugin, f)
-    except sourcelib.BindingMixError as e:
+    except connectors.BindingMixError as e:
         return "Check needed: %s (%s)." % (CLOUD_MISSING, e)
     if not miss:
         return None
@@ -489,13 +490,13 @@ def cloud_missing(root: str, plugin: str | None, f: str) -> list[tuple[str, str]
     wiki's own .claude/settings.json lacks: [(list, rule)]. A missing or
     invalid settings file lacks them all (fail closed). Raises
     BindingMixError (cloud_setup)."""
-    pairs, free, on = sourcelib.cloud_setup(root, plugin)
+    pairs, free, on = permissions.cloud_setup(root, plugin)
     if not pairs or not on:
         return []
-    lines = [ln for ln in sourcelib.reader_rules(f, pairs, free) if sourcelib.is_cloud(sourcelib._fields(ln)[1], pairs)]
-    have, e = sourcelib.settings_rules(sourcelib.read_text(root + "/.claude/settings.json"))
+    lines = [ln for ln in permissions.reader_rules(f, pairs, free) if connectors.is_cloud(permissions.fields(ln)[1], pairs)]
+    have, e = settings_json.settings_rules(sourcelib.read_text(root + "/.claude/settings.json"))
     res: list[tuple[str, str]] = []
-    for m in sourcelib.missing_rules(lines, have if e is None else []):
+    for m in permissions.missing_rules(lines, have if e is None else []):
         if m not in res:
             res.append(m)
     return res
@@ -504,10 +505,10 @@ def cloud_missing(root: str, plugin: str | None, f: str) -> list[tuple[str, str]
 def cloud_lines(root: str, plugin: str | None, rules: list[str]) -> set[str]:
     """The lines of rules (needed_rules form) in a connector's cloud name;
     the pair table is read only when one of them is an MCP rule."""
-    if not any(sourcelib._fields(ln)[1].startswith("mcp__") for ln in rules):
+    if not any(permissions.fields(ln)[1].startswith("mcp__") for ln in rules):
         return set()
-    pairs = sourcelib.wiki_pairs(root, plugin)
-    return {ln for ln in rules if sourcelib.is_cloud(sourcelib._fields(ln)[1], pairs)}
+    pairs = connectors.wiki_pairs(root, plugin)
+    return {ln for ln in rules if connectors.is_cloud(permissions.fields(ln)[1], pairs)}
 
 
 def settings_note(root: str, plugin: str | None, rules: list[str]) -> str | None:
@@ -526,11 +527,11 @@ def limited_denies(root: str, plugin: str | None) -> set[str]:
     """With cloud sessions off, the cloud-name denies of the tools the wiki
     binds only with a limit (reader_rules' denies beyond the binding's
     own), still needed (docs/adr.md, 25); with them on, none."""
-    pairs, free, on = sourcelib.cloud_setup(root, plugin)
+    pairs, free, on = permissions.cloud_setup(root, plugin)
     res: set[str] = set()
-    for _, f in sourcelib.tools_instances(root, plugin) if pairs and not on else []:
-        res |= {sourcelib._fields(ln)[1] for ln in set(sourcelib.reader_rules(f, pairs, free, on=False))
-                - set(sourcelib.reader_rules(f))}
+    for _, f in connectors.tools_instances(root, plugin) if pairs and not on else []:
+        res |= {permissions.fields(ln)[1] for ln in set(permissions.reader_rules(f, pairs, free, on=False))
+                - set(permissions.reader_rules(f))}
     return res
 
 
@@ -564,8 +565,8 @@ def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str])
     have holds (never a failure; a hand-written one for another connector
     isn't listed; a limited tool's cloud-name deny is needed either way:
     docs/adr.md, 25)."""
-    full = sourcelib.needed_rules(root, plugin, cloud=True)
-    pairs = sourcelib.wiki_pairs(root, plugin)
+    full = permissions.needed_rules(root, plugin, cloud=True)
+    pairs = connectors.wiki_pairs(root, plugin)
     if not pairs:
         return full, []
     if wiki_settings.cloud(root).on:
@@ -575,9 +576,9 @@ def cloud_check(root: str, plugin: str | None, need: list[str], have: list[str])
     held = {tuple(ln.split("\t", 2)[:2]) for ln in have}
     gone: list[str] = []
     for ln in full:
-        lst, r, _ = sourcelib._fields(ln)
+        lst, r, _ = permissions.fields(ln)
         m = "  %s: %s" % (lst, r)
-        if ln not in need and sourcelib.is_cloud(r, pairs) and (lst, r) in held and m not in gone:
+        if ln not in need and connectors.is_cloud(r, pairs) and (lst, r) in held and m not in gone:
             gone.append(m)
     if gone:
         res.append("no longer needed (cloud sessions are off for this wiki; remove them, or keep them for when "

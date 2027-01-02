@@ -7,7 +7,7 @@ import re
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import connectors, sourcelib, validation
 
 from conftest import PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 
@@ -283,7 +283,7 @@ def test_skill_adds_state_field(tmp_path):
     body = inst.read_text(encoding="utf-8")
     assert "  - cursor\n" in body
     inst.write_bytes(body.replace("  - cursor\n", "  - cursor\n  - folders_checked\n").encode("utf-8"))
-    ok, errs = sourcelib.quietly(sourcelib.validate_instance, str(w), "teams", str(PLUGIN))
+    ok, errs = sourcelib.quietly(validation.validate_instance, str(w), "teams", str(PLUGIN))
     assert ok, errs
 
 
@@ -407,14 +407,14 @@ def test_connector_pairs_in_bind_notes():
     """Each pair's local server and each of its cloud servers appear,
     backticked, in some tool-neutral contract's ## Bind."""
     notes = " ".join(_bind_notes().values())
-    for local, clouds in sourcelib.connector_pairs(posix(PLUGIN)).items():
+    for local, clouds in connectors.connector_pairs(posix(PLUGIN)).items():
         assert "`mcp__%s__`" % local in notes, local
         for cloud in clouds:
             assert "`mcp__%s__`" % cloud in notes, cloud
 
 
 def test_bind_servers_paired():
-    pairs = sourcelib.connector_pairs(posix(PLUGIN))
+    pairs = connectors.connector_pairs(posix(PLUGIN))
     known = set(pairs) | {c for cs in pairs.values() for c in cs}
     assert not UNPAIRED & known, "a connector in connectors.md is no longer unpaired"
     for t, bind in _bind_notes().items():

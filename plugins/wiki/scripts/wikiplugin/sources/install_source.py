@@ -68,9 +68,9 @@ import tempfile
 from typing import BinaryIO
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, wiki_settings
 from wikiplugin.shared.sourcelib import Die
-from wikiplugin.sources import reader_checks
+from wikiplugin.sources import permissions, reader_checks
 
 _FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", re.ASCII)
 
@@ -261,8 +261,8 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # d
     rc = 0
     try:
         miss: list[tuple[str, str]] | None
-        miss, blocked, _ = sourcelib.settings_check(root, plugin, sf)
-    except sourcelib.BindingMixError as e:  # the wiki's bindings, not a bug
+        miss, blocked, _ = permissions.settings_check(root, plugin, sf)
+    except connectors.BindingMixError as e:  # the wiki's bindings, not a bug
         sourcelib.err("install-source-file: %s" % e)
         miss, blocked, rc = None, [], 1
     except Exception as e:  # noqa: BLE001  # the file is installed: a bug in the settings check is reported, the rest still runs
@@ -283,8 +283,8 @@ def write(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901  # d
         if deny:
             sourcelib.out('  under "permissions" -> "deny":\n' + "\n".join(deny))
         # settings_check got this far, so the table read (if any) worked and is cached.
-        pairs = sourcelib.wiki_pairs(root, plugin)
-        if any(sourcelib.is_cloud(r, pairs) for _, r in miss or []):
+        pairs = connectors.wiki_pairs(root, plugin)
+        if any(connectors.is_cloud(r, pairs) for _, r in miss or []):
             sourcelib.out("  " + wiki_settings.CLOUD_NOTE)
     elif miss is not None and not blocked:
         sourcelib.out("\n.claude/settings.json has every rule these sources need.")

@@ -26,8 +26,8 @@ ALLOWED = {
     "scripts/wikiplugin/guard/guard.py": {"codebase", "onenote"},
     # in its docstring, a connector's names as the example of a pair
     # from sources/connectors.md (docs/adr.md, 2 and 17)
-    "scripts/wikiplugin/shared/sourcelib.py": {"claude_ai_"},
-    # in SETTINGS_CLOUD (moved from sourcelib.py), the same pair as the
+    "scripts/wikiplugin/shared/connectors.py": {"claude_ai_"},
+    # in SETTINGS_CLOUD, the same pair as the
     # example of a local and a cloud name
     "scripts/wikiplugin/shared/wiki_settings.py": {"claude_ai_"},
 }

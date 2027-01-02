@@ -388,7 +388,7 @@ def local_type(name: str, errors: str | None) -> Finding:
 
 
 def _runs_by_rule(kind: str, script: str, read_tools: Iterable[str]) -> bool:
-    """A read_tools rule runs the script with bash (the shape of sourcelib._SOURCE_SCRIPT)."""
+    """A read_tools rule runs the script with bash (the shape of permissions._SOURCE_SCRIPT)."""
     rule = re.compile(rf"Bash\(bash (\S*/)?sources/types/{re.escape(kind)}/{re.escape(script)}( \*)?\)")
     return any(map(rule.fullmatch, read_tools))
 

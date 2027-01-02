@@ -71,7 +71,6 @@ BANNERS = {
 HISTORY = {
     "plugins/wiki/scripts/wikiplugin/guard/contract.py": 1,
     "plugins/wiki/scripts/wikiplugin/ingest/decode_download.py": 1,
-    "plugins/wiki/scripts/wikiplugin/shared/sourcelib.py": 1,
     "plugins/wiki/scripts/wikiplugin/sources/install_source.py": 1,
     "plugins/wiki/scripts/wikiplugin/sources/sources.py": 3,
     "plugins/wiki/scripts/wikiplugin/sources/sync_status.py": 4,

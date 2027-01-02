@@ -11,12 +11,12 @@ the cloud rules case (a paired connector)."""
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import validation
 from wikiplugin.sources import readers
 
 from conftest import PLUGIN, cloud_on, git, posix, write
 
-SECTIONS = "".join("## %s\nnot supported\n" % s for s in sourcelib.SECTIONS)
+SECTIONS = "".join("## %s\nnot supported\n" % s for s in validation.SECTIONS)
 OPS = ("search (required)", "read item (required)", "list posts (optional)", "list replies (optional)")
 GROUPS = "cursor_groups:\n  - posts: list posts, list replies (cursor)\n"
 COPILOT_ENV = {"COPILOT_CLI": "1"}

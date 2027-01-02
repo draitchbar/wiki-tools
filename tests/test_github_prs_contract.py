@@ -9,7 +9,8 @@ import re
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import validation
+from wikiplugin.sources import permissions
 
 from conftest import PLUGIN, SCRIPTS_P, git, guard_verdict, posix, write
 from wiki_context_story import (
@@ -58,14 +59,14 @@ def valid_instance(tmp_path, params):
     git(tmp_path, "init", "-q", "w")
     write(tmp_path / "w" / ".claude/sources/instances/widgets.md", instance(params))
     contract._cache.clear()
-    return sourcelib.validate_instance(posix(tmp_path / "w"), "widgets", posix(PLUGIN))
+    return validation.validate_instance(posix(tmp_path / "w"), "widgets", posix(PLUGIN))
 
 
 # --- the contract --------------------------------------------------------------------
 
 @pytest.mark.checks("github-prs/contract-valid")
 def test_contract_validates():
-    assert sourcelib.validate_contract(SOURCE)
+    assert validation.validate_contract(SOURCE)
     assert [contract.field(SOURCE, k) for k in ("access", "mode", "cite_prefix")] == ["script", "ingest", "GitHub PR"]
 
 
@@ -119,7 +120,7 @@ def denying(request, tmp_path_factory):
     t = tmp_path_factory.mktemp("ghprsc")
     git(t, "init", "-q", "w")
     write(t / "w/.claude/sources/instances/widgets.md", instance(INSTANCE))
-    rules = [line.removeprefix("deny\t") for line in sourcelib.type_rules(SOURCE) if line.startswith("deny\t")]
+    rules = [line.removeprefix("deny\t") for line in permissions.type_rules(SOURCE) if line.startswith("deny\t")]
     assert set(CLOUD_DENIES) <= set(rules)
     if request.param:
         write(t / "w/.claude/settings.json", json.dumps({"permissions": {"deny": rules}}))

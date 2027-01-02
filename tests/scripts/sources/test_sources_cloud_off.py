@@ -11,8 +11,8 @@ import json
 import sys
 
 import pytest
-from wikiplugin.shared import sourcelib
-from wikiplugin.sources import readers
+from wikiplugin.shared import connectors
+from wikiplugin.sources import permissions, readers
 
 from conftest import (
     GMAIL_DENY,
@@ -89,12 +89,12 @@ def test_settings(ow, cli):
     the note on where cloud names go (not how they come); a working-tree copy that turns them on doesn't count; committed
     on: the cloud names and the note."""
     w, env, _ = ow
-    pairs = sourcelib.connector_pairs(posix(PLUGIN))
+    pairs = connectors.connector_pairs(posix(PLUGIN))
     for args in (["settings"], ["settings", "gmail", "--key", "gmail"], ["settings", "jira", "--key", "tracker"]):
         o = _o(cli("sources", *args, cwd=w, env=env))
         perms = json.loads(_json(o))["permissions"]
-        assert not [r for r in perms["allow"] if sourcelib.is_cloud(r, pairs)], o
-        assert [r for r in perms["deny"] if sourcelib.is_cloud(r, pairs)] == ([] if args[1:2] == ["gmail"] else LIMITED), o
+        assert not [r for r in perms["allow"] if connectors.is_cloud(r, pairs)], o
+        assert [r for r in perms["deny"] if connectors.is_cloud(r, pairs)] == ([] if args[1:2] == ["gmail"] else LIMITED), o
         if args[1:2] != ["jira"]:
             assert '"%ssend_message"' % GMAIL_T in o and '"%ssearch_threads"' % GMAIL_T in o, o
         # The note on where cloud names go, for the limited tool's denies only.
@@ -132,9 +132,9 @@ def test_check_settings(ow, cli):
     block = o.split(GONE)[1].split("reader rules")[0]
     assert "  deny: %ssend_message\n" % GC in block and "  allow: %ssearch_threads\n" % GC in block, o
     assert "  allow: mcp__Atlassian_MCP__getJiraIssue\n" in block and "Microsoft" not in block, o
-    pairs = sourcelib.connector_pairs(posix(PLUGIN))
+    pairs = connectors.connector_pairs(posix(PLUGIN))
     want = {"  %s: %s" % (lst, r) for lst in ("allow", "deny") for r in full["permissions"][lst]
-            if sourcelib.is_cloud(r, pairs) and r != OTHER and r not in LIMITED}
+            if connectors.is_cloud(r, pairs) and r != OTHER and r not in LIMITED}
     assert sorted(block.strip("\n").split("\n")) == sorted(want), block  # each once
     assert all(r in full["permissions"]["deny"] for r in LIMITED), full
     o = _o(cli("sources", "settings", cwd=w, env=env))
@@ -188,18 +188,18 @@ def test_cloud_name_binding(ow, cli):
 
 
 @pytest.mark.checks("sources-cloud-off/binding-mix", "sources-cloud-off/settings-check")
-def test_sourcelib_off(ow):
+def test_settings_check_off(ow):
     """In-process: settings_check (wiki-check's and install-source-file's)
     needs no cloud name off but a limited tool's cloud-name denies, which
     readers.limited_denies names (check-settings' reason; none with cloud
     sessions on); a binding mix is still an error."""
     w, _, _ = ow
     root = posix(w)
-    pairs = sourcelib.connector_pairs(posix(PLUGIN))
-    miss, _, _ = sourcelib.settings_check(root, posix(PLUGIN), root + "/.claude/settings.json")
+    pairs = connectors.connector_pairs(posix(PLUGIN))
+    miss, _, _ = permissions.settings_check(root, posix(PLUGIN), root + "/.claude/settings.json")
     assert any(r == GMAIL_T + "send_message" for _, r in miss), miss
-    assert [m for m in miss if sourcelib.is_cloud(m[1], pairs)] == [("deny", r) for r in LIMITED], miss
-    assert [ln for ln in sourcelib.needed_rules(root, posix(PLUGIN)) if sourcelib.is_cloud(ln.split("\t")[1], pairs)
+    assert [m for m in miss if connectors.is_cloud(m[1], pairs)] == [("deny", r) for r in LIMITED], miss
+    assert [ln for ln in permissions.needed_rules(root, posix(PLUGIN)) if connectors.is_cloud(ln.split("\t")[1], pairs)
             ] == ["deny\t%s\t%s" % (r, r) for r in LIMITED]
     assert readers.limited_denies(root, posix(PLUGIN)) == set(LIMITED)  # not the reader_deny cloud names
     cloud_on(w)
@@ -207,8 +207,8 @@ def test_sourcelib_off(ow):
     write(w / ".claude/sources/instances/g2.md", "---\nkey: g2\ntype: gmail\nlabels: X\nstate:\n  - last_checked\n"
           "reader:\n  - search threads: %ssearch_threads\n---\n" % GC)
     for cloud in (None, False, True):
-        with pytest.raises(sourcelib.BindingMixError):
-            sourcelib.needed_rules(root, posix(PLUGIN), cloud=cloud)
+        with pytest.raises(connectors.BindingMixError):
+            permissions.needed_rules(root, posix(PLUGIN), cloud=cloud)
 
 
 @pytest.mark.checks("sources-cloud-off/show-local")
