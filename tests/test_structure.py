@@ -98,6 +98,9 @@ ALLOWED = {SCRIPTS + name: why for name, why in {
     "wikiplugin/shared/sourcelib.py:_shown": "the paths native() converted, shown again as the user gave them",
     "wikiplugin/shared/sourcelib.py:_sink": "err()'s redirect while quietly() runs, which puts it back",
     "wikiplugin/shared/wiki_settings.py:_cloud": _CACHE,
+    "wikiplugin/shared/sourcelib.py:out": "the scripts' shared write to stdout",
+    "wikiplugin/shared/sourcelib.py:err": "the scripts' shared write to stderr",
+    "wikiplugin/shared/sourcelib.py:run_main": "the shared edge of every main: flushes what it wrote",
     "wikiplugin/guard/guard.py:Sources.add_deny": _GUARD,
     "wikiplugin/guard/guard.py:Sources.add_settings": _GUARD,
     "wikiplugin/guard/guard.py:_iter_words": _GUARD,
@@ -113,7 +116,7 @@ UP031_OLDER = {
     *(f"{SCRIPTS}wikiplugin/{name}.py" for name in (
         "ingest/decode_download", "ingest/expand_saved", "ingest/file_snapshot", "ingest/ocr", "save/merge",
         "save/merge_rules", "save/save", "session/cloud_update", "session/start", "setup/copilot_allows",
-        "shared/sourcelib", "shared/wiki_settings", "sources/install_source", "sources/reader_checks",
+        "shared/wiki_settings", "sources/install_source", "sources/reader_checks",
         "sources/readers", "sources/sources", "sources/sync_status")),
     *(f"{SOURCES}{name}.py" for name in (
         "codebase/gh", "codebase/git", "codebase/gitcite", "codebase/gitgrep", "codebase/gitrepo",
