@@ -171,9 +171,9 @@ def test_a_plant_that_breaks_the_code_stops_the_run(tmp_path, monkeypatch):
 
 @pytest.mark.checks("live-review/rubric-prompt")
 def test_rubric_prompt_has_the_description_only_in_ci():
-    local, in_ci = (cal.rubric_prompt("# Rubric\nAsk.", "f" * 40, BUILT, local=local) for local in (True, False))
+    local, in_ci = (cal.rubric_prompt("# Rubric\nAsk.", "# Record\nEnd.", "f" * 40, BUILT, local=local) for local in (True, False))
     for prompt in (local, in_ci):
-        assert all(part in prompt for part in (BUILT.base, BUILT.head, "f" * 40)) and prompt.endswith("# Rubric\nAsk.")
+        assert all(part in prompt for part in (BUILT.base, BUILT.head, "f" * 40)) and prompt.endswith("# Rubric\nAsk.\n\n# Record\nEnd.")
     assert "local run" in local and "ferns" not in local and "Water the plants" not in local
     assert "local run" not in in_ci
     assert "<title>\nWater the plants\n</title>\n<description>\nThe ferns were dry.\n</description>" in in_ci

@@ -30,7 +30,8 @@ if TYPE_CHECKING:
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RUBRIC = "docs/dev/review-rubric.md"
-RECORD_SCRIPT = "scripts/review-record.sh"
+RECORD_PAGE = "tests/live/review/record.md"
+RECORD_SCRIPT = "tests/live/review/review-record.sh"
 MODEL = "claude-sonnet-5-6"
 # The review's prompt before the rubric.
 OLD_PROMPT = ("fa7c2d6ed1dbb2c791d932b421e1a18304590e6f", ".github/workflows/claude-review.yml")
@@ -155,7 +156,7 @@ def described(message: str) -> str:
 </description>"""
 
 
-def rubric_prompt(rubric: str, rubric_hash: str, built: Built, local: bool) -> str:
+def rubric_prompt(rubric: str, record: str, rubric_hash: str, built: Built, local: bool) -> str:
     """A local run, or the review in CI of a pull request with its description."""
     what = ("Review the change below by the rubric that follows. This is a local run: there is no pull request yet."
             if local else
@@ -172,7 +173,9 @@ Your final answer is the comment itself and nothing else: print it, ending with 
 
 {request}The rubric:
 
-{rubric}"""
+{rubric}
+
+{record}"""
 
 
 def old_prompt(workflow: str) -> str:
@@ -410,12 +413,12 @@ def prompt_writer(root: Path, name: str) -> Callable[[Built], str]:
     if name == "baseline":
         workflow = old_workflow(root)
         return lambda built: baseline_prompt(workflow, built)
-    for needed in (RUBRIC, RECORD_SCRIPT):
+    for needed in (RUBRIC, RECORD_PAGE, RECORD_SCRIPT):
         if not (root / needed).is_file():
             raise CalibrationError(f"{needed} is not in this checkout")
-    rubric = (root / RUBRIC).read_text(encoding="utf-8")
+    rubric, record = ((root / page).read_text(encoding="utf-8") for page in (RUBRIC, RECORD_PAGE))
     rubric_hash = git(root, "hash-object", RUBRIC).strip()
-    return lambda built: rubric_prompt(rubric, rubric_hash, built, local=name != "clean")
+    return lambda built: rubric_prompt(rubric, record, rubric_hash, built, local=name != "clean")
 
 
 def run_case(case: Case, name: str, write_prompt: Callable[[Built], str], options: argparse.Namespace) -> list[Answer]:

@@ -300,10 +300,10 @@ def test_base64_only_from_a_saved_file():
 @pytest.mark.checks("notion/attachment-path")
 def test_attachment_path_has_no_title():
     """A title may hold characters Windows refuses in a path: the folder is
-    the page's id, and the file's name is cleaned."""
+    the page's id. decode-download cleans the file's name, so no rule here."""
     fetch = section("Fetch")
     assert "'<input file>' '<page id>/<file name>'" in fetch
-    assert """in the file name each of `: ? " * < > | \\ /`, which Windows doesn't allow, replaced by `-`""" in fetch
+    assert "replaced by `-`" not in fetch
 
 
 @pytest.mark.checks("notion/unseen-named")
