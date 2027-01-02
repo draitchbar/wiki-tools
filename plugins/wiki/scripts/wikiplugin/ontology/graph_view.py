@@ -13,7 +13,9 @@ from wikiplugin.ontology.graph_model import (
     HEAD,
     MARGIN,
     NAME_FONT,
+    OPTIONAL,
     PAD,
+    REQUIRED,
     ROW,
     text_width,
 )
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
 
 INK, QUIET = "#1c1e21", "#50545c"
 COLOURS = ("#1f5fa8", "#b3261e", "#1b7a3d", "#8a4b08", "#6b3fa0", "#0b7285", "#a61e6b", "#50545c")
-LEGEND = "● required field  ○ optional field  ── required relation  ╌╌ optional relation"
+LEGEND = f"{REQUIRED}required field  {OPTIONAL}optional field  ── required relation  ╌╌ optional relation"
 TITLE_FONT, LEGEND_FONT = 18, 12
 STYLE = ("text{font-family:ui-monospace,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre}"
          ".line{fill:none;stroke-width:1.5}.arrow:hover .line{stroke-width:3.5}")
