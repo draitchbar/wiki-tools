@@ -47,7 +47,7 @@ A merge from `main` alone needs no new findings.
 | S2 | Is there a check, fallback or `except` for a state no caller can produce? Name the callers read. |
 | S3 | Is there code the goal doesn't need: an option, a parameter, an abstraction, dead code, or a long form where a plain one reads as well? |
 | S4 | Can a sentence in a message, page or skill go with nothing lost? |
-| S5 | Does a new name mislead about what it holds or does? |
+| S5 | Would a reader who sees only a new name, where it is used, take it for something else and go wrong? (details below) |
 | **Docs** | |
 | D1 | Can a reader not tell from a changed section's heading and first sentence what it is for? |
 | D2 | Does a paragraph hold steps, options or a comparison that a list or table would show? |
@@ -65,6 +65,8 @@ A merge from `main` alone needs no new findings.
 **B3, an excuse:** a new or changed comment, docstring or `noqa` reason that justifies a shortcut, a workaround or an odd result of our own code instead of fixing it (`docs/adr.md`, 28). Say what to fix, or that it needs an issue. Not an excuse: a constraint from outside (a platform, a protocol, an attacker).
 
 **B4, a mismatch:** the title or description claims something the diff doesn't do, or leaves out a material part of what it does. Only what changes and why counts, not numbers, counts or wording. The squash merge makes them the commit on `main`. Say what it claims and what the diff does.
+
+**S5, a misleading name:** it says the opposite, names another thing, unit or type, or hides that it changes something. Say where it is used and what the reader would get wrong there. Not misleading: a name that is only narrower, broader or vaguer than it could be, a word also used elsewhere with another meaning, or a test's name.
 
 **H2, a second home:** copies count only when they change for the same reason. Lines that only look alike, or a common idiom, don't.
 

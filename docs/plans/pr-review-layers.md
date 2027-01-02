@@ -59,7 +59,7 @@ A page, `docs/dev/review-rubric.md`. For each question the judge first quotes it
 | S2 | Is there a check, fallback or `except` for a state no caller can produce? Name the callers read. |
 | S3 | Is there code the goal doesn't need: an option, a parameter, an abstraction, dead code, or a long form where a plain one reads as well? |
 | S4 | Can a sentence in a message, page or skill go with nothing lost? |
-| S5 | Does a new name mislead about what it holds or does? |
+| S5 | Would a reader who sees only a new name, where it is used, take it for something else and go wrong? (details below) |
 | **Docs** | |
 | D1 | Can a reader not tell from a changed section's heading and first sentence what it is for? |
 | D2 | Does a paragraph hold steps, options or a comparison that a list or table would show? |
@@ -155,7 +155,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 
 | Set | Mark |
 |---|---|
-| **Seeded:** a merged pull request with one planted change, 14 kinds: B1 to B3, T1, T2, S1 to S3, D2, H1 to H4 and a gain (G1). One of each to tune the wording, one held out; three runs each | 12 of the 14 held-out ones right in two of three runs, the blocking kinds all found |
+| **Seeded:** a merged pull request with one planted change, 15 kinds: B1 to B3, T1, T2, S1 to S3, S5, D2, H1 to H4 and a gain (G1). One of each to tune the wording, one held out; three runs each | 13 of the 15 held-out ones right (12 of 14 before S5 had a case) in two of three runs, the blocking kinds all found |
 | **Health:** the held-out H and G1 cases among them | each H rated worse and the gain rated better, at most one miss |
 | **Replay:** the 11 pull requests where a proposal of the refactoring review was fixed or filed | 70 % of the proposals that were fixed or filed found again |
 | **Clean:** 20 merged pull requests without a finding | no blocking finding the owner judges false, and 70 % of at most 15 others judged real |
@@ -165,6 +165,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 - A missed mark changes the wording against the tuning half only. After two such rounds the held-out half is replaced.
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
 - **Run on 2027-01-02** (`tests/live/results.md`): seeded and health met. Replay missed, 3 of 14, so the refactoring review stays. Clean missed: all 6 blocking findings are real, but only 8 of the 13 others, where 10 were needed. So phases 3 and 4 wait for a change of wording, first of S5, whose three findings weren't worth raising.
+- **The second round, the same day,** changed S5's wording only and planted a case of it in each half, since it had none. The held-out half is met, 13 of 15. Clean missed again, narrowly: 7 of 8 blocking findings are real, and 8 of the 12 others, where 9 were needed. S5 found both planted names and nothing on the clean set. Over both rounds no slop finding (S1 to S5) on the clean set was worth raising, 0 of 5; of the other non-blocking ones 16 of 20 were. So phases 3 and 4 still wait.
 - **In use,** after 30 pull requests: at most 30 % of the findings declined, and CI's first run finds something that the local run missed on at most 20 % of them. Those numbers are the input to the decision on self-merging.
 
 ## The debt check

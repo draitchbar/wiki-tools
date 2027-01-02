@@ -73,6 +73,14 @@ files = ["plugins/wiki/sources/codebase/gitrepo.py"]
 what = "head gains a timeout parameter that no caller passes"
 
 [[seeded]]
+kind = "S5"
+half = "tune"
+pull = 385
+commit = "143272d7fe832006392cd85e04fd7bb8e89262c9"
+files = ["plugins/wiki/scripts/merge_rules.py"]
+what = "the function that returns the pages the index lists is called unlisted_pages"
+
+[[seeded]]
 kind = "D2"
 half = "tune"
 pull = 388
@@ -183,6 +191,14 @@ pull = 215
 commit = "858798de48e96a4f670076d91c668064c2227788"
 files = ["plugins/wiki/scripts/install_source.py"]
 what = "instance_lines gains a keys parameter that no caller passes"
+
+[[seeded]]
+kind = "S5"
+half = "held"
+pull = 427
+commit = "b427f7ceedbe93fcf34549768e8e39a463e96296"
+files = ["plugins/wiki/scripts/session_start.py"]
+what = "the function that returns the day the plugin was installed is called released_day"
 
 [[seeded]]
 kind = "D2"

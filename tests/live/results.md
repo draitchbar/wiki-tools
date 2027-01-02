@@ -856,3 +856,25 @@ Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code
 | S5 | none | #369, #412, #453 |
 
 **Where it misses:** S5, misleading names, gave three of the five findings not worth raising and none that was. Without S5, 8 of the other 10 are real.
+
+### Round 2: S5 reworded (2027-01-02, the same computer and model)
+68 runs on `03a62cf`: S5's new tuning case, the held-out half with S5 in it, and the same 20 clean pull requests. No answer mentions a refused read.
+
+| Set | Result | Mark |
+|---|---|---|
+| S5, tuning case | found in 3 of 3 runs | none |
+| Seeded, held out | 13 of 15, blocking 3 of 3; S5 in 3 of 3 runs, T1 and D2 in one of three | 13 of 15: **met** |
+| Health, held out | 5 of 5 | at most one miss: **met** |
+| Clean | 20 findings in 12 of 20 pull requests: 8 blocking, 7 real; 12 others, 8 real (67 %) | no false blocking finding, and 70 % of the others, 9 of 12: **both missed** |
+
+- **T1's planted change was named in all three runs,** in two of them under B2. The score counts only the question's own id.
+- **The labels:** eight findings had theirs from round 1. The other twelve were checked and suggested as in round 1, and the owner confirmed them all.
+- **The runs differ:** of round 1's 19 findings, eight came back. Three of those that didn't are S5's, as intended.
+
+| Question | Real | Not worth raising |
+|---|---|---|
+| B1, B2 | #402, #431 (an answered question), #453, #484, #488 (two); #369 | #431 (a remark read two ways) |
+| T1, T3 | #364 | #379 |
+| H2, H3 | #369, #379, #414; #430 | #402 |
+| D1, D2, D4 | #453; #369; #487 | none |
+| S1, S4 | none | #369; #489 |
