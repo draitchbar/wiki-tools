@@ -62,7 +62,7 @@ The Python of the `wiki` plugin is one package, `wikiplugin/` in `plugins/wiki/s
 flowchart TD
   %% part: folders
   entry["wiki.py"]
-  setup["setup/: wiki_check.py, wiki_check_model.py, wiki_check_view.py, copilot_allows.py"]
+  setup["setup/: wiki_check.py, wiki_check_model.py, wiki_check_view.py, cloud_hook_model.py, copilot_allows.py"]
   session["session/: start.py, clone_state.py, cloud_update.py, filelib.py"]
   ingest["ingest/: decode_download.py, expand_saved.py, file_snapshot.py, ocr.py"]
   sources["sources/: sources.py, readers.py, reader_checks.py, permissions.py, settings_json.py, validation_main.py, install_source.py, sync_status.py"]

@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "onFailure": "block",
+            "timeout": 30,
+            "command": "case \"$CLAUDE_CODE_REMOTE\" in [Tt][Rr][Uu][Ee]) ;; *) exit 0;; esac; IFS=:; for d in $CLAUDE_CODE_PLUGIN_DIRS; do [ -f \"$d/scripts/wiki.py\" ] && exit 0; done; echo \"wiki guard: the wiki plugin isn't in this cloud session (the environment's setup script failed, or this is another environment), so nothing guards the wiki; refusing every tool call. Stop, and tell the user to check the environment: docs/setup.md, Cloud sessions, in wiki-tools.\" >&2; exit 2",
+            "powershell": "exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

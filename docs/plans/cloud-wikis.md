@@ -8,16 +8,14 @@ Most checks need the user: a new session or a routine started at claude.ai/code,
 
 ## Setup and the guard (20)
 
-1. **A failing setup script.** An environment whose setup script exits 1. Passes if the session doesn't start, or starts with the plugin's absence obvious and every tool call refused. If it starts unguarded, build the open item of `plugins/wiki/cloud/SETUP.md`, "Still to test" (a project hook in the wiki that refuses everything when `CLAUDE_CODE_REMOTE` is `true` and the plugin isn't loaded) and check again.
+1. **A failing setup script.** An environment whose setup script exits 1. The wiki has the hook of `plugins/wiki/templates/cloud-hook.json` in its settings. Passes if the session doesn't start, or if every tool call is refused with the hook's message.
 
 ## Saving (18)
 
 2. **The holding branch.** A routine's `/wiki:ingest <key> --unattended` with a change that needs permission: the save goes to a holding branch and opens a draft pull request through `gh api -X POST …/pulls` via the proxy, and the next run stops while that branch is there. (Routines saved to the default branch with no stalled prompt, 2026-12-09 and 2026-12-16.)
 
-## Connectors (17)
-
-3. **Google Drive's cloud name,** once the connector is attached in a cloud session; then its pair is added by pull request.
-
 ## Not checks
+
+Google Drive's cloud name: dropped on 2027-01-02 until a wiki needs Drive in the cloud. Then attach the connector in a cloud session, read its name there, and add its pair to `plugins/wiki/sources/connectors.md`.
 
 Open work found by the checks, tracked in the roadmap item and issues rather than here: classifying the cloud-only tools in the guard (they pass to Claude Code's own policy now); the contracts' `platforms` don't know the cloud (`{wiki} sources` does); the `ms-teams` folder snapshot lost with each VM; two machines ingesting the same source; the environment's Stop hook asking to push the session branch; Proton Drive (routes in `SETUP.md`); OneNote with a personal account (parked in the roadmap).
