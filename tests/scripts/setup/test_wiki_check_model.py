@@ -204,7 +204,8 @@ def test_save_config(config, want):
     assert save_config(json.dumps(config)) == want
 
 
-@pytest.mark.checks("wiki-check-model/save-no-union", "wiki-check-model/save-not-json")
+@pytest.mark.checks("wiki-check-model/save-no-union", "wiki-check-model/save-not-json",
+                    "wiki-check/save-gitattributes-line")
 def test_save_config_other():
     assert save_config(json.dumps({"save": CONFIG}), attributes="wiki/log.md merge=ours\n")[1:] == [
         ("INFO", ("`.gitattributes` lacks `wiki/log.md merge=union`; without it every merge with the remote conflicts in "
