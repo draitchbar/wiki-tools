@@ -447,8 +447,8 @@ def test_unattended_left_out_and_empty_sections():
 
 
 def test_attachment_path_has_no_page_title():
-    """As Notion's: a saved base64 file's folder is the page's id, and the
-    file's name is cleaned of the characters Windows refuses."""
+    """As Notion's: a saved base64 file's folder is the page's id, and
+    decode-download cleans the file's name."""
     fetch = section("Fetch")
     assert "'<input file>' '<section>/<page id>/<file name>'" in fetch
-    assert """in the file name each of `: ? " * < > | \\ /`, which Windows doesn't allow, replaced by `-`""" in fetch
+    assert "replaced by `-`" not in fetch
