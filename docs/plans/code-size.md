@@ -1,8 +1,8 @@
-# Plan: the long functions, and splitting `sourcelib.py`
+# Plan: the long functions
 
-The limits and the shared `main` (phases 1 and 2) are built: `docs/adr.md`, 22 and 30. Two phases are left. Each is its own pull request and changes no behaviour; the existing tests pass, and the edits a phase needs to them are listed with it. Line counts and lists of names are from 2026-11-28: re-measure first. The measurements and the review behind this are in the git history (this file at `7dc5f71`). Indexed in [the roadmap](../roadmap.md); deleted when both are done.
+The limits and the shared `main` (phases 1 and 2) are built: `docs/adr.md`, 22 and 30. Item 3 of phase 3 is left. It changes no behaviour, and the existing tests pass. Line counts and lists of names are from 2026-11-28: re-measure first. The measurements and the review behind this are in the git history (this file at `7dc5f71`). Indexed in [the roadmap](../roadmap.md); deleted when it is done.
 
-## Phase 3. The long functions outside `sourcelib.py`
+## Phase 3. The long functions
 
 Each split follows phase 2's boundary: the pieces are core functions that return findings, and the report wording stays in the command's output layer.
 
@@ -16,13 +16,6 @@ In this order, one pull request each or a few together:
 When a long function becomes several, with their own signatures and docstrings, its module may pass 600 lines. Then the cohesive part moves into a module of its own in the same folder, not a ceiling: a ceiling is for code that predates the limits.
 
 A function in a guard module isn't on this list. Where a split reads worse than the whole (an ordered validation that must stop at the first failure, say), the `noqa` stays, with a one-line reason after the ADR reference.
-
-## Phase 4. Splitting `sourcelib.py`
-
-The move is built: `questions.py`, `connectors.py` and `validation.py` in `shared/`; `permissions.py`, `settings_json.py` and `validation_main.py` (the tests' command line) in `sources/`; the shared helpers stayed (`docs/dev/layout.md`). Two steps follow, a pull request each; step 2 is left:
-
-1. `contract_errors` and `instance_errors` (`validation.py`) return the findings of one small function per group of checks; `sources/reader_checks.py` adds its own, and the commands write or drop them. Built.
-2. `settings_rules` (`settings_json.py`) last: a parser can stay one state machine, with its `noqa` and a comment saying so, if splitting it reads worse. This plan's phase 4 and its roadmap item go with it.
 
 ## Not planned
 

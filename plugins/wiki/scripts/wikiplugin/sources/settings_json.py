@@ -8,6 +8,8 @@ from __future__ import annotations
 import difflib
 import json
 import re
+from collections.abc import Callable
+from functools import partial
 
 # Settings keys a wiki's settings.json uses, at the top level and under
 # "permissions". A key one or two letters off one of these is almost
@@ -20,6 +22,9 @@ SETTINGS_KEYS = ("$schema", "permissions", "hooks", "env", "enabledPlugins", "ex
                  "disabledMcpjsonServers")
 PERMISSION_KEYS = ("allow", "deny", "ask", "defaultMode", "additionalDirectories",
                    "disableBypassPermissionsMode")
+# A list under one of these keys, at any depth, holds permission rules.
+RULE_KEYS = ("allow", "deny", "ask")
+_LITERAL = re.compile(r"true|false|null|-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
 
 
 def settings_key_typos(text: str) -> list[tuple[str, str]]:
@@ -47,140 +52,117 @@ def settings_key_typos(text: str) -> list[tuple[str, str]]:
     return found
 
 
-class _ParseState:
-    """settings_rules' parser state: i, the 1-based position in the text;
-    err, the first error ("" while none); last, the last string read."""
+class _RulesParser:
+    """A recursive descent over a settings text. A method that reads a part
+    starts at its first character and ends just after it, or records the
+    error and returns False (_string: None), which stops its callers."""
 
-    __slots__ = ("err", "i", "last")
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._pos = 0
+        self.rules: list[str] = []
+        self.error: str | None = None
 
-    def __init__(self) -> None:
-        self.i = 1
-        self.err = ""
-        self.last = ""
+    def read(self) -> bool:
+        """The whole text: one value, then nothing but space."""
+        if not self._value(""):
+            return False
+        self._skip_space()
+        return self._pos >= len(self._text) or self._fail("text after the end")
 
+    def _char(self) -> str:
+        """The character at the position, "" at the end of the text."""
+        return self._text[self._pos:self._pos + 1]
 
-def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PLR0915  # docs/adr.md, 22
-    """src_settings_rules' JSON parser, as is: (rules, None), or ([], error)
-    for text that isn't valid JSON. Positions are 1-based, as in the awk."""
-    s = text if text.endswith("\n") or not text else text + "\n"
-    n = len(s)
-    st = _ParseState()
-    rules: list[str] = []
+    def _skip_space(self) -> None:
+        while self._char() in (" ", "\t", "\r", "\n"):
+            self._pos += 1
 
-    def ch(j: int | None = None) -> str:
-        j = st.i if j is None else j
-        return s[j - 1] if 1 <= j <= n else ""
-
-    def fail(m: str) -> bool:
-        if not st.err:
-            line = s[:max(st.i, 0)].count("\n") + 1
-            st.err = f"{m} (line {line})"
+    def _fail(self, message: str) -> bool:
+        # An error at a line break names the line after it.
+        line = self._text.count("\n", 0, self._pos + 1) + 1
+        self.error = f"{message} (line {line})"
         return False
 
-    def ws() -> None:
-        while st.i <= n and ch() in " \t\r\n":
-            st.i += 1
-
-    def string() -> bool:
-        st.i += 1
-        o: list[str] = []
-        while st.i <= n:
-            c = ch()
-            if c == "\\":
-                c = ch(st.i + 1)
-                o.append(c if c in ("\\", '"', "/") else "\\" + c)
-                st.i += 2
-                continue
-            if c == '"':
-                st.i += 1
-                st.last = "".join(o)
-                return True
-            if c == "\n":
-                return fail("line break inside a string")
-            o.append(c)
-            st.i += 1
-        return fail("unterminated string")
-
-    lit = re.compile(r"true|false|null|-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
-
-    def value(key: str) -> bool:
-        ws()
-        c = ch()
+    def _value(self, key: str) -> bool:
+        """Any value; key is its key in an object, "" elsewhere."""
+        self._skip_space()
+        c = self._char()
         if c == "{":
-            return obj()
+            return self._items("}", self._member)
         if c == "[":
-            return arr(key)
+            return self._items("]", partial(self._element, key))
         if c == '"':
-            return string()
-        m = lit.match(s, st.i - 1) if st.i >= 1 else None
-        if m:
-            st.i += m.end() - m.start()
+            return self._string() is not None
+        literal = _LITERAL.match(self._text, self._pos)
+        if literal:
+            self._pos = literal.end()
             return True
-        return fail("unexpected end of file" if c == "" else f'unexpected "{c}"')
+        return self._fail(f'unexpected "{c}"' if c else "unexpected end of file")
 
-    def obj() -> bool:  # noqa: PLR0911  # docs/adr.md, 22
-        st.i += 1
-        ws()
-        if ch() == "}":
-            st.i += 1
+    def _items(self, close: str, read_item: Callable[[], bool]) -> bool:
+        """An object or a list, from its opening bracket to close."""
+        self._pos += 1
+        self._skip_space()
+        if self._char() == close:
+            self._pos += 1
             return True
-        while True:
-            ws()
-            if ch() != '"':
-                return fail("expected a quoted key")
-            if not string():
-                return False
-            k = st.last
-            ws()
-            if ch() != ":":
-                return fail(f'expected : after "{k}"')
-            st.i += 1
-            if not value(k):
-                return False
-            ws()
-            c = ch()
-            if c == ",":
-                st.i += 1
-                ws()
-                if ch() == "}":
-                    return fail("comma before }")
-                continue
-            if c == "}":
-                st.i += 1
+        while read_item():
+            self._skip_space()
+            c = self._char()
+            if c == close:
+                self._pos += 1
                 return True
-            return fail("unexpected end of file" if c == "" else "expected , or } (a missing comma?)")
+            if c != ",":
+                return self._fail(f"expected , or {close} (a missing comma?)" if c else "unexpected end of file")
+            self._pos += 1
+            self._skip_space()
+            if self._char() == close:
+                return self._fail(f"comma before {close}")
+        return False
 
-    def arr(key: str) -> bool:
-        st.i += 1
-        ws()
-        if ch() == "]":
-            st.i += 1
-            return True
-        while True:
-            ws()
-            if ch() == '"' and key in ("allow", "deny", "ask"):
-                if not string():
-                    return False
-                rules.append(key + "\t" + st.last)
-            elif not value(""):
-                return False
-            ws()
-            c = ch()
-            if c == ",":
-                st.i += 1
-                ws()
-                if ch() == "]":
-                    return fail("comma before ]")
-                continue
-            if c == "]":
-                st.i += 1
-                return True
-            return fail("unexpected end of file" if c == "" else "expected , or ] (a missing comma?)")
+    def _member(self) -> bool:
+        if self._char() != '"':
+            return self._fail("expected a quoted key")
+        key = self._string()
+        if key is None:
+            return False
+        self._skip_space()
+        if self._char() != ":":
+            return self._fail(f'expected : after "{key}"')
+        self._pos += 1
+        return self._value(key)
 
-    ok = value("")
-    ws()
-    if ok and st.i <= n:
-        fail("text after the end")
-    if st.err:
-        return [], st.err
-    return rules, None
+    def _element(self, list_key: str) -> bool:
+        if self._char() != '"' or list_key not in RULE_KEYS:
+            return self._value("")
+        rule = self._string()
+        if rule is None:
+            return False
+        self.rules.append(f"{list_key}\t{rule}")
+        return True
+
+    def _string(self) -> str | None:
+        r"""A string's text; an escape other than \\, \" and \/ stays as written."""
+        self._pos += 1
+        read: list[str] = []
+        while (c := self._char()) not in ("", "\n"):
+            self._pos += 1
+            if c == '"':
+                return "".join(read)
+            if c == "\\":
+                escaped = self._char()
+                self._pos += 1
+                c = escaped if escaped in ("\\", '"', "/") else c + escaped
+            read.append(c)
+        self._fail("line break inside a string" if c else "unterminated string")
+        return None
+
+
+def settings_rules(text: str) -> tuple[list[str], str | None]:
+    """(rules, None), each rule as "<key>\\t<rule>" in the file's order, or
+    ([], the first error with its line). Some of what json refuses passes: a
+    number's leading zero, any escape, a control character (but a line break) in
+    a string."""
+    parser = _RulesParser(text if text.endswith("\n") or not text else text + "\n")
+    return (parser.rules, None) if parser.read() else ([], parser.error)
