@@ -153,13 +153,13 @@ def claude_md(text: str) -> list[Finding]:
             "with `{wiki} guard-canary`; add it as that template words it, right after the title")])]
 
 
-def sync_log(text: str, instances: Iterable[str]) -> list[Finding]:
-    """Each source has its line in raw/sync-log.md, and each line a YYYY-MM-DD day or `never`."""
+def sync_log(text: str, instances: Iterable[str], is_date: Callable[[str], bool]) -> list[Finding]:
+    """Each source has its line in raw/sync-log.md, and each line a date (is_date: a YYYY-MM-DD day) or `never`."""
     checked = synclog.last_checked(text)
     keys = {key for key, _ in checked}
     return [
         *(Finding("FAIL", f"`last_checked_{key}: {value}` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`",
-                  "correct the value") for key, value in checked if value != "never" and synclog.day(value) is None),
+                  "correct the value") for key, value in checked if value != "never" and not is_date(value)),
         *(Finding("FAIL", f"`last_checked_{key}:` in raw/sync-log.md names no source: a key has only letters, digits, "
                   "`_` and `-`", "correct the key, or remove the line") for key in synclog.invalid_keys(text)),
         *([] if "raw" in keys else [Finding(

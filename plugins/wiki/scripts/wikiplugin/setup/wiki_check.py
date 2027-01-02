@@ -91,10 +91,18 @@ def claude_md(root: str) -> list[Finding]:
     return [] if text is None else wiki_check_model.claude_md(text)
 
 
+def _is_date(value: str) -> bool:
+    try:
+        lint.parse_day(value)
+    except ValueError:
+        return False
+    return True
+
+
 def sync_log(root: str, instances: list[str]) -> list[Finding]:
     """3. Sync log."""
     text = _file_text(root + "/raw/sync-log.md")
-    return [] if text is None else wiki_check_model.sync_log(text, instances)
+    return [] if text is None else wiki_check_model.sync_log(text, instances, _is_date)
 
 
 def gitignore(root: str, instances: list[str]) -> list[Finding]:

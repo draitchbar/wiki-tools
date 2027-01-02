@@ -228,7 +228,7 @@ def check_needed(w: Wiki, k: str, f: str) -> str | None:
     """The instance file changed since the last ingest (a new root or
     label): its parameters haven't met reality yet. The message, or None."""
     last = w.state_of(k)
-    if synclog.day(last) is None:
+    if sync_status.day(last) is None:
         return None
     rel = f[len(w.root) + 1:] if f.startswith(w.root + "/") else f
     _, st = git(w.root, "status", "--porcelain", "--", rel)
@@ -390,7 +390,7 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
     v = w.state_of(k)
     if v in ("no sync-log", "no last_checked_%s line" % k):
         return "never", None
-    return v, synclog.day(v)
+    return v, sync_status.day(v)
 
 
 def _due_skip(w: Wiki, k: str) -> str | None:

@@ -84,7 +84,7 @@ def _count(n):
 
 
 @pytest.mark.parametrize("text, want", [
-    pytest.param("last_checked_raw: 2026-10-01\r\nlast_checked_a:never\nlast_checked_note\n", [_count(2)],
+    pytest.param("last_checked_raw: DAY\r\nlast_checked_a:never\nlast_checked_note\n", [_count(2)],
                  id="wiki-check-model/sync-log-clean"),
     pytest.param("last_checked_a: never\n", [NO_RAW, _count(1)], id="wiki-check/no-raw-line"),
     pytest.param("last_checked_raw: never\nlast_checked_ab: never\n",
@@ -106,7 +106,7 @@ def _count(n):
                   NO_LINES], id="wiki-check-model/sync-log-indented"),
 ])
 def test_sync_log(text, want):
-    assert wiki_check_model.sync_log(text, ["a"]) == want
+    assert wiki_check_model.sync_log(text, ["a"], {"DAY"}.__contains__) == want
 
 
 IGNORE = ".obsidian/\r\n.claude/*\n!.claude/settings.json\n!.claude/skills/"
