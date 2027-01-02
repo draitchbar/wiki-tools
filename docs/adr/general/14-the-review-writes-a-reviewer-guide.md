@@ -1,9 +1,9 @@
 # 14. The review writes a reviewer guide
-**Decision.** The Claude review (`claude-review.yml`) judges a pull request by the yes/no questions in `docs/dev/review-rubric.md`, read from `main`. Its summary starts with a reviewer guide for the approver: what changes, the choices that are theirs, an assessment table (blast radius from a fixed set, risk of a bug, code base health), what was and wasn't tried, and steps to try it. It approves nothing. A title or description that doesn't match the diff is a blocking finding.
+**Decision.** The Claude review (`claude-review.yml`) answers the yes/no questions in `docs/dev/review-rubric.md` and starts its summary with a reviewer guide for the approver: what changes, the choices that are theirs, an assessment (blast radius from a fixed set, risk of a bug, code base health), what was and wasn't tried, and how to try it. It approves nothing. A title or description that doesn't match the diff is a blocking finding.
 
-**Why.** One person approves what agents write, and needs the open choices and the gaps, not a second description or a list of findings. Blast radius and risk are kept apart, since a wide change can be unlikely to break. Risk is judged with named reasons, which beat counting factors; health follows a rule, since judgment never rated it bad. A wrong description blocks because the squash merge makes it the commit on `main`.
+**Why.** One person approves what agents write, and needs the open choices and the gaps, not a second description. A wide change can be unlikely to break, so blast radius and risk are apart. Risk is judged with named reasons; health follows a rule, since judgment never rated it bad. The description blocks because it becomes the commit on `main`.
 
 **Consequences.**
-- The guide is derived from the diff, holds no findings or merge advice, and is rewritten only when a push changes it. It is written also while a blocking finding is open, and says so: an answer without a push starts no new run.
-- The review leaves duplicated and misplaced code to the refactoring review (29), and flags a raised ceiling (22) or new exception without a reason.
-- A pull request that changes `claude-review.yml` gets no review, so the owner reviews it; one that changes the rubric is judged by the old one. Trying out a prompt: `docs/dev/development.md`, "Pull requests and CI".
+- The guide is derived from the diff, holds no findings or merge advice, and is written also while a blocking finding is open, saying so: an answer without a push starts no new run.
+- Duplicated and misplaced code is the refactoring review's (29).
+- The rubric is `main`'s copy, so a change to it is judged by the old one. A change to `claude-review.yml` gets no review: the owner reviews it. Trying a prompt: `docs/dev/development.md`, "Pull requests and CI".

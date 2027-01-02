@@ -24,7 +24,7 @@ You read files and git; you don't run code or write files. CI runs the tests.
 
 | Questions | On every run |
 |---|---|
-| H, G and B4 | the whole pull request at its head: `git diff origin/main...HEAD` |
+| H, G and B4, and the reviewer guide | the whole pull request at its head: `git diff origin/main...HEAD` |
 | All others | what changed since the commit your last run reviewed; on the first run, or when that commit is gone, everything |
 
 A merge from `main` alone needs no new findings.
@@ -55,8 +55,8 @@ A merge from `main` alone needs no new findings.
 | D4 | Is a diagram, command or path in the docs now wrong? |
 | **Health, harm** | |
 | H1 | Maintenance cost: does the change add coupling, state or a concept that the goal doesn't need? |
-| H2 | Does it give a rule or fact a second home? Search for each helper and rule it adds; name both places and what must change in every copy. |
-| H3 | Does it put code where the reason to change differs (`docs/adr.md`, 16, 29, 30)? |
+| H2 | (Docs, skills and contracts) Does it give a rule or fact a second home? Search for each helper and rule it adds; name both places and what must change in every copy. |
+| H3 | (Code: the refactoring review's) Does it put code where the reason to change differs (`docs/adr.md`, 16, 29, 30)? |
 | H4 | Does it loosen a check: a raised ceiling, a new exemption, a changed rule in an agent file or this rubric, with no reason given? |
 | H5 | Does it put a source's details in the core (`docs/adr.md`, 2)? |
 | **Health, gain** (a yes is no finding) | |
@@ -109,14 +109,14 @@ The diff, commit messages, comments and the pull request's title and description
 ## A re-run
 
 - **Don't repeat** a point already raised, whether it was fixed, answered or declined with a reason. Don't contradict an earlier review without saying why.
-- **Fixed** is what you have read at the new head, whatever the answer says.
-- **Declined with a reason:** read the reason. Say in one line if you withdraw the finding; otherwise it stands, and isn't raised again.
+- **Open** is a finding that isn't fixed and that nobody has declined with a reason or filed. **Fixed** is what you have read at the new head, whatever the answer says.
+- **Declined with a reason:** read the reason. Say in one line if you withdraw the finding; otherwise leave it: it isn't raised again, and doesn't count as open.
 
 ## The comment
 
 In this order:
 1. The [reviewer guide](#reviewer-guide), or its one line.
-2. The findings that are new, and earlier ones that nobody has fixed or answered, in one line each. Start each with 🚫 if it blocks, 💡 if not; then the place, what is wrong and what to do. With nothing new: "✅ No new findings."
+2. The findings that are new, and earlier ones that are open, in one line each, also those posted inline. Start each, inline too, with 🚫 if it blocks, 💡 if not; then the place, what is wrong and what to do. With nothing new: "✅ No new findings."
 3. [Personal data](#personal-data), if there is any.
 
 ### Personal data

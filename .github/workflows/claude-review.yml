@@ -53,8 +53,8 @@ jobs:
               repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`.
               Your earlier reviews are the comments by claude[bot].
             - A finding on specific lines goes inline
-              (mcp__github_inline_comment__create_inline_comment), and isn't repeated
-              in the summary.
+              (mcp__github_inline_comment__create_inline_comment), with its marker; the
+              summary names it in one line.
             - Your last step, on every run: one summary comment, its text on stdin
               (`gh pr comment ${{ github.event.pull_request.number }} --body-file - <<'EOF'`, the number
               right after the subcommand).
@@ -113,8 +113,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          git diff --quiet "$BASE...$HEAD" -- .github/workflows/claude-review.yml || exit 0
-          ! git diff --quiet "$BASE...$HEAD" -- '*.py' '*.sh' ':!tests/' || exit 0
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          if grep -qxF .github/workflows/claude-review.yml <<< "$changed"; then exit 0; fi
+          if ! grep -E '\.(py|sh)$' <<< "$changed" | grep -qv '^tests/'; then exit 0; fi
           reviewed=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate -q '
             .[] | select(.user.login == "claude[bot]")
             | select(.body | split("\n") | any(startswith("<!-- refactor-review -->"))) | "reviewed"')
