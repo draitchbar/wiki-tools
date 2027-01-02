@@ -146,7 +146,7 @@ class _RulesParser:
         return True
 
     def _string(self) -> str | None:
-        """A string's text, decoded; a lone surrogate's escape stays as written."""
+        """A string's text, decoded; a lone surrogate that can't be printed stays an escape."""
         try:
             value, self._pos = json.JSONDecoder().raw_decode(self._text, self._pos)
         except json.JSONDecodeError as e:
