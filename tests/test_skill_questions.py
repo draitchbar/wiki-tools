@@ -31,7 +31,11 @@ def test_research_raises():
 @pytest.mark.checks("open-questions/research-named")
 def test_research_named():
     """No text limits the file to unattended ingests."""
-    raise_rule = _text("skills/ingest/SKILL.md").split("- **Raise** (")[1].split(": a new block")[0]
+    ingest, lint = _text("skills/ingest/SKILL.md"), _text("skills/lint/SKILL.md")
+    for limit in ("holds the questions unattended runs deferred", "Questions an unattended ingest left for the user",
+                  "deferred by unattended ingests"):
+        assert limit not in ingest + lint
+    raise_rule = ingest.split("- **Raise** (")[1].split(": a new block")[0]
     assert "a question from `/wiki:research` that the user can't answer now (`unclear`" in raise_rule
     assert "/wiki:research" in _text("skills/clarify/SKILL.md").split("\n## Start\n")[0]
     layout = _text("schema/wiki-layout.md").split("\n## Open questions\n")[1].split("\n## ")[0]

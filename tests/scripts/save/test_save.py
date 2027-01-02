@@ -513,7 +513,8 @@ def test_origin_ref_untouched(wk):
 
 @pytest.mark.checks("save/origin-ref-fails-warns")
 def test_origin_ref_fails(wk):
-    """A failed update of origin's main is a warning after the push, exit 0."""
+    """A failed update of origin's main is a warning, before the merge and
+    again after the push, exit 0."""
     before = with_origin(wk, wk.url)
     lock = wk.w / ".git" / "refs" / "remotes" / "origin" / "main.lock"
     write(lock, "")
@@ -522,7 +523,7 @@ def test_origin_ref_fails(wk):
     assert r.rc == 0, r
     assert so(r) == "saved %s to main\n" % wk.short()
     assert wk.remote() == wk.head()
-    assert "save: warning: origin/main not updated: " in se(r)
+    assert se(r).count("save: warning: origin/main not updated: ") == 2
     lock.unlink()
     assert origin_ref(wk) == before
 
@@ -638,7 +639,7 @@ def test_content_paths_widened_by_commit(wk):
     # A `save` key that isn't an object is unreadable: the defaults.
     pytest.param(b'{"save": 5}', save.DEFAULT_CONTENT, id="save/remote-bad-save-section-uses-defaults"),
     pytest.param(b'{"save": ', save.DEFAULT_CONTENT, id="save/remote-not-json-uses-defaults"),
-    pytest.param(b'{"save": {"content_paths": "notes/"}}', save.DEFAULT_CONTENT,
+    pytest.param(b'{"save": {"content_paths": "notes"}}', save.DEFAULT_CONTENT,
                  id="save/remote-content-paths-not-a-list-uses-defaults"),
     pytest.param(b'{"save": {"content_paths": ["/notes/"]}}', save.DEFAULT_CONTENT,
                  id="save/remote-bad-content-path-uses-defaults"),
