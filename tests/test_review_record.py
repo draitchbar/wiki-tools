@@ -1,11 +1,9 @@
-"""scripts/review-record.sh: the record line of a review's comment
-(docs/plans/pr-review-layers.md, "The record").
+"""tests/live/review/review-record.sh: the record line of a calibration
+answer (tests/live/review/record.md).
 
 The cases run in one bash process, each in a subshell that sources the script
-with the case's arguments and stdin; a few start the script as its callers do.
-gh is a fake that prints a file a pull request, in the form of its @tsv."""
+with the case's arguments and stdin; a few start the script as its caller does."""
 
-import os
 import re
 from pathlib import Path
 
@@ -14,7 +12,8 @@ import pytest
 from conftest import TESTS, posix, write
 
 RUBRIC = TESTS.parent / "docs" / "dev" / "review-rubric.md"
-SCRIPT = posix(TESTS.parent / "scripts" / "review-record.sh")
+REVIEW = TESTS / "live" / "review"
+SCRIPT = posix(REVIEW / "review-record.sh")
 HEAD = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
 BATCH = """
 script=$1
@@ -23,13 +22,6 @@ for case in "$2"/*/; do
   (set -- "${args[@]}"; . "$script") < "$case/in" > "$case/out" 2> "$case/err"
   echo $? > "$case/rc"
 done
-"""
-FAKE_GH = """#!/usr/bin/env bash
-echo "$1 $2 $3" >> "$GH_COMMENTS/calls"
-pr=${3#*issues/}
-cat "$GH_COMMENTS/${pr%%/*}" 2>/dev/null && exit
-echo 'gh: Not Found (HTTP 404)' >&2
-exit 1
 """
 
 
@@ -146,102 +138,22 @@ def test_check_refuses(outcomes, case):
     assert outcomes[case] == (1, "", "".join(f"review-record: {p}\n" for p in REFUSED[case][1]))
 
 
-def test_check_from_a_pipe(run):
-    """As CI runs main's copy: the script from a pipe, the comments on stdin."""
-    r = run(["bash", "-c", 'bash <(cat "$1") check "$2"', "ci", SCRIPT, HEAD], input=record("G1").encode())
-    assert (r.rc, r.out, r.err) == (0, b"verdict=clear health=better\n", b"")
-
-
 def test_rubric_and_script_agree(run):
-    """The rubric asks each question the script knows, once, and its examples,
-    a CI record with the guide's health row and a local one, pass."""
+    """The rubric asks each question the script knows, once; its health row and
+    record.md's examples, a CI record and a local one, pass."""
     rubric = RUBRIC.read_text(encoding="utf-8")
     known = re.search(r"^ids='(.*)'$", Path(SCRIPT).read_text(encoding="utf-8"), re.M)
     assert known
     assert re.findall(r"^\| ([A-Z]\d+) \|", rubric, re.M) == known[1].split()
     row, = re.findall(r"^\| \*\*Code base health\*\* .*$", rubric, re.M)
-    ci, local = re.findall(r"^<!-- review-record .*$", rubric, re.M)
+    ci, local = re.findall(r"^<!-- review-record .*$", (REVIEW / "record.md").read_text(encoding="utf-8"), re.M)
     r = run(["bash", "-c", 'bash "$1" check 1a2b3c4 <<< "$2"; bash "$1" check 0f9e8d7 <<< "$3"', "rubric",
              SCRIPT, f"{row}\n{ci}", local])
     assert (r.rc, r.out, r.err) == (0, b"verdict=findings health=same\n" * 2, b"")
 
 
 def test_usage(run):
-    calls = ["", "check", "check HEAD", f"check {HEAD} x", "table", "table 1 x", "list 1"]
+    calls = ["", "check", "check HEAD", f"check {HEAD} x", "list 1"]
     r = run(["bash", "-c", 'for args in "${@:2}"; do bash "$1" $args </dev/null; echo $?; done', "usage", SCRIPT, *calls])
     assert r.out.split() == [b"2"] * len(calls)
     assert r.err.count(b"usage: review-record.sh") == len(calls)
-
-
-def comment(body, login="claude[bot]", association="NONE"):
-    """A comment as `fetch` in the script gets it from gh's @tsv."""
-    for char, escape in ("\\", r"\\"), ("\t", r"\t"), ("\r", r"\r"), ("\n", r"\n"):
-        body = body.replace(char, escape)
-    return f"{association}\t{login}\t{body}\n"
-
-
-def answers(*lines, association="OWNER"):
-    return comment("\n".join(["<!-- review-answers -->", "## Review answers", *lines]), "alice", association)
-
-
-TWO_OPEN = comment("Findings.\n\n" + record("B1,H2", "F1:B1:open:a,F2:H2:open:b", GUIDE))
-TABLE = {
-    "1": (TWO_OPEN + answers("- F1 filed (#7)", r"- F2 declined: a `\n` in `C:\new`, *why*"),
-          "clear | worse | one-source | low | 2 | 0 | 0 | 1 | 1"),
-    "2": (TWO_OPEN + answers("- F1 fixed (abc1234)", "- F2 fixed"),
-          "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
-    "3": (TWO_OPEN + answers("- F1 declined: no", association="CONTRIBUTOR"),
-          "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
-    "4": (TWO_OPEN + answers("- F1 declined: no", "- F2 filed (#7)") + answers("- F1 declined: no", association="MEMBER"),
-          "findings | worse | one-source | low | 2 | 1 | 0 | 0 | 1"),
-    "5": (comment(record("G1", "F1:S1:fixed:a,F2:S1:withdrawn:a,L1:S2:open:a")) + comment(record(), "alice", "OWNER"),
-          "clear | better | - | - | 2 | 0 | 1 | 0 | 0"),
-    "6": (TWO_OPEN + comment("Again.\r\n" + record() + "\r\n"), "clear | same | - | - | 0 | 0 | 0 | 0 | 0"),
-    "7": (comment("text\n<!-- review-answers -->\n- F1 declined: no", "alice", "OWNER") + TWO_OPEN,
-          "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
-    "10": (TWO_OPEN + answers("- F1 declined: no", association="COLLABORATOR").replace(r"-->\n", r"-->\r\n"),
-           "findings | worse | one-source | low | 2 | 1 | 0 | 0 | 1"),
-    "11": (TWO_OPEN + answers("F1 declined: no", "* F1 declined: no", "- B1 declined: no", "- F2x declined: no"),
-           "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
-    "12": (TWO_OPEN + comment("<!-- review-answers -->\n" + record()),
-           "blocked | worse | one-source | low | 2 | 2 | 0 | 0 | 0"),
-    "8": ("", "- | - | - | - | - | - | - | - | -"),
-    "9": (comment(record(findings="F1:T1:open:$(id)")), "- | - | - | - | - | - | - | - | -"),
-}
-
-
-@pytest.fixture(scope="module")
-def github(tmp_path_factory):
-    """An environment with the fake gh first on PATH and TABLE's comments."""
-    t = tmp_path_factory.mktemp("gh")
-    write(t / "bin" / "gh", FAKE_GH).chmod(0o755)
-    for pr, (comments, _) in TABLE.items():
-        write(t / "comments" / pr, comments)
-    return {"PATH": str(t / "bin") + os.pathsep + os.environ.get("PATH", ""), "GH_COMMENTS": posix(t / "comments")}
-
-
-@pytest.fixture(scope="module")
-def table(run, github):
-    return run(["bash", SCRIPT, "table", *TABLE], env=github)
-
-
-@pytest.mark.parametrize("pr", TABLE)
-def test_table_row(table, pr):
-    rows = {line.split(" | ")[0]: line for line in table.out.decode().splitlines()[2:]}
-    assert rows[f"| #{pr}"] == f"| #{pr} | {TABLE[pr][1]} |"
-
-
-def test_table_output(table):
-    header, rule, *rows = table.out.decode().splitlines()
-    assert (table.rc, len(rows)) == (0, len(TABLE))
-    assert {line.count("|") for line in (header, rule, *rows)} == {11}
-    assert table.err.decode().splitlines() == ["review-record: #8: no record line", f"review-record: #9: {bad('findings')}"]
-
-
-def test_table_stops_when_gh_fails(run, github):
-    r = run(["bash", SCRIPT, "table", "404", "1"], env=github)
-    assert r.rc == 1
-    assert r.err == b"gh: Not Found (HTTP 404)\n"
-    assert b"#1 " not in r.out
-    calls = Path(github["GH_COMMENTS"], "calls").read_text().splitlines()
-    assert calls[-1] == "api --paginate repos/{owner}/{repo}/issues/404/comments?per_page=100"

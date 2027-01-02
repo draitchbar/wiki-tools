@@ -178,9 +178,9 @@ How to read the numbers: active time is total time minus the waits for the user,
 
 ## Calibrating the review rubric
 
-Does a judge with `docs/dev/review-rubric.md` find what it should, and nothing false? `tests/live/review/calibrate.py` runs it over known cases (`cases.toml`, `patches/`). The sets and the marks they must meet: `docs/plans/pr-review-layers.md`, "Calibration".
+Does a judge with `docs/dev/review-rubric.md` find what it should, and nothing false? `tests/live/review/calibrate.py` runs it over known cases (`cases.toml`, `patches/`), with `record.md` added: the line that `review-record.sh` reads the answer from. The sets and the marks they must meet: `docs/plans/pr-review-layers.md`, "Calibration".
 
-Run it yourself, in a full clone on a computer where `claude` is signed in; on Windows from Git Bash. The judge may only read, inside the case's own repository, and nothing is posted. `seeded` and `replay` are judged as the rubric's local run, `clean` as the review in CI.
+Run it yourself, in a full clone on a computer where `claude` is signed in; on Windows from Git Bash. The judge may only read, inside the case's own repository, and nothing is posted. `seeded` and `replay` are judged as a local run (`record.md`), `clean` as the review in CI.
 
 ```bash
 OUT=<a folder outside the repository>
