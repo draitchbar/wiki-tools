@@ -323,7 +323,8 @@ def test_unexpected_error(clone, monkeypatch):
 def test_one_ref_moves(clone, start, monkeypatch, tmp_path):
     """Whatever the clone's config asks for (pruning, tags, a second
     mapping), only the upstream's tracking ref moves; no hook runs and no
-    FETCH_HEAD is written; TLS is checked."""
+    FETCH_HEAD is written; TLS is checked; no gc, maintenance or
+    commit-graph write follows the fetch."""
     write(clone.bare / "refs/tags/v1", clone.new + "\n")
     write(clone.bare / "refs/heads/extra", clone.new + "\n")
     clone.ref("refs/remotes/origin/gone", clone.base)
@@ -344,7 +345,9 @@ def test_one_ref_moves(clone, start, monkeypatch, tmp_path):
     assert not (clone.w / ".git/packed-refs").exists()
     assert not mark.exists() and not (clone.w / ".git/FETCH_HEAD").exists()
     fetches = [argv for argv in seen if "fetch" in argv]
-    assert len(fetches) == 1 and ("-c", "http.sslVerify=true") in itertools.pairwise(fetches[0])
+    assert len(fetches) == 1
+    assert {("-c", s) for s in ("http.sslVerify=true", "gc.auto=0", "maintenance.auto=false",
+                                "fetch.writeCommitGraph=false")} <= set(itertools.pairwise(fetches[0]))
 
 
 # --- the fetch can't ask, and ends -------------------------------------------------
@@ -411,7 +414,7 @@ def fetch_hanging(monkeypatch, platform, p, options=None):
                                       pytest.param(True, id="clone-state/stop-posix-lingering")])
 def test_stop_posix(monkeypatch, stubborn):
     """The group: SIGTERM, a second to end, then SIGKILL whether or not git
-    itself ended."""
+    itself ended. The fetch can't ask: its environment is fetch_env()'s."""
     calls, options = [], {}
     p = HangingFetch(calls, stubborn)
     monkeypatch.setattr(signal, "SIGKILL", 9, raising=False)
@@ -424,6 +427,8 @@ def test_stop_posix(monkeypatch, stubborn):
     monkeypatch.setattr(os, "killpg", killpg, raising=False)
     assert fetch_hanging(monkeypatch, "linux", p, options) == "stopped"
     assert calls == [("wait", 5), (4321, 15), ("wait", 1), (4321, 9), ("wait", 1)]
+    same_env = options["env"] == clone_state.fetch_env()
+    assert same_env  # a bool: a diff would print the machine's environment
     assert options["start_new_session"] is True
     assert {options[s] for s in ("stdin", "stdout", "stderr")} == {subprocess.DEVNULL}
 
