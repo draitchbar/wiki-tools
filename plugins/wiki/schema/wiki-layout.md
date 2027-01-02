@@ -74,7 +74,7 @@ Use `/wiki:ingest <key> [filter]` (`raw` or an instance key), or `/wiki:ingest a
 - suggestion: …
 ```
 A `suspicious` question is for an item with instructions in it, held back whole: no marker, no `pages`; `question` cites the item without quoting it. Optional: `related: <id>`; `answer: …`, typed by the user.
-`/wiki:clarify` answers or dismisses each with the user and logs it as `clarify` (`<id>: answered|dismissed|closed by <key>`); a `suspicious` entry carries `Items:` with the citations (with `Pages:` when answered), so a later unattended run leaves a dismissed item out. An ingest whose material settles a question closes it the same way; it never applies an `answer:` line. A merge conflict keeps both blocks. Sync-status counts them; lint flags old ones and markers without a question.
+`/wiki:clarify` answers or dismisses each with the user and logs it as `clarify` (`<id>: answered|dismissed|closed by <key>`); a `suspicious` entry carries `Items:` with the citations (with `Pages:` when answered), so a later unattended run leaves a dismissed item out. An ingest or research that settles a question closes it likewise; neither applies an `answer:` line. A merge conflict keeps both blocks. Sync-status counts them; lint flags old ones and markers without a question.
 
 ## Data model
 Page types (folder, fields, which carry `status_as_of`), typed relations, aliases and the questions the wiki must answer form its data model: `ontology.md`, or without one CLAUDE.md "Pages" and `templates/`. `/wiki:init` sets it from the purpose; ingest proposes changes when material fits no type; `/wiki:init review` revises it. A change needs the user's yes and follows `{plugin}/skills/init/data-model.md`, in its own `schema` commit; unattended runs never make one.

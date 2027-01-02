@@ -27,7 +27,7 @@ The `wiki` plugin's skills, run in a wiki session. You start the ones marked *yo
 
 An unattended run never asks. It leaves each question in `open-questions.md`:
 
-- **Closing a question:** in any ingest, material that settles an `unclear` or `conflict` question closes it. A `filing` question needs your answer; a `suspicious` one needs `/wiki:clarify`.
+- **Closing a question:** in any ingest or research run, material or your answer that settles an `unclear` or `conflict` question closes it. A `filing` question needs your answer; a `suspicious` one needs `/wiki:clarify`.
 - **You can type an answer into the file** (`answer: …`). `/wiki:clarify` applies it. Commit the edit first: unattended runs refuse to start while it is uncommitted.
 
 ## Research
