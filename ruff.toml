@@ -37,5 +37,5 @@ max-complexity = 10
 # From before UP031: % formatting stays. A new module goes on neither list;
 # names only leave them.
 "plugins/wiki/scripts/wrapperlib.py" = ["UP031"]
-"plugins/wiki/scripts/wikiplugin/{ingest/decode_download,ingest/expand_saved,ingest/file_snapshot,ingest/ocr,save/merge,save/merge_rules,save/save,session/cloud_update,session/start,setup/copilot_allows,shared/sourcelib,shared/wiki_settings,sources/install_source,sources/reader_checks,sources/readers,sources/sources,sources/sync_status}.py" = ["UP031"]
+"plugins/wiki/scripts/wikiplugin/{ingest/decode_download,ingest/expand_saved,ingest/file_snapshot,ingest/ocr,save/merge,save/merge_rules,save/save,session/cloud_update,session/start,setup/copilot_allows,shared/wiki_settings,sources/install_source,sources/reader_checks,sources/readers,sources/sources,sources/sync_status}.py" = ["UP031"]
 "plugins/wiki/sources/{codebase/gh,codebase/git,codebase/gitcite,codebase/gitgrep,codebase/gitrepo,local-folder/read}.py" = ["UP031"]

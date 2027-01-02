@@ -109,8 +109,8 @@ def native(p: str) -> str:
     if m:
         n = m.group(1) + ":/" + p[3:]
     else:
-        raise GitBashPath("%s is a Git Bash path, which Python on Windows can't use; "
-                          "hand it over as `pwd -W` prints it" % p)
+        raise GitBashPath(f"{p} is a Git Bash path, which Python on Windows can't use; "
+                          "hand it over as `pwd -W` prints it")
     if n != p:
         _shown.append((n, p))
     return n
@@ -242,7 +242,7 @@ def home() -> str:
 def cache_dir(root: str, key: str) -> str:
     """The key's cache folder, <home>/.cache/wiki-sources/<wiki>/<key>
     (the wiki: root's last part), as built, not native; Die without home."""
-    return "%s/.cache/wiki-sources/%s/%s" % (home(), root.rstrip("/").rsplit("/", 1)[-1], key)
+    return f"{home()}/.cache/wiki-sources/{root.rstrip('/').rsplit('/', 1)[-1]}/{key}"
 
 
 def at_file(root: str, key: str, arg: str) -> str:
@@ -258,24 +258,24 @@ def at_file(root: str, key: str, arg: str) -> str:
     rel = arg[1:].replace("\\", "/")
     while rel.startswith("./"):
         rel = rel[2:]
-    where = "the wiki" + (" or the cache folder of %s" % key if key else "")
+    where = "the wiki" + (f" or the cache folder of {key}" if key else "")
     if not rel or contract.is_abs(rel) or rel[1:2] == ":" or contract.has_dots(rel):
-        raise Die("'%s': a file argument is a relative path below %s, without '.' or '..' segments."
-                  % (arg, where))
+        raise Die(f"'{arg}': a file argument is a relative path below {where}, "
+                  "without '.' or '..' segments.")
     for base in [root] + ([cache_dir(root, key)] if key else []):
-        f = native("%s/%s" % (base, rel))
+        f = native(f"{base}/{rel}")
         real, top = os.path.realpath(f), os.path.realpath(native(base))
         if os.path.isfile(f) and os.path.normcase(real).startswith(os.path.normcase(top) + os.sep):
             break
     else:
-        raise Die("'%s': no such file below %s." % (arg, where))
+        raise Die(f"'{arg}': no such file below {where}.")
     try:
         with open(f, encoding="utf-8-sig") as fh:
             v = fh.readline().rstrip("\r\n")
     except (OSError, UnicodeError):
-        raise Die("'%s': can't be read as UTF-8 text." % arg) from None
+        raise Die(f"'{arg}': can't be read as UTF-8 text.") from None
     if not v:
-        raise Die("'%s': its first line is empty." % arg)
+        raise Die(f"'{arg}': its first line is empty.")
     return v
 
 
@@ -288,13 +288,13 @@ def run_main(prog: str, fn: Callable[[list[str]], int], argv: list[str], *,
     try:
         rc = fn(argv)
     except refused as e:
-        err("%s: %s" % (prog, e))
+        err(f"{prog}: {e}")
         rc = 1
     except GitBashPath as e:
-        err("%s: %s" % (prog, e))
+        err(f"{prog}: {e}")
         rc = 3
     except Exception as e:  # noqa: BLE001  # the scripts' outer edge: any bug is an internal error, its own exit code
-        err("%s: internal error: %s: %s" % (prog, type(e).__name__, e))
+        err(f"{prog}: internal error: {type(e).__name__}: {e}")
         rc = internal
     sys.stdout.flush()
     sys.stdout.buffer.flush()
@@ -399,7 +399,7 @@ def read_questions(root: str) -> tuple[list[Question], bool] | None:
 
 CONNECTORS = "sources/connectors.md"
 _SERVER = r"[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*"
-_PAIR = re.compile(r"local=(%s) cloud=(%s(?:,%s)*)" % (_SERVER, _SERVER, _SERVER), re.ASCII)
+_PAIR = re.compile(rf"local=({_SERVER}) cloud=({_SERVER}(?:,{_SERVER})*)", re.ASCII)
 _SERVERS_KEY = re.compile(r"servers:")
 Pairs = dict[str, tuple[str, ...]]  # {local server: its cloud servers, in the table's order}
 _pairs: dict[str, Pairs] = {}  # plugin -> its table
@@ -414,25 +414,25 @@ def connector_pairs(plugin: str | None) -> Pairs:
     got = _pairs.get(plugin)
     if got is not None:
         return got
-    path = "%s/%s" % (plugin, CONNECTORS)
+    path = f"{plugin}/{CONNECTORS}"
     if not contract.has_fm(path):
-        raise ConnectorsError("%s: missing or has no frontmatter" % path)
+        raise ConnectorsError(f"{path}: missing or has no frontmatter")
     if not any(_SERVERS_KEY.match(ln) for ln in contract.fm(path)):
-        raise ConnectorsError("%s: no 'servers' list" % path)
+        raise ConnectorsError(f"{path}: no 'servers' list")
     items = contract.list_(path, "servers")
     if not items:
-        raise ConnectorsError("%s: the 'servers' list is empty" % path)
+        raise ConnectorsError(f"{path}: the 'servers' list is empty")
     res: Pairs = {}
     seen: set[str] = set()
     for it in items:
         m = _PAIR.fullmatch(it)
         if not m:
-            raise ConnectorsError("%s: servers item '%s' must be 'local=<server> cloud=<server>[,<server>...]'"
-                                  % (path, it))
+            raise ConnectorsError(f"{path}: servers item '{it}' must be "
+                                  "'local=<server> cloud=<server>[,<server>...]'")
         clouds = tuple(m.group(2).split(","))
         for s in (m.group(1), *clouds):
             if s in seen:
-                raise ConnectorsError("%s: server '%s' is listed twice" % (path, s))
+                raise ConnectorsError(f"{path}: server '{s}' is listed twice")
             seen.add(s)
         res[m.group(1)] = clouds
     _pairs[plugin] = res
@@ -455,17 +455,20 @@ def copilot_reads(plugin: str | None) -> tuple[ReadRows, list[str]]:
     path = plugin + "/sources/copilot-reads.md"
     items = contract.list_(path, "servers") if contract.has_fm(path) else []
     if not items:
-        return {}, ["%s has no 'servers' list, so no Copilot read tool passes unbound" % COPILOT_READS]
+        problem = (f"{COPILOT_READS} has no 'servers' list, "
+                   "so no Copilot read tool passes unbound")
+        return {}, [problem]
     rows: ReadRows = {}
     bad: list[str] = []
     for it in items:
         m = contract.READS_ROW.fullmatch(it)
         if not m:
-            bad.append("%s: servers item '%s' must be 'server=<key> tools=<tool>[,<tool>...]' with an optional "
-                       "' connector=<prefix><hex>-'; its tools don't pass" % (COPILOT_READS, it))
+            bad.append(f"{COPILOT_READS}: servers item '{it}' must be "
+                       "'server=<key> tools=<tool>[,<tool>...]' with an optional "
+                       "' connector=<prefix><hex>-'; its tools don't pass")
         elif m.group(1) in rows:
-            bad.append("%s: server '%s' is listed again in '%s'; that row's tools don't pass"
-                       % (COPILOT_READS, m.group(1), it))
+            bad.append(f"{COPILOT_READS}: server '{m.group(1)}' is listed again in '{it}'; "
+                       "that row's tools don't pass")
         else:
             rows[m.group(1)] = (tuple(m.group(2).split(",")), m.group(3) or "")
     return rows, bad
@@ -523,7 +526,7 @@ def contracts_of(root: str, plugin: str | None, keys: Iterable[str]) -> Iterator
     """(key, instance file, contract) of each instance in keys whose type
     resolves to a contract, one at a time; the others are skipped."""
     for k in keys:
-        f = "%s/%s.md" % (contract.instance_dir(root), k)
+        f = f"{contract.instance_dir(root)}/{k}.md"
         try:
             c = contract.contract(root, contract.field(f, "type"), plugin)
         except contract.ContractError:
@@ -584,10 +587,12 @@ def wiki_binding_error(root: str, plugin: str | None, pairs: Pairs) -> tuple[str
             k1 = next((k for k in loc if k != k2), k2 if k2 in loc else None)
             if k1 is None:
                 continue
-            who = "instance %s names" % k2 if k1 == k2 else "instances %s, %s name" % (k1, k2)
-            return ("%s one connector under both its local name (mcp__%s__…) and its cloud name "
-                    "(mcp__%s__…); bind every instance with the local names: {wiki} sources settings adds "
-                    "the cloud names (the plugin's sources/connectors.md)" % (who, lo, cl), k2)
+            who = f"instance {k2} names" if k1 == k2 else f"instances {k1}, {k2} name"
+            message = (f"{who} one connector under both its local name (mcp__{lo}__…) "
+                       f"and its cloud name (mcp__{cl}__…); bind every instance with the local "
+                       "names: {wiki} sources settings adds the cloud names "
+                       "(the plugin's sources/connectors.md)")
+            return message, k2
     return None
 
 
@@ -614,11 +619,11 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
 
     def ce(m: str) -> None:
         nonlocal bad
-        err("%s: %s" % (f, m))
+        err(f"{f}: {m}")
         bad = True
 
     if not contract.has_fm(f):
-        err("%s: no frontmatter block" % f)
+        err(f"{f}: no frontmatter block")
         return False
     def fld(k: str) -> str:
         return contract.field(f, k)
@@ -628,12 +633,12 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
 
     for k in ("type", "title", "access", "cite_prefix"):
         if not fld(k):
-            ce("missing '%s'" % k)
+            ce(f"missing '{k}'")
     t = fld("type")
     d = f.removesuffix("/SOURCE.md")
     base = d.rsplit("/", 1)[-1]
     if t != base:
-        ce("type '%s' doesn't match its folder '%s'" % (t, base))
+        ce(f"type '{t}' doesn't match its folder '{base}'")
     access = fld("access")
     if access not in ("mcp", "script", "filesystem", "tools", ""):
         ce("access must be mcp, script, filesystem or tools")
@@ -641,7 +646,7 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
     if access == "tools":
         for k in ("bookkeeping_tools", "scripts"):
             if lst(k):
-                ce("access: tools names no tools, so '%s' must be empty" % k)
+                ce(f"access: tools names no tools, so '{k}' must be empty")
         if any(not _CACHE_RULE.fullmatch(r) for r in lst("read_tools")):
             ce("access: tools names no tools, so 'read_tools' may hold only Read/Edit rules on ~/.cache/wiki-sources/")
         ops = lst("operations")
@@ -651,18 +656,19 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
         for o in ops:
             p = contract.operation(o)
             if p is None:
-                ce("operations item '%s' must be '<name> (required|recommended|optional)'" % o)
+                ce(f"operations item '{o}' must be '<name> (required|recommended|optional)'")
             elif p[0] in seen:
-                ce("operation '%s' is listed twice" % p[0])
+                ce(f"operation '{p[0]}' is listed twice")
             else:
                 seen.add(p[0])
         for it in rec:
             q = contract.recommended_item(it)
             if q is None or not cache_allow_ok(q[0]):
-                ce("recommended_tools item '%s' must be '<rule> (<operation>)', the rule "
-                   "Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)" % it)
+                ce(f"recommended_tools item '{it}' must be '<rule> (<operation>)', the rule "
+                   "Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)")
             elif q[1] not in seen:
-                ce("recommended_tools item '%s' serves '%s', which isn't an operation of the contract" % (it, q[1]))
+                ce(f"recommended_tools item '{it}' serves '{q[1]}', "
+                   "which isn't an operation of the contract")
     elif lst("operations"):
         ce("only access: tools lists 'operations'")
     if rec and access != "tools":
@@ -672,7 +678,7 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
         ce("no platforms listed")
     for x in words(plats):
         if x not in ("linux", "windows", "macos"):
-            ce("unknown platform '%s'" % x)
+            ce(f"unknown platform '{x}'")
     mode = fld("mode")
     if mode not in ("ingest", "research", ""):
         ce("mode must be ingest or research")
@@ -684,43 +690,43 @@ def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/a
         ce("agent_only must be yes or no")
     for x in words(lst("main_ops")):
         if not _OP.fullmatch(x):
-            ce("main_ops item '%s' must be a plain operation name" % x)
+            ce(f"main_ops item '{x}' must be a plain operation name")
     limited = [contract.limited_entry(x) for x in contract.limited_items(f)]
     for x in [lt for lt in limited if isinstance(lt, str)]:
         ce(x)
     for x in sorted({q[2] for lt in limited if not isinstance(lt, str) for q in lt[1]} - {""} - set(names(lst("parameters")))):
-        ce("limited_tools names '{%s}', which isn't a parameter of the contract" % x)
+        ce(f"limited_tools names '{{{x}}}', which isn't a parameter of the contract")
     if mode == "research" and not _grep_file(f, re.compile(r"## Research\s*")):
         ce("mode: research needs a '## Research' section")
     if "last_checked" not in names(lst("state")):
         ce("state must include last_checked")
     for s in words(lst("scripts")):
         if not _SCRIPT.fullmatch(s):
-            ce("script name '%s' must be a plain <name>.sh or <name>.py" % s)
+            ce(f"script name '{s}' must be a plain <name>.sh or <name>.py")
             continue
         if not os.path.isfile(d + "/" + s):
-            ce("script '%s' is listed but missing" % s)
+            ce(f"script '{s}' is listed but missing")
     for s in SECTIONS:
         if not _grep_file(f, re.compile("## " + re.escape(s) + r"\s*")):
-            ce("missing section '## %s' (write \"not supported\" under it if it doesn't apply)" % s)
+            ce(f"missing section '## {s}' (write \"not supported\" under it if it doesn't apply)")
     return not bad
 
 
 def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C901, PLR0912  # docs/adr.md, 22
     """src_validate_instance: an instance file and its contract."""
     bad = False
-    f = "%s/%s.md" % (contract.instance_dir(root), k)
+    f = f"{contract.instance_dir(root)}/{k}.md"
 
     def ie(m: str) -> None:
         nonlocal bad
-        err("%s: %s" % (f, m))
+        err(f"{f}: {m}")
         bad = True
 
     if not os.path.isfile(f):
-        err("no instance file %s" % f)
+        err(f"no instance file {f}")
         return False
     if not contract.has_fm(f):
-        err("%s: no frontmatter block" % f)
+        err(f"{f}: no frontmatter block")
         return False
     if not any(contract.NAME_RE.fullmatch(ln) for ln in k.split("\n")):
         ie("key must be kebab-case")
@@ -730,7 +736,7 @@ def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C
         ie("'all' is reserved (/wiki:ingest all) and can't be an instance")
     key = contract.field(f, "key")
     if key != k:
-        ie("key '%s' doesn't match the file name" % key)
+        ie(f"key '{key}' doesn't match the file name")
     t = contract.field(f, "type")
     if not t:
         ie("missing 'type'")
@@ -745,11 +751,11 @@ def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C
     params = contract.list_(c, "parameters")
     for p in words(names([x for x in params if "(required)" in x])):
         if not contract.values(f, p):
-            ie("required parameter '%s' is empty" % p)
+            ie(f"required parameter '{p}' is empty")
     for p in words(names(params)):
         hit = [v for v in contract.values(f, p) if PLACEHOLDER_RE.search(v)]
         if hit:
-            ie("parameter '%s' holds a placeholder ('%s'); put in the real value" % (p, hit[0]))
+            ie(f"parameter '{p}' holds a placeholder ('{hit[0]}'); put in the real value")
     pairs = None
     if contract.field(c, "access") == "tools" and _has_mcp(f):
         try:
@@ -764,9 +770,9 @@ def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C
             ie(got)
     for r in contract.values(f, "roots"):
         if not contract.is_abs(r):
-            ie("root '%s' isn't an absolute path" % r)
+            ie(f"root '{r}' isn't an absolute path")
         if contract.has_dots(r):
-            ie("root '%s' contains '.' or '..'" % r)
+            ie(f"root '{r}' contains '.' or '..'")
     return not bad
 
 
@@ -808,24 +814,26 @@ def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[st
     contract's recommended rules as written (issue #260)."""
     res: list[str] = []
     rec = [p[0] for p in map(contract.recommended_item, contract.list_(c, "recommended_tools")) if p]
-    hint = ("; copy the contract's recommended_tools rule as written, stars included (%s): `{wiki} sources "
-            "settings %s --key %s` narrows it to the wiki and key"
-            % (", ".join(rec), contract.field(f, "type"), contract.field(f, "key"))) if rec else ""
+    rules, type_, key = ", ".join(rec), contract.field(f, "type"), contract.field(f, "key")
+    hint = (f"; copy the contract's recommended_tools rule as written, stars included ({rules}): "
+            f"`{{wiki}} sources settings {type_} --key {key}` narrows it to the wiki and key"
+            ) if rec else ""
     seen: set[str] = set()
     for item in allow:
         if _quoted(item):
-            res.append("reader_allow item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % item)
+            res.append(f"reader_allow item {item} is in quotes; write it without them "
+                       "(the frontmatter isn't YAML: quotes become part of the item)")
         r = unquoted(item)
         if not allow_ok(r):
-            res.append("reader_allow item '%s' must be Edit(~/.cache/wiki-sources/**) or "
-                       "Edit(~/.cache/wiki-sources/*/*/<path>)%s" % (r, hint))
+            res.append(f"reader_allow item '{r}' must be Edit(~/.cache/wiki-sources/**) or "
+                       f"Edit(~/.cache/wiki-sources/*/*/<path>){hint}")
         elif rec and cache_allow_ok(r) and r not in [*rec, "Edit(~/.cache/wiki-sources/**)"]:
-            res.append("reader_allow item '%s' isn't one of the contract's recommended_tools rules%s" % (r, hint))
+            res.append(f"reader_allow item '{r}' isn't one of the contract's "
+                       f"recommended_tools rules{hint}")
         elif r in seen:
-            res.append("reader_allow lists %s twice" % r)
+            res.append(f"reader_allow lists {r} twice")
         elif r in denied:
-            res.append("reader_allow allows %s, which reader_deny denies" % r)
+            res.append(f"reader_allow allows {r}, which reader_deny denies")
         seen.add(r)
     return res
 
@@ -847,43 +855,44 @@ def reader_errors(f: str, c: str, pairs: Pairs | None = None) -> list[str]:  # n
     free: set[str] = set()
     for it in items:
         if _quoted(it):
-            res.append("reader item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % it)
+            res.append(f"reader item {it} is in quotes; write it without them "
+                       "(the frontmatter isn't YAML: quotes become part of the item)")
         p = contract.reader_entry(unquoted(it))
         if isinstance(p, str):
             res.append(p)
             continue
         op, kind, rule, fld, _, _ = p
         if op not in ops:
-            res.append("reader binds '%s', which isn't an operation of the contract (%s)"
-                       % (op, ", ".join(ops)))
+            res.append(f"reader binds '{op}', which isn't an operation of the contract "
+                       f"({', '.join(ops)})")
         elif (op, rule) in bound:
-            res.append("reader binds '%s' to %s twice; alternatives are different tools" % (op, rule))
+            res.append(f"reader binds '{op}' to {rule} twice; alternatives are different tools")
         bound.add((op, rule))
         if kind in (contract.RULE, contract.MCP):
             (limited if fld else free).add(rule)
-    res.extend("reader binds %s both with and without a limit; the limit would have no effect" % t
+    res.extend(f"reader binds {t} both with and without a limit; the limit would have no effect"
                for t in sorted(limited & free, key=contract.bytes_key))
     if items:
-        res.extend("reader doesn't bind '%s', a required operation" % o
+        res.extend(f"reader doesn't bind '{o}', a required operation"
                    for o, lvl in ops.items() if lvl == "required" and o not in {b for b, _ in bound})
     rules = limited | free
     for item in deny:
         if _quoted(item):
-            res.append("reader_deny item %s is in quotes; write it without them (the frontmatter isn't "
-                       "YAML: quotes become part of the item)" % item)
+            res.append(f"reader_deny item {item} is in quotes; write it without them "
+                       "(the frontmatter isn't YAML: quotes become part of the item)")
         r = unquoted(item)
         e = contract.deny_entry(r)
         if isinstance(e, str):
             res.append(e)
         elif e[1] in rules:
-            res.append("reader_deny denies %s, which reader binds" % r)
+            res.append(f"reader_deny denies {r}, which reader binds")
     res.extend(_allow_errors(f, c, allow, set(map(unquoted, deny))))
     if pairs:
-        res.extend("reader and reader_deny name one connector under both its local name (mcp__%s__…) and "
-                   "its cloud name (mcp__%s__…); bind the local names only: {wiki} sources settings adds the "
-                   "cloud names (the plugin's sources/connectors.md)" % lc
-                   for lc in _both_forms(binding_rules(f, unquote=True), pairs))
+        res.extend("reader and reader_deny name one connector under both "
+                   f"its local name (mcp__{lo}__…) and its cloud name (mcp__{cl}__…); "
+                   "bind the local names only: {wiki} sources settings adds the cloud names "
+                   "(the plugin's sources/connectors.md)"
+                   for lo, cl in _both_forms(binding_rules(f, unquote=True), pairs))
     return res
 
 
@@ -922,14 +931,14 @@ def reader_rules(f: str, pairs: Pairs | None = None, free: Container[str] | None
         p = contract.reader_item(it)
         if not p:
             continue
-        res.append("allow\t%s\t%s" % (p[1], p[1]))
+        res.append(f"allow\t{p[1]}\t{p[1]}")
         for cn in cloud_names(p[1], pairs) if pairs else []:
             lst = "allow" if not p[2] or (free is not None and cn in free) else "deny"
             if on or lst == "deny":
-                res.append("%s\t%s\t%s" % (lst, cn, cn))
+                res.append(f"{lst}\t{cn}\t{cn}")
     for r in filter(None, map(contract.deny_rule, contract.list_(f, "reader_deny"))):
-        res.append("deny\t%s\t%s" % (r, r))
-        res.extend("deny\t%s\t%s" % (cn, cn) for cn in (cloud_names(r, pairs) if pairs and on else []))
+        res.append(f"deny\t{r}\t{r}")
+        res.extend(f"deny\t{cn}\t{cn}" for cn in (cloud_names(r, pairs) if pairs and on else []))
     return res
 
 
@@ -950,7 +959,7 @@ def manual_keys(root: str) -> list[str]:
             keys.add(m.group(1))
     idir = contract.instance_dir(root)
     return [k for k in sorted(keys, key=contract.bytes_key)
-            if k != "raw" and not os.path.isfile("%s/%s.md" % (idir, k))]
+            if k != "raw" and not os.path.isfile(f"{idir}/{k}.md")]
 
 
 def type_rules(c: str) -> list[str]:
@@ -976,7 +985,7 @@ def narrow_rules(lines: Iterable[str], w: str, k: str) -> list[str]:
                 r = tool + c + w + "/" + k + "/**)"
             elif rest.startswith(c + "*/*/"):
                 r = tool + c + w + "/" + k + "/" + rest[len(c) + 4:]
-        res.append("%s\t%s\t%s" % (lst, r, orig))
+        res.append(f"{lst}\t{r}\t{orig}")
     return res
 
 
@@ -1164,7 +1173,7 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None, t
         for ln, op in recommended_rules(c, w, k):
             _, r, orig = _fields(ln)
             met = (not missing_rules([ln], have) if have is not None
-                   else '"%s"' % r in text or '"%s"' % orig in text)
+                   else f'"{r}"' in text or f'"{orig}"' in text)
             if not (met or not missing_rules([ln], user or []) or any(covers(a, r) for a in own)):
                 res.append((k, contract.field(f, "type"), orig, op in ops))
     return res
@@ -1172,9 +1181,10 @@ def recommended_missing(root: str, plugin: str | None, have: list[str] | None, t
 
 def recommended_text(k: str, t: str, rule: str) -> str:
     """What wiki-check and check-settings say for a recommended_missing item."""
-    return ("`%s`: without the cache rule a download whose path needs a path file prompts, and an unattended "
-            "run is denied it; rebind with `/wiki:bind-reader %s` (its `reader_allow` item: `%s`), or add the "
-            "settings line `{wiki} sources settings %s --key %s` prints" % (k, k, rule, t, k))
+    return (f"`{k}`: without the cache rule a download whose path needs a path file prompts, and "
+            "an unattended run is denied it; rebind with "
+            f"`/wiki:bind-reader {k}` (its `reader_allow` item: `{rule}`), or add the "
+            f"settings line `{{wiki}} sources settings {t} --key {k}` prints")
 
 
 def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
@@ -1196,9 +1206,9 @@ def settings_check(root: str, plugin: str | None, sf: str) -> tuple[
     missing: list[tuple[str, str]] = []
     for ln in need:
         lst, r, orig = _fields(ln)
-        if not lst or '"%s"' % r in text or '"%s"' % orig in text:
+        if not lst or f'"{r}"' in text or f'"{orig}"' in text:
             continue
-        if ln in reader and "%s\t%s" % (lst, r) in user:
+        if ln in reader and f"{lst}\t{r}" in user:
             continue
         missing.append((lst, r))
     return missing, [], recommended_missing(root, plugin, None, text, user)
@@ -1268,7 +1278,8 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PL
 
     def fail(m: str) -> bool:
         if not st.err:
-            st.err = "%s (line %d)" % (m, s[:max(st.i, 0)].count("\n") + 1)
+            line = s[:max(st.i, 0)].count("\n") + 1
+            st.err = f"{m} (line {line})"
         return False
 
     def ws() -> None:
@@ -1310,7 +1321,7 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PL
         if m:
             st.i += m.end() - m.start()
             return True
-        return fail("unexpected end of file" if c == "" else 'unexpected "%s"' % c)
+        return fail("unexpected end of file" if c == "" else f'unexpected "{c}"')
 
     def obj() -> bool:  # noqa: PLR0911  # docs/adr.md, 22
         st.i += 1
@@ -1327,7 +1338,7 @@ def settings_rules(text: str) -> tuple[list[str], str | None]:  # noqa: C901, PL
             k = st.last
             ws()
             if ch() != ":":
-                return fail('expected : after "%s"' % k)
+                return fail(f'expected : after "{k}"')
             st.i += 1
             if not value(k):
                 return False
@@ -1396,7 +1407,7 @@ def _main(argv: list[str]) -> int:  # noqa: PLR0911  # docs/adr.md, 22
         return 0
     if op == "missing-rules" and len(args) == 2:
         for lst, r in settings_check(native(args[0]), plugin, native(args[1]))[0]:
-            out("%s\t%s" % (lst, r))
+            out(f"{lst}\t{r}")
         return 0
     if op == "settings-rules" and len(args) == 1:
         with open(native(args[0]), "rb") as fh:
