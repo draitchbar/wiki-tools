@@ -63,7 +63,8 @@ FLOOR = "3.11"
 sys.path.insert(0, str(SCRIPTS))
 
 from wikiplugin.guard import contract, guard  # noqa: E402
-from wikiplugin.shared import sourcelib, wiki_settings  # noqa: E402
+from wikiplugin.shared import connectors, sourcelib, wiki_settings  # noqa: E402
+from wikiplugin.sources import validation_main  # noqa: E402
 
 import process_starts  # noqa: E402
 import time_limits  # noqa: E402
@@ -801,7 +802,7 @@ def reset_modules():
     """Module state that would leak between in-process calls."""
     contract._cache.clear()
     sourcelib._shown.clear()
-    sourcelib._pairs.clear()
+    connectors._pairs.clear()
     sourcelib._sink = None
     wiki_settings._cloud.clear()
 
@@ -844,7 +845,7 @@ def call_main(fn, argv, cwd=None, env=None, input=b""):
 # Each command: its module, and the arguments in-process (the plugin as bash
 # spells it, as the .sh shims passed it before; the call form has none).
 def _launcher_args(name, args):
-    if name in ("wiki-check", "sources", "sourcelib", "save"):
+    if name in ("wiki-check", "sources", "validation_main", "save"):
         return ["--plugin", PLUGIN_BASH] + list(args)
     return list(args)
 
@@ -853,10 +854,10 @@ def _launcher_args(name, args):
 def cli(request, run, hook_python, tmp_path_factory):
     """cli(name, *args, cwd=..., env=None, input=b"", launcher=False) -> Result:
     the command `name` (lint, wiki-check, ...) in-process through wiki.main
-    (sourcelib: its own main), in both modes; launcher=True in the call form
+    (validation_main: its own main), in both modes; launcher=True in the call form
     (`<python> -I -S -X utf8 <plugin>/scripts/wiki.py <name> <args>`, the
-    tests' Python; sourcelib, which has no command of its own in wiki.py,
-    in-process always: its CLI is a test seam), in both modes,
+    tests' Python; validation_main, which has no command of its own in
+    wiki.py, in-process always: it is a test seam), in both modes,
     as in a boundary marker's run; launcher="e2e" so only with --e2e (save's
     and sources' chosen cases). wiki-check probes the hooks' Python on PATH
     (check 10): it gets hook_python's PATH unless env sets PATH, so its
@@ -874,15 +875,15 @@ def cli(request, run, hook_python, tmp_path_factory):
             env = dict(env or {}, **hook_python.env())
         if name == "wiki-check" and "COPILOT_HOME" not in (env or {}):
             env = dict(env or {}, COPILOT_HOME=no_copilot)
-        if name != "sourcelib" and (
+        if name != "validation_main" and (
                 launcher is True or (launcher is False and _BOUNDARY_RUN) or (launcher == "e2e" and e2e)):
             argv = [sys.executable, "-I", "-S", "-X", "utf8", SCRIPTS_P + "/wiki.py", name] + list(args)
             r = run(argv, cwd=cwd, env=env, input=input)
             if both and r.out and r.err:
                 r.merged = run(argv, cwd=cwd, env=env, input=input, merged=True).merged
             return r
-        if name == "sourcelib":
-            return call_main(sourcelib.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
+        if name == "validation_main":
+            return call_main(validation_main.main, _launcher_args(name, args), cwd=cwd, env=env, input=input)
         # The command, through wiki.py's dispatcher as the call form runs it.
         import wiki
         return call_main(wiki.main, [name] + _launcher_args(name, args), cwd=cwd, env=env, input=input)

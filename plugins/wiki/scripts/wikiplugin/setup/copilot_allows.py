@@ -53,8 +53,9 @@ from typing import Any, NoReturn
 from wikiplugin.guard import contract
 from wikiplugin.guard.hookjson import lower
 from wikiplugin.save import save
-from wikiplugin.shared import sourcelib, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, wiki_settings
 from wikiplugin.shared.sourcelib import Die, home
+from wikiplugin.sources import permissions, settings_json
 from wikiplugin.sources.install_source import SESSION_VARS, wiki_root
 
 FILE = "permissions-config.json"
@@ -157,7 +158,7 @@ def mcp_items(root: str, plugin: str, denies: list[str] | None = None) -> tuple[
     denies names, [(item, why skipped)]), no repeats, in instance order."""
     res: list[tuple[str, str]] = []
     skips: list[tuple[str, str]] = []
-    insts = sourcelib.tools_instances(root, plugin)
+    insts = connectors.tools_instances(root, plugin)
     # Every instance's reader_deny, as the guard reads them (type resolved or
     # not, one pair of quotes off).
     every = ["%s/%s.md" % (contract.instance_dir(root), k) for k in contract.instances(root)]
@@ -187,7 +188,7 @@ def _settings(path: str) -> list[str]:
     if it isn't valid JSON."""
     if not os.path.isfile(path):
         return []
-    have, e = sourcelib.settings_rules(sourcelib.read_text(path))
+    have, e = settings_json.settings_rules(sourcelib.read_text(path))
     if e is not None:
         raise Die("%s isn't valid JSON (%s); fix it first." % (path, e))
     return have
@@ -203,16 +204,16 @@ def wanted(root: str, plugin: str) -> tuple[list[str], list[dict[str, str]], lis
     have = _settings(root + "/.claude/settings.json")
     allows = _of(have, "allow")
     try:
-        need, reader, _ = sourcelib.needed(root, plugin)
-    except (sourcelib.BindingMixError, sourcelib.ConnectorsError) as e:
+        need, reader, _ = permissions.needed(root, plugin)
+    except (connectors.BindingMixError, connectors.ConnectorsError) as e:
         raise Die(str(e)) from None
-    # As sourcelib.user_rules reads it, but a file that isn't valid is refused:
+    # As permissions.user_rules reads it, but a file that isn't valid is refused:
     # its denies would be lost.
     user = _settings(sourcelib.native(contract.raw_home() + "/.claude/settings.json"))
     denies = [r for f in wiki_settings.SETTINGS for r in _of(_settings(root + "/" + f), "deny")] + _of(user, "deny")
     # A binding's allow met only in the user's settings (check-settings counts it met).
     allows += [r for ln in need if ln in reader and ln.startswith("allow\t") for r in [ln.split("\t")[1]]
-               if r not in allows and sourcelib.missing_rules([ln], have) and not sourcelib.missing_rules([ln], user)]
+               if r not in allows and permissions.missing_rules([ln], have) and not permissions.missing_rules([ln], user)]
     idents: list[str] = []
     skips: list[tuple[str, str]] = []
     for r in allows:

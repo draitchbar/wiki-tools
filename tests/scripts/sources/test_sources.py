@@ -15,7 +15,7 @@ import sys
 import pytest
 from wikiplugin.guard import contract
 from wikiplugin.shared import sourcelib
-from wikiplugin.sources import sources
+from wikiplugin.sources import sources, validation_main
 
 from conftest import (
     IS_WIN,
@@ -405,7 +405,7 @@ def story(tmp_path_factory, cli, request):
     st.found("sources/check-settings-none", "settings.json: missing", srun("check-settings"))
     # Every standard contract validates.
     for c in CONTRACTS:
-        r = call_main(sourcelib.main, ["validate-contract", posix(PLUGIN / "sources" / c / "SOURCE.md")])
+        r = call_main(validation_main.main, ["validate-contract", posix(PLUGIN / "sources" / c / "SOURCE.md")])
         st.check("contract/%s-valid" % c, r.rc == 0 and not r.merged, r)
     # Check needed: the instance file changed since the last ingest.
     st.found("sources/check-uncommitted", "Check needed: the instance file has uncommitted changes since the "

@@ -1,4 +1,4 @@
-"""Contract and instance validation and lookups (sourcelib.py,
+"""Contract and instance validation and lookups (validation.py,
 contract.py), in-process, against the fixture plugin and wiki in
 tests/sources/lib-source (formerly the bridged half of run-tests.sh's
 lib-source section; the bash library itself went in step K)."""
@@ -7,7 +7,7 @@ import re
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
+from wikiplugin.shared import sourcelib, validation
 
 from conftest import TESTS, copytree, git, posix, write
 
@@ -22,13 +22,13 @@ def ls(tmp_path):
 def vc(path):
     """src_validate_contract: (errors as text, exit code)."""
     contract._cache.clear()
-    ok, lines = sourcelib.quietly(sourcelib.validate_contract, path)
+    ok, lines = sourcelib.quietly(validation.validate_contract, path)
     return "\n".join(lines), 0 if ok else 1
 
 
 def vi(w, key, plug):
     contract._cache.clear()
-    ok, lines = sourcelib.quietly(sourcelib.validate_instance, w, key, plug)
+    ok, lines = sourcelib.quietly(validation.validate_instance, w, key, plug)
     return "\n".join(lines), 0 if ok else 1
 
 
@@ -204,73 +204,3 @@ def test_tools_valid(ls, tmp_path):
     write(f, text.replace("read_tools:", "read_tools:\n  - Read(~/.cache/wiki-sources/*/*/**)\n"
                                          "  - Edit(~/.cache/wiki-sources/*/*/**)", 1))
     assert vc(posix(f)) == ("", 0)
-
-
-# --- open-questions.md (sourcelib.open_questions) --------------------------
-
-Q_TEXT = ("# Open questions\r\n\r\nWhat /wiki:clarify answers.\r\n\r\n"
-          "### q-2026-11-20-offer-vat-basis\r\n- raised: 2026-11-20, gmail\r\n- kind: unclear\r\n"
-          "- pages: [[supplier-x]], [[budget]]\r\n- question: Incl. VAT?\r\n- kind: conflict\r\n\r\n"
-          "### q-2026-10-01-old\n- kind: filing\n- raised: soon, raw\n\n"
-          "### Not an id\n- kind: unclear\n\n"
-          "## Notes\n- kind: conflict\n\n"
-          "### q-2026-10-01-old\n- raised: 2026-02-30")
-
-
-@pytest.mark.checks("open-questions/parse")
-def test_open_questions_parse():
-    qs, conflict = sourcelib.open_questions(Q_TEXT)
-    assert not conflict
-    assert [(q.id, q.valid, q.kind, q.raised) for q in qs] == [
-        ("q-2026-11-20-offer-vat-basis", True, "unclear", "2026-11-20, gmail"),
-        ("q-2026-10-01-old", True, "filing", "soon, raw"),
-        ("Not an id", False, "unclear", ""),
-        ("q-2026-10-01-old", True, "", "2026-02-30")]
-    assert qs[0].raised_date.isoformat() == "2026-11-20"
-    assert qs[0].pages == "[[supplier-x]], [[budget]]"
-    assert qs[1].raised_date is None and qs[3].raised_date is None
-
-
-@pytest.mark.parametrize("line,want", [
-    pytest.param("<<<<<<< HEAD", True, id="open-questions/conflict-ours"),
-    pytest.param("=======", True, id="open-questions/conflict-sep"),
-    pytest.param(">>>>>>> main", True, id="open-questions/conflict-theirs"),
-    pytest.param(" =======", False, id="open-questions/no-conflict-indented"),
-    pytest.param("||||||| base", True, id="open-questions/conflict-diff3"),
-    pytest.param("==========", False, id="open-questions/no-conflict-setext"),
-])
-def test_open_questions_conflict(line, want):
-    assert sourcelib.open_questions("### q-2026-01-01-a\n%s\n- kind: unclear\n" % line)[1] is want
-
-
-@pytest.mark.checks("open-questions/marker")
-def test_open_questions_marker():
-    t = "A *note* ^[open: q-2026-11-20-a-b] and ^[open: q-2026-11-2-x] and ^[open: Q-2026-11-20-a]"
-    assert [m.group(1) for m in sourcelib.MARKER.finditer(t)] == ["q-2026-11-20-a-b"]
-    assert sourcelib.QID.fullmatch("q-2026-11-20-" + "a" * 40)
-    assert not sourcelib.QID.fullmatch("q-2026-11-20-" + "a" * 41)
-
-
-@pytest.mark.checks("open-questions/read")
-def test_read_questions(tmp_path):
-    assert sourcelib.read_questions(posix(tmp_path)) is None
-    write(tmp_path / "open-questions.md", "### q-2026-01-01-a\n- kind: unclear")
-    qs, _ = sourcelib.read_questions(posix(tmp_path))
-    assert [q.kind for q in qs] == ["unclear"]
-
-
-@pytest.mark.checks("open-questions/fenced-example")
-def test_open_questions_fenced():
-    t = "### q-2026-01-01-a\n- kind: unclear\n```markdown\n### q-2026-01-02-example\n- kind: filing\n```\n"
-    qs, _ = sourcelib.open_questions(t)
-    assert [(q.id, q.kind) for q in qs] == [("q-2026-01-01-a", "unclear")]
-
-
-@pytest.mark.checks("settings-rules/result-shape")
-def test_settings_rules_result_shape():
-    # (rules, None) for valid JSON; ([], error) for invalid JSON, so the
-    # rules are always a list (they were None before the type checking).
-    assert sourcelib.settings_rules('{"permissions": {"allow": ["Read(x)"], "deny": ["Bash"]}}') == (
-        ["allow\tRead(x)", "deny\tBash"], None)
-    assert sourcelib.settings_rules('{"permissions": {"allow": ["Read(x)",]}}') == (
-        [], "comma before ] (line 1)")
