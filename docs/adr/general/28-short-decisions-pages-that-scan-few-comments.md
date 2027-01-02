@@ -5,4 +5,4 @@
 
 **Consequences.**
 - `tests/test_adr_refs.py` checks the decisions, `tests/test_docs.py` the pages.
-- `tests/test_comments.py` caps them at a fifth of a module and refuses banners and history; older modules' ceilings only shrink. The review blocks a comment that excuses a shortcut.
+- `tests/test_comments.py` caps them at a fifth of a module and refuses banners and history; older modules have ceilings, raised only with a stated reason. The review blocks a comment that excuses a shortcut.
