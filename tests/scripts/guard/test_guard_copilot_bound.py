@@ -5,7 +5,8 @@ An unopened Copilot MCP name <server>-<tool> is refused while a source
 file can't be used, when its server is a known one (a Copilot-supplied
 server of a binding, a denied server, a sources/copilot-reads.md row's)
 and while the wiki isn't bound for Copilot (Sources.copilot_bound: in
-every access: tools instance each operation bound with an MCP tool has an
+every access: tools instance each operation bound with an MCP tool, but
+for one its contract lists as optional, has an
 @copilot item or a plain mcp: item of a server its copilot_names marker
 lists). Any other passes to Copilot's own policy, as an unbound mcp__
 tool goes to Claude's. The cases named in the plan's section 4 are the
@@ -170,6 +171,10 @@ def test_not_bound(reader, marker, tmp_path, guard_run):
     # only in reader_deny don't make an instance MCP-bound.
     pytest.param(["search: Bash(ex-jira search *)"], ["mcp__claude_ai_Atl__write"], "", id="shell-only"),
     pytest.param([], ["mcp:atl/write"], "", id="deny-only"),
+    # An optional operation bound in Claude only (ms-teams' show scope,
+    # which Work IQ lacks) needs no Copilot item.
+    pytest.param(["search: mcp:cp/search @copilot", "count: mcp__claude_ai_Atl__count"], [], "",
+                 id="optional-claude-only"),
 ])
 def test_bound(reader, deny, marker, tmp_path, guard_run):
     """A wiki bound for Copilot: another server's tool passes."""
@@ -210,6 +215,12 @@ def test_two_instances_one_unbound(tmp_path, guard_run):
                  id="newer"),
     pytest.param(["search: mcp:cp/s @copilot", "read issue: 'mcp:atl/r'"], "atl", (True, {"cp"}),
                  id="unparsed-skipped"),
+    # An optional operation (jira's count) Copilot's reader lacks needs no
+    # Copilot item; a recommended or required one does.
+    pytest.param(["search: mcp:cp/s @copilot", "count: mcp__claude_ai_Atl__count"], "", (True, {"cp"}),
+                 id="optional-claude-only"),
+    pytest.param(["search: mcp:cp/s @copilot", "find project: mcp__claude_ai_Atl__listProjects"], "",
+                 (False, {"cp"}), id="recommended-claude-only"),
 ])
 def test_instance_servers(reader, marker, want, tmp_path):
     """guard_copilot.instance_servers, the per-operation rule and the
@@ -222,7 +233,7 @@ def test_instance_servers(reader, marker, want, tmp_path):
         text = text.replace("type: jira\n", "type: jira\ncopilot_names: %s\n" % marker)
     f = tmp_path / "a.md"
     write(f, text)
-    assert guard_copilot.instance_servers(posix(f)) == want
+    assert guard_copilot.instance_servers(posix(f), contract.contract(posix(tmp_path), "jira")) == want
 
 
 def test_deciding_matches_main(bw):
