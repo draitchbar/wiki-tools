@@ -83,7 +83,7 @@ Not measured yet; the first runs record it. The caps are guesses: $3 a wiki sess
 In CI, without a model: `wiki-check` finds nothing on a built wiki but the plugin setting left out on purpose; `save --check` accepts the local remote; the server's log path is the build folder's; `read_page` lists "Cache invoices" as not linked by its component's section.
 
 ## Delivery
-1. **The skill for Claude Code,** the builder, its tests, the docs, and idea A's rule in `docs/dev/agent-pr-flow.md` (run a wording change before and after, pass mark first; exempt is a change not meant to alter what an agent does, a corrected reference, say). Done when ingest, save and `wiki-researcher` have each passed once live, on a signed-in computer.
+1. **The skill for Claude Code,** the builder, its tests, the docs, and idea A's rule in `docs/dev/agent-pr-flow.md` (as the roadmap item states it). Done when ingest, save and `wiki-researcher` have each passed once live, on a signed-in computer.
 2. **Copilot CLI for `wiki-researcher`.** Done when it has passed once live.
 
 Idea A's first use is the next pull request that changes a skill's or agent's wording: its pass mark, the old and the new wording about three times each, on the same model, and the total cap asked first.
