@@ -132,13 +132,15 @@ The agent that follows the pull request answers in one comment, where the owner 
 | Limit | Seconds, from the runs so far | Slowest seen |
 |---|---|---|
 | A phase of any test | 20 | 9.1 |
+| `test_github_prs_record_change` | 50 | 24.9 |
 | `test_codebase` | 50 | 23.3 |
-| `test_github_prs_record_change` | 50 | 23.1 |
-| `test_codebase_fetch` | 30 | 14.2 |
-| `test_call_form`, `test_codebase_grep` | 30 | 13.1 |
-| Other slow modules | 25 | 12 |
-| The whole run, Linux | 140 | 91 |
-| The whole run, Windows | 320 | 214 |
+| `test_codebase_fetch` | 40 | 17.9 |
+| `test_call_form`, `test_codebase_grep`, `test_codebase_cite` | 30 | 13.2 |
+| `test_hooks_e2e` | 30 | 12.9 |
+| `test_sources` | 25 | 12.3 |
+| `test_clone_state` | 25 | 12.0 |
+| The whole run, Linux | 150 | 97 |
+| The whole run, Windows | 325 | 214 |
 
 - Runners vary about twofold. On a slow one the run limit catches a run half as long again, on a fast one only a much slower one. Process starts stay the precise measure.
 - A limit fails the run only in CI; elsewhere it warns. The job's stop goes from 5 to 7 minutes, so that the suite's own message comes first.

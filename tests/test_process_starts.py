@@ -1,15 +1,11 @@
 """The ceilings on process starts (process_starts.py) and conftest.py's count of them."""
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-import sys
-import tempfile
 
 import pytest
 
-from conftest import TESTS, module_files
+from conftest import inner_pytest, module_files
 from process_starts import CEILINGS, LIMIT, far_under, over
 
 
@@ -46,16 +42,9 @@ def test_run_fails_over_the_ceiling(tmp_path):
         "def start():\n    subprocess.run([sys.executable, '-I', '-S', '-c', ''], check=True)\n\n"
         "@pytest.fixture(scope='module')\ndef one():\n    start()\n\n"
         "def test_a(one):\n    start()\n\ndef test_b():\n    start()\n", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
-    env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), str(TESTS)])
 
     def run(limit, *args):
-        # Not pytest's shared temp folder: another run's cleanup there can add a warning to the summary.
-        # pytest empties the folder it is given, and collects nothing under a dot name.
-        basetemp = tempfile.mkdtemp(prefix=".run-", dir=tmp_path)
-        r = subprocess.run([sys.executable, "-X", "utf8", "-m", "pytest", "-p", "conftest", "-p", "low_limit", "-n", "1",
-                            "--basetemp", basetemp, *args, str(tmp_path)], cwd=tmp_path,
-                           env=dict(env, LOW_LIMIT=str(limit)), capture_output=True, text=True, encoding="utf-8")
+        r = inner_pytest(tmp_path, "low_limit", *args, env={"LOW_LIMIT": str(limit)})
         m = re.search(r"FAILED test_few starts (\d+) processes, over its ceiling of %d " % limit, r.stdout)
         assert " passed in " in r.stdout and " failed" not in r.stdout, r.stdout + r.stderr
         assert (r.returncode == 1) == (m is not None), r.stdout

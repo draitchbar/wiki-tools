@@ -46,6 +46,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -65,6 +66,7 @@ from wikiplugin.guard import contract, guard  # noqa: E402
 from wikiplugin.shared import sourcelib, wiki_settings  # noqa: E402
 
 import process_starts  # noqa: E402
+import time_limits  # noqa: E402
 
 
 def posix(p):
@@ -358,6 +360,15 @@ _MODULE_STARTS: dict = {}
 _STARTS = [0, 0]  # so far; at the last report
 _popen_init = subprocess.Popen.__init__
 
+# Each module's slowest phase, (seconds, test, phase), and when the run
+# started: over a limit in time_limits.py is reported, never a failure.
+_MODULE_SLOWEST: dict = {}
+_RUN_START = [0.0]
+
+
+def pytest_sessionstart():
+    _RUN_START[0] = time.monotonic()
+
 
 @functools.wraps(_popen_init)
 def _counted_init(self, *args, **kwargs):
@@ -387,6 +398,8 @@ def pytest_runtest_logreport(report):
     m = report.nodeid.split("::")[0]
     _MODULE_TIME[m] = _MODULE_TIME.get(m, 0.0) + report.duration
     _MODULE_STARTS[m] = _MODULE_STARTS.get(m, 0) + getattr(report, "starts", 0)
+    if report.duration >= _MODULE_SLOWEST.get(m, (0.0,))[0]:
+        _MODULE_SLOWEST[m] = report.duration, report.nodeid.split("::", 1)[-1], report.when
 
 
 def _starts():
@@ -402,14 +415,22 @@ def pytest_terminal_summary(terminalreporter, config):
     if not hasattr(config, "workeroutput"):
         for line in process_starts.over(_starts()):
             terminalreporter.write_line("FAILED %s (tests/process_starts.py)" % line, red=True)
+        slowest = {Path(m).stem: v for m, v in _MODULE_SLOWEST.items()}
+        for line in time_limits.over(slowest) + time_limits.run_over(time.monotonic() - _RUN_START[0], IS_WIN):
+            terminalreporter.write_line("SLOW, only reported: %s (tests/time_limits.py)" % line, yellow=True)
     if _E2E_DROPPED[0] and not hasattr(config, "workeroutput"):
         terminalreporter.write_line("%d e2e_only cases deselected; run with --e2e for the full process "
                                     "matrix" % _E2E_DROPPED[0])
     if config.getoption("durations") is None or not _MODULE_TIME:
         return
-    terminalreporter.write_sep("=", "time and process starts per module (its tests' setup, call and teardown)")
-    for m, t in sorted(_MODULE_TIME.items(), key=lambda x: -x[1])[:15]:
-        terminalreporter.write_line("%8.2fs %5d %s" % (t, _MODULE_STARTS[m], m))
+    terminalreporter.write_sep("=", "time, process starts and slowest phase per module")
+    # The longest modules, and any whose slowest phase is over half the default
+    # limit: those set time_limits.py's numbers.
+    longest = sorted(_MODULE_TIME, key=lambda m: -_MODULE_TIME[m])
+    for i, m in enumerate(longest):
+        slowest_phase = _MODULE_SLOWEST[m][0]
+        if i < 15 or slowest_phase > time_limits.PHASE / 2:
+            terminalreporter.write_line("%8.2fs %5d %7.2fs %s" % (_MODULE_TIME[m], _MODULE_STARTS[m], slowest_phase, m))
     terminalreporter.write_line("%d process starts in all modules" % sum(_MODULE_STARTS.values()))
     # Only where every hook shell runs, so no module starts less than it can.
     for line in process_starts.far_under(_starts()) if IS_WIN and config.getoption("--e2e") else ():
@@ -734,6 +755,19 @@ class Story:
 def story_assert(story, name):
     ok, detail = story.results[name]
     assert ok, detail
+
+
+def inner_pytest(folder, plugin, *args, env=None):
+    """A pytest run of its own over the tests in `folder`, with this conftest,
+    the module `plugin` in `folder` and one xdist worker: the finished process."""
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    inherited["PYTHONPATH"] = os.pathsep.join([str(folder), str(TESTS)])
+    # Not pytest's shared temp folder: another run's cleanup there can add a warning to the summary.
+    # pytest empties the folder it is given, and collects nothing under a dot name.
+    basetemp = tempfile.mkdtemp(prefix=".run-", dir=folder)
+    return subprocess.run([sys.executable, "-X", "utf8", "-m", "pytest", "-p", "conftest", "-p", plugin, "-n", "1",
+                           "--basetemp", basetemp, *args, str(folder)], cwd=folder,
+                          env=dict(inherited, **(env or {})), capture_output=True, text=True, encoding="utf-8")
 
 
 # --- in-process -----------------------------------------------------------
