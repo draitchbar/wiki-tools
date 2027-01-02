@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from wikiplugin.guard.hookjson import lower
-from wikiplugin.shared.pagefacts import facts, missing_fields, text_lines
+from wikiplugin.shared import frontmatter
+from wikiplugin.shared.pagefacts import missing_fields, text_lines
 from wikiplugin.shared.wikitext import _SP, links_of
 
 TYPE_CHECKING = False
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
     from wikiplugin.ontology.check import LintPart
+    from wikiplugin.shared.frontmatter import Fault
     from wikiplugin.shared.questions import Question
 
     Age = Callable[[str], int | None]
@@ -37,7 +39,6 @@ DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 STALE_WORDS = re.compile("pending|awaiting|not yet|currently|latest|expected|upcoming|"
                          "afventer|venter på|endnu ikke", re.IGNORECASE)
 
-_DQ_ESC = re.compile(r'\\(["\\])')  # \" and \\ in a double-quoted YAML string
 _LOG_OLD = re.compile(r"--- (a/|/dev/null)")
 _IDX_CELL = re.compile(r"(?<!\\)\|")
 _IDX_LINK = re.compile(r"\[\[[^\]\n]+\]\]")
@@ -45,7 +46,7 @@ _SKIP_SRC = ("raw/", "raw:", "Local file: raw/", "local file: raw/", "User state
              "http://", "https://")
 
 Rule = Literal[
-    "no-frontmatter", "missing-fields", "broken-link", "log-uncommitted", "log-commit",
+    "no-frontmatter", "unclosed-frontmatter", "missing-fields", "broken-link", "log-uncommitted", "log-commit",
     "orphan", "not-in-index", "index-date", "no-sources", "not-a-date", "future-date", "updated-before-created",
     "stale-words", "stale-status", "long-page", "long-index", "old-question", "marker-not-an-id", "marker-without-question",
     "question-without-marker", "conflict-lines", "bad-question",
@@ -54,7 +55,8 @@ Rule = Literal[
 Problem = Literal["not-an-id", "duplicate-id", "no-kind", "unknown-kind", "no-raised", "raised-not-a-date",
                   "raised-in-future", "links-to-no-page"]
 Severity = Literal["ERROR", "WARN", "INFO"]
-_ERRORS = frozenset({"no-frontmatter", "missing-fields", "broken-link", "log-uncommitted", "log-commit"})
+_ERRORS = frozenset({"no-frontmatter", "unclosed-frontmatter", "missing-fields", "broken-link", "log-uncommitted",
+                     "log-commit"})
 _INFOS = frozenset({"no-status", "unknown-source"})
 
 
@@ -77,9 +79,12 @@ class Page:
     path: str  # below wiki/
     slug: str
     text: str
-    has_frontmatter: bool
-    fields: Mapping[str, str]
-    sources: int  # -1: no sources key
+    fault: Fault  # of its frontmatter
+    fields: Mapping[str, str]  # key -> frontmatter.scalar of it
+    sources: tuple[str, ...]  # the entries
+
+    def field(self, key: str) -> str:
+        return self.fields.get(key, "")
 
 
 @dataclass(frozen=True)
@@ -134,22 +139,19 @@ def byte_order(s: str) -> bytes:
 
 def has_status_field(template: str) -> bool:
     """Whether the template's frontmatter has status_as_of."""
-    first, *rest = text_lines(template.replace("\r", "")) or [""]
-    fields = rest[:rest.index("---")] if "---" in rest else rest
-    return first == "---" and any(ln.startswith("status_as_of:") for ln in fields)
+    return "status_as_of" in frontmatter.raw_props(template)
 
 
 def body_lines(text: str) -> list[str]:
-    """The lines after the second one that starts with ---, but for those
-    that start with it themselves."""
-    n = 0
-    res: list[str] = []
-    for ln in text_lines(text):
-        if ln.startswith("---"):
-            n += 1
-        elif n >= 2:
-            res.append(ln)
-    return res
+    """The lines below the frontmatter, which must be closed."""
+    return text_lines(text)[len(frontmatter.lines_of(text)) + 2:]
+
+
+def page_of(path: str, slug: str, text: str) -> Page:
+    fields = {key: frontmatter.scalar(raw) for key, raw in frontmatter.raw_props(text).items()}
+    sources = frontmatter.props(text).get("sources", [])
+    entries = [sources] if isinstance(sources, str) else sources
+    return Page(path, slug, text, frontmatter.fault_of(text), fields, tuple(e for e in entries if e.strip()))
 
 
 def _cells(ln: str) -> list[str] | None:
@@ -192,7 +194,7 @@ def wiki_of(texts: Mapping[str, str], slugs: Mapping[str, str]) -> Wiki:
     for path, text in texts.items():
         for target in links_of(text):
             linked_from.setdefault(target, set()).add(path)
-    return Wiki(tuple(Page(p, slugs[p], text, *facts(text)) for p, text in texts.items() if p not in NOT_PAGES),
+    return Wiki(tuple(page_of(p, slugs[p], text) for p, text in texts.items() if p not in NOT_PAGES),
                 slugs, {target: frozenset(paths) for target, paths in linked_from.items()}, texts.get(INDEX, ""))
 
 
@@ -201,30 +203,30 @@ def wiki_of(texts: Mapping[str, str], slugs: Mapping[str, str]) -> Wiki:
 def page_findings(page: Page, age: Age, status_types: Collection[str]) -> Iterator[Finding]:
     """What the page's own text shows; status_types: the page types that
     carry status_as_of."""
-    if not page.has_frontmatter:
-        yield Finding("no-frontmatter", page.path)
+    if page.fault:
+        yield Finding("unclosed-frontmatter" if page.fault == "unclosed" else "no-frontmatter", page.path)
         return
-    if missing := missing_fields(page.fields, page.sources):
+    if missing := missing_fields(page.fields):
         yield Finding("missing-fields", page.path, (tuple(missing),))
-    if page.sources == 0:
+    if "sources" in page.fields and not page.sources:
         yield Finding("no-sources", page.path)
     yield from _bad_dates(page, age)
-    if not page.fields["as_of"]:  # with it, a dated analysis: historical by design
+    if not page.field("as_of"):  # with it, a dated analysis: historical by design
         yield from _stale(page, age)
-    page_type = page.fields["type"]
-    if not page.fields["status_as_of"] and page_type and page_type in status_types:
+    page_type = page.field("type")
+    if not page.field("status_as_of") and page_type and page_type in status_types:
         yield Finding("no-status", page.path, (page_type,))
 
 
 def _bad_dates(page: Page, age: Age) -> Iterator[Finding]:
     for field in ("created", "updated", "status_as_of", "as_of"):
-        if value := page.fields[field]:
+        if value := page.field(field):
             days = age(value)
             if days is None:
                 yield Finding("not-a-date", page.path, (field, value))
             elif days < 0:
                 yield Finding("future-date", page.path, (field, value))
-    created, updated = page.fields["created"], page.fields["updated"]
+    created, updated = page.field("created"), page.field("updated")
     if created and updated and byte_order(updated) < byte_order(created):
         yield Finding("updated-before-created", page.path, (updated, created))
 
@@ -236,14 +238,14 @@ def _word_order(word: str) -> tuple[str, str]:
 
 
 def _stale(page: Page, age: Age) -> Iterator[Finding]:
-    status = page.fields["status_as_of"]
-    since_update, since_status = age(page.fields["updated"]) or 0, age(status) or 0
+    status = page.field("status_as_of")
+    since_update, since_status = age(page.field("updated")) or 0, age(status) or 0
     if since_update > STALE_DAYS:
         words = {lower(m.group()) for ln in body_lines(page.text) for m in STALE_WORDS.finditer(ln)}
         if words:
             yield Finding("stale-words", page.path, (since_update, tuple(sorted(words, key=_word_order))))
     if since_status > STALE_DAYS:
-        yield Finding("stale-status", page.path, (page.fields["type"], status, since_status))
+        yield Finding("stale-status", page.path, (page.field("type"), status, since_status))
 
 
 # --- pages together ----------------------------------------------------------
@@ -279,7 +281,7 @@ def index_dates(wiki: Wiki, age: Age) -> Iterator[Finding]:
     pages = {p.slug: p for p in wiki.pages if files[p.slug] == 1}
     for slug, date in index_rows(wiki.index):
         if slug in pages:
-            updated = pages[slug].fields["updated"]
+            updated = pages[slug].field("updated")
             if age(updated) is not None and updated != date:
                 yield Finding("index-date", pages[slug].path, (date, updated))
 
@@ -288,29 +290,20 @@ def long_files(wiki: Wiki) -> Iterator[Finding]:
     """Pages and index.md over their line limit; not log.md, which only grows."""
     for page in wiki.pages:
         lines = len(text_lines(page.text))
-        if lines > PAGE_LINES and not page.fields["as_of"]:  # a dated analysis isn't rewritten
+        if lines > PAGE_LINES and not page.field("as_of"):  # a dated analysis isn't rewritten
             yield Finding("long-page", page.path, (lines,))
     if (lines := len(text_lines(wiki.index))) > INDEX_LINES:
         yield Finding("long-index", INDEX, (lines,))
 
 
-def unknown_sources(cited: Mapping[str, Iterable[str]], prefixes: Iterable[str]) -> Iterator[Finding]:
+def unknown_sources(wiki: Wiki, prefixes: Iterable[str]) -> Iterator[Finding]:
     """The `sources:` entries that start with no prefix (a source type's
-    cite_prefix, a manual key), "raw/" or "raw:", "User statement" or a URL.
-    cited: path -> its entries as written, quotes included."""
+    cite_prefix, a manual key), "raw/" or "raw:", "User statement" or a URL."""
     known = tuple(lower(p) + end for p in prefixes if p for end in (":", " "))
-    for path, entries in cited.items():
-        for entry in entries:
-            source = _unquoted(entry)
+    for page in wiki.pages:
+        for source in page.sources:
             if not source.startswith(_SKIP_SRC) and not lower(source).startswith(known):
-                yield Finding("unknown-source", path, (source,))
-
-
-def _unquoted(entry: str) -> str:
-    """The entry without a quote at either end; \\" and \\\\ unescaped in a
-    double-quoted one."""
-    inner = re.sub(r"[\"']$", "", re.sub(r"^[\"']", "", entry))
-    return _DQ_ESC.sub(r"\1", inner) if len(entry) > 1 and entry[0] == entry[-1] == '"' else inner
+                yield Finding("unknown-source", page.path, (source,))
 
 
 def log_edits(uncommitted: int, history: Iterable[LogEdit]) -> list[Finding]:

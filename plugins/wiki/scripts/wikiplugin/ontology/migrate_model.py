@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from wikiplugin.ontology.ontology import Ontology
-    from wikiplugin.shared.pagelib import KeyLine
+    from wikiplugin.shared.frontmatter import KeyLine
 
 WIKI = "wiki/"
 TEMPLATES = "templates/"

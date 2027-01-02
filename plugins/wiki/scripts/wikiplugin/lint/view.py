@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 # takes the text between them as its format: {1:, }.
 LINES: Mapping[Rule | Problem, str] = MappingProxyType({
     "no-frontmatter": "- `{0}`: no YAML frontmatter",
+    "unclosed-frontmatter": "- `{0}`: its frontmatter has no closing `---` line",
     "missing-fields": "- `{0}`: missing {1: }",
     "broken-link": "- `[[{0}]]` (no such page) linked from `{1:`, `}`",
     "log-uncommitted": "- uncommitted changes remove or rewrite {1} line(s) of existing entries",
@@ -59,7 +60,7 @@ LINES: Mapping[Rule | Problem, str] = MappingProxyType({
 })
 # In the report's order; the rules of one section have one severity.
 SECTIONS: tuple[tuple[str, tuple[Rule, ...]], ...] = (
-    ("missing frontmatter", ("no-frontmatter",)),
+    ("missing frontmatter", ("no-frontmatter", "unclosed-frontmatter")),
     ("missing required fields", ("missing-fields",)),
     ("broken links", ("broken-link",)),
     ("wiki/log.md changed (append-only)", ("log-uncommitted", "log-commit")),

@@ -3,7 +3,7 @@
 Pure: no I/O. The types every wc_* module shares (Config, Commit, Page,
 Snapshot, ToolError), the Source protocol that wc_git's Clone and the tests'
 FakeSource implement, the served set, path confinement, and the reader:
-frontmatter (the subset of `pagelib.props`, copied, because this server
+frontmatter (the subset of `frontmatter.props`, copied, because this server
 never imports the wiki plugin), sections and their slugs, and links.
 
 A slug: the heading NFC-normalised and casefolded; letters, marks and
@@ -210,8 +210,8 @@ def path_item(written: str) -> PathItem:
     return PathItem(written, repository, path.lstrip(" "))
 
 
-# --- frontmatter: pagelib.props's grammar ------------------------------------
-# Copied from plugins/wiki/scripts/wikiplugin/shared/pagelib.py and wikitext.py (_SP, _LINK);
+# --- frontmatter: the plugin's frontmatter.props's grammar ------------------
+# Copied from plugins/wiki/scripts/wikiplugin/shared/frontmatter.py and wikitext.py (_SP, _LINK);
 # tests/test_wiki_context_pages.py runs both readers over one table.
 
 _SP = " \t\n\v\f\r"
@@ -271,7 +271,7 @@ def _closes(ln: str, raw: _Raw) -> bool:
 
 
 def _frontmatter(lines: Sequence[str]) -> _Frontmatter:
-    """pagelib._keys's walk; also the first line that gives nothing."""
+    """frontmatter._keys's walk; also the first line that gives nothing."""
     fm, closed = _fenced(lines)
     keys: list[tuple[str, _Raw]] = []
     unread: list[int] = []
@@ -322,7 +322,7 @@ def _props(fm: _Frontmatter) -> dict[str, PropValue]:
 
 
 def props(text: str) -> dict[str, PropValue]:
-    """The page's frontmatter values, a list for a list; as pagelib.props."""
+    """The page's frontmatter values, a list for a list; as frontmatter.props."""
     return _props(_frontmatter(_split(text)))
 
 

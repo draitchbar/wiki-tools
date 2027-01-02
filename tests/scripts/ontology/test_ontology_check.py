@@ -92,7 +92,7 @@ ABOUT = 'about:\n  - "[[financing]]"'
 
 ONE_PAGE = [
     ("no-frontmatter", LOAN, [("---\ntitle", "title")], (*TYPE, "no YAML frontmatter")),
-    ("byte-order-mark", LOAN, [("---\ntitle", "\ufeff---\ntitle")], (*TYPE, "no YAML frontmatter")),
+    ("byte-order-mark", LOAN, [("---\ntitle", "\ufeff---\ntitle")], None),
     ("missing-title", LOAN, [("title: Choose the loan", "title:")], (*BUILTIN, "missing `title`")),
     ("missing-built-in", LOAN, [("title: Choose the loan\n", ""), ("created: 2026-08-25\nupdated: 2026-08-25\n", ""),
                                 ('sources:\n  - "User statement (2026-08-25)"\n', "")],

@@ -1,5 +1,5 @@
 """wc_pages.py, the wiki-context server's page reader and shared types:
-frontmatter (parity with pagelib.props), sections and slugs, links, the
+frontmatter (parity with the plugin's), sections and slugs, links, the
 served set, path confinement, and the story's FakeSource. Pure functions,
 in-process; real git only in the story's smoke test (fast-import, three
 ls-tree)."""
@@ -8,7 +8,7 @@ import subprocess
 import unicodedata
 
 import pytest
-from wikiplugin.shared import pagelib
+from wikiplugin.shared import frontmatter
 
 from wiki_context_story import (
     FAKE_SHAS,
@@ -42,7 +42,7 @@ def snap(sha=C2):
 def test_props_parity(case, text):
     if case in NOT_SHARED:
         pytest.skip(NOT_SHARED[case])
-    assert wc_pages.props(text) == pagelib.props(text)
+    assert wc_pages.props(text) == frontmatter.props(text)
 
 
 @pytest.mark.checks("wc-pages/parity-table")
