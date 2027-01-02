@@ -254,10 +254,12 @@ def _longest(items: Iterable[PathItem], files: Sequence[str], fold: Callable[[st
 def _tier1(wiki: Wiki, files: Sequence[str], is_here: Callable[[str], bool]) -> list[tuple[Page, str, bool]]:
     """(component, its matching item, case folded?): exact matches, then
     case-folded ones for the files no component matches exactly; in each,
-    the longest item first, then by path. An item in another repository
-    than the session's doesn't count."""
-    components = [(page, [q for q in prefixes(page) if not q.repository or is_here(q.repository)])
-                  for page in wiki.ordered() if kind(page) == COMPONENT]
+    the longest item first, then the page with fewer items (it claims fewer
+    places, so it is more specific), then by path. An item in another
+    repository than the session's doesn't count."""
+    claiming = [(page, [q for q in prefixes(page) if not q.repository or is_here(q.repository)])
+                for page in wiki.ordered() if kind(page) == COMPONENT]
+    components = sorted(claiming, key=lambda c: len(c[1]))  # the sorts by length below keep this order in a tie
     exact = [(page, q, False) for page, items in components if (q := _longest(items, files, str))]
     unmatched = [f for f in files if not any(_under(q.path, f) for _, items in components for q in items)]
     folded = [(page, q, True) for page, items in components
