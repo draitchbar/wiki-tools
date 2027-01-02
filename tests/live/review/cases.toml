@@ -6,7 +6,9 @@
 # replay: `reviewed` is the branch as the refactoring review saw it; the squash
 #   commit holds the fixes already. A proposal is found at any of its `places`;
 #   a case whose proposals were all declined isn't run.
-# clean: the review raised nothing.
+# clean: the review raised nothing. Round 3's set: the newest 20 such pull
+#   requests that touch code, tests or skills, add at most 1300 lines, aren't
+#   about this rubric and weren't used before.
 
 [[seeded]]
 kind = "B1"
@@ -396,81 +398,81 @@ what = "the guard and the check chain the same two contract functions"
 outcome = "declined"
 
 [[clean]]
-pull = 489
-commit = "407b1e310740d57bdbfbab3ea218b2d701202f18"
+pull = 507
+commit = "4535d97727c44de51822646d489dcbbf57afce7a"
 
 [[clean]]
-pull = 488
-commit = "c4a7a26b14787ff446305e8fd920a7ca685bf13a"
+pull = 503
+commit = "dfb2edccabebed8b8e91f59cb8c83547bedcc02e"
 
 [[clean]]
-pull = 487
-commit = "8a4175432918b24bbf59e1adfdde9cf08df7f0e9"
+pull = 493
+commit = "c99113089cb57647fd9854c94dfd0add92828d0b"
 
 [[clean]]
-pull = 484
-commit = "f5fc9c56068fb75843844fe0deb7d46b1412169a"
+pull = 491
+commit = "1c86ce54b543605fce6238bcbaaaa26ddbf8588a"
 
 [[clean]]
-pull = 483
-commit = "f17d29ba69a08a26ac1d1b3c523b3603c27f85fc"
+pull = 474
+commit = "6aabcf4f9d8546788062d920fdf79f5342740010"
 
 [[clean]]
-pull = 453
-commit = "5b0ce0f9ad987a2044bf3c9bc2ddeaba208a931d"
+pull = 469
+commit = "cdc3c5591825c33b48ecbda5abd9ad49044a7063"
 
 [[clean]]
-pull = 450
-commit = "0c41d6ab215ac879b35c88b682846dde60dc49c4"
+pull = 442
+commit = "ea96d9d78988f32b5982f46ff32abefa1485a7f4"
 
 [[clean]]
-pull = 448
-commit = "fe18dc13624ca2da5585a7431033d80f46130799"
+pull = 429
+commit = "b27fc3abd0dc7e570438d53fa6c031e925dbcec6"
 
 [[clean]]
-pull = 444
-commit = "098a6983accc695c0ca61635de675d0386ebe53b"
+pull = 413
+commit = "82a5d504a3e678bd00e541d52ae7e6bfc1590af7"
 
 [[clean]]
-pull = 431
-commit = "f796bc13d97f6776b2eed8d94053c175a109f123"
+pull = 411
+commit = "cba93adfefeaf56f92759ac5dbe35afb30cc7397"
 
 [[clean]]
-pull = 430
-commit = "d417c1201c8132e4f6914acb01ca773ff7b18c55"
+pull = 390
+commit = "fe9fd71a747be2cdf5cdd11ef084b11867eb30f7"
 
 [[clean]]
-pull = 414
-commit = "e7d134de59495985dec838a562de3fbc803720c2"
+pull = 389
+commit = "a73138ac116fa43a1babf3faf88ecdc41d71c729"
 
 [[clean]]
-pull = 412
-commit = "14129f7b8d1677aa39bc7a2e55a87c50a2b6a3b9"
+pull = 383
+commit = "b17425ea8d1ff81c6caa3f70db8d91418075a84b"
 
 [[clean]]
-pull = 402
-commit = "872c59c87f2e30eb27eea1f29b8d9c72a317b7c4"
+pull = 381
+commit = "89154f046e9a96783644958a1902d8174dbe6b06"
 
 [[clean]]
-pull = 384
-commit = "9be38aa617a1c32f6a07075e1207622b8a647aa2"
+pull = 373
+commit = "5e7422c560783de9bcaed335914fccac3a3a7a79"
 
 [[clean]]
-pull = 379
-commit = "d250b6598ba4a446c3a3ea687310301f523fd967"
+pull = 371
+commit = "1f95b305d3d017664e8c83d3513127643004f19f"
 
 [[clean]]
-pull = 369
-commit = "bfd244182230dab07798029d19bec825bf479437"
+pull = 368
+commit = "65170436d5defd93462cec0a0b46fb508a6a1518"
 
 [[clean]]
-pull = 364
-commit = "68fa19893156a0cebb440ca85f052384cc117407"
+pull = 361
+commit = "2e50e13362f9690a3487b8ee8674c4e894ef6514"
 
 [[clean]]
-pull = 363
-commit = "58ed1fbc91f6a96a1058639f76026b4b5249abb6"
+pull = 360
+commit = "db4692137a22b1361141d5ddb996404b19c1742f"
 
 [[clean]]
-pull = 362
-commit = "9b2e2c2543146a3cac63fe3dc62c4ec31e58c72c"
+pull = 357
+commit = "fdbb81b97b24a569e5b432700e06116b950e51fe"
