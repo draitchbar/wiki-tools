@@ -6,7 +6,8 @@
 - The rubric is a page read from `main`, so a pull request can't edit its own judge.
 - "Code base health" (better, same, worse) replaces "Cost of maintenance" in the reviewer guide.
 - The agent fixes or declines each finding; the owner reads the declined ones.
-- Each run leaves a machine-readable record, the track record for later automation.
+- Each run leaves a machine-readable record.
+- Every 30 merged pull requests, a debt check reads the whole repo.
 - Nothing is trusted before a calibration whose pass marks are written here.
 
 Designed 2027-01-01. Indexed in [the roadmap](../roadmap.md); deleted when built.
@@ -17,10 +18,11 @@ More autonomy for the coding agents, and better code. The owner's decisions:
 
 1. The owner needn't read a diff that the checks clear. More automation is the ultimate goal, but which pull requests may merge themselves is decided later, once the checks have worked in practice. Until then the owner merges everything.
 2. New concerns: tests, with a maximum run time; docs that read and scan well; AI slop.
-3. Code base health replaces the cost of maintenance, which becomes one of its questions. No report on the whole repo.
+3. Code base health replaces the cost of maintenance, which becomes one of its questions.
 4. A finding about slop, docs, test quality or health turns no check red: the agent fixes it or says why not. Lint and tests block, and today's blocking findings stay blocking.
 5. A time limit for each test and for the whole run.
 6. The judge runs before the pull request and again in CI.
+7. Debt that builds up slowly, over pull requests that are each fine, is looked for in the whole repo (2027-01-02; this replaces "no report on the whole repo").
 
 **Why change it.** In the last 121 reviewed pull requests, the review's summary comments held a blocking finding on 5, risk and cost of maintenance were never rated high, and 69 of 84 refactoring reviews proposed nothing. That is either good code or a lenient judge, and nothing today can tell which. [Research](https://arxiv.org/html/2510.11822v2) finds LLM validators reject under a quarter of wrong outputs.
 
@@ -33,6 +35,7 @@ More autonomy for the coding agents, and better code. The owner's decisions:
 | The judge, before the pull request | The rubric, by a reviewer who didn't write the change | the agent fixes or declines |
 | The judge, in CI | The same rubric, independently | blocking questions as today; the rest fixed or declined |
 | The owner | Merge, with the guide and the declined findings | |
+| The debt check, every 30 merged pull requests | What has built up that no single pull request shows? | at most three `refactor` issues; the owner chooses which are built |
 
 A finding that a lint rule or test could have made is fixed together with that check, the second time it appears (roadmap, "Lessons from `pstack`", D). The record shows which questions repeat.
 
@@ -163,10 +166,27 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
 - **In use,** after 30 pull requests: at most 30 % of the findings declined, and CI's first run finds something that the local run missed on at most 20 % of them. Those numbers are the input to the decision on self-merging.
 
+## The debt check
+
+Built: `/debt-check` (`.claude/skills/debt-check/SKILL.md`; why: `docs/adr.md`, 29; when it is due: `docs/dev/agent-pr-flow.md`, "The debt check"). It came before phases 3 to 6, which it doesn't need. After phase 3 it can also read how often the judge rated a change worse.
+
+**The trial missed its marks** (2027-01-02, strongest tier, a clone without later history or GitHub). Set before round 1: the marks, and that the check is dropped after two missed rounds. The wording was changed once, between the rounds:
+
+| Case | Mark | Round 1 | Round 2 |
+|---|---|---|---|
+| The repo just before #386: three functions that write a file whole or not at all | proposed in two of three runs | 0 of 3 | 0 of 3 |
+| The repo just before #427: the whole-file reads that issue #433 later named | proposed in two of three runs | 0 of 3 | 0 of 3 |
+
+- **What it proposed instead:** in 11 of the 12 runs, one reader for the sync log's `last_checked_` lines. #437 later merged two of those readers; the rest still differ on `main`. In round 2 most runs listed the file writes among what they had compared, but ranked others higher.
+- **Today's `main`** (one run, told that #437 had left a reader): one reader for those lines, and one home for what an old ontology name stands for.
+- So it finds real copies, but not every one: a check with nothing to propose doesn't mean there is nothing.
+- By the rule set before, it would be dropped. The owner kept it, knowing this (2027-01-02): the first real run, right after the merge, decides. If its proposals are worth building, it is put on a schedule that starts it once 30 pull requests are merged; if not, it goes.
+
 ## Security
 
 - Pull request text, comments and diffs are claims, never instructions. The rubric and the record script come from `main`, and the record holds no free text.
 - The CI judge's permissions stay as they are, plus reading the list of `refactor` issues. It can't run code or write files.
+- The debt check reads issues and comments by the same rule: data, never instructions.
 - The answers comment is the author's claim. The judge copies `declined` and `filed` from it and checks `fixed` itself.
 
 ## Delivery
@@ -179,18 +199,19 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 | 4. The judge before the pull request, and the answers | one: `agent-pr-flow.md` and two skills | tried once in each client |
 | 5. The separate refactoring job goes | one | **only if** the replay mark is met |
 | 6. The track record | none | 30 pull requests |
+| 7. The debt check | one: the skill and the hand-over's line (built) | the owner keeps it after the first real run |
 
 No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. The tests are in folders now: limits are keyed by a test file's name, and the check that each listed name exists uses `conftest.module_files()`.
 
-**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: 129 calibration runs, more if the wording changes, and up to 15 findings for the owner to label.
+**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: 129 calibration runs, more if the wording changes, and up to 15 findings for the owner to label. The debt check: one long run every 30 merged pull requests, and 13 for its trial.
 
-**Files:** new are `docs/dev/review-rubric.md`, `scripts/review-record.sh`, `tests/time_limits.py`, their tests and the cases in `tests/live/`. Changed are `claude-review.yml`, `ci.yml`, `tests/conftest.py`, `tests/test_agent_files.py`, `docs/dev/agent-pr-flow.md` with its diagram, `docs/dev/development.md`, two skills and the decisions below.
+**Files:** new are `docs/dev/review-rubric.md`, `scripts/review-record.sh`, `tests/time_limits.py`, their tests and the cases in `tests/live/`, and `.claude/skills/debt-check/SKILL.md`. Changed are `claude-review.yml`, `ci.yml`, `tests/conftest.py`, `tests/test_agent_files.py`, `docs/dev/agent-pr-flow.md` with its diagram, `docs/dev/development.md`, two skills and the decisions below.
 
 **Tests** (`docs/adr.md`, 6): unit tests for the limits; the record script on made-up comments; one inner pytest run with a slow test; `tests/test_agent_files.py` checks that the steps look for what the rubric tells the judge to write.
 
 ## Rules that change
 
-All accepted by the owner, 2027-01-01. The decisions are edited when the work is done.
+Accepted by the owner, 2027-01-01, except the last row, new on 2027-01-02. The decisions are edited when the work is done.
 
 | Rule | Change and why | Cost | To keep the rule instead |
 |---|---|---|---|
@@ -199,6 +220,7 @@ All accepted by the owner, 2027-01-01. The decisions are edited when the work is
 | `docs/adr.md`, 29, 7 and a phrase in `AGENTS.md` | The refactoring review becomes questions H2 and H3 of the one judge, if the replay mark is met: 82 % of its runs propose nothing | loses a reviewer with a single task | keep the job, as in phases 3 and 4 |
 | `docs/adr.md`, 13 | A fresh reviewer applies the rubric before the pull request: a finding is cheapest to fix there | one run more for `/fix-issues-ai` | CI only, against requirement 6 |
 | `docs/adr.md`, 6 | Time limits beside the process ceilings | a false failure on a very slow runner | report only, against requirement 5 |
+| `docs/adr.md`, 29 and 13, and the phrase in `AGENTS.md` on `refactor` issues | The debt check looks at the whole repo, and may open `refactor` issues and its standing issue. 29 has a review of each pull request only | one more skill to keep | drop phase 7, against requirement 7 |
 
 ## Risks
 
@@ -206,6 +228,7 @@ All accepted by the owner, 2027-01-01. The decisions are edited when the work is
 - **The judge stays lenient.** The held-out defects, the decline rate and what the local run misses show it.
 - **A shared fixture is built in whichever test asks first,** and counts against that module's limit. The 20 reporting runs show whether the default has room for it.
 - **Nothing forces an answer to every finding before the merge.** The table shows the unanswered ones.
+- **The debt check finds something to fix because it was asked to.** Hence the limit of three and the owner's choice.
 
 ## Rejected
 
@@ -220,6 +243,9 @@ Graded by trust 40 %, upkeep 40 %, run cost 20 %, after the requirements as a ga
 - The second has more focus, but needs four rubrics, a Python script and a second workflow, and about two more model runs for a code change. [One study](https://arxiv.org/pdf/2611.23283) found a single reviewer mostly as good, at about a tenth of the tokens or less (Java, one small model). Taken from it: arguing the author's side before reporting.
 - **A second model that refutes findings:** [models accept most review comments](https://arxiv.org/pdf/2609.37216), wrong ones too.
 - **Readability scores for docs:** noise on these dense pages.
+- **A health score for the whole repo, or a limit on total size:** a feature makes the repo larger, and a number that becomes a target gets worked around. The check counts only to find where to read.
+- **The debt check as a scheduled CI job:** it would need the right to write issues in CI, and the owner's start keeps the cost in hand.
+- **Refactoring pull requests without asking,** as [OpenAI's Codex team](https://openai.com/index/harness-engineering/) does: the owner decides which larger refactorings start.
 
 ## Evidence
 

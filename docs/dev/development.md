@@ -195,6 +195,7 @@ The repo is developed with Claude Code and with GitHub Copilot CLI, and every ch
 | `/fix-issues-ai` | issues | a pull request for each |
 | `/implement-feature-ai` | a goal | one pull request |
 | `/design-feature-ai` | a goal | a design pull request, for approval |
+| `/debt-check` | nothing | at most three `refactor` issues, from reading the whole repo |
 | `/new-source-type` | a type | a new or promoted standard source type |
 
 The first three share [agent-pr-flow.md](agent-pr-flow.md) (`docs/adr.md`, 13).
