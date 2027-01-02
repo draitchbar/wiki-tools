@@ -168,44 +168,19 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 
 ## The debt check
 
-**Why the judge isn't enough.** It sees one change, and "debt the change only stands next to" is not a finding. The size and complexity limits do hold: from 8 December to 2 January the plugins' and scripts' Python more than doubled (11,600 to 27,300 lines), while the exceptions to those limits fell. What they can't see is the same rule written again somewhere else:
-- Copies of whole-file writing and reading came up in three pull requests, each time other ones (#378, #387, #433). The refactoring review of the third proposed nothing; the owner found it.
-- #437 merged two readers of the sync log's `last_checked_` lines and left a third, in `wiki_check_model.py`, as "outside this change". No issue was filed. It reads an unfinished last line differently to this day.
+Built: `/debt-check` (`.claude/skills/debt-check/SKILL.md`; why: `docs/adr.md`, 29; when it is due: `docs/dev/agent-pr-flow.md`, "The debt check"). It came before phases 3 to 6, which it doesn't need. After phase 3 it can also read how often the judge rated a change worse.
 
-In [a benchmark of coding agents](https://arxiv.org/html/2603.24755v1) the structure got worse in 80 % of the runs; a stricter prompt improved the start, not the decline.
+**The trial missed its marks** (2027-01-02, strongest tier, a clone without later history or GitHub). Set before round 1: the marks, and that the check is dropped after two missed rounds. The wording was changed once, between the rounds:
 
-**What the refactoring review taught.** It made 18 proposals on 15 pull requests: 11 fixed, 3 filed, 4 declined; 14 of the 18 were about copies.
+| Case | Mark | Round 1 | Round 2 |
+|---|---|---|---|
+| The repo just before #386: three functions that write a file whole or not at all | proposed in two of three runs | 0 of 3 | 0 of 3 |
+| The repo just before #427: the whole-file reads that issue #433 later named | proposed in two of three runs | 0 of 3 | 0 of 3 |
 
-| From the review | In the debt check |
-|---|---|
-| One task, in a fresh context | kept |
-| At most three proposals, ranked by the maintenance they save; none is a good answer | kept |
-| A proposal names two places it has read, says what gets cheaper to change, is worth a diff of its own, and is left out when unsure | kept |
-| A copy counts only when one rule must change in every copy, and the proposal names that rule | kept |
-| Not its task: what lint or the tests check, bugs, style in the guard's modules | kept |
-| It starts from the diff | dropped: it starts from the whole repo |
-| What an answer leaves "outside this change" is forgotten | read |
-| Declined: a shared function that costs more than the copy, a name that other people's code would depend on, a pointer to a file the reader hasn't loaded | reasons not to propose |
-
-**How it runs:** a repo skill, `/debt-check`, that the owner starts. A fresh subagent on the strongest tier reads; nothing is changed in the code. In Copilot CLI it runs on what Copilot picks (`docs/dev/agent-pr-flow.md`, "Models").
-1. **The map:** the name and first docstring line of every function and class in `plugins/` and `scripts/`, and the headings of the skills and contracts. Copies sit in files that are seldom read together, so the search starts here.
-2. **Where it grows:** the files changed most since the last check; modules near the size limit; the exception lists (`noqa` by rule, `CEILINGS`, the lists in `tests/test_structure.py`), which each pull request may lengthen for a good reason.
-3. **What was left:** in the answers since the last check, what was declined or left outside a change; after phase 3 also how often the judge rated worse and better.
-4. **Reading** the candidates in full, with their callers.
-5. **The result:** at most three `refactor` issues, after a search of the open and closed ones, and which open ones no longer hold. An issue may ask for a lint rule or test instead, when the same kind of debt came back.
-6. **The report:** a comment on one standing issue, "Debt check", with the commit it read, the issues, and what it looked at and left. The next check counts from that commit; the first one reads everything.
-
-**When:** every 30 merged pull requests, about four days at today's pace. The hand-over of `/implement-feature-ai` and `/fix-issues-ai` says when it is due. The owner chooses which issues are built, with `/fix-issues-ai`.
-
-**Trial,** before the hand-over mentions it; the marks are fixed now:
-
-| Case | Mark |
-|---|---|
-| The repo just before #386 was merged, without access to the issues: the three functions that write a file whole or not at all (in `copilot_allows.py`, `save_merge.py` and `file_snapshot.py`) | named in two of three runs |
-| The repo just before #427 was merged, likewise: the whole-file reads that #433 later named. The wording isn't tuned on this one | named in two of three runs |
-| Today's `main` | the owner would build at least two of three proposals, or agrees that there is nothing |
-
-A missed mark changes the wording; after two such rounds the check is dropped.
+- **What it proposed instead:** in 11 of the 12 runs, one reader for the sync log's `last_checked_` lines. #437 later merged two of those readers; the rest still differ on `main`. In round 2 most runs listed the file writes among what they had compared, but ranked others higher.
+- **Today's `main`** (one run, told that #437 had left a reader): one reader for those lines, and one home for what an old ontology name stands for.
+- So it finds real copies, but not every one: a check with nothing to propose doesn't mean there is nothing.
+- By the rule set before, it would be dropped. The owner kept it, knowing this (2027-01-02): the first real run, right after the merge, decides. If its proposals are worth building, it is put on a schedule that starts it once 30 pull requests are merged; if not, it goes.
 
 ## Security
 
@@ -224,11 +199,11 @@ A missed mark changes the wording; after two such rounds the check is dropped.
 | 4. The judge before the pull request, and the answers | one: `agent-pr-flow.md` and two skills | tried once in each client |
 | 5. The separate refactoring job goes | one | **only if** the replay mark is met |
 | 6. The track record | none | 30 pull requests |
-| 7. The debt check | one: the skill and the hand-over's line | the trial's marks are met. It needs no other phase, so it can come first |
+| 7. The debt check | one: the skill and the hand-over's line (built) | the owner keeps it after the first real run |
 
 No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. The tests are in folders now: limits are keyed by a test file's name, and the check that each listed name exists uses `conftest.module_files()`.
 
-**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: 129 calibration runs, more if the wording changes, and up to 15 findings for the owner to label. The debt check: one long run every 30 merged pull requests, and seven for its trial.
+**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: 129 calibration runs, more if the wording changes, and up to 15 findings for the owner to label. The debt check: one long run every 30 merged pull requests, and 13 for its trial.
 
 **Files:** new are `docs/dev/review-rubric.md`, `scripts/review-record.sh`, `tests/time_limits.py`, their tests and the cases in `tests/live/`, and `.claude/skills/debt-check/SKILL.md`. Changed are `claude-review.yml`, `ci.yml`, `tests/conftest.py`, `tests/test_agent_files.py`, `docs/dev/agent-pr-flow.md` with its diagram, `docs/dev/development.md`, two skills and the decisions below.
 
@@ -253,7 +228,7 @@ Accepted by the owner, 2027-01-01, except the last row, new on 2027-01-02. The d
 - **The judge stays lenient.** The held-out defects, the decline rate and what the local run misses show it.
 - **A shared fixture is built in whichever test asks first,** and counts against that module's limit. The 20 reporting runs show whether the default has room for it.
 - **Nothing forces an answer to every finding before the merge.** The table shows the unanswered ones.
-- **The debt check finds something to fix because it was asked to.** Hence the limit of three, the owner's choice and the trial.
+- **The debt check finds something to fix because it was asked to.** Hence the limit of three and the owner's choice.
 
 ## Rejected
 

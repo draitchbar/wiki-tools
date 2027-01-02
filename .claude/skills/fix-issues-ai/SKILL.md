@@ -98,6 +98,7 @@ As in `docs/dev/agent-pr-flow.md`, "Following a pull request", each through the 
 When every pull request is ready, or blocked and reported, stop following and tell the user:
 - a table: issue, outcome (the pull request, closed as won't fix, or on the roadmap and still open), the model that fixed it (checked against the tier map), state;
 - per pull request, what to look at before merging: open choices you decided, steps beyond the issue's text, behaviour that changes, wording you are unsure of;
-- what wasn't checked (a tool missing locally, the push hook run without a personal denylist).
+- what wasn't checked (a tool missing locally, the push hook run without a personal denylist);
+- whether the debt check is due (`docs/dev/agent-pr-flow.md`, "The debt check").
 
 Merging is the user's. Don't merge, approve, or delete branches.
