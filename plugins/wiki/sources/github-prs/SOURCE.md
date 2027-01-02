@@ -265,8 +265,8 @@ Inline, `(GitHub PR <key> #<n>, <path>)`, e.g. `(GitHub PR widgets #412, core/up
 - **Finish the backfill in one go:** until the cursor is set, each newly merged PR pushes out the oldest. Once the cursor is set, raising `backfill` or changing `base` brings in nothing older.
 - **A renamed default branch:** GitHub keeps the old name on the PRs merged before, so they count only with `base` set to that name.
 - **Read once:** comments added after the ingest are missed.
-- **Line comments only** can show a fix. A review summary or general comment has no commented line, so only its agreements and refusals count.
-- **A fix made only in another file** shows as `none near`, and a file renamed, deleted, binary or very large as `not compared`: such a point is dropped.
+- **Line comments only** can show a fix. In a review summary or general comment, settled decisions, agreements and refusals count.
+- **A fix made only in another file** shows as `none near`, and a file renamed, deleted, binary or very large as `not compared`: no fix shown, but a settled decision counts.
 - **Agents write from people's accounts** too, and GitHub doesn't show it: such a comment counts as that person's.
 - **A follow-up done outside the ingested PRs** stays on the page. Its line says it was open at a dated merge, which stays true.
 - **Old decisions:** lint warns about a `status_as_of` older than 90 days, so decisions from a backfill are reported at once. The date is right; leave it.
