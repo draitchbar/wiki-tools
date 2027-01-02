@@ -4,7 +4,7 @@
 the environment and the other modules' answers. The rules and their wording
 are wiki_check_model.py's, the report's form wiki_check_view.py's.
 
-  wiki_check.py --plugin DIR
+  wiki.py wiki-check [--plugin DIR]
 
 --plugin names the plugin folder (the tests'; the call form never passes
 it, so it is wiki.py's own): messages use that spelling, files are opened through its native form. Run
