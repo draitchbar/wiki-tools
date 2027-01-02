@@ -213,6 +213,7 @@ def test_calls():
     check("search-nothing-new", "List new", "if nothing is new, only the citation"),
     check("partly-there", "List new", "say in the line what the guidelines lack"),
     check("own-names", "Pages", "under another name keeps its own"),
+    check("own-names-recorded", "Pages", "`ontology.md` must name it as the replacement"),
     check("repository-rules", "List new", "The wiki keeps it only while it is missing there"),
     check("repository-rules-wins", "List new", "They conflict: the repository wins"),
     check("repository-rules-not-compared", "List new", "write the rules, remove none"),

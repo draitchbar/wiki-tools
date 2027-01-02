@@ -216,7 +216,7 @@ Never one page per PR. What a PR teaches goes on the pages of the parts of the c
 - **`component` pages** carry `paths`, a list of repository folders or files, and the sections `## Decisions`, `## Conventions` and `## Pitfalls`, with exactly those headings: other tools look them up. `## Decisions` links the component's decision pages.
 - **`decision` pages** carry `explains` (the component), `status` (`current`, `rejected` or `superseded`), `status_as_of` (the merge date; a later PR that confirms the decision moves it to its own) and, when a PR reverses an earlier decision, `supersedes` (that page, whose own `status` becomes `superseded` with the same date).
 
-A data model that has one of these under another name keeps its own (`paths` here means that field). If it lacks one, propose it in the first ingest's data-model review, before any page is written. Don't start a type of your own for conventions or pitfalls.
+A data model that has one of these under another name keeps its own (`paths` here means that field). `ontology.md` must name it as the replacement (`deprecated`), or other tools find nothing. If it lacks one, propose it in the first ingest's data-model review, before any page is written. No separate type for conventions or pitfalls.
 
 **Which component.** Take the finding's path (a thread's file; without one, the PR's files) and the component whose `paths` has the longest item that is that file or a folder above it. The page `Rules to add to <owner>/<name>` is never a finding's component. None matches: propose a component with its `paths` to the user; unattended, use the closest existing page and raise a `filing` question. In a wiki without component pages, settle a first set with the user from the first batch's files.
 
