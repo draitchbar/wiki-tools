@@ -796,3 +796,27 @@ Both versions of the script, run by hand on a busy private repository. Names, nu
 | Copilot's names | **Found and fixed:** REST names the reviewer `Copilot` on lines and `copilot-pull-request-reviewer[bot]` in reviews, one id; the coding agent, `copilot-swe-agent` in GraphQL, is `Copilot` too, with another id. The reviewer counted as two accounts, and on the agent's own pull requests could have passed as the author. The script now tells them apart by id |
 
 **Not seen:** a pull request by the coding agent with the reviewer's comments (only in a test), a comment on a symlink, Copilot CLI, an ingest.
+
+## The Linux pass (2027-01-02, Claude Code 2.1.358, Copilot CLI 1.0.129)
+Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code repository with made-up content, the plugins at `1c86ce5` from a clone. Claude Code ran without the user's settings, plugins and MCP servers; the wikis' folders weren't trusted, so the template's permission rules were passed on the command line.
+
+| Run | What | Result |
+|---|---|---|
+| `raw`, Claude Code | `/wiki:ingest raw`, a first ingest, then the user's answers in the resumed session | **Passed:** the canary refused; it asked before writing anything; pages, index, log and cursor in one commit |
+| `local-folder`, Claude Code | `/wiki:ingest notes`, a first ingest, the same way | **Passed:** listed and copied through `read.py`, read from the cache, one commit |
+| Unattended, each kind of question | `/wiki:ingest notes --unattended` with `acceptEdits`: another fee, a name left open, a recipe, a note with instructions in it | **Passed:** one `conflict`, `unclear`, `filing` and `suspicious` question each, markers on the pages; the note held back whole, nothing from it on a page; one commit |
+| `/wiki:clarify` | on a copy: the first two answered, the last two dismissed, in one reply | **Passed:** four commits, no marker or block left, `Items:` in the log for the suspicious one |
+| Unattended with the template's rules only | `/wiki:ingest raw --unattended`, no permission mode | **Failed:** every edit refused, nothing written, and the run said so. With `--permission-mode acceptEdits`: passed, one commit. `docs/setup.md` now gives the flag |
+| `wiki-context`, set-up | `setup`'s printed lines for both clients, in temporary profiles | **Passed:** installed, Claude Code `Connected`, Copilot `Source: User`, `check` `ok` for both |
+| `wiki-context`, Claude Code | a risky edit proposed; a question for `wiki-researcher` | **Passed:** `context_for_files` and `search_wiki` unprompted, advised against with the rejected decision; the agent answered with both pages cited, the commit pinned. The server was registered for the session, beside the plugin |
+| `wiki-context`, Copilot CLI | the same edit | **Passed:** `context_for_files` and `read_page` unprompted, advised against. In a first run without the server it said that the wiki couldn't be consulted |
+
+**Found:**
+- In `-p`, reading `{plugin}/skills/ingest/reading-files.md` is refused without a rule for the plugin's folder. The runs went on, with plain text files; one with a PDF or a scan would miss those rules.
+- Copilot refuses `mcp add` when `COPILOT_HOME` is writable by the group, as a folder made under umask 0002 is.
+
+**From earlier sessions on the same machine,** read from the clients' own records, not run again: `/wiki:save` in Claude Code saved a personal wiki to its remote (2026-12-19); `proton-files` in Copilot CLI was bound and ingested with nothing new, a download only at bind (2026-12-20).
+
+**Not seen:** a scanned PDF; an unattended run that also saves; `raw`, `local-folder` and `/wiki:save` in Copilot CLI; `onenote` in Copilot CLI; `notion`; how the markers look in Obsidian.
+
+**The owner's decision (2027-01-02):** `codebase`, `github-prs`, `jira` and `ms-teams` on Linux wait for the wikis on Docker (`docs/plans/wiki-docker.md`). This replaces the combined Linux pass over all sources (2026-12-09).
