@@ -70,7 +70,7 @@ A merge from `main` alone needs no new findings.
 
 **H4, a check loosened without a reason,** in the code or the description:
 - a name added to an exemption list in `ruff.toml`;
-- a raised ceiling (`tests/test_code_size.py`, `tests/test_adr_refs.py`, `tests/test_comments.py`, `tests/process_starts.py`);
+- a raised ceiling (`tests/test_code_size.py`, `tests/test_adr_refs.py`, `tests/test_comments.py`, `tests/process_starts.py`) or time limit (`tests/time_limits.py`);
 - a new `ALLOWED` entry (`tests/test_structure.py`);
 - a guard weakened without the commit message saying so.
 
