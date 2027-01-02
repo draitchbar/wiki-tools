@@ -1316,11 +1316,10 @@ def test_settings_parity(text, tmp_path):
     settings_json.settings_rules gives, and fails (the wiki broken) where it
     fails: a BOM, NaN, an empty file, a syntax error. Known divergences,
     not cases here: settings_json reads invalid UTF-8 (surrogateescape), takes
-    a "deny" array at any depth, skips a non-string item, keeps \\u escapes
-    as written and the lines of every duplicate key; the guard breaks on
-    invalid UTF-8, a non-string item or a lone surrogate, reads only
-    permissions.deny, decodes \\u escapes and keeps a duplicate key's last
-    value."""
+    a "deny" array at any depth, skips a non-string item, keeps a lone
+    surrogate's escape as written and the lines of every duplicate key; the
+    guard breaks on invalid UTF-8, a non-string item or a lone surrogate,
+    reads only permissions.deny and keeps a duplicate key's last value."""
     from wikiplugin.sources import settings_json
     write(tmp_path / ".claude/settings.json", text)
     s = _sources()

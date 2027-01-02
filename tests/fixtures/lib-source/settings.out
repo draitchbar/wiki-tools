@@ -6,7 +6,7 @@ ERROR	unexpected end of file (line 1)
 == src_settings_rules @TMP@/edge-json/2.json
 rc=1
 -- out
-ERROR	expected a quoted key (line 2)
+ERROR	expected a quoted key (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/3.json
 rc=1
@@ -29,14 +29,15 @@ rc=0
 allow	a"b
 allow	c\d
 allow	e/f
-allow	g\nh
+allow	g
+h
 deny	x
 ask	y
 -- err
 == src_settings_rules @TMP@/edge-json/7.json
 rc=1
 -- out
-ERROR	line break inside a string (line 2)
+ERROR	line break inside a string (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/8.json
 rc=1
@@ -65,12 +66,12 @@ ERROR	expected a quoted key (line 1)
 == src_settings_rules @TMP@/edge-json/13.json
 rc=1
 -- out
-ERROR	unexpected end of file (line 2)
+ERROR	unexpected end of file (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/14.json
 rc=1
 -- out
-ERROR	line break inside a string (line 2)
+ERROR	unterminated string (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/15.json
 rc=0
@@ -106,7 +107,7 @@ allow	x
 == src_settings_rules @TMP@/edge-json/22.json
 rc=1
 -- out
-ERROR	unterminated string (line 2)
+ERROR	unterminated string (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/23.json
 rc=1
@@ -121,7 +122,7 @@ ERROR	expected , or } (a missing comma?) (line 1)
 == src_settings_rules @TMP@/edge-json/25.json
 rc=1
 -- out
-ERROR	unexpected end of file (line 2)
+ERROR	unexpected end of file (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/26.json
 rc=1
@@ -134,8 +135,9 @@ rc=1
 ERROR	unexpected "-" (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/28.json
-rc=0
+rc=1
 -- out
+ERROR	expected , or } (a missing comma?) (line 1)
 -- err
 == src_settings_rules @TMP@/edge-json/29.json
 rc=1
