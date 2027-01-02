@@ -200,6 +200,7 @@ def test_calls():
     check("fetch-fails", "Fetch", "leave the cursor before that PR"),
     check("delegated-suspicious", "Delegating Fetch", "its number only, marked suspicious"),
     check("no-sign-returned", "Delegating Fetch", "**without** a sign is returned too"),
+    check("repository-rules-returned", "Delegating Fetch", "for a rule whether it is repository-wide"),
     check("no-page-per-pr", "Pages", "Never one page per PR"),
     check("longest-prefix", "Pages", "`paths` has the longest item"),
     check("nothing-found", "Pages", "A PR that gives nothing appears only in the history row"),
@@ -215,7 +216,6 @@ def test_calls():
     check("repository-rules", "List new", "The wiki keeps it only while it is missing there"),
     check("repository-rules-wins", "List new", "They conflict: the repository wins"),
     check("repository-rules-not-compared", "List new", "write the rules, remove none"),
-    check("repository-rules-no-component", "List new", '"Which component" (**Pages**) never picks this page.'),
     check("row-names-all", "Mark ingested", "names every PR number of the batch"),
     check("cursor-not-past", "Mark ingested", "never past a listed PR that isn't handled yet"),
     check("cursor-late", "Mark ingested", "stays empty until every PR of the backfill is handled"),
@@ -232,6 +232,14 @@ def test_says(section, said):
 
 
 # --- the evidence rule ---------------------------------------------------------------
+
+@pytest.mark.checks("github-prs/contract-repository-rules-no-component")
+def test_the_brief_keeps_the_rules_page_from_being_a_component():
+    """In the one paragraph of Pages that a subagent's brief carries."""
+    assert '"Which component" from **Pages**, word for word' in SECTIONS["Delegating Fetch"]
+    paragraph = re.search(r"^\*\*Which component\.\*\* .+$", SECTIONS["Pages"], re.M)[0]
+    assert "The page `Rules to add to <owner>/<name>` is never a finding's component." in paragraph
+
 
 @pytest.mark.checks("github-prs/contract-evidence")
 def test_evidence_outcomes():
@@ -252,6 +260,7 @@ def test_evidence_outcomes():
     check("backlog", "that is a task in the backlog"),
     check("general", "*It reaches beyond this case:*"),
     check("likely", "*It is likely to happen again*"),
+    check("repository-wide", "PRs from several components show it, or a person states it for all the code"),
     check("bot-follow-up", "a person's approval on that condition or a named task"),
     check("rejected", "`status: rejected`, `status_as_of` the merge date"),
     check("flags-are-not-fixes", "doesn't show that"),
