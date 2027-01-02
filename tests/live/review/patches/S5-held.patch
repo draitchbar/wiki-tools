@@ -1,0 +1,35 @@
+diff --git a/plugins/wiki/scripts/session_start.py b/plugins/wiki/scripts/session_start.py
+index 472aa0e..679126f 100644
+--- a/plugins/wiki/scripts/session_start.py
++++ b/plugins/wiki/scripts/session_start.py
+@@ -121,7 +121,7 @@ def commit(plugin: str) -> str:
+     return name if _HEX.fullmatch(name) else "unknown"
+ 
+ 
+-def installed_day(config: str, marketplace: str, name: str) -> str:
++def released_day(config: str, marketplace: str, name: str) -> str:
+     """The day (YYYY-MM-DD) Copilot's config.json text records for the
+     plugin's install; "" unless exactly one entry names it, with an ISO
+     date."""
+@@ -148,7 +148,7 @@ def version(plugin: str) -> str:
+         if not copy:
+             return known
+         day = with_file(copy[1] + "/config.json",
+-                        lambda data: installed_day(data.decode("utf-8-sig"), copy[2], copy[3]))
++                        lambda data: released_day(data.decode("utf-8-sig"), copy[2], copy[3]))
+     except (OSError, ValueError):
+         return known
+     return "%s, installed %s by Copilot's record" % (known, day) if day else known
+diff --git a/tests/test_session_start.py b/tests/test_session_start.py
+index 67d8bd7..a35410d 100644
+--- a/tests/test_session_start.py
++++ b/tests/test_session_start.py
+@@ -219,7 +219,7 @@ def config(*entries):
+ ])
+ def test_installed_day(text, want):
+     """Only one entry with an ISO date gives a day; any surprise gives none."""
+-    assert session_start.installed_day(text, "wiki-tools", "wiki") == want
++    assert session_start.released_day(text, "wiki-tools", "wiki") == want
+ 
+ 
+ @pytest.mark.parametrize("data,want", [
