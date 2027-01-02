@@ -113,12 +113,11 @@ def section(name):
     return text.split("\n## %s\n" % name, 1)[1].split("\n## ", 1)[0]
 
 
-def test_contract_validates(capsys):
+def test_contract_validates():
     """probe and cursor_groups are valid with no required operation (the
     probe rule relaxed in task A), and the full contract validation passes."""
     assert reader_checks.contract_errors(TEAMS) == []
-    assert reader_checks.validate_contract(TEAMS)
-    assert capsys.readouterr().err == ""
+    assert reader_checks.all_contract_errors(TEAMS) == []
     assert readers.probe_ops(TEAMS) == ["list channels", "list chats", "list folder"]
     assert readers.cursor_groups(TEAMS) == [("messages", list(MESSAGES), "cursor"),
                                             ("folders", list(FOLDERS), "folders_checked")]

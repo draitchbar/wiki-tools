@@ -12,7 +12,7 @@ today's output is pinned."""
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, validation, wiki_settings
+from wikiplugin.shared import validation, wiki_settings
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, posix, write
@@ -384,10 +384,10 @@ def test_cursor_group_out_holds_required(tmp_path):
 def test_contract_errors(tmp_path, extra, ops, access, want):
     w = Wiki(tmp_path, contract_text(ops=ops, extra=extra, access=access))
     assert reader_checks.contract_errors(w.c) == want
-    ok, errs = sourcelib.quietly(reader_checks.validate_contract, w.c)
+    errs = reader_checks.all_contract_errors(w.c)
     assert [e for e in errs if "probe" in e or "cursor" in e] == ["%s: %s" % (w.c, m) for m in want]
     if access == "tools":
-        assert ok == (not want)
+        assert bool(errs) is bool(want)
 
 
 def errors(w, k):
@@ -403,7 +403,7 @@ def test_withdrawn_plugin_keys_ignored(tmp_path):
         w.inst("k", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"] if access == "tools" else (),
                extra="reader_plugin: ex-reader@ex-market\nreader_script: scripts/r.py\n")
         assert errors(w, "k") == []
-        assert sourcelib.quietly(reader_checks.validate_instance, w.root, "k", w.plugin) == (True, [])
+        assert reader_checks.all_instance_errors(w.root, "k", w.plugin) == []
 
 
 COLLIDE = "mcp:ex-a/b-c and mcp:ex/a-b-c both have the Copilot name ex-a-b-c; rename one server and bind it again"
@@ -419,10 +419,9 @@ def test_collision(wiki):
     assert errors(wiki, "b") == [("mcp:ex/a-b-c and mcp:ex-a/b-c both have the Copilot name ex-a-b-c; rename one "
                                   "server and bind it again")]          # this instance's item first
     assert errors(wiki, "c") == []
-    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "a", wiki.plugin)
-    assert not ok and errs == ["%s/a.md: %s" % (contract.instance_dir(wiki.root), COLLIDE)]
-    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "c", wiki.plugin)
-    assert ok and errs == []
+    assert reader_checks.all_instance_errors(wiki.root, "a", wiki.plugin) == [
+        "%s/a.md: %s" % (contract.instance_dir(wiki.root), COLLIDE)]
+    assert reader_checks.all_instance_errors(wiki.root, "c", wiki.plugin) == []
 
 
 def test_collision_within_one_and_same_tool(wiki):
@@ -469,8 +468,8 @@ def test_no_collision_deny_vs_deny(wiki):
     wiki.inst("d", ["search: mcp__ex_local__s", "read item: mcp__ex_local__r"], deny=["mcp:a-b/c-x"])
     for k in "abcd":
         assert errors(wiki, k) == []
-        ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, k, wiki.plugin)
-        assert ok and errs == [], (k, errs)
+        errs = reader_checks.all_instance_errors(wiki.root, k, wiki.plugin)
+        assert errs == [], (k, errs)
 
 
 def test_copilot_marker_mix(wiki):
@@ -512,8 +511,7 @@ def test_copilot_names_marker(wiki, marker, want):
     wiki.inst("a", ["search: mcp:ex_srv/find", "read item: mcp__ex_local__r", "read item: mcp:ex_cp/r @copilot"],
               deny=["mcp:ex_deny/w"], extra="copilot_names: %s\n" % marker)
     assert errors(wiki, "a") == [MARKER % m for m in want]
-    ok, _ = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "a", wiki.plugin)
-    assert ok == (not want)
+    assert bool(reader_checks.all_instance_errors(wiki.root, "a", wiki.plugin)) is bool(want)
 
 
 def test_copilot_names_no_reader(wiki):
@@ -526,8 +524,7 @@ def test_instance_errors_unreadable(wiki):
     assert reader_checks.instance_errors(wiki.root, "nope", wiki.plugin) == []
     write("%s/odd.md" % contract.instance_dir(wiki.root), "---\nkey: odd\ntype: no-such-type\n---\n")
     assert reader_checks.instance_errors(wiki.root, "odd", wiki.plugin) == []
-    ok, errs = sourcelib.quietly(reader_checks.validate_instance, wiki.root, "odd", wiki.plugin)
-    assert not ok and "unknown source type 'no-such-type'" in errs[0]
+    assert "unknown source type 'no-such-type'" in reader_checks.all_instance_errors(wiki.root, "odd", wiki.plugin)[0]
 
 
 def test_instance_errors_name_the_contract(tmp_path):

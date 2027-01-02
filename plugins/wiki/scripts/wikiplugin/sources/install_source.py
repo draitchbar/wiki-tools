@@ -134,8 +134,8 @@ def instance_lines(w: str, plugin: str) -> dict[str, list[str]]:
     idir = contract.instance_dir(w)
     for k in sourcelib.words(contract.instances(w)):
         f = "%s/%s.md" % (idir, k)
-        ok, lines = sourcelib.quietly(reader_checks.validate_instance, w, k, plugin)
-        if not ok:
+        lines = reader_checks.all_instance_errors(w, k, plugin)
+        if lines:
             res[k] = [ln for ln in "\n".join(lines).replace(w + "/", "").split("\n") if ln]
             continue
         c = contract.contract(w, contract.field(f, "type"), plugin)
@@ -192,9 +192,7 @@ def check(target_arg: str, scratch: str, plugin: str) -> int:  # noqa: C901, PLR
                          "uses it (a typo such as 'mpc:' reads the same way)" % it
                          for it in reader_checks.newer_items(new))
     elif name == "SOURCE.md":
-        ok, lines = sourcelib.quietly(reader_checks.validate_contract, new)
-        if not ok:
-            add_err(scrubbed(lines))
+        add_err(scrubbed(reader_checks.all_contract_errors(new)))
     else:
         c = "%s/.claude/sources/types/%s/SOURCE.md" % (sw, tk)
         if not os.path.isfile(c):

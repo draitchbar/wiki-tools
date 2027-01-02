@@ -7,7 +7,7 @@ import re
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib, validation
+from wikiplugin.shared import validation
 
 from conftest import TESTS, copytree, git, posix, write
 
@@ -22,14 +22,14 @@ def ls(tmp_path):
 def vc(path):
     """src_validate_contract: (errors as text, exit code)."""
     contract._cache.clear()
-    ok, lines = sourcelib.quietly(validation.validate_contract, path)
-    return "\n".join(lines), 0 if ok else 1
+    lines = validation.contract_errors(path)
+    return "\n".join(lines), 1 if lines else 0
 
 
 def vi(w, key, plug):
     contract._cache.clear()
-    ok, lines = sourcelib.quietly(validation.validate_instance, w, key, plug)
-    return "\n".join(lines), 0 if ok else 1
+    lines = validation.instance_errors(w, key, plug)
+    return "\n".join(lines), 1 if lines else 0
 
 
 @pytest.mark.checks("lib-source/instances")
@@ -204,3 +204,107 @@ def test_tools_valid(ls, tmp_path):
     write(f, text.replace("read_tools:", "read_tools:\n  - Read(~/.cache/wiki-sources/*/*/**)\n"
                                          "  - Edit(~/.cache/wiki-sources/*/*/**)", 1))
     assert vc(posix(f)) == ("", 0)
+
+
+# One fault or more of every kind, the kinds out of order in the file.
+ALL_WRONG = """---
+type: other
+access: tools
+mode: research
+agent_only: maybe
+platforms:
+  - linux beos
+state:
+  - cursor: x
+parameters:
+  - box (required): x
+  - roots: y
+main_ops:
+  - rm -rf
+scripts:
+  - ../evil.sh
+  - gone.sh
+bookkeeping_tools:
+  - mcp__a__done
+read_tools:
+  - mcp__a__read
+operations:
+  - read (optional)
+  - read (required)
+  - Write
+recommended_tools:
+  - Bash(x) (read)
+  - Edit(~/.cache/wiki-sources/**) (gone)
+limited_tools:
+  - mcp__a__read
+  - mcp__a__get name={where}
+---
+## Check
+"""
+CONTRACT_WRONG = [
+    "missing 'title'",
+    "missing 'cite_prefix'",
+    "type 'other' doesn't match its folder 'bad'",
+    "access: tools names no tools, so 'bookkeeping_tools' must be empty",
+    "access: tools names no tools, so 'scripts' must be empty",
+    "access: tools names no tools, so 'read_tools' may hold only",
+    "operation 'read' is listed twice",
+    "operations item 'Write' must be",
+    "recommended_tools item 'Bash(x) (read)' must be",
+    "recommended_tools item 'Edit(~/.cache/wiki-sources/**) (gone)' serves 'gone'",
+    "unknown platform 'beos'",
+    "agent_only must be yes or no",
+    "main_ops item '-rf' must be",
+    "limited_tools item 'mcp__a__read'",
+    "limited_tools names '{where}'",
+    "mode: research needs a '## Research' section",
+    "state must include last_checked",
+    "script name '../evil.sh' must be",
+    "script 'gone.sh' is listed but missing",
+    *(f"missing section '## {s}'" for s in validation.SECTIONS[1:])]
+INSTANCE_WRONG = [
+    "key must be kebab-case",
+    "key 'x' doesn't match the file name",
+    None,  # the contract's errors
+    "required parameter 'box' is empty",
+    "parameter 'roots' holds a placeholder ('TBD')",
+    "can't check its connector names: ",
+    "reader item \"mcp__a__read\" is in quotes",
+    "reader item 'mcp__a__read' must be",
+    "reader binds 'gone', which isn't an operation",
+    "reader binds 'gone', which isn't an operation",
+    "reader binds mcp__a__get both with and without a limit",
+    "reader doesn't bind 'read', a required operation",
+    "reader_deny denies mcp__a__get, which reader binds",
+    "reader_allow item 'Bash(y)' must be",
+    "limited_tools needs the parameter 'where'",
+    "root 'TBD' isn't an absolute path",
+    "root '/a/../b' contains '.' or '..'",
+]
+
+
+def assert_lines(text, want):
+    """Each line of text starts with its (file, message) of want."""
+    lines = text.split("\n")
+    assert len(lines) == len(want), text
+    for line, (file, message) in zip(lines, want, strict=True):
+        assert line.startswith(f"{file}: {message}"), text
+
+
+def test_error_order(ls):
+    """Every kind of error at once: each once, in this order."""
+    w, plug = ls
+    c, f = w + "/.claude/sources/types/bad/SOURCE.md", w + "/.claude/sources/instances/Bad.md"
+    write(c, ALL_WRONG)
+    contract_wrong = [(c, m) for m in CONTRACT_WRONG]
+    text, rc = vc(c)
+    assert rc == 1
+    assert_lines(text, contract_wrong)
+    write(f, "---\nkey: x\ntype: bad\nroots:\n  - TBD\n  - /a/../b\nreader:\n  - \"mcp__a__read\"\n"
+             "  - gone: mcp__a__get\n  - gone: mcp__a__get name=z\nreader_deny:\n  - mcp__a__get\n"
+             "reader_allow:\n  - Bash(y)\n---\n")
+    text, rc = vi(w, "Bad", plug)
+    assert rc == 1
+    at = INSTANCE_WRONG.index(None)
+    assert_lines(text, [*((f, m) for m in INSTANCE_WRONG[:at]), *contract_wrong,
+                        *((f, m) for m in INSTANCE_WRONG[at + 1:])])

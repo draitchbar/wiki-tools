@@ -1,10 +1,9 @@
 """validation.py: whether a source contract or an instance is valid, its reader
 binding included, and lookups in an instance's file.
 
-`validate_contract` and `validate_instance` write one error per line on
-stderr (`sourcelib.quietly` collects them) and return True if valid;
-`reader_errors` returns its errors. sources/reader_checks.py adds the checks
-of the newer reader forms.
+`contract_errors` and `instance_errors` return every error, in a fixed order;
+no errors means valid. The helpers return messages, without the file's name.
+sources/reader_checks.py adds the checks of the newer reader forms.
 """
 
 from __future__ import annotations
@@ -24,167 +23,192 @@ _OP = re.compile(r"[a-z][a-z0-9-]*", re.ASCII)
 SECTIONS = ("Check", "List new", "Fetch", "Mark ingested", "Cite", "Resolve citation", "Caveats")
 
 
-def validate_contract(f: str) -> bool:  # noqa: C901, PLR0912, PLR0915  # docs/adr.md, 22
-    """src_validate_contract: one error per line on stderr; True if valid."""
-    bad = False
-
-    def ce(m: str) -> None:
-        nonlocal bad
-        sourcelib.err(f"{f}: {m}")
-        bad = True
-
+def contract_errors(f: str) -> list[str]:
+    """What is wrong with the contract f, a line `<file>: <message>` each."""
     if not contract.has_fm(f):
-        sourcelib.err(f"{f}: no frontmatter block")
-        return False
-    def fld(k: str) -> str:
-        return contract.field(f, k)
+        return [f"{f}: no frontmatter block"]
+    return [f"{f}: {m}" for m in (
+        *_identity_errors(f), *_access_errors(f), *_platform_errors(f), *_mode_errors(f), *_limited_errors(f),
+        *_research_errors(f), *_state_errors(f), *_script_errors(f), *_section_errors(f))]
 
-    def lst(k: str) -> list[str]:
-        return contract.list_(f, k)
 
-    for k in ("type", "title", "access", "cite_prefix"):
-        if not fld(k):
-            ce(f"missing '{k}'")
-    t = fld("type")
-    d = f.removesuffix("/SOURCE.md")
-    base = d.rsplit("/", 1)[-1]
-    if t != base:
-        ce(f"type '{t}' doesn't match its folder '{base}'")
-    access = fld("access")
-    if access not in ("mcp", "script", "filesystem", "tools", ""):
-        ce("access must be mcp, script, filesystem or tools")
-    rec = lst("recommended_tools")
+def _identity_errors(f: str) -> list[str]:
+    type_, folder = contract.field(f, "type"), f.removesuffix("/SOURCE.md").rsplit("/", 1)[-1]
+    return [
+        *(f"missing '{k}'" for k in ("type", "title", "access", "cite_prefix") if not contract.field(f, k)),
+        *([f"type '{type_}' doesn't match its folder '{folder}'"] if type_ != folder else [])]
+
+
+def _access_errors(f: str) -> list[str]:
+    """Its access, and the tools and operations that access may list."""
+    access = contract.field(f, "access")
     if access == "tools":
-        for k in ("bookkeeping_tools", "scripts"):
-            if lst(k):
-                ce(f"access: tools names no tools, so '{k}' must be empty")
-        if any(not _CACHE_RULE.fullmatch(r) for r in lst("read_tools")):
-            ce("access: tools names no tools, so 'read_tools' may hold only Read/Edit rules on ~/.cache/wiki-sources/")
-        ops = lst("operations")
-        if not ops:
-            ce("access: tools needs 'operations': the operations an instance's reader binds")
-        seen: set[str] = set()
-        for o in ops:
-            p = contract.operation(o)
-            if p is None:
-                ce(f"operations item '{o}' must be '<name> (required|recommended|optional)'")
-            elif p[0] in seen:
-                ce(f"operation '{p[0]}' is listed twice")
-            else:
-                seen.add(p[0])
-        for it in rec:
-            q = contract.recommended_item(it)
-            if q is None or not cache_allow_ok(q[0]):
-                ce(f"recommended_tools item '{it}' must be '<rule> (<operation>)', the rule "
-                   "Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)")
-            elif q[1] not in seen:
-                ce(f"recommended_tools item '{it}' serves '{q[1]}', "
-                   "which isn't an operation of the contract")
-    elif lst("operations"):
-        ce("only access: tools lists 'operations'")
-    if rec and access != "tools":
-        ce("only access: tools lists 'recommended_tools'")
-    plats = lst("platforms")
-    if not plats:
-        ce("no platforms listed")
-    for x in sourcelib.words(plats):
-        if x not in ("linux", "windows", "macos"):
-            ce(f"unknown platform '{x}'")
-    mode = fld("mode")
-    if mode not in ("ingest", "research", ""):
-        ce("mode must be ingest or research")
-    ao = fld("agent_only")
-    if ao == "yes":
-        if access != "filesystem":
-            ce("agent_only: yes needs access: filesystem (its roots are what the main session may not read)")
-    elif ao not in ("no", ""):
-        ce("agent_only must be yes or no")
-    for x in sourcelib.words(lst("main_ops")):
-        if not _OP.fullmatch(x):
-            ce(f"main_ops item '{x}' must be a plain operation name")
-    limited = [contract.limited_entry(x) for x in contract.limited_items(f)]
-    for x in [lt for lt in limited if isinstance(lt, str)]:
-        ce(x)
-    for x in sorted({q[2] for lt in limited if not isinstance(lt, str) for q in lt[1]} - {""} - set(sourcelib.names(lst("parameters")))):
-        ce(f"limited_tools names '{{{x}}}', which isn't a parameter of the contract")
-    if mode == "research" and not sourcelib.grep_file(f, re.compile(r"## Research\s*")):
-        ce("mode: research needs a '## Research' section")
-    if "last_checked" not in sourcelib.names(lst("state")):
-        ce("state must include last_checked")
-    for s in sourcelib.words(lst("scripts")):
-        if not _SCRIPT.fullmatch(s):
-            ce(f"script name '{s}' must be a plain <name>.sh or <name>.py")
-            continue
-        if not os.path.isfile(d + "/" + s):
-            ce(f"script '{s}' is listed but missing")
-    for s in SECTIONS:
-        if not sourcelib.grep_file(f, re.compile("## " + re.escape(s) + r"\s*")):
-            ce(f"missing section '## {s}' (write \"not supported\" under it if it doesn't apply)")
-    return not bad
+        ops = contract.list_(f, "operations")
+        names = {p[0] for p in map(contract.operation, ops) if p}
+        return [*_named_tools_errors(f), *_operation_errors(ops), *_recommended_errors(f, names)]
+    return [
+        *(["access must be mcp, script, filesystem or tools"]
+          if access not in ("mcp", "script", "filesystem", "") else []),
+        *(f"only access: tools lists '{k}'" for k in ("operations", "recommended_tools") if contract.list_(f, k))]
 
 
-def validate_instance(root: str, k: str, plugin: str | None) -> bool:  # noqa: C901, PLR0912  # docs/adr.md, 22
-    """src_validate_instance: an instance file and its contract."""
-    bad = False
+def _named_tools_errors(f: str) -> list[str]:
+    """The tools an access: tools contract names, which it may not."""
+    return [
+        *(f"access: tools names no tools, so '{k}' must be empty"
+          for k in ("bookkeeping_tools", "scripts") if contract.list_(f, k)),
+        *(["access: tools names no tools, so 'read_tools' may hold only Read/Edit rules on ~/.cache/wiki-sources/"]
+          if not all(map(_CACHE_RULE.fullmatch, contract.list_(f, "read_tools"))) else [])]
+
+
+def _operation_errors(ops: list[str]) -> list[str]:
+    if not ops:
+        return ["access: tools needs 'operations': the operations an instance's reader binds"]
+    res: list[str] = []
+    seen: set[str] = set()
+    for o in ops:
+        p = contract.operation(o)
+        if p is None:
+            res.append(f"operations item '{o}' must be '<name> (required|recommended|optional)'")
+        elif p[0] in seen:
+            res.append(f"operation '{p[0]}' is listed twice")
+        else:
+            seen.add(p[0])
+    return res
+
+
+def _recommended_errors(f: str, ops: set[str]) -> list[str]:
+    res: list[str] = []
+    for it in contract.list_(f, "recommended_tools"):
+        p = contract.recommended_item(it)
+        if p is None or not cache_allow_ok(p[0]):
+            res.append(f"recommended_tools item '{it}' must be '<rule> (<operation>)', the rule "
+                       "Edit(~/.cache/wiki-sources/**) or Edit(~/.cache/wiki-sources/*/*/<path>)")
+        elif p[1] not in ops:
+            res.append(f"recommended_tools item '{it}' serves '{p[1]}', which isn't an operation of the contract")
+    return res
+
+
+def _platform_errors(f: str) -> list[str]:
+    platforms = contract.list_(f, "platforms")
+    return [
+        *(["no platforms listed"] if not platforms else []),
+        *(f"unknown platform '{x}'" for x in sourcelib.words(platforms) if x not in ("linux", "windows", "macos"))]
+
+
+def _mode_errors(f: str) -> list[str]:
+    """Its mode, and who may read it: agent_only and main_ops."""
+    agent_only = contract.field(f, "agent_only")
+    return [
+        *(["mode must be ingest or research"]
+          if contract.field(f, "mode") not in ("ingest", "research", "") else []),
+        *(["agent_only: yes needs access: filesystem (its roots are what the main session may not read)"]
+          if agent_only == "yes" and contract.field(f, "access") != "filesystem" else []),
+        *(["agent_only must be yes or no"] if agent_only not in ("yes", "no", "") else []),
+        *(f"main_ops item '{x}' must be a plain operation name"
+          for x in sourcelib.words(contract.list_(f, "main_ops")) if not _OP.fullmatch(x))]
+
+
+def _limited_errors(f: str) -> list[str]:
+    entries = [contract.limited_entry(x) for x in contract.limited_items(f)]
+    used = {pair[2] for e in entries if not isinstance(e, str) for pair in e[1]} - {""}
+    return [
+        *(e for e in entries if isinstance(e, str)),
+        *(f"limited_tools names '{{{x}}}', which isn't a parameter of the contract"
+          for x in sorted(used - set(sourcelib.names(contract.list_(f, "parameters")))))]
+
+
+def _research_errors(f: str) -> list[str]:
+    if contract.field(f, "mode") != "research" or _has_heading(f, "Research"):
+        return []
+    return ["mode: research needs a '## Research' section"]
+
+
+def _state_errors(f: str) -> list[str]:
+    if "last_checked" in sourcelib.names(contract.list_(f, "state")):
+        return []
+    return ["state must include last_checked"]
+
+
+def _script_errors(f: str) -> list[str]:
+    folder = f.removesuffix("/SOURCE.md")
+    return [f"script '{s}' is listed but missing" if _SCRIPT.fullmatch(s)
+            else f"script name '{s}' must be a plain <name>.sh or <name>.py"
+            for s in sourcelib.words(contract.list_(f, "scripts"))
+            if not (_SCRIPT.fullmatch(s) and os.path.isfile(f"{folder}/{s}"))]
+
+
+def _section_errors(f: str) -> list[str]:
+    return [f"missing section '## {s}' (write \"not supported\" under it if it doesn't apply)"
+            for s in SECTIONS if not _has_heading(f, s)]
+
+
+def _has_heading(f: str, name: str) -> bool:
+    """A `## <name>` line anywhere in f, fenced or not (has_body_section is the strict one)."""
+    return sourcelib.grep_file(f, re.compile("## " + re.escape(name) + r"\s*"))
+
+
+def instance_errors(root: str, k: str, plugin: str | None) -> list[str]:
+    """What is wrong with instance k of the wiki at root and with its
+    contract, a line each. Without a file, a type or a contract the rest
+    can't be checked."""
     f = f"{contract.instance_dir(root)}/{k}.md"
-
-    def ie(m: str) -> None:
-        nonlocal bad
-        sourcelib.err(f"{f}: {m}")
-        bad = True
-
     if not os.path.isfile(f):
-        sourcelib.err(f"no instance file {f}")
-        return False
+        return [f"no instance file {f}"]
     if not contract.has_fm(f):
-        sourcelib.err(f"{f}: no frontmatter block")
-        return False
-    if not any(contract.NAME_RE.fullmatch(ln) for ln in k.split("\n")):
-        ie("key must be kebab-case")
-    if k == "raw":
-        ie("'raw' is built in and can't be an instance")
-    if k == "all":
-        ie("'all' is reserved (/wiki:ingest all) and can't be an instance")
-    key = contract.field(f, "key")
-    if key != k:
-        ie(f"key '{key}' doesn't match the file name")
+        return [f"{f}: no frontmatter block"]
+    key_errors = [f"{f}: {m}" for m in _key_errors(f, k)]
     t = contract.field(f, "type")
     if not t:
-        ie("missing 'type'")
-        return False
+        return [*key_errors, f"{f}: missing 'type'"]
     try:
         c = contract.contract(root, t, plugin)
     except contract.ContractError as e:
-        sourcelib.err(str(e))
-        return False
-    if not validate_contract(c):
-        bad = True
+        return [*key_errors, str(e)]
+    return [*key_errors, *contract_errors(c), *(f"{f}: {m}" for m in (
+        *_parameter_errors(f, c), *_binding_errors(f, c, plugin), *_root_errors(f)))]
+
+
+def _key_errors(f: str, k: str) -> list[str]:
+    key = contract.field(f, "key")
+    return [
+        *(["key must be kebab-case"] if not any(map(contract.NAME_RE.fullmatch, k.split("\n"))) else []),
+        *(["'raw' is built in and can't be an instance"] if k == "raw" else []),
+        *(["'all' is reserved (/wiki:ingest all) and can't be an instance"] if k == "all" else []),
+        *([f"key '{key}' doesn't match the file name"] if key != k else [])]
+
+
+def _parameter_errors(f: str, c: str) -> list[str]:
     params = contract.list_(c, "parameters")
-    for p in sourcelib.words(sourcelib.names([x for x in params if "(required)" in x])):
-        if not contract.values(f, p):
-            ie(f"required parameter '{p}' is empty")
-    for p in sourcelib.words(sourcelib.names(params)):
-        hit = [v for v in contract.values(f, p) if PLACEHOLDER_RE.search(v)]
-        if hit:
-            ie(f"parameter '{p}' holds a placeholder ('{hit[0]}'); put in the real value")
-    pairs = None
+    required = sourcelib.words(sourcelib.names(x for x in params if "(required)" in x))
+    held = ((p, next(filter(PLACEHOLDER_RE.search, contract.values(f, p)), None))
+            for p in sourcelib.words(sourcelib.names(params)))
+    return [
+        *(f"required parameter '{p}' is empty" for p in required if not contract.values(f, p)),
+        *(f"parameter '{p}' holds a placeholder ('{v}'); put in the real value" for p, v in held if v is not None)]
+
+
+def _binding_errors(f: str, c: str, plugin: str | None) -> list[str]:
+    """Its reader binding, and the parameters that limit the contract's tools."""
+    pairs, unread = None, []
     if contract.field(c, "access") == "tools" and connectors.has_mcp(f):
         try:
             pairs = connectors.connector_pairs(plugin)
         except connectors.ConnectorsError as e:
-            ie(connectors.TABLE_ERR + str(e))
-    for m in reader_errors(f, c, pairs):
-        ie(m)
-    for lt in map(contract.limited_entry, contract.limited_items(c)):
-        got = lt if isinstance(lt, str) else contract.limited_pairs(lt[1], f)
-        if not isinstance(lt, str) and isinstance(got, str):
-            ie(got)
+            unread = [connectors.TABLE_ERR + str(e)]
+    limits = [contract.limited_pairs(e[1], f) for e in map(contract.limited_entry, contract.limited_items(c))
+              if not isinstance(e, str)]
+    return [*unread, *reader_errors(f, c, pairs), *(e for e in limits if isinstance(e, str))]
+
+
+def _root_errors(f: str) -> list[str]:
+    res: list[str] = []
     for r in contract.values(f, "roots"):
         if not contract.is_abs(r):
-            ie(f"root '{r}' isn't an absolute path")
+            res.append(f"root '{r}' isn't an absolute path")
         if contract.has_dots(r):
-            ie(f"root '{r}' contains '.' or '..'")
-    return not bad
+            res.append(f"root '{r}' contains '.' or '..'")
+    return res
 
 
 # The shapes a reader_allow item may have (docs/adr.md, 11): an Edit rule on
@@ -247,7 +271,7 @@ def _allow_errors(f: str, c: str, allow: list[str], denied: set[str]) -> list[st
     return res
 
 
-def reader_errors(f: str, c: str, pairs: connectors.Pairs | None = None) -> list[str]:  # noqa: C901, PLR0912  # docs/adr.md, 22
+def reader_errors(f: str, c: str, pairs: connectors.Pairs | None = None) -> list[str]:
     """What is wrong with an instance's reader binding (`reader`,
     `reader_deny`, `reader_allow`; docs/adr.md, 11), given its contract c. With the pair
     table (connector_pairs), also a connector named under both its local
@@ -257,33 +281,49 @@ def reader_errors(f: str, c: str, pairs: connectors.Pairs | None = None) -> list
     if contract.field(c, "access") != "tools":
         return ([("only an access: tools instance has a reader binding ('reader', 'reader_deny', "
                   "'reader_allow')")] if items or deny or allow else [])
+    ops = dict(filter(None, map(contract.operation, contract.list_(c, "operations"))))
+    entries = [e for e in map(contract.reader_entry, map(connectors.unquoted, items)) if not isinstance(e, str)]
+    rules = {rule for _, kind, rule, *_ in entries if kind in (contract.RULE, contract.MCP)}
+    return [
+        *_item_errors(items, ops),
+        *_limit_errors(entries),
+        *(f"reader doesn't bind '{o}', a required operation"
+          for o, level in ops.items() if items and level == "required" and o not in {e[0] for e in entries}),
+        *_deny_errors(deny, rules),
+        *_allow_errors(f, c, allow, set(map(connectors.unquoted, deny))),
+        *(_both_names_errors(f, pairs) if pairs else [])]
+
+
+def _item_errors(items: list[str], ops: dict[str, str]) -> list[str]:
+    """Each `reader` item by itself, and one tool bound twice to an operation."""
     res: list[str] = []
-    ops = dict(p for p in map(contract.operation, contract.list_(c, "operations")) if p)
-    bound: set[tuple[str, str]] = set()  # (operation, tool): alternatives are different tools
-    limited: set[str] = set()
-    free: set[str] = set()
+    bound: set[tuple[str, str]] = set()
     for it in items:
         if connectors.quoted(it):
             res.append(_quotes_error("reader", it))
-        p = contract.reader_entry(connectors.unquoted(it))
-        if isinstance(p, str):
-            res.append(p)
+        e = contract.reader_entry(connectors.unquoted(it))
+        if isinstance(e, str):
+            res.append(e)
             continue
-        op, kind, rule, fld, _, _ = p
+        op, _, rule, *_ = e
         if op not in ops:
-            res.append(f"reader binds '{op}', which isn't an operation of the contract "
-                       f"({', '.join(ops)})")
+            res.append(f"reader binds '{op}', which isn't an operation of the contract ({', '.join(ops)})")
         elif (op, rule) in bound:
             res.append(f"reader binds '{op}' to {rule} twice; alternatives are different tools")
         bound.add((op, rule))
-        if kind in (contract.RULE, contract.MCP):
-            (limited if fld else free).add(rule)
-    res.extend(f"reader binds {t} both with and without a limit; the limit would have no effect"
-               for t in sorted(limited & free, key=contract.bytes_key))
-    if items:
-        res.extend(f"reader doesn't bind '{o}', a required operation"
-                   for o, lvl in ops.items() if lvl == "required" and o not in {b for b, _ in bound})
-    rules = limited | free
+    return res
+
+
+def _limit_errors(entries: list[tuple[str, str, str, str, str, str]]) -> list[str]:
+    """The tools the reader_entry tuples bind both with and without a limit."""
+    known = [(rule, field) for _, kind, rule, field, *_ in entries if kind in (contract.RULE, contract.MCP)]
+    limited, free = {rule for rule, field in known if field}, {rule for rule, field in known if not field}
+    return [f"reader binds {t} both with and without a limit; the limit would have no effect"
+            for t in sorted(limited & free, key=contract.bytes_key)]
+
+
+def _deny_errors(deny: list[str], bound: set[str]) -> list[str]:
+    res: list[str] = []
     for item in deny:
         if connectors.quoted(item):
             res.append(_quotes_error("reader_deny", item))
@@ -291,16 +331,17 @@ def reader_errors(f: str, c: str, pairs: connectors.Pairs | None = None) -> list
         e = contract.deny_entry(r)
         if isinstance(e, str):
             res.append(e)
-        elif e[1] in rules:
+        elif e[1] in bound:
             res.append(f"reader_deny denies {r}, which reader binds")
-    res.extend(_allow_errors(f, c, allow, set(map(connectors.unquoted, deny))))
-    if pairs:
-        res.extend("reader and reader_deny name one connector under both "
-                   f"its local name (mcp__{lo}__…) and its cloud name (mcp__{cl}__…); "
-                   "bind the local names only: {wiki} sources settings adds the cloud names "
-                   "(the plugin's sources/connectors.md)"
-                   for lo, cl in connectors.both_forms(connectors.binding_rules(f, unquote=True), pairs))
     return res
+
+
+def _both_names_errors(f: str, pairs: connectors.Pairs) -> list[str]:
+    return ["reader and reader_deny name one connector under both "
+            f"its local name (mcp__{lo}__…) and its cloud name (mcp__{cl}__…); "
+            "bind the local names only: {wiki} sources settings adds the cloud names "
+            "(the plugin's sources/connectors.md)"
+            for lo, cl in connectors.both_forms(connectors.binding_rules(f, unquote=True), pairs)]
 
 
 def has_body_section(f: str, name: str) -> bool:

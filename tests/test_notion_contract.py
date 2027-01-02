@@ -13,7 +13,6 @@ import shutil
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import sourcelib
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, copytree, git, posix, write
@@ -86,9 +85,9 @@ def select(w, sess, present):
     return readers.select(w, posix(PLUGIN), "%s/notes.md" % contract.instance_dir(w), c, sess, set(present))
 
 
-def valid(w):
+def errors(w):
     contract._cache.clear()
-    return sourcelib.quietly(reader_checks.validate_instance, w, "notes", posix(PLUGIN))
+    return reader_checks.all_instance_errors(w, "notes", posix(PLUGIN))
 
 
 def settings(cli, w):
@@ -99,11 +98,10 @@ def settings(cli, w):
 
 
 @pytest.mark.checks("notion/contract-valid")
-def test_contract_validates(capsys):
+def test_contract_validates():
     """Valid, with what existing instances and citations depend on."""
     assert reader_checks.contract_errors(NOTION) == []
-    assert reader_checks.validate_contract(NOTION)
-    assert capsys.readouterr().err == ""
+    assert reader_checks.all_contract_errors(NOTION) == []
     assert readers.probe_ops(NOTION) == ["show scope", "search"]
     assert contract.field(NOTION, "cite_prefix") == "Notion"
     assert dict(filter(None, map(contract.operation, contract.list_(NOTION, "operations")))) == {
@@ -145,7 +143,7 @@ def test_uuid_binding(tmp_path, cli):
     """The connector under its uuid name, bound with the older denies: valid
     unchanged, every operation selected, each denied tool a deny rule."""
     w = wiki_of(tmp_path, older())
-    assert valid(w) == (True, [])
+    assert errors(w) == []
     names = {op: LIT + t for op, t in tools().items()}
     sel = select(w, LOCAL, names.values())
     assert sel.out is None and dict(sel.picked) == names
@@ -162,7 +160,7 @@ def test_required_operations_only(tmp_path):
     text = "".join(ln for ln in older().splitlines(True)
                    if not re.match(r"  - (list rows|read file|list comments|show scope): ", ln))
     w = wiki_of(tmp_path, text)
-    assert valid(w) == (True, [])
+    assert errors(w) == []
     sel = select(w, LOCAL, [LIT + t for t in tools().values()])
     assert sel.out is None and set(dict(sel.picked)) == {"search", "fetch page"}
     assert sel.probe == ("search", LIT + tools()["search"])
@@ -171,7 +169,7 @@ def test_required_operations_only(tmp_path):
 @pytest.mark.checks("notion/own-server-copilot")
 def test_own_server_in_copilot(tmp_path):
     w = wiki_of(tmp_path, own_server())
-    assert valid(w) == (True, [])
+    assert errors(w) == []
     names = {op: "notion-" + t for op, t in tools().items()}
     sel = select(w, COPILOT, names.values())
     assert sel.out is None and dict(sel.picked) == names
@@ -182,7 +180,7 @@ def test_own_server_in_copilot(tmp_path):
 def test_own_server_in_both(tmp_path, cli):
     """Without `@copilot`: both clients select it, and every deny is a rule."""
     w = wiki_of(tmp_path, own_server(""))
-    assert valid(w) == (True, [])
+    assert errors(w) == []
     assert select(w, COPILOT, ["notion-" + t for t in tools().values()]).out is None
     assert select(w, LOCAL, ["mcp__notion__" + t for t in tools().values()]).out is None
     assert sorted(settings(cli, w)[1]) == sorted("mcp__notion__" + t for t in denies())

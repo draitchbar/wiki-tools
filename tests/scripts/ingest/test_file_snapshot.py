@@ -574,8 +574,8 @@ def test_contract_snapshot_key(tmp_path):
     def check(n, extra):
         """Each its own file: contract caches a file's frontmatter by path."""
         f = posix(write(tmp_path / str(n) / "x/SOURCE.md", src.replace("cite_prefix:", extra + "cite_prefix:", 1)))
-        return file_snapshot.sourcelib.quietly(reader_checks.validate_contract, f), f
+        return reader_checks.all_contract_errors(f), f
     for n, extra in enumerate(("", "snapshot: cache\n", "snapshot: repo\n", "colour: blue\n")):
-        assert check(n, extra)[0] == (True, []), extra
-    (ok, errs), f = check(9, "snapshot: elsewhere\n")
-    assert not ok and errs == ["%s: snapshot must be cache or repo (default cache)" % f]
+        assert check(n, extra)[0] == [], extra
+    errs, f = check(9, "snapshot: elsewhere\n")
+    assert errs == ["%s: snapshot must be cache or repo (default cache)" % f]

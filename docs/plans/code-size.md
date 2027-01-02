@@ -19,9 +19,9 @@ A function in a guard module isn't on this list. Where a split reads worse than 
 
 ## Phase 4. Splitting `sourcelib.py`
 
-The move is built: `questions.py`, `connectors.py` and `validation.py` in `shared/`; `permissions.py`, `settings_json.py` and `validation_main.py` (the tests' command line) in `sources/`; the shared helpers stayed (`docs/dev/layout.md`). Two steps are left, a pull request each:
+The move is built: `questions.py`, `connectors.py` and `validation.py` in `shared/`; `permissions.py`, `settings_json.py` and `validation_main.py` (the tests' command line) in `sources/`; the shared helpers stayed (`docs/dev/layout.md`). Two steps follow, a pull request each; step 2 is left:
 
-1. `validate_contract` and `validate_instance` (`validation.py`) split into functions that return their findings, as in phase 3. Their callers (`sources/reader_checks.py`, `wrapperlib.py`, `validation_main.py`) write or drop them, output unchanged. `validate_contract`'s and `validate_instance`'s entries in `ALLOWED` (`tests/test_structure.py`) and the `noqa`s go, and the "Not yet" example in `docs/dev/development.md`, "Principles", changes.
+1. `contract_errors` and `instance_errors` (`validation.py`) return the findings of one small function per group of checks; `sources/reader_checks.py` adds its own, and the commands write or drop them. Built.
 2. `settings_rules` (`settings_json.py`) last: a parser can stay one state machine, with its `noqa` and a comment saying so, if splitting it reads worse. This plan's phase 4 and its roadmap item go with it.
 
 ## Not planned

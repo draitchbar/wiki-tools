@@ -7,7 +7,7 @@ import re
 
 import pytest
 from wikiplugin.guard import contract
-from wikiplugin.shared import connectors, sourcelib, validation
+from wikiplugin.shared import connectors, validation
 
 from conftest import PLUGIN, TESTS, cloud_on, copytree, git, posix, write
 
@@ -283,8 +283,7 @@ def test_skill_adds_state_field(tmp_path):
     body = inst.read_text(encoding="utf-8")
     assert "  - cursor\n" in body
     inst.write_bytes(body.replace("  - cursor\n", "  - cursor\n  - folders_checked\n").encode("utf-8"))
-    ok, errs = sourcelib.quietly(validation.validate_instance, str(w), "teams", str(PLUGIN))
-    assert ok, errs
+    assert validation.instance_errors(str(w), "teams", str(PLUGIN)) == []
 
 
 @pytest.mark.checks("bind-reader/skill-nothing-to-change")

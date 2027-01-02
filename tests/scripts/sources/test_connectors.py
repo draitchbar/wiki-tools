@@ -12,7 +12,7 @@ import sys
 
 import pytest
 from wikiplugin.setup import wiki_check
-from wikiplugin.shared import connectors, sourcelib, validation
+from wikiplugin.shared import connectors, validation
 from wikiplugin.shared.wiki_settings import CLOUD_NOTE
 from wikiplugin.sources import install_source, permissions, sources
 
@@ -213,8 +213,7 @@ def test_limited_cloud_denied(tmp_path):
     free = jira("t2", AT, ["count: %sexecuteRead" % AT])
     for name, t2 in (("valid", free), ("invalid", free.replace("  - list comments: %slistJiraIssueComments\n" % AT, ""))):
         w = wiki(tmp_path, name, {"tracker": tracker, "t2": t2})
-        ok, _ = sourcelib.quietly(validation.validate_instance, w, "t2", P)
-        assert ok == (name == "valid")
+        assert (validation.instance_errors(w, "t2", P) == []) == (name == "valid")
         need = permissions.needed_rules(w, P, cloud=True)
         assert "allow\t%sexecuteRead\t%sexecuteRead" % (AC, AC) in need, need
         assert "deny\t%sexecuteRead\t%sexecuteRead" % (AC, AC) not in need, need
@@ -284,8 +283,7 @@ def test_cloud_binding_literal(tmp_path):
     is taken as it is: one line per rule, all counted only from the wiki's
     settings; with cloud sessions off (the wiki's setting: no git here) and on."""
     w = wiki(tmp_path, "cw", {"gmail": gmail(GC)})
-    ok, errs = sourcelib.quietly(validation.validate_instance, w, "gmail", P)
-    assert ok, errs
+    assert validation.instance_errors(w, "gmail", P) == []
     for cloud in (None, True):
         need, reader, _ = permissions.needed(w, P, cloud=cloud)
         assert need == (["allow\t%s%s\t%s%s" % (GC, t, GC, t) for t in dict.fromkeys(GMAIL_OPS.values())]
