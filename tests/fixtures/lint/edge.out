@@ -284,7 +284,7 @@ Failures: 22.
 - FAIL `last_checked_gmail: soon` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`. Fix: correct the value
 - FAIL `last_checked_bad: 2026-02-30` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`. Fix: correct the value
 - FAIL `last_checked_x: ` in raw/sync-log.md is neither a YYYY-MM-DD date nor `never`. Fix: correct the value
-- PASS raw/sync-log.md has 5 source line(s)
+- PASS raw/sync-log.md has 6 source line(s)
 - PASS `.gitignore` has `.obsidian/`
 - PASS `.gitignore` has `.claude/*`
 - FAIL `.gitignore` lacks `!.claude/settings.json`. Fix: add the line `!.claude/settings.json`

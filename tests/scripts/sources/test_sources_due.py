@@ -81,10 +81,12 @@ def test_due_reasons(cli, wiki):
 
 def test_due_raw_and_check_needed(cli, wiki):
     """Something new in raw/ makes raw due (before gmail: older); an
-    uncommitted instance file makes gmail Check needed."""
+    uncommitted instance file makes gmail Check needed, also with a space
+    after the date in its line."""
     write(wiki / "raw/new.txt", "new\n")
     write(wiki / "raw/sync-log.md",
-          (wiki / "raw/sync-log.md").read_text().replace("last_checked_raw: 2026-10-05", "last_checked_raw: 2026-10-01"))
+          (wiki / "raw/sync-log.md").read_text().replace("last_checked_raw: 2026-10-05", "last_checked_raw: 2026-10-01")
+          .replace("last_checked_gmail: 2026-10-02\n", "last_checked_gmail: 2026-10-02 \n"))
     gm = wiki / ".claude/sources/instances/gmail.md"
     write(gm, gm.read_bytes() + b"\nNotes.\n")
     rc, out = due(cli, wiki)

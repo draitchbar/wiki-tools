@@ -63,6 +63,7 @@ plugins/wiki/
         validation.py             whether a contract or an instance is valid, its reader binding included; `wrapperlib.py` needs it, so it is here
         wiki_settings.py          the one reader of the wiki's `cloud` setting (the `cloud` section of HEAD's .claude/settings.wiki.json; off when missing) and of whether this is a cloud session (`in_cloud`, CLAUDE_CODE_REMOTE); used by sources, save, the session start and wiki-check, never by the guard (docs/adr.md, 25); also home of `CONFIG`, `clean_env`, the git runner `git_bytes` (also sync_status.py's) and the cloud-name wording; imports no plugin module
         wikitext.py               the link targets in a page's text (`links_of`), for lint, ontology, query and merge_rules.py; pure
+        synclog.py                the one reader of the sync log's `last_checked_<key>` lines, for sources, sync-status, lint and wiki-check (merge_rules.py has its own, stricter pattern); pure
         pagefacts.py              what a page's text says about itself: its lines, its frontmatter fields, the required ones it lacks, for lint, `ontology check` and wiki-check; pure
         callform.py               which plugin roots a `{wiki}` call can't name, for the session header and save's messages; pure
         pagelib.py                reading the wiki's pages, for lint, ontology, query and sync-status (only their number): the page list, slugs, name folding, `props` (the frontmatter as values), the keys it can't read, and `key_lines`, where each key stands

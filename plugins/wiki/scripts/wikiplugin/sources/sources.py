@@ -53,7 +53,7 @@ import re
 import sys
 
 from wikiplugin.guard import contract
-from wikiplugin.shared import connectors, sourcelib, validation, wiki_settings
+from wikiplugin.shared import connectors, sourcelib, synclog, validation, wiki_settings
 from wikiplugin.shared.sourcelib import Die, err, git, out
 from wikiplugin.sources import permissions, reader_checks, readers, settings_json, sync_status
 
@@ -65,7 +65,6 @@ if TYPE_CHECKING:
 USAGE = ("usage: {wiki} sources <list|show <key>|select <key> [<name>...]|due|catalog|contract <type> [--section <name>]...|"
          "settings [<type>... [--key <key>]]|check-settings>")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
-_MANUAL = re.compile(r"last_checked_([A-Za-z0-9_-]*):", re.ASCII)
 
 
 def raw(b: bytes) -> None:
@@ -134,13 +133,8 @@ class Wiki:
         """The last_checked value in raw/sync-log.md."""
         if not os.path.isfile(self.log):
             return "no sync-log"
-        pre = re.compile(r"last_checked_" + re.escape(k) + r":\s*")
-        for ln in read_bytes(self.log).decode("utf-8", errors="surrogateescape").split("\n"):
-            m = pre.match(ln)
-            if m:
-                v = ln[m.end():].replace("\r", "")
-                return v or "no last_checked_%s line" % k
-        return "no last_checked_%s line" % k
+        pairs = synclog.last_checked(read_bytes(self.log).decode("utf-8", errors="surrogateescape"))
+        return next((v for key, v in pairs if key == k), "") or "no last_checked_%s line" % k
 
     def contract(self, t: str) -> str:
         return contract.contract(self.root, t, self.plugin)
@@ -170,18 +164,6 @@ class Wiki:
         b = b.replace(b"\r", b"")
         raw(b.replace(b"${CLAUDE_PLUGIN_ROOT}",
                       self.plugin_shown.encode("utf-8", errors="surrogateescape")))
-
-    def manual_keys(self) -> list[str]:
-        """src_manual_keys."""
-        if not os.path.isfile(self.log):
-            return []
-        keys: set[str] = set()
-        for ln in read_bytes(self.log).decode("utf-8", errors="surrogateescape").split("\n"):
-            m = _MANUAL.match(ln)
-            if m:
-                keys.add(m.group(1))
-        return [k for k in sorted(keys, key=contract.bytes_key)
-                if k != "raw" and not os.path.isfile("%s/%s.md" % (self.idir, k))]
 
     def catalog(self) -> list[tuple[str, str, str]]:
         """src_catalog: (type, standard|local, title)."""
@@ -231,7 +213,7 @@ def op_list(w: Wiki, args: list[str]) -> int:
             m = ', research (/wiki:research %s "<question>"; not ingested)' % k
         out("- %s: type %s (%s)%s, %s, available here: %s, last checked: %s"
             % (k, t, kind, m, ok, p, w.state_of(k)))
-    for k in sourcelib.words(w.manual_keys()):
+    for k in validation.manual_keys(w.root):
         out("- %s: manual key (no source file; enters via raw/ or user statements; "
             "/wiki:ingest cannot read it), last checked: %s" % (k, w.state_of(k)))
     return 0
@@ -409,7 +391,6 @@ def _due_state(w: Wiki, k: str) -> tuple[str, datetime.date | None]:
     v = w.state_of(k)
     if v in ("no sync-log", "no last_checked_%s line" % k):
         return "never", None
-    v = sync_status.SPACE.sub("", v)
     return v, sync_status.day(v)
 
 
@@ -466,7 +447,7 @@ def op_due(w: Wiki, args: list[str]) -> int:  # noqa: C901  # docs/adr.md, 22
         else:
             due.append((d, k))
     skipped.extend((k, "manual key (enters via raw/ or user statements)")
-                   for k in sourcelib.words(w.manual_keys()))
+                   for k in validation.manual_keys(w.root))
     due.sort(key=lambda x: x[0])  # stable: raw first, then C order
 
     def section(title: str, rows: list[tuple[str, str]]) -> None:
