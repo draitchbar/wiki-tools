@@ -166,7 +166,7 @@ def save_config(root: str, tracked: Tracked, attributes: str) -> list[Finding]:
     return [
         *([wiki_check_model.config_ignored(config)] if ignored else []),
         *([wiki_check_model.no_config(config)] if text is None else [
-            *wiki_check_model.save_config(config, text, attributes, save.flat_keys, save.validate),
+            *wiki_check_model.save_config(config, text, attributes, contract.SAVE_SECTION, save.flat_keys, save.validate),
             wiki_check_model.committed(config, tracked, "; saving reads only the committed config")])]
 
 

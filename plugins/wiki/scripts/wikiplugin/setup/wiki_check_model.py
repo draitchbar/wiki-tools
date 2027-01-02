@@ -299,9 +299,10 @@ def no_config(path: str) -> Finding:
     return Finding("INFO", f"saving to the wiki's remote is off (no `{path}`)")
 
 
-def save_config(path: str, text: str, attributes: str, flat_keys: Callable[[object], list[str]],
+def save_config(path: str, text: str, attributes: str, name: str,  # noqa: PLR0913  # docs/adr.md, 22
+                flat_keys: Callable[[object], list[str]],
                 validate: Callable[[object], tuple[list[str], list[str]]]) -> list[Finding]:
-    """The `save` section of the settings file at path. flat_keys and
+    """The section called name (`save`) of the settings file at path. flat_keys and
     validate are save.py's, so both read it the same way; attributes: .gitattributes."""
     correct = "correct it (you, not Claude)"
     try:
@@ -312,14 +313,14 @@ def save_config(path: str, text: str, attributes: str, flat_keys: Callable[[obje
         return []
     if not isinstance(config, dict):
         return [Finding("FAIL", f"`{path}` is invalid: not a JSON object", correct)]
-    if "save" not in config:
+    if name not in config:
         flat = flat_keys(config)
         return [
             Finding("INFO", f"saving to the wiki's remote is off (no `save` section in `{path}`)"),
             *([Finding("FAIL", f"`{path}` has {_code(flat)} at its top level, where saving ignores them",
                        "move them into a `save` object (you, not Claude): "
                        "`{\"save\": {\"enabled\": true, \"url\": ..., \"base\": ...}}`")] if flat else [])]
-    section = config["save"]
+    section = config[name]
     errors, unknown = validate(section)
     return [
         *([Finding("FAIL", f"`{path}` is invalid: {'; '.join(errors)}", correct)] if errors else []),

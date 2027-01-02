@@ -307,7 +307,7 @@ def save_pin(root: str) -> tuple[str, str, list[str]] | None:
         data = json.loads(blob.decode("utf-8"))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None
-    sec = data.get("save") if isinstance(data, dict) else None
+    sec = data.get(contract.SAVE_SECTION) if isinstance(data, dict) else None
     if not isinstance(sec, dict) or sec.get("enabled") is not True:
         return None
     from wikiplugin.save import save  # only with saving on: most wikis never load it here
