@@ -452,6 +452,15 @@ def test_core_saved_output(tmp_path, short_names_tmp, monkeypatch):
     assert os.path.samefile(decode_download.saved_output(SAVED)[0], first / SAVED)
 
 
+@pytest.mark.checks("decode-download/target-names-windows-refuses")
+def test_target_cleans_names(dw, monkeypatch):
+    """Characters Windows refuses in a name become `-`, in folders too."""
+    monkeypatch.setenv("HOME", posix(dw / "home"))
+    dest = decode_download.target(posix(dw / "iw"), "gmail", 'Q1: a|b/What "to" *plant*? <1>.pdf')
+    assert dest == posix(dw / "home") + "/.cache/wiki-sources/iw/gmail/Q1- a-b/What -to- -plant-- -1-.pdf"
+    assert (dw / "home/.cache/wiki-sources/iw/gmail/Q1- a-b").is_dir()
+
+
 @pytest.mark.checks("decode-download/outside-git")
 def test_decode_outside_git(dd):
     r = dd("gmail", "plain.b64", "a.drawio", cwd=".")
