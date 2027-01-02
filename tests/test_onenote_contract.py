@@ -22,6 +22,7 @@ from wikiplugin.ingest import file_snapshot
 from wikiplugin.sources import reader_checks, readers
 
 from conftest import PLUGIN, TESTS, call_main, copytree, git, posix, write
+from contract_wiki import Instance
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 ONENOTE = posix(PLUGIN / "sources" / "onenote" / "SOURCE.md")
@@ -31,12 +32,8 @@ LOCAL = readers.Session("claude-local", False, lambda _: "/bin/x")
 CLOUD = readers.Session("claude-cloud", False, lambda _: "/bin/x")
 COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
 CACHE_DIR = "~/.cache/wiki-sources/w/onenote/Garden/"
-
-
-def section(name):
-    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), TEXT, re.M | re.S)
-    assert m, name
-    return m.group(1)
+GARDEN = Instance("onenote", "onenote", "ow")
+section, wiki_of, select = GARDEN.section, GARDEN.wiki_of, GARDEN.select
 
 
 def caveat(head):
@@ -74,20 +71,6 @@ def instance(reader=None, deny=None):
     return ("---\nkey: onenote\ntype: onenote\nsections:\n  - Home notes > Garden\nstate:\n  - last_checked\n"
             "  - cursor\nreader:\n%sreader_deny:\n%s---\n\n## Reader\nMade-up reader notes.\n"
             % ("".join("  - %s\n" % i for i in reader), "".join("  - %s\n" % d for d in deny)))
-
-
-def wiki_of(tmp_path, text):
-    w = tmp_path / "ow"
-    git(tmp_path, "init", "-q", "ow")
-    write(w / "CLAUDE.md", "# W\n")
-    write(w / INST / "onenote.md", text)
-    return posix(w)
-
-
-def select(w, sess, present):
-    contract._cache.clear()
-    c = contract.contract(w, "onenote", posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), "%s/onenote.md" % contract.instance_dir(w), c, sess, set(present))
 
 
 @pytest.fixture(scope="module")

@@ -17,7 +17,8 @@ import pytest
 from wikiplugin.guard import contract
 from wikiplugin.sources import reader_checks, readers
 
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+from conftest import PLUGIN, TESTS, copytree, posix, write
+from contract_wiki import Instance
 from test_guard_copilot_names import INST, claude, copilot, deciding
 
 PROTON = posix(PLUGIN / "sources" / "proton-files" / "SOURCE.md")
@@ -32,12 +33,8 @@ DOC_REFUSAL = ("`proton: '<path>' is a Proton Doc or Sheet, which the CLI can't 
                "hand.`")
 OPS = {"status": "status", "changed since": "changed", "list folder": "list", "info": "info", "size": "size",
        "download": "download"}
-
-
-def section(name):
-    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(name), TEXT, re.M | re.S)
-    assert m, name
-    return m.group(1)
+PROTON_WIKI = Instance("proton-files", "proton", "pw")
+section, wiki_of, select = PROTON_WIKI.section, PROTON_WIKI.wiki_of, PROTON_WIKI.select
 
 
 def caveat(head):
@@ -68,20 +65,6 @@ def instance(reader=None):
     return ("---\nkey: proton\ntype: proton-files\nroots:\n  - %s\nstate:\n  - last_checked\nreader:\n%s"
             "reader_allow:\n  - %s\n---\n\n## Reader\nMade-up reader notes.\n"
             % (ROOT, "".join("  - %s\n" % i for i in reader), CACHE_RULE))
-
-
-def wiki_of(tmp_path, text):
-    w = tmp_path / "pw"
-    git(tmp_path, "init", "-q", "pw")
-    write(w / "CLAUDE.md", "# W\n")
-    write(w / INST / "proton.md", text)
-    return posix(w)
-
-
-def select(w, sess, present):
-    contract._cache.clear()
-    c = contract.contract(w, "proton-files", posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), "%s/proton.md" % contract.instance_dir(w), c, sess, set(present))
 
 
 @pytest.fixture(scope="module")
