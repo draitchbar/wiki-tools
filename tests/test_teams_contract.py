@@ -8,12 +8,14 @@ for Claude is out in Copilot alone. In-process (docs/adr.md, 6); made-up
 ids and server keys."""
 
 import shutil
+from functools import partial
 
 from wikiplugin.guard import contract
 from wikiplugin.shared import sourcelib
 from wikiplugin.sources import reader_checks, readers
 
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+import contract_wiki
+from conftest import PLUGIN, TESTS, copytree, posix, write
 from test_guard_copilot_names import INST, copilot, deciding
 
 TEAMS = posix(PLUGIN / "sources" / "ms-teams" / "SOURCE.md")
@@ -45,6 +47,9 @@ WIQ_NOTES = ("### mcp:workiq", "channel posts in activity order: no", "chat mess
              "list folder: modified times yes")
 CON_NOTES = ("### mcp__claude_ai_Microsoft_365", "channel posts in activity order: yes",
              "list folder: modified times no")
+section = partial(contract_wiki.section, "ms-teams")
+wiki_of = partial(contract_wiki.wiki_of, "tw")
+select = partial(contract_wiki.select, "ms-teams")
 
 
 def lst(key, items):
@@ -80,23 +85,8 @@ def both_client(params=("channels", "chats", "folders"), wiq_ops=MESSAGES + FOLD
                     [*CON_NOTES, "", *WIQ_NOTES])
 
 
-def wiki_of(tmp_path, files):
-    w = tmp_path / "tw"
-    git(tmp_path, "init", "-q", "tw")
-    write(w / "CLAUDE.md", "# W\n")
-    for k, text in files.items():
-        write(w / INST / (k + ".md"), text)
-    return posix(w)
-
-
 def inst_file(w, key):
     return "%s/%s.md" % (contract.instance_dir(w), key)
-
-
-def select(w, key, sess, present):
-    contract._cache.clear()
-    c = contract.contract(w, "ms-teams", posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), inst_file(w, key), c, sess, set(present))
 
 
 def errors(w, key):
@@ -106,11 +96,6 @@ def errors(w, key):
 
 def ops(sel):
     return [o for o, _ in sel.picked]
-
-
-def section(name):
-    text = (PLUGIN / "sources" / "ms-teams" / "SOURCE.md").read_text(encoding="utf-8")
-    return text.split("\n## %s\n" % name, 1)[1].split("\n## ", 1)[0]
 
 
 def test_contract_validates():

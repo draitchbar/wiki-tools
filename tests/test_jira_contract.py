@@ -5,11 +5,14 @@ keep working; a both-client instance (the connector's literals plus Rovo
 v2's `mcp:` items and denies) selects the right names in each client.
 In-process (docs/adr.md, 6); made-up sites and server keys."""
 
+from functools import partial
+
 import pytest
 from wikiplugin.guard import contract
 from wikiplugin.sources import reader_checks, readers
 
-from conftest import PLUGIN, TESTS, copytree, git, posix, write
+import contract_wiki
+from conftest import PLUGIN, TESTS, copytree, posix, write
 from test_guard_copilot_names import INST, copilot, deciding
 
 JIRA = posix(PLUGIN / "sources" / "jira" / "SOURCE.md")
@@ -21,6 +24,7 @@ V2_DENY = ("executeWrite", "executeDestructive", "addGraphContext", "addOrEditJi
            "updateConfluenceContent")
 LOCAL = readers.Session("claude-local", False, lambda _: "/bin/x")
 COPILOT = readers.Session("copilot", False, lambda _: "/bin/x")
+select = partial(contract_wiki.select, "jira")
 
 
 def lst(key, items):
@@ -48,21 +52,7 @@ def dispatch(server, mark=" @copilot"):
 @pytest.fixture
 def wiki(tmp_path):
     """mk({key: text}): a git wiki with these Jira instances."""
-    def mk(files):
-        w = tmp_path / "jw"
-        git(tmp_path, "init", "-q", "jw")
-        write(w / "CLAUDE.md", "# W\n")
-        for k, text in files.items():
-            write(w / ".claude/sources/instances" / (k + ".md"), text)
-        return posix(w)
-    return mk
-
-
-def select(w, key, sess, present):
-    contract._cache.clear()
-    f = "%s/%s.md" % (contract.instance_dir(w), key)
-    c = contract.contract(w, "jira", posix(PLUGIN))
-    return readers.select(w, posix(PLUGIN), f, c, sess, set(present))
+    return partial(contract_wiki.wiki_of, "jw", tmp_path)
 
 
 def errors(w, key):
