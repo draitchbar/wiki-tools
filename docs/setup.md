@@ -482,13 +482,15 @@ The steps below are the short form. The guided setup is [`plugins/wiki/cloud/SET
      }
    }
    ```
-4. **Add the cloud-name lines for your sources.** In a wiki session on your machine, ask Claude to run `{wiki} sources settings`. Paste the new lines it prints into the wiki's `.claude/settings.json`, then commit and push. Claude's `{wiki} sources check-settings` passes when they are all there.
+4. **Add the cloud-name lines for your sources.** In a wiki session on your machine, ask Claude to run `{wiki} sources settings`. Paste the new lines it prints into the wiki's `.claude/settings.json`. Claude's `{wiki} sources check-settings` passes when they are all there.
+   Add the `PreToolUse` entry of [`cloud-hook.json`](../plugins/wiki/templates/cloud-hook.json) to `hooks` in the same file. If the setup script fails, the plugin and its guard are missing, and this hook then refuses every tool call. `{wiki} wiki-check` fails until it is there.
+   Then commit and push the file: a cloud session sees only what is pushed.
 5. **Turn on [Saving](#saving)** before the first real run. A cloud session's commits last only once saved.
 6. **Create a cloud environment** at claude.ai/code, with:
    - the [setup script](#setup-script);
    - the [environment variables](#environment-variables);
    - the default network access, which allows GitHub.
-7. **Start a first session**, with this wiki as the only repository and the new environment. Ask Claude to run `eval "git push --dry-run origin HEAD"`. The guard must refuse it. If it doesn't, the plugin didn't load and the session is unguarded: stop using it. The other checks are in SETUP.md, step 5.
+7. **Start a first session**, with this wiki as the only repository and the new environment. Ask Claude to run `eval "git push --dry-run origin HEAD"`. The guard must refuse it with "git push is not allowed in wiki sessions". If anything else happens, the plugin didn't load: stop using the session. "The wiki plugin isn't in this cloud session" comes from the hook of step 4: check the environment. The other checks are in SETUP.md, step 5.
 8. **Optional: add a routine** at claude.ai/code/routines, with the prompt `/wiki:ingest all --unattended` and nothing else (SETUP.md, step 6).
 
 #### Setup script

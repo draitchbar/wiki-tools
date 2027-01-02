@@ -75,7 +75,8 @@ def good(tmp_path_factory, cli):
     # lists, as `sources settings` prints them with cloud sessions on (in a
     # copy turned on): the good wiki, off itself, carries gmail's cloud-name
     # lines as a wiki that once ran in the cloud does, which pass and aren't
-    # stale (docs/adr.md, 25); a test that turns it on keeps them.
+    # stale (docs/adr.md, 25), and the hook for a cloud session without the
+    # plugin; a test that turns it on keeps them.
     on = copytree(w, t / "on" / "good")
     cloud_on(on)
     rules = text(cli("sources", "settings", cwd=on))
@@ -84,7 +85,8 @@ def good(tmp_path_factory, cli):
     tpl = (PLUGIN / "templates/project-settings.json").read_text()
     tpl = tpl.replace('"allow": [', '"allow": [' + (al + "," if al else ""), 1)
     tpl = tpl.replace('"deny": [', '"deny": [' + (dn + "," if dn else ""), 1)
-    write(w / ".claude/settings.json", tpl)
+    hook = json.loads((PLUGIN / "templates/cloud-hook.json").read_text(encoding="utf-8"))
+    write(w / ".claude/settings.json", json.dumps(json.loads(tpl) | hook, indent=2) + "\n")
     git(w, "add", "-A")
     git(w, "commit", "-qm", "init")
     return t, w
@@ -715,6 +717,22 @@ def test_cloud(cfg, want, rc, mk, cli):
     assert want in out, out
     assert out.index(want) > out.index("settings.wiki.json`"), out
     assert "this session" not in out and "working-tree" not in out, out
+
+
+@pytest.mark.checks("wiki-check/cloud-hook-missing", "wiki-check/cloud-hook-cloud-off")
+def test_cloud_hook_missing(mk, cli):
+    """The hook for a cloud session without the plugin: needed only with cloud sessions on."""
+    w = mk("ch0")
+    data = json.loads((w / SETTINGS).read_text(encoding="utf-8"))
+    del data["hooks"]
+    write(w / SETTINGS, json.dumps(data, indent=2) + "\n")
+    git(w, "commit", "-qam", "no hook")
+    r = wc(cli, w)
+    assert r.rc == 0 and "without the wiki plugin" not in text(r), text(r)
+    cloud_on(w)
+    r = wc(cli, w)
+    assert r.rc == 1 and "- FAIL `.claude/settings.json` lacks the current hook" in text(r), text(r)
+    assert "/templates/cloud-hook.json`" in text(r), text(r)
 
 
 @pytest.mark.checks("wiki-check/save-not-json", "wiki-check/cloud-not-json-one-fail")
