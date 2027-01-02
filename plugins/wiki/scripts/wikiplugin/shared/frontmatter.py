@@ -20,7 +20,7 @@ from wikiplugin.shared.wikitext import _LINK, _SP
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 Fault = Literal["", "missing", "unclosed"]
 
@@ -143,6 +143,11 @@ def scalar(raw: RawProp) -> str:
     """The value on the key's own line as one text, a list or map there as
     written; "" for a list or map below it."""
     return unquoted(raw.value)
+
+
+def scalars(raws: Mapping[str, RawProp]) -> dict[str, str]:
+    """The scalar of each key."""
+    return {key: scalar(raw) for key, raw in raws.items()}
 
 
 def _values(items: Iterable[str]) -> list[str]:
