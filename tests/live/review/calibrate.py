@@ -422,7 +422,7 @@ def run_case(case: Case, name: str, write_prompt: Callable[[Built], str], option
     """The case's answers, each missing one asked for now; a dry run only builds it."""
     runs = options.runs or (3 if name == "seeded" else 1)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        repo = Path(tmp)
+        repo = Path(tmp).resolve()  # a short Windows name makes Claude Code refuse the files below it
         built = build(ROOT, case, repo)
         check_python(repo, built)
         prompt = write_prompt(built)

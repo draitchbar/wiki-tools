@@ -349,3 +349,28 @@ def test_a_saved_answer_is_not_asked_for_again(tmp_path, monkeypatch):
     assert run("--dry-run") == [] and asked == [] and not out.exists()
     assert len(run("--runs", "2")) == 2 and len(asked) == 2
     assert [a.verdict.problem for a in run()] == ["an answer"] * 3 and len(asked) == 3
+
+
+def test_the_judge_starts_in_the_folders_real_name(tmp_path, monkeypatch):
+    """Under another name (a Windows short one, a link) Claude Code refuses it the case's own files."""
+    real = tmp_path / "a-long-folder-name"
+    real.mkdir()
+    other = str(tmp_path / "A-LONG~1")
+
+    class Renamed:
+        def __enter__(self):
+            return other
+
+        def __exit__(self, *_):
+            return None
+
+    started = []
+    monkeypatch.setattr(cal.tempfile, "TemporaryDirectory", lambda **_: Renamed())
+    monkeypatch.setattr(cal.Path, "resolve", lambda path, strict=False: real if str(path) == other else path)
+    monkeypatch.setattr(cal, "build", lambda root, case, repo: BUILT)
+    monkeypatch.setattr(cal, "git", lambda *_: "")
+    monkeypatch.setattr(cal, "ask", lambda repo, prompt, model: started.append(repo) or "an answer")
+    monkeypatch.setattr(cal, "check_record", lambda root, text, head: cal.Verdict())
+    options = cal.arguments([str(tmp_path / "out"), "--set", "seeded", "--runs", "1"])
+    cal.run_case(planted(), "seeded", lambda built: built.head, options)
+    assert started == [real]

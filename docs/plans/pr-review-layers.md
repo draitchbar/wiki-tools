@@ -164,6 +164,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 - Today's prompt runs once over the held-out cases too: the baseline, and the answer to whether it is lenient.
 - A missed mark changes the wording against the tuning half only. After two such rounds the held-out half is replaced.
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
+- **Run on 2027-01-02** (`tests/live/results.md`): seeded and health met. Replay missed, 3 of 14, so the refactoring review stays. Clean waits for the owner's labels.
 - **In use,** after 30 pull requests: at most 30 % of the findings declined, and CI's first run finds something that the local run missed on at most 20 % of them. Those numbers are the input to the decision on self-merging.
 
 ## The debt check
@@ -197,7 +198,7 @@ Built: `/debt-check` (`.claude/skills/debt-check/SKILL.md`; why: `docs/adr.md`, 
 | 2. Rubric, record script, calibration cases | one, used by nothing yet; the prompt's wording is copied, and phase 3 removes the original | the marks are met |
 | 3. CI reads the rubric and checks the record; the health row | one; the owner reviews it, since the action won't run on it | a real pull request has a valid record; if the page doesn't pass through the step output, the judge reads it with `git show` itself, one more allowed command |
 | 4. The judge before the pull request, and the answers | one: `agent-pr-flow.md` and two skills | tried once in each client |
-| 5. The separate refactoring job goes | one | **only if** the replay mark is met |
+| 5. The separate refactoring job goes | one | **only if** the replay mark is met; it was missed on 2027-01-02, so the job stays |
 | 6. The track record | none | 30 pull requests |
 | 7. The debt check | one: the skill and the hand-over's line (built) | the owner keeps it after the first real run |
 

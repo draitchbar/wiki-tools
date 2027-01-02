@@ -828,3 +828,19 @@ Run by an agent with `claude -p` and `copilot -p`, in throwaway wikis and a code
 **Not seen:** a scanned PDF; an unattended run that also saves; `raw`, `local-folder` and `/wiki:save` in Copilot CLI; `onenote` in Copilot CLI; `notion`; how the markers look in Obsidian.
 
 **The owner's decision (2027-01-02):** `codebase`, `github-prs`, `jira` and `ms-teams` on Linux wait for the wikis on Docker (`docs/plans/wiki-docker.md`). This replaces the combined Linux pass over all sources (2026-12-09).
+
+## Calibrating the review rubric (2027-01-02, Windows 11, `claude-sonnet-5-6`)
+`tests/live/review/calibrate.py` with the rubric of #495; the marks are in `docs/plans/pr-review-layers.md`, "Calibration". The cases ran side by side through the script's own functions, for speed. The answers stay on the owner's computer.
+
+| Set | Result | Mark |
+|---|---|---|
+| Seeded, tuning half | 14 of 14, blocking 3 of 3, health 5 of 5 | none |
+| Seeded, held out | 13 of 14, blocking 3 of 3; T1 was found in one run of three | 12 of 14: **met** |
+| Health, held out | 5 of 5 | at most one miss: **met** |
+| Replay | 8 of 14 at the same place, 3 of them the same finding | 10 of 14: **missed** |
+| Clean | 19 findings in 10 of 20 pull requests: 6 blocking, 13 others | the owner's labels: **open** |
+| Baseline, the prompt from before | 14 answers, not labelled | none |
+
+- **Found and fixed:** in the first run the judge's Read, Grep and Glob were refused in at least 16 answers. The script opened a case by the temp folder's short Windows name (`NAME~1`), and Claude Code then takes the case's own files for files outside it. Opened by the long name, all five reads inside worked, and three on the folder with `cases.toml` were still refused.
+- **Replay and clean are from the run after the fix,** in which no answer mentions a refused read. Before it, replay had 2 the same and clean 21 findings. Seeded, health and the baseline are from before it, so the baseline isn't a fair comparison.
+- **The same finding** is the agent's reading of the eight pairs, not the owner's.
