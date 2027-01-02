@@ -1,0 +1,54 @@
+diff --git a/plugins/wiki/sources/codebase/gitcite.py b/plugins/wiki/sources/codebase/gitcite.py
+index ad8f37f..a112ebe 100644
+--- a/plugins/wiki/sources/codebase/gitcite.py
++++ b/plugins/wiki/sources/codebase/gitcite.py
+@@ -71,7 +71,7 @@ def batch(r: Repo, names: list[str]) -> dict[str, tuple[str, str, int]]:
+     stops before its last answer is whole (an object it can't read),
+     Refused with its first fatal: or error: line (gitrepo.said): half an
+     answer is never judged."""
+-    argv = [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", "cat-file", "--batch"]
++    argv = r.argv("cat-file", "--batch")
+     got = dict[str, tuple[str, str, int]]()
+     with tempfile.TemporaryFile() as ask, tempfile.TemporaryFile() as errs:  # files: a full pipe would block git
+         ask.write("".join(n + "\n" for n in names).encode("utf-8", "surrogateescape"))
+diff --git a/plugins/wiki/sources/codebase/gitgrep.py b/plugins/wiki/sources/codebase/gitgrep.py
+index a84ac81..a1dcc04 100644
+--- a/plugins/wiki/sources/codebase/gitgrep.py
++++ b/plugins/wiki/sources/codebase/gitgrep.py
+@@ -431,7 +431,7 @@ def _bulk(r: Repo, sha: str, specs: list[str], argv: list[str]) -> tuple[list[st
+     lit = [_GLOB.split(s, maxsplit=1)[0] for s in specs if s != r.here]
+     at_root = any(o and "/" not in o for o in (x[len(r.pre) + 1 if r.pre else 0:] for x in lit))
+     own = [o.rstrip("/") for o in lit]
+-    size = sum(_sent(a) for a in [r.exe, "-C", r.top, "--no-pager", "-c", "core.quotepath=off", *argv])
++    size = sum(_sent(a) for a in r.argv(*argv))
+     taken: list[Pair] = []
+     excl: list[str] = []
+     used = 0
+diff --git a/plugins/wiki/sources/codebase/gitrepo.py b/plugins/wiki/sources/codebase/gitrepo.py
+index a25e8d0..f4ab9b8 100644
+--- a/plugins/wiki/sources/codebase/gitrepo.py
++++ b/plugins/wiki/sources/codebase/gitrepo.py
+@@ -218,9 +218,12 @@ class Repo:
+         self.cshow = "~/.cache/wiki-sources/%s/%s" % (inst.wiki, inst.key)  # no user name
+         self.iref = inst.field("ref") or self._default_ref()
+ 
++    def argv(self, *args: str) -> list[str]:
++        """The command line of a git call in the repository."""
++        return [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off", *args]
++
+     def g(self, *args: str, data: bytes = b"", env: dict[str, str] | None = None) -> tuple[int, bytes, bytes]:
+-        return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
+-                   env or self.env, data)
++        return run(self.argv(*args), env or self.env, data)
+ 
+     def head(self, n: int, *args: str, ok: tuple[int, ...] = (0,)) -> tuple[list[str], bool]:
+         """The first n lines of git's stdout, and whether there were more:
+@@ -230,7 +233,7 @@ class Repo:
+         fatal: or error: line, else its first line. A git still running
+         after HEAD_TIMEOUT seconds is killed and Refused: a call that
+         outlives the client's tool limit would go on in the background."""
+-        argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
++        argv = self.argv(*args)
+         got: list[str] = []
+         with tempfile.TemporaryFile() as errs:  # a file: a full pipe would block git
+             try:

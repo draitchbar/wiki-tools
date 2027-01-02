@@ -1,0 +1,40 @@
+diff --git a/plugins/wiki/sources/codebase/gitrepo.py b/plugins/wiki/sources/codebase/gitrepo.py
+index a25e8d0..cd1e78e 100644
+--- a/plugins/wiki/sources/codebase/gitrepo.py
++++ b/plugins/wiki/sources/codebase/gitrepo.py
+@@ -222,13 +222,14 @@ class Repo:
+         return run([self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args),
+                    env or self.env, data)
+ 
+-    def head(self, n: int, *args: str, ok: tuple[int, ...] = (0,)) -> tuple[list[str], bool]:
++    def head(self, n: int, *args: str, ok: tuple[int, ...] = (0,),
++             timeout: float | None = None) -> tuple[list[str], bool]:
+         """The first n lines of git's stdout, and whether there were more:
+         git is stopped once it prints line n + 1. When git ends by itself
+         with an exit code not in ok (git grep: 1 is no match, above it an
+         error such as a regex it can't compile), Refused with its first
+         fatal: or error: line, else its first line. A git still running
+-        after HEAD_TIMEOUT seconds is killed and Refused: a call that
++        after timeout seconds (default: HEAD_TIMEOUT) is killed and Refused: a call that
+         outlives the client's tool limit would go on in the background."""
+         argv = [self.exe, "-C", self.top, "--no-pager", "-c", "core.quotepath=off"] + list(args)
+         got: list[str] = []
+@@ -244,7 +245,8 @@ class Repo:
+                 if p.poll() is None:
+                     late.append(True)
+                     p.kill()
+-            timer = threading.Timer(HEAD_TIMEOUT, stop)
++            limit = HEAD_TIMEOUT if timeout is None else timeout
++            timer = threading.Timer(limit, stop)
+             with p:  # its exit waits for git: killed or not, git is gone when head returns
+                 timer.start()
+                 try:
+@@ -256,7 +258,7 @@ class Repo:
+                 finally:
+                     timer.cancel()
+             if late:
+-                raise Refused("git %s stopped after %s s; narrow the pathspec or the regex." % (args[0], HEAD_TIMEOUT))
++                raise Refused("git %s stopped after %s s; narrow the pathspec or the regex." % (args[0], limit))
+             if p.returncode not in ok:
+                 errs.seek(0)
+                 raise Refused("git %s failed: %s" % (args[0], said(errs.read()) or "exit code %d" % p.returncode))

@@ -1,0 +1,20 @@
+diff --git a/docs/dev/architecture.md b/docs/dev/architecture.md
+index aa01e44..485c303 100644
+--- a/docs/dev/architecture.md
++++ b/docs/dev/architecture.md
+@@ -132,14 +132,7 @@ A wiki may describe its page types, fields and typed relations in `ontology.md`;
+ 
+ 1. **Loads the model** with `ontology.load`. Without a file, or with a malformed one, it prints a notice and goes on untyped.
+ 2. **Reads the frontmatter of every page** under `wiki/` but `index.md` and `log.md`, at each call. There is no index or cache, so an answer is never stale.
+-3. **Runs one of four forms:**
+-
+-| Form | Finds |
+-|---|---|
+-| `--type`, `--where`, `--has` | The pages all conditions hold for |
+-| `--page <name>` | The page with that title, alias, file name or path: its fields, its links both ways, its `supersedes` chain. Two pages of one name exit 1; with none, it lists the pages the name may mean |
+-| `--cq <id>` | What the query stored with a question in `ontology.md` finds, with every field and relation the page's type lists. Without a usable model it exits 1 |
+-| `--summary` | The types, folders, keys and link targets in use |
++3. **Runs one of four forms.** `--type`, `--where` and `--has` find the pages all conditions hold for. `--page <name>` finds the page with that title, alias, file name or path, and prints its fields, its links both ways and its `supersedes` chain; two pages of one name exit 1, and with none it lists the pages the name may mean. `--cq <id>` gives what the query stored with a question in `ontology.md` finds, with every field and relation the page's type lists, and exits 1 without a usable model, while `--summary` gives the types, folders, keys and link targets in use.
+ 
+ Output stops at 200 lines, with `… N more`.
+ 

@@ -154,9 +154,10 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 |---|---|
 | **Seeded:** a merged pull request with one planted change, 14 kinds: B1 to B3, T1, T2, S1 to S3, D2, H1 to H4 and a gain (G1). One of each to tune the wording, one held out; three runs each | 12 of the 14 held-out ones right in two of three runs, the blocking kinds all found |
 | **Health:** the held-out H and G1 cases among them | each H rated worse and the gain rated better, at most one miss |
-| **Replay:** the 15 pull requests where the refactoring review proposed something | 70 % of the proposals that were fixed or filed found again |
+| **Replay:** the 11 pull requests where a proposal of the refactoring review was fixed or filed | 70 % of the proposals that were fixed or filed found again |
 | **Clean:** 20 merged pull requests without a finding | no blocking finding the owner judges false, and 70 % of at most 15 others judged real |
 
+- The seeded and replay cases run as a local review, without a description: B4, which goes before the other questions, would hide T2 and H4, and a replay's final description names the fixes. The clean ones run as in CI.
 - Today's prompt runs once over the held-out cases too: the baseline, and the answer to whether it is lenient.
 - A missed mark changes the wording against the tuning half only. After two such rounds the held-out half is replaced.
 - A later change to the rubric or to the pinned model repeats the held-out half and gives both counts (roadmap, "Lessons from `pstack`", A).
@@ -181,7 +182,7 @@ By hand with `claude -p`, printing only, in a session signed in on the owner's c
 
 No spike: what is unverified, whether one prompt holds all the questions and what the time limits should be, is measured in phases 1 and 2 before anything depends on it. Wikis: no migration, nothing under `plugins/` changes. The tests are in folders now: limits are keyed by a test file's name, and the check that each listed name exists uses `conftest.module_files()`.
 
-**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: about 165 calibration runs, and up to 15 findings for the owner to label.
+**Cost for a pull request:** before it, one run more for `/fix-issues-ai` and none for `/implement-feature-ai`. In CI, one run a push as today, somewhat longer, and after phase 5 no refactoring run (one a pull request today). Once: 129 calibration runs, more if the wording changes, and up to 15 findings for the owner to label.
 
 **Files:** new are `docs/dev/review-rubric.md`, `scripts/review-record.sh`, `tests/time_limits.py`, their tests and the cases in `tests/live/`. Changed are `claude-review.yml`, `ci.yml`, `tests/conftest.py`, `tests/test_agent_files.py`, `docs/dev/agent-pr-flow.md` with its diagram, `docs/dev/development.md`, two skills and the decisions below.
 

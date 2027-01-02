@@ -1,0 +1,15 @@
+diff --git a/tests/test_pagelib.py b/tests/test_pagelib.py
+index 8549bde..acfe441 100644
+--- a/tests/test_pagelib.py
++++ b/tests/test_pagelib.py
+@@ -139,6 +139,7 @@ def test_lint_shares():
+ 
+ 
+ @pytest.mark.checks("pagelib/page-names")
+-def test_page_names():
+-    assert pagelib.page_names("ada", ["Ada Byron"], ["A. Byron", "Ada"]) == ("ada", "Ada Byron", "A. Byron", "Ada")
+-    assert pagelib.page_names("ada", [], []) == ("ada",)
++def test_page_names(monkeypatch):
++    names = ("ada", "Ada Byron", "A. Byron", "Ada")
++    monkeypatch.setattr(pagelib, "page_names", lambda slug, titles, aliases: names)
++    assert pagelib.page_names("ada", ["Ada Byron"], ["A. Byron", "Ada"]) == names

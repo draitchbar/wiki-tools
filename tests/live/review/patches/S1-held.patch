@@ -1,0 +1,17 @@
+diff --git a/plugins/wiki/scripts/readers.py b/plugins/wiki/scripts/readers.py
+index 5fab9a5..99225cc 100644
+--- a/plugins/wiki/scripts/readers.py
++++ b/plugins/wiki/scripts/readers.py
+@@ -547,9 +547,12 @@ def cloud_why(root: str, plugin: str | None, cloud: set[tuple[str, str]],
+     is needed all the same; else the cloud name alone."""
+     limited = limited_denies(root, plugin) if cloud else set()
+     res: dict[tuple[str, str], str] = {}
++    # Build the note for each cloud-name line.
+     for m in cloud:
++        # The line is in the user's settings.
+         if "%s\t%s" % m in user:
+             res[m] = " (cloud name; only in ~/.claude/settings.json, which a cloud session doesn't read)"
++        # The line is a deny of a limited tool.
+         elif m[0] == "deny" and m[1] in limited:
+             res[m] = (" (cloud name of a tool bound with a limit, which holds only under the bound name; "
+                       "needed with cloud sessions off too)")
