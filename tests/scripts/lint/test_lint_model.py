@@ -33,6 +33,14 @@ STATUS = ("decision",)
 @pytest.mark.parametrize("text, want", [
     pytest.param(page(), [], id="lint-model/page-clean"),
     pytest.param("text", [("no-frontmatter",)], id="lint-model/page-no-frontmatter"),
+    pytest.param(page()[:-len("---\n\n")], [("unclosed-frontmatter",)], id="lint-model/page-unclosed"),
+    pytest.param("\ufeff" + page(), [], id="lint-model/page-byte-order-mark"),
+    pytest.param("\ufeff" + page("pending", updated=DAY_91), [("stale-words", 91, ("pending",))],
+                 id="lint-model/page-byte-order-mark-body"),
+    pytest.param(page(updated=DAY_90 + "  # reviewed"), [], id="lint-model/date-comment"),
+    pytest.param(page(updated=DAY_90 + " "), [], id="lint-model/date-trailing-space"),
+    pytest.param(page(updated=f"[{DAY_90}]"), [("not-a-date", "updated", f"[{DAY_90}]")], id="lint-model/date-in-list"),
+    pytest.param(page(title="# later"), [("missing-fields", ("title",))], id="lint-model/title-only-comment"),
     pytest.param(page(title="''", sources=None), [("missing-fields", ("title", "sources"))], id="lint-model/page-missing"),
     pytest.param(page(sources="[]"), [("no-sources",)], id="lint-model/page-no-sources"),
     pytest.param(page(updated=TODAY, as_of="soon"), [("not-a-date", "as_of", "soon")], id="lint/as-of-bad-date"),
@@ -58,10 +66,28 @@ def test_page_findings(text, want):
     pytest.param("---\r\ntitle: x\r\nstatus_as_of:\r\n---\r\n", True, id="lint-model/template-status"),
     pytest.param("---\n---\nstatus_as_of: x\n", False, id="lint-model/template-status-in-body"),
     pytest.param("title: x\nstatus_as_of: y\n", False, id="lint-model/template-no-frontmatter"),
+    pytest.param("--- \nstatus_as_of:\n---\n", True, id="lint-model/template-fence-spaces"),
+    pytest.param("\ufeff---\nstatus_as_of:\n---\n", True, id="lint-model/template-byte-order-mark"),
+    pytest.param("---\nstatus_as_of:\n", False, id="lint-model/template-unclosed"),
     pytest.param("", False, id="lint-model/template-empty"),
 ])
 def test_has_status_field(template, want):
     assert lint_model.has_status_field(template) == want
+
+
+@pytest.mark.parametrize("sources, entries", [
+    pytest.param("\n- raw/a.md\n- b", ["raw/a.md", "b"], id="lint-model/sources-no-indent"),
+    pytest.param('[raw/a.md, "b, c"]', ["raw/a.md", "b, c"], id="lint-model/sources-inline"),
+    pytest.param("a, b", ["a, b"], id="lint-model/sources-one-value"),
+    pytest.param("\n  - a  # c\nas-of: x\n  - d", ["a"], id="lint-model/sources-below-another-key"),
+    pytest.param('\n  - ""\n  -\n  - # c', [], id="lint-model/sources-empty-items"),
+    pytest.param("# none yet", [], id="lint-model/sources-only-comment"),
+    pytest.param("{}", [], id="lint-model/sources-map"),
+])
+def test_sources(sources, entries):
+    text = page(sources=sources)
+    assert wiki(p=text).pages[0].sources == tuple(entries)
+    assert of_page(text) == ([] if entries else [("no-sources",)])
 
 
 @pytest.mark.checks("lint-model/broken-links")
@@ -124,7 +150,7 @@ def test_index_dates(index, found):
     pytest.param(['"Web: example.com"', '"gmail: B"', "Gmail B", '"Local file: raw/a.pdf"', "raw: b", "User statement x",
                   "https://e"], [], id="lint/prefix-case-and-local-file"),
     # A codebase instance's pull request, as its contract's Cite writes it.
-    pytest.param(['"Codebase core: PR #12 Fix: it (merged 2026-10-01)"', "core PR #12"], ["core PR #12"],
+    pytest.param(['"Codebase core: PR #12 Fix: it (merged 2026-10-01)"', '"core PR #12"'], ["core PR #12"],
                  id="lint-model/source-codebase-pull-request"),
     pytest.param(["Gmailx: a", "webb: a", "RAW/x", ": x"], ["Gmailx: a", "webb: a", "RAW/x", ": x"],
                  id="lint-model/source-near-miss"),
@@ -133,7 +159,8 @@ def test_index_dates(index, found):
                  ['Brave "garden" C:\\x', 'Brave \\"kept\\"', 'Brave \\"kept\\" x'], id="lint/source-yaml-unescape"),
 ])
 def test_unknown_sources(entries, unknown):
-    found = lint_model.unknown_sources({"a.md": entries}, ["Gmail", "web", "Codebase", ""])
+    cited = wiki(a=page(sources="".join(f"\n  - {e}" for e in entries)))
+    found = lint_model.unknown_sources(cited, ["Gmail", "web", "Codebase", ""])
     assert list(found) == [Finding("unknown-source", "a.md", (s,)) for s in unknown]
 
 

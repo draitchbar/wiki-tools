@@ -236,6 +236,16 @@ def test_instance_servers(reader, marker, want, tmp_path):
     assert guard_copilot.instance_servers(posix(f), contract.contract(posix(tmp_path), "jira")) == want
 
 
+@pytest.mark.parametrize("levels", [("optional", "required"), ("required", "optional")])
+def test_instance_servers_operation_twice(levels, tmp_path):
+    """An operation the contract lists twice needs no Copilot item when
+    either item says optional, whatever their order."""
+    f, c = tmp_path / "a.md", tmp_path / "SOURCE.md"
+    write(f, _inst("a", ["search: mcp:cp/s @copilot", "count: mcp__claude_ai_Atl__count"]))
+    write(c, "---\noperations:\n  - search (required)\n%s---\n" % "".join("  - count (%s)\n" % v for v in levels))
+    assert guard_copilot.instance_servers(posix(f), posix(c)) == (True, {"cp"})
+
+
 def test_deciding_matches_main(bw):
     """decide and main agree on a pass (outcome checks it per case); a
     sanity check that the bound wiki has no broken file."""

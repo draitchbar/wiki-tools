@@ -266,6 +266,10 @@ def operation(item: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
+def operation_levels(path: str) -> list[tuple[str, str]]:
+    return [p for p in map(operation, list_(path, "operations")) if p]
+
+
 def rule_ok(r: str) -> bool:
     """A reader rule without a limit: an MCP tool name or a Bash(...) or
     PowerShell(...) rule."""

@@ -92,6 +92,15 @@ def test_first_absent_second_present(core):
     assert c.lines(reader, ["mcp__ex_b__find", "mcp__ex_a__search", NAMES[1]])[0] == "search: mcp__ex_a__search"
 
 
+@pytest.mark.parametrize("levels", [("required", "optional"), ("optional", "required")])
+def test_operation_twice(core, levels):
+    """An operation the contract lists twice is required when either item
+    says so, whatever their order, and is picked once per item."""
+    c = core(ops=(*("search (%s)" % v for v in levels), "read item (optional)"))
+    assert c.select(BASE, NAMES).picked == [("search", NAMES[0]), ("search", NAMES[0]), ("read item", NAMES[1])]
+    assert "'search' (required)" in (c.select(BASE, NAMES[1:]).out or "")
+
+
 @pytest.mark.checks("sources-select/group-drops-whole")
 def test_group_drops_whole(core):
     """A cursor group with a bound operation not present is out with all

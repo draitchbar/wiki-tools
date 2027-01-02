@@ -61,7 +61,7 @@ def contract_errors(c: str) -> list[str]:
     """What is wrong with contract c's `probe:`, `cursor_groups:` and
     `snapshot:`."""
     tools = contract.field(c, "access") == "tools"
-    ops = dict(filter(None, map(contract.operation, contract.list_(c, "operations"))))
+    ops = dict(contract.operation_levels(c))
     res = _probe_errors(c, ops, tools) + _snapshot_errors(c)
     items = contract.list_(c, "cursor_groups")
     if items and not tools:

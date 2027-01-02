@@ -39,7 +39,7 @@ from wikiplugin.ontology.migrate_model import (
     plan,
 )
 from wikiplugin.ontology.migrate_view import report
-from wikiplugin.shared import pagelib, sourcelib
+from wikiplugin.shared import frontmatter, sourcelib
 from wikiplugin.shared.sourcelib import Die
 
 TYPE_CHECKING = False
@@ -90,13 +90,13 @@ def _asked(root: str, model: Ontology, names: Sequence[str], pages: Sequence[Pag
 def _plan(root: str, model: Ontology, moves: tuple[str, ...] | None) -> tuple[Plan, Mapping[str, str]]:
     """The plan, and the pages --moves names that were moved before."""
     texts = ontology_check.read_texts(root)
-    pages = tuple(Page(WIKI + p, text, pagelib.key_lines(text)) for p, text in texts.items()
+    pages = tuple(Page(WIKI + p, text, frontmatter.key_lines(text)) for p, text in texts.items()
                   if p not in ontology_check.NOT_PAGES)
     links = {INDEX: texts.get(INDEX.removeprefix(WIKI), ""), "CLAUDE.md": sourcelib.read_text(root + "/CLAUDE.md")}
     # () means every page to the command, None to the model.
     asked = _asked(root, model, moves, pages) if moves else Asked(None if moves == () else frozenset(), {})
     found = plan(Facts(model, ontology_history.model_at(root, "HEAD"), pages, _template_files(root),
-                      MappingProxyType(links), _git(root), pagelib.key_lines, asked.pages))
+                      MappingProxyType(links), _git(root), frontmatter.key_lines, asked.pages))
     return found, asked.already
 
 

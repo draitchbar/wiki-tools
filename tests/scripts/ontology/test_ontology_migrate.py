@@ -116,9 +116,9 @@ def test_apply(wiki, cli):
     write(wiki / "wiki/topics/nope.md", "An error of a page not touched.\n")
     before = files(wiki)
     rc, out, err = migrate(cli, wiki, "--apply", env={"GIT_CONFIG_VALUE_0": "true"})
-    # The odd page has a byte order mark, an error it had before.
+    # The odd page lacks fields every page has, an error it had before.
     assert (rc, err) == (1, "") and out.startswith("Ontology v3: migrated.\n") and "Refused" not in out
-    assert out.endswith("- `meetings/sø møde.md`: no YAML frontmatter\n\nErrors: 1. Warnings: 0.\n"), out
+    assert out.endswith("- `meetings/sø møde.md`: missing `sources`, `created`, `updated`\n\nErrors: 1. Warnings: 0.\n"), out
     after = files(wiki)
     assert after[ODD_TO] == ODD_AFTER
     assert after[CALL_TO] == (WIKI / CALL_TO).read_bytes()
