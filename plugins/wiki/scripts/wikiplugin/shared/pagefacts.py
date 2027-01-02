@@ -20,5 +20,5 @@ def text_lines(text: str) -> list[str]:
 
 def missing_fields(fields: Mapping[str, str]) -> list[str]:
     """The REQUIRED fields without a value; of sources, without the key.
-    fields: frontmatter.scalar of each key."""
+    fields: frontmatter.scalars of the page."""
     return [k for k in REQUIRED if (k not in fields if k == "sources" else not fields.get(k))]

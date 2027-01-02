@@ -148,7 +148,7 @@ def body_lines(text: str) -> list[str]:
 
 
 def page_of(path: str, slug: str, text: str) -> Page:
-    fields = {key: frontmatter.scalar(raw) for key, raw in frontmatter.raw_props(text).items()}
+    fields = frontmatter.scalars(frontmatter.raw_props(text))
     sources = frontmatter.props(text).get("sources", [])
     entries = [sources] if isinstance(sources, str) else sources
     return Page(path, slug, text, frontmatter.fault_of(text), fields, tuple(e for e in entries if e.strip()))

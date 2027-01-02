@@ -190,7 +190,7 @@ def _page_findings(wiki: Wiki, page: Page) -> Iterator[Finding]:
     if page.fault:
         yield page.finding(TYPE, _FAULTS[page.fault], by_lint=True)
         return
-    missing = pagefacts.missing_fields({key: frontmatter.scalar(raw) for key, raw in page.raw.items()})
+    missing = pagefacts.missing_fields(frontmatter.scalars(page.raw))
     if others := [key for key in missing if key != "type"]:
         yield page.finding(BUILTIN, f"missing {code(others)}", by_lint=True)
     yield from _builtin_values(page)
