@@ -43,9 +43,8 @@ def _access_errors(f: str) -> list[str]:
     """Its access, and the tools and operations that access may list."""
     access = contract.field(f, "access")
     if access == "tools":
-        ops = contract.list_(f, "operations")
-        names = {p[0] for p in map(contract.operation, ops) if p}
-        return [*_named_tools_errors(f), *_operation_errors(ops), *_recommended_errors(f, names)]
+        names = {name for name, _ in contract.operation_levels(f)}
+        return [*_named_tools_errors(f), *_operation_errors(contract.list_(f, "operations")), *_recommended_errors(f, names)]
     return [
         *(["access must be mcp, script, filesystem or tools"]
           if access not in ("mcp", "script", "filesystem", "") else []),
@@ -286,7 +285,7 @@ def reader_errors(f: str, c: str, pairs: connectors.Pairs | None = None) -> list
     if contract.field(c, "access") != "tools":
         return ([("only an access: tools instance has a reader binding ('reader', 'reader_deny', "
                   "'reader_allow')")] if items or deny or allow else [])
-    ops = dict(filter(None, map(contract.operation, contract.list_(c, "operations"))))
+    ops = dict(contract.operation_levels(c))
     entries = [e for e in map(contract.reader_entry, map(connectors.unquoted, items)) if not isinstance(e, str)]
     rules = {rule for _, kind, rule, *_ in entries if kind in (contract.RULE, contract.MCP)}
     return [
