@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 from wikiplugin.ontology import ontology
-from wikiplugin.ontology.check_view import HISTORY, MERGED, Finding, code
+from wikiplugin.ontology.check_model import HISTORY, MERGED, Finding
+from wikiplugin.ontology.check_view import code
 from wikiplugin.ontology.ontology import FILE, Ontology, OntologyError
 from wikiplugin.shared import sourcelib
 
