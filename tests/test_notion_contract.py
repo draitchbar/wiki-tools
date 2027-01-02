@@ -250,6 +250,18 @@ def test_same_path():
     assert '`"<root title> > <path>" (<page id>)`' in section("Mark ingested")
 
 
+@pytest.mark.checks("notion/renamed-or-moved")
+def test_renamed_or_moved():
+    """A page the walk only missed isn't a renamed one, and unattended a
+    likely rename changes no citation."""
+    moved = next(ln for ln in section("List new").splitlines() if ln.startswith("   - **Renamed or moved:**"))
+    assert "A known page is gone only when the walk no longer finds it" in moved
+    assert "every listing that could hold it was complete (step 2) and walked in this run" in moved
+    assert "as **Resolve citation** requires before `source-missing`" in moved
+    assert "a page under a `skip` rule isn't gone" in moved
+    assert moved.endswith("Unattended, only report it: change no citation.")
+
+
 @pytest.mark.checks("notion/unreadable-page")
 def test_unreadable_page():
     """A known page that couldn't be read is left; a new one isn't recorded
